@@ -572,7 +572,7 @@ final class SubagentConversation {
         let next = chatID.map { (chatID: $0, provider: page.context?.provider ?? "") }
         // Before the chat, whose timeline takes them as it is made.
         if chatID != uiModels?.chatID {
-            uiModels = chatID.map { ChatUiModels(scopeID: machineID, chatID: $0, client: client) }
+            uiModels = chatID.map { ChatUiModels(scopeID: machineID, chatID: $0, client: client, rereads: false) }
         }
         if next?.chatID != delegatedChat?.chatID || next?.provider != delegatedChat?.provider { delegatedChat = next }
         // `isPending` holds only what this app can answer; a request it cannot read is answered on the machine.

@@ -76,15 +76,16 @@ struct ChatUiModels {
     let cache: UiBlockModelCache
     let imageSave: ImageSaveCoordinator
 
-    /// `sent` hears the machine's answer to a choice, which goes out as a message.
+    /// `sent` hears the machine's answer to a choice, which goes out as a message. Without `rereads` the chat is one
+    /// this device cannot attach to, whose blocks keep the readings of the reply.
     @MainActor init(
-        scopeID: String, chatID: String, client: any MachineRequesting,
+        scopeID: String, chatID: String, client: any MachineRequesting, rereads: Bool = true,
         sent: @escaping @MainActor (JSONValue) -> Void = { _ in }
     ) {
         self.scopeID = scopeID
         self.chatID = chatID
         cache = UiBlockModelCache { itemID, block in
-            UiBlockModel(chatID: chatID, itemID: itemID, block: block) { type, payload in
+            UiBlockModel(chatID: chatID, itemID: itemID, block: block, rereads: rereads) { type, payload in
                 let answer = try await client.request(type, payload: payload)
                 if type == .chatUiChoice { sent(answer) }
                 return answer

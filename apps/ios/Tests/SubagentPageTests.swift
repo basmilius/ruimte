@@ -211,6 +211,73 @@ import XCTest
         XCTAssertFalse(offered.contains("Stop"), "\(offered)")
     }
 
+    func testAnAnswerOnAnotherLaunchDoesNotShowTheStatusOfTheFirst() async throws {
+        let source = "<Card>"
+        let reference = JSONValue.object(["kind": .string("reference"), "name": .string("$launch")])
+        let words = UiWire.node("words", "$text", ["text": .string("Ship it")])
+        let block = JSONValue.object([
+            "id": .string("card"), "catalogVersion": .number(1), "complete": .bool(true), "revision": .string("1"),
+            "nodes": .array([
+                UiWire.node("pick", "Choices", [:], [UiWire.node("ship", "Choice", ["id": .string("ship")], [words])])
+            ]),
+            "defaults": .object(["$launch": .string("web")]),
+            "queries": .object([
+                "$status": .object([
+                    "source": .string("launch.status"), "args": .object(["launch": .string("web")]),
+                    "expression": .object([
+                        "kind": .string("object"),
+                        "entries": .array([.object(["key": .string("launch"), "value": reference])]),
+                    ]),
+                ])
+            ]),
+            "diagnostics": .array([]), "fallback": .string("Fallback words"), "start": .number(0),
+            "end": .number(Double(source.utf16.count)),
+        ])
+        let frozen = JSONValue.object([
+            "revision": .string("1"), "fallback": .string("Fallback words"),
+            "readings": .object([
+                "$status": .object([
+                    "state": .string("fresh"), "readId": .string("read"), "readAt": .number(1_000),
+                    "value": .object(["state": .string("running")]),
+                ])
+            ]),
+        ])
+        let answer = { (launch: String) in
+            JSONValue.object([
+                "blockId": .string("card"), "itemId": .string("one"), "revision": .string("1"),
+                "choiceId": .string("ship"), "label": .string("Ship it"), "queued": .bool(false),
+                "turnId": .string("next"), "sourceAt": .number(0), "older": .bool(false), "at": .number(0),
+                "values": .object(["$launch": .string(launch)]),
+            ])
+        }
+        for (launch, line) in [("web", "Read at"), ("api", "Not read")] {
+            let machine = ScriptedMachine([
+                .chatSubagent: { [unowned self] _ in
+                    page(
+                        [
+                            reply(
+                                "one", source,
+                                extra: [
+                                    "ui": .array([block]),
+                                    "uiQueries": .object([
+                                        "authorChatId": .string("child"), "blocks": .object(["card": frozen]),
+                                    ]),
+                                    "uiAnswers": .object(["card": answer(launch)]),
+                                ])
+                        ], chat: "child")
+                }
+            ])
+            let window = await show(
+                NavigationStack {
+                    SubagentConversationPage(
+                        model: ChatModel(client: machine, chatID: "chat"), crumb: crumb, session: nil)
+                })
+            let shown = await labels(window)
+            XCTAssertTrue(shown.contains { $0.contains(line) }, "\(launch): \(shown)")
+            XCTAssertFalse(shown.contains { $0.contains("Fallback words") }, "\(launch): \(shown)")
+        }
+    }
+
     func testABlockOfADelegatedAgentIsDrawnAndItsChoiceStaysClosed() async throws {
         let source = "<Card>"
         let words = UiWire.node("words", "$text", ["text": .string("Ship it")])

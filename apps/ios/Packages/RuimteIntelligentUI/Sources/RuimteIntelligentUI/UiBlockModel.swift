@@ -50,6 +50,8 @@ public final class UiBlockModel {
     @ObservationIgnored private let itemID: String
     /// A card outside a chat goes on reading once it was answered, and its next readings may ask something else.
     @ObservationIgnored private let reopens: Bool
+    /// Whether the machine reads this block's queries again, so a reading of other values corrects itself.
+    @ObservationIgnored private let rereads: Bool
     @ObservationIgnored private let request: Request
     @ObservationIgnored private let interpreter: UiInterpreter
     @ObservationIgnored private var queryValues: [String: JSONValue] = [:]
@@ -68,7 +70,8 @@ public final class UiBlockModel {
     public init(
         chatID: String, itemID: String, block: JSONValue, interpreter: UiInterpreter = .shared,
         inputSettle: Duration = .milliseconds(300), readInterval: Duration = .seconds(10),
-        pollInterval: Duration? = .seconds(10), reopens: Bool = false, request: @escaping Request
+        pollInterval: Duration? = .seconds(10), reopens: Bool = false, rereads: Bool = true,
+        request: @escaping Request
     ) {
         self.chatID = chatID
         self.itemID = itemID
@@ -78,6 +81,7 @@ public final class UiBlockModel {
         self.readInterval = readInterval
         self.pollInterval = pollInterval
         self.reopens = reopens
+        self.rereads = rereads
         self.request = request
         if complete, let last = Self.lastResults[resultKey] {
             result = last
@@ -133,6 +137,18 @@ public final class UiBlockModel {
         // `@Reset()` without a variable restores them all.
         guard let target = action["args"]?.arrayValue?.first else { return true }
         return target["name"]?.stringValue.map(asked.contains) == true
+    }
+
+    /// The machine stored its readings for the values the block starts with, and an answer may stand on others. The
+    /// arguments of a query read only declared variables, so nothing reaches them through another query.
+    private func queriesAnsweredOnOtherValues(_ answered: JSONValue?) -> [String] {
+        guard let answered, answered["revision"] == block["revision"] else { return [] }
+        let changed = (answered["values"]?.objectValue ?? [:]).filter { block["defaults"]?[$0.key] != $0.value }
+        return queries.compactMap { name, query in
+            var read = Set<String>()
+            Self.references(in: query["expression"], into: &read)
+            return read.contains { changed[$0] != nil } ? name : nil
+        }
     }
 
     private static func references(in expression: JSONValue?, into names: inout Set<String>) {
@@ -219,7 +235,15 @@ public final class UiBlockModel {
             pressed = answered
             values = answered["values"] ?? values
         }
-        if await evaluate() { rememberResult() }
+        let unseen = rereads ? [] : queriesAnsweredOnOtherValues(answered)
+        for name in unseen {
+            readings[name] = nil
+            queryValues[name] = nil
+            readTickets[name] = nil
+            lastReadAt[name] = nil
+        }
+        // The chat itself reads them again, so it does not open on a result without them.
+        if await evaluate(), unseen.isEmpty { rememberResult() }
         if let frozen, frozen["revision"] == block["revision"], resolvedLinks.isEmpty,
             (values.objectValue ?? [:]).allSatisfy({ block["defaults"]?[$0.key] == $0.value }),
             (frozen["readings"]?.objectValue ?? [:]).allSatisfy({ $0.value["value"] == queryValues[$0.key] })
