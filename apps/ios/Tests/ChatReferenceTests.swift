@@ -198,6 +198,48 @@ import XCTest
         await model.composition.flush()
     }
 
+    func testASecondPickNeverTakesTheWordsBehindTheFirstOrTheOtherWayAround() async throws {
+        let fixture = try fixture()
+        let client = ScriptedMachine()
+        let model = ChatModel(client: client, chatID: fixture.chatId, machineID: "machine", draftRoot: root)
+        model.connected = true
+        model.referenceSource = ChatReferenceSource(
+            items: { ChatReferables.project(views: ProjectWire.stored(fixture.views), chatID: fixture.chatId) },
+            viewReferences: { true })
+        func pick(_ id: String, at location: Int) async throws {
+            model.composition.selection = NSRange(location: location, length: 0)
+            await model.search("#", query: "Research")
+            model.chooseSuggestion(try XCTUnwrap(model.suggestions.first { $0.value == id }))
+        }
+        func sent() async throws -> JSONValue {
+            await model.send()
+            return try XCTUnwrap(client.sent.last { $0.type == .chatSend }?.payload)
+        }
+
+        // The number of the second pick stands in the text already, behind the first.
+        try await pick("research", at: 0)
+        model.draft += "2 options with #Res"
+        try await pick("old-research", at: (model.draft as NSString).length)
+        let behind = try await sent()
+        XCTAssertEqual(
+            behind.text("text").trimmingCharacters(in: .whitespaces), "#Research 2 options with #Research 3")
+        XCTAssertEqual(behind.list("references").compactMap(\.stringValue), ["research", "old-research"])
+        XCTAssertEqual(
+            behind["referenceNames"],
+            .object(["research": .string("Research"), "old-research": .string("Research 3")]))
+
+        // The first goes and comes back in front of words that would make it read as the second.
+        try await pick("research", at: 0)
+        try await pick("old-research", at: (model.draft as NSString).length)
+        model.draft = "2 options with #Research 2"
+        try await pick("research", at: 0)
+        let front = try await sent()
+        XCTAssertEqual(
+            front.text("text").trimmingCharacters(in: .whitespaces), "#Research 3 2 options with #Research 2")
+        XCTAssertEqual(front.list("references").compactMap(\.stringValue), ["research", "old-research"])
+        await model.composition.flush()
+    }
+
     private func artifacts() throws -> [ArtifactSummary] {
         try [OutputWire.summary("a1", title: "Weekly report"), OutputWire.summary("a2", title: "Screens")].map {
             try $0.decoded(as: ArtifactSummary.self)

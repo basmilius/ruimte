@@ -160,14 +160,24 @@ enum ChatDraftSyntax {
         }
     }
 
-    /// What a pick is spelled as in a draft: its name, with a number behind it when another pick goes by that name. One
-    /// picked before keeps the title the draft has for it.
-    static func title(of id: String, named name: String, beside picked: [ChatDraftReference]) -> String {
-        if let known = picked.first(where: { $0.id == id }) { return known.title }
-        let taken = Set(picked.map(\.title))
-        var title = name
+    /// What a pick is spelled as at `selection` in a draft: its name, or the title the draft already has for it, with a
+    /// number behind it when another pick goes by that title or the words of the draft would read as the wrong one.
+    static func title(
+        of id: String, named name: String, beside picked: [ChatDraftReference], in text: String = "",
+        at selection: NSRange = NSRange()
+    ) -> String {
+        let others = picked.filter { $0.id != id }
+        let taken = Set(others.map(\.title))
+        func isMisread(_ title: String) -> Bool {
+            let placed = insertion(text: text, selection: selection, kind: "#", value: title)
+            let start = placed.selection.location - ("#\(title) " as NSString).length
+            let references = others + [ChatDraftReference(id: id, title: title)]
+            return tokens(in: placed.text, mentions: [], skills: [], references: references)
+                .contains { ($0.value == id) != ($0.range.location == start) }
+        }
+        var title = picked.first { $0.id == id }?.title ?? name
         var number = 2
-        while taken.contains(title) {
+        while taken.contains(title) || isMisread(title) {
             title = "\(name) \(number)"
             number += 1
         }
