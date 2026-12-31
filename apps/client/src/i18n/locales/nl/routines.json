@@ -241,6 +241,7 @@
         "save": "Opslaan",
         "failed": "Kon de routine niet opslaan.",
         "changedMeanwhile": "De routines zijn intussen veranderd. Probeer het opnieuw.",
+        "machineAway": "{{machine}} is niet verbonden, dus je kunt nog niet opslaan.",
         "changedElsewhere": "Deze lijst is elders gewijzigd. Opslaan overschrijft wijzigingen aan deze routine.",
         "saveAnyway": "Toch opslaan",
         "outputAgent": "Resultaten gaan naar Output, niet in het project.",

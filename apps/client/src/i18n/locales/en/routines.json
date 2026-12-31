@@ -241,6 +241,7 @@
         "save": "Save",
         "failed": "Could not save the routine.",
         "changedMeanwhile": "The routines changed in the meantime. Try again.",
+        "machineAway": "{{machine}} is not connected, so you cannot save yet.",
         "changedElsewhere": "This list changed elsewhere. Saving overwrites changes to this routine.",
         "saveAnyway": "Save anyway",
         "outputAgent": "Results go to Output, not into the project.",

@@ -19,9 +19,10 @@ import { useReferables } from '@/chat/referables';
 import { weekdayWords } from '@/format/weekday';
 import { useLaunches } from '@/launches/state';
 import { readLaunches } from '@/launches/watch';
+import { useKeptMachineEntries } from '@/machines/use-machine-entries';
 import { firstLine, useAgentPick, type AgentPick } from '@/routines/agent-pick';
 import type { RoutineFormRequest } from '@/routines/form-state';
-import { lastOpenedProject } from '@/routines/new-routine';
+import { lastOpenedProject, takesRoutines } from '@/routines/new-routine';
 import { promptDraftOf, routinePicked } from '@/routines/prompt-picks';
 import { useRoutineSkills } from '@/routines/prompt-skills';
 import { useMachineTimeZone } from '@/routines/routine-list';
@@ -29,12 +30,11 @@ import { isRevConflict, listedRev, routineIdsTaken, saveFailureWords, saveRoutin
 import { RoutineRunSettings } from '@/routines/RoutineRunSettings';
 import type { RunChange } from '@/routines/run-choice';
 import { cronProblemWords, dayClockWords, everyWords } from '@/routines/words';
-import { useEndpoints } from '@/state/endpoints';
+import { useEndpointLabel, useEndpoints } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
 import { listedEndpoints } from '@/state/local-machine';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
-import { machineAnswers } from '@/transport/features';
 import { useConnections } from '@/transport/status';
 
 const DAYS = [1, 2, 3, 4, 5, 6, 7];
@@ -124,12 +124,12 @@ export function RoutineForm({
     const connections = useConnections();
     // One that is away cannot save a routine, and one without an open project has nowhere to put it.
     const machines = endpoints.filter(
-        ({ id }) =>
-            id === endpointId ||
-            (connections[id]?.status === 'open' && machineAnswers(connections[id], 'routine.list') && lastOpenedProject(allProjects, endpoints, [id]) !== null)
+        ({ id }) => id === endpointId || (takesRoutines(connections[id]) && lastOpenedProject(allProjects, endpoints, [id]) !== null)
     );
     // Also with nothing to choose, since saving approves what the routine runs there.
-    const namesMachine = request.pickMachine === true && endpoints.length > 1;
+    const namesMachine = useKeptMachineEntries().length > 1 && request.pickMachine === true;
+    const machineLabel = useEndpointLabel(endpointId) ?? '';
+    const connected = connections[endpointId]?.status === 'open';
     const launches = useLaunches((s) => s.documents[endpointKey(endpointId, projectId)]?.launches ?? null);
     const { pickable, provider, selection } = useAgentPick(pick);
     const providerInfo = pickable.find((entry) => entry.kind === provider);
@@ -253,7 +253,7 @@ export function RoutineForm({
     };
 
     const save = async (baseRev: number): Promise<void> => {
-        if (!ready || busy) {
+        if (!ready || !connected || busy) {
             return;
         }
 
@@ -497,6 +497,7 @@ export function RoutineForm({
                 <Icon icon={Package} size={14} className="mt-0.5 shrink-0" />
                 <span>{t(kind === 'agent' ? 'form.outputAgent' : 'form.outputPrinted')}</span>
             </p>
+            {!connected && <FormError>{t('form.machineAway', { machine: machineLabel })}</FormError>}
             {failure !== null && (
                 <FormError className="flex items-center gap-2">
                     <span className="min-w-0 grow break-words">{failure.words}</span>
@@ -509,7 +510,7 @@ export function RoutineForm({
             )}
             <div className="flex items-center justify-end gap-2">
                 <Button onClick={onCancel}>{t('common:action.cancel')}</Button>
-                <Button type="submit" variant="primary" disabled={!ready || busy}>
+                <Button type="submit" variant="primary" disabled={!ready || !connected || busy}>
                     {editing ? t('form.save') : t('form.create')}
                 </Button>
             </div>
