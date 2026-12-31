@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { isNotFound } from '@adecore/utils/errors';
 import { writeAtomic } from '@adecore/utils/fs';
 import { errorText } from '../error-text.ts';
+import { trackWork } from '../telemetry/work-board.ts';
 
 const SNAPSHOT_INTERVAL_MS = 10_000;
 
@@ -95,11 +96,13 @@ export function scheduleSnapshots(source: SnapshotSource, store: SnapshotStore):
         }
     };
 
+    const start = (final: boolean): Promise<void> => trackWork('task terminal-snapshots', () => pass(final));
+
     const run = (final: boolean): Promise<void> => {
         if (inFlight !== null && (inFlight.final || !final)) {
             return inFlight.done;
         }
-        const done = inFlight === null ? pass(final) : inFlight.done.catch(() => undefined).then(() => pass(final));
+        const done = inFlight === null ? start(final) : inFlight.done.catch(() => undefined).then(() => start(final));
         const current = { final, done };
         const settle = (): void => {
             if (inFlight === current) {

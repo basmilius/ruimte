@@ -63,6 +63,26 @@ describe('LoopWatch', () => {
         expect(byCheck.pausedSince(1000)).toBe(true);
     });
 
+    test('knows a silence that began as the computer woke from one that began later', () => {
+        const watch = new LoopWatch(0, 5000);
+        watch.check(1000);
+
+        expect(watch.justWoke()).toBe(false);
+
+        watch.check(60_000);
+
+        expect(watch.justWoke()).toBe(true);
+
+        watch.beat(61_000);
+
+        expect(watch.justWoke()).toBe(true);
+
+        tick(watch, 62_000, 80_000);
+        watch.beat(80_000);
+
+        expect(watch.justWoke()).toBe(false);
+    });
+
     test('says how long ago the last sleep ended, and nothing without one', () => {
         const watch = new LoopWatch(0, 5000);
         watch.check(1000);
