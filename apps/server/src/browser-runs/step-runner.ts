@@ -18,16 +18,12 @@ const POLL_MS = 100;
 const OUTLINE_LINES = 150;
 const MAX_ANSWER = 2_000;
 
-const CTRL = 2;
-
 /* What a step leaves behind besides that it is done. */
 export interface StepReport {
     /* A line for the agent, such as what a script answered. */
     result(kind: string, text: string): void;
     outline(lines: string[]): void;
     shot(image: Uint8Array): Promise<void>;
-    /* The address the page stands on now. */
-    address(url: string): void;
 }
 
 interface StepRunnerOptions {
@@ -98,12 +94,11 @@ export class StepRunner {
     async run(step: BrowserStep): Promise<void> {
         switch (step.do) {
             case 'click': {
-                const { x, y, field, what } = await this.ready(step);
+                const { field, what } = await this.ready(step);
                 if (field === 'file') {
                     throw new StepProblem('no-uploads', `${what} takes a file, and agent browsers upload none`);
                 }
-                await this.click(x, y, step.button ?? 'left', step.count ?? 1);
-                return;
+                return this.click(step, step.button ?? 'left', step.count ?? 1);
             }
             case 'fill':
                 return this.fill(step, step.value);
@@ -111,10 +106,7 @@ export class StepRunner {
                 if (step.role !== undefined || step.label !== undefined || step.text !== undefined || step.testId !== undefined || step.css !== undefined) {
                     await this.element({ op: 'focus', locator: step }, step);
                 }
-                for (const input of keyChord(step.key)) {
-                    await this.driver.input(input);
-                }
-                return;
+                return this.press(step.key);
             }
             case 'select':
                 return this.select(step, step.option);
@@ -136,10 +128,7 @@ export class StepRunner {
             case 'reload':
                 return this.leave(await this.state(), 'location.reload()');
             case 'wait':
-                await this.wait(step);
-                // What it waited for is often the next page, whose address the person sees from here on.
-                await this.state();
-                return;
+                return this.wait(step);
             case 'eval':
                 return this.evaluate(step.script);
             case 'look':
@@ -162,9 +151,7 @@ export class StepRunner {
     /* Where the page stands; null while it is between two documents. */
     async state(): Promise<PageState | null> {
         try {
-            const state = await this.within(ELEMENT_LIMIT_MS, this.ask<PageState>({ op: 'state' }), 'reading the page');
-            this.report.address(state.url);
-            return state;
+            return await this.within(ELEMENT_LIMIT_MS, this.ask<PageState>({ op: 'state' }), 'reading the page');
         } catch {
             return null;
         }
@@ -178,11 +165,7 @@ export class StepRunner {
     }
 
     private async loaded(): Promise<void> {
-        await this.poll(COMPLETE_LIMIT_MS, async () => {
-            const { ready, url } = await this.ask<PageState>({ op: 'state' });
-            this.report.address(url);
-            return ready === 'complete' ? true : null;
-        });
+        await this.poll(COMPLETE_LIMIT_MS, async () => ((await this.ask<PageState>({ op: 'state' })).ready === 'complete' ? true : null));
     }
 
     private ask<T>(question: PageQuestion): Promise<T> {
@@ -196,13 +179,17 @@ export class StepRunner {
 
     /*
      * Asks until there is an answer or the time is up, which is null. A page that goes elsewhere drops the
-     * question it was on, and the next page gets it again.
+     * question it was on, and the next page gets it again. A look that outlives the time goes on behind the next step,
+     * so one that does something to the page asks `over` first.
      */
-    private async poll<T>(limitMs: number, look: () => Promise<T | null>): Promise<T | null> {
+    private async poll<T>(limitMs: number, look: (over: () => boolean) => Promise<T | null>): Promise<T | null> {
         const patience = new Patience(this.clock, limitMs, this.held);
         while (!patience.over) {
             try {
-                const answer = await patience.within(look(), () => new StepProblem('timeout', 'The page did not answer'));
+                const answer = await patience.within(
+                    look(() => patience.over),
+                    () => new StepProblem('timeout', 'The page did not answer')
+                );
                 if (answer !== null) {
                     return answer;
                 }
@@ -219,12 +206,22 @@ export class StepRunner {
         return null;
     }
 
-    /* The element once `question` finds it in the state it asks for. */
-    private async element(question: PageQuestion, locator: BrowserLocator): Promise<Extract<Found, { state: 'ok' }>> {
+    /* The element once `question` finds it in the state it asks for, and `confirm` too when it is given. */
+    private async element(
+        question: PageQuestion,
+        locator: BrowserLocator,
+        confirm?: (found: Extract<Found, { state: 'ok' }>) => Promise<Found>
+    ): Promise<Extract<Found, { state: 'ok' }>> {
         let last: Exclude<Found, { state: 'ok' }> | null = null;
         let ambiguousSince: number | null = null;
-        const found = await this.poll(ELEMENT_LIMIT_MS, async () => {
-            const answer = await this.ask<Found>(question);
+        const found = await this.poll(ELEMENT_LIMIT_MS, async (over) => {
+            let answer = await this.ask<Found>(question);
+            if (answer.state === 'ok' && confirm !== undefined) {
+                if (over()) {
+                    return null;
+                }
+                answer = await confirm(answer);
+            }
             if (answer.state === 'ok') {
                 return answer;
             }
@@ -245,16 +242,28 @@ export class StepRunner {
         return this.element({ op: 'find', locator, ready: true }, locator);
     }
 
-    private async click(x: number, y: number, button: 'left' | 'right' | 'middle', count: number): Promise<void> {
-        await this.driver.input({ kind: 'move', x, y });
-        for (let i = 1; i <= count; i++) {
-            await this.driver.input({ kind: 'press', x, y, button, count: i });
-            await this.driver.input({ kind: 'release', x, y, button, count: i });
+    /* Points at the element and asks again what is there, since a menu that opens under the pointer would take the click. */
+    private aim(locator: BrowserLocator): Promise<{ x: number; y: number }> {
+        return this.element({ op: 'find', locator, ready: true }, locator, async (found) => {
+            await this.driver.input({ kind: 'move', x: found.x, y: found.y });
+            const there = await this.ask<Found>({ op: 'aimed', locator, x: found.x, y: found.y });
+            return there.state === 'ok' ? found : there;
+        });
+    }
+
+    private async click(locator: BrowserLocator, button: 'left' | 'right' | 'middle', count: number): Promise<void> {
+        const { x, y } = await this.aim(locator);
+        await this.driver.input({ kind: 'click', x, y, button, count });
+    }
+
+    private async press(chord: string): Promise<void> {
+        for (const input of keyChord(chord)) {
+            await this.driver.input(input);
         }
     }
 
     private async fill(locator: BrowserLocator, value: string): Promise<void> {
-        const { x, y, field, what } = await this.ready(locator);
+        const { field, what } = await this.ready(locator);
         switch (field) {
             case 'file':
                 throw new StepProblem('no-uploads', `${what} takes a file, and agent browsers upload none`);
@@ -275,16 +284,16 @@ export class StepRunner {
                 return;
             }
         }
-        const before = await this.ask<FieldChange>({ op: 'value', locator });
-        await this.click(x, y, 'left', 1);
+        await this.click(locator, 'left', 1);
         // A label or a script may send the focus elsewhere, and the keys would change that instead.
         await this.element({ op: 'focused', locator }, locator);
-        await this.driver.input({ kind: 'key', phase: 'down', key: 'a', code: 'KeyA', modifiers: CTRL });
-        await this.driver.input({ kind: 'key', phase: 'up', key: 'a', code: 'KeyA', modifiers: CTRL });
+        const before = await this.ask<FieldChange>({ op: 'value', locator });
+        // In an empty field Firefox selects the whole page instead.
+        if (before.state !== 'ok' || before.value !== '') {
+            await this.press('Control+a');
+        }
         if (value === '') {
-            for (const input of keyChord('Backspace')) {
-                await this.driver.input(input);
-            }
+            await this.press('Backspace');
         } else {
             await this.driver.input({ kind: 'text', text: value });
         }
@@ -294,10 +303,13 @@ export class StepRunner {
     /* A mask, a format or a default may change what was typed, so only an empty field and the value it had before count as not filled. */
     private async filled(locator: BrowserLocator, what: string, value: string, before: string): Promise<void> {
         const squeezed = (text: string): string => text.replace(/\s+/g, ' ').trim();
+        // `12-34` in a masked field that got `1234` again is what it held before and still what was typed.
+        const bare = (text: string): string => text.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
+        const holds = (held: string): boolean => squeezed(held) === squeezed(value) || (bare(value) !== '' && bare(held) === bare(value));
         let problem = '';
         await this.poll(POLL_MS * 5, async () => {
             const held = await this.ask<FieldChange>({ op: 'value', locator });
-            if (held.state !== 'ok' || squeezed(held.value) === squeezed(value) || (held.value !== '' && held.value !== before)) {
+            if (held.state !== 'ok' || holds(held.value) || (held.value !== '' && held.value !== before)) {
                 problem = '';
                 return true;
             }

@@ -439,6 +439,37 @@ final class ChatProposalTests: XCTestCase {
             ["once", "always", "deny"])
         XCTAssertTrue(store.cards(for: "chat").isEmpty)
     }
+
+    func testAnAddressAnAgentWantsIsAllowedOrNot() async throws {
+        func approval(_ id: String) -> JSONValue {
+            .object([
+                "requestId": .string(id), "sessionId": .string("s-\(id)"), "nodeId": .string("chat"),
+                "nodeTitle": .string("Bugs"), "projectId": .string("p"), "projectName": .string("Ruimte"),
+                "host": .string("example.com"), "createdAt": .number(1), "expiresAt": .number(600),
+            ])
+        }
+        let machine = ProposalMachine(answering: [.browserRunStatus, .browserRunAnswer])
+        machine.lists[.browserRunStatus] = .object([
+            "sessions": .array([]),
+            "approvals": .array([approval("a1"), approval("a2"), .object(["requestId": .string("broken")])]),
+        ])
+        machine.replies[.browserRunAnswer] = .object(["accepted": .bool(true)])
+        let store = ProposalStore(client: machine)
+        store.start()
+        defer { store.stop() }
+        let read = await waitUntil(timeout: .seconds(1)) { !store.browsers.isEmpty }
+        XCTAssertTrue(read, "The browser cards reach the store")
+        let cards = store.cards(for: "chat")
+        XCTAssertEqual(cards.map(\.id), ["browser:a1", "browser:a2"])
+        XCTAssertTrue(cards[0].heading.contains("example.com"))
+
+        await store.proposalAnswers.answer(cards[0], .confirm, client: machine)
+        await store.proposalAnswers.answer(cards[1], .decline, client: machine)
+        let sent = machine.sent.filter { $0.0 == .browserRunAnswer }.map(\.1)
+        XCTAssertEqual(sent.map { $0["requestId"]?.stringValue }, ["a1", "a2"])
+        XCTAssertEqual(sent.map { $0["allow"]?.boolValue }, [true, false])
+        XCTAssertTrue(store.cards(for: "chat").isEmpty)
+    }
 }
 
 @MainActor private final class ProposalMachine: MachineRequesting, MachineFeatures {

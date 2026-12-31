@@ -116,6 +116,11 @@ describe('a fork summarizing for its original', () => {
         const [owed] = daemon.outbox.list();
 
         await daemon.stop();
+        // The delivery under way at the stop comes after the chats are written, so it leaves the whole of it to the next start.
+        await daemon.worker.settled();
+        expect(summaryNotes(items('chat-lead'))).toHaveLength(0);
+        expect(daemon.outbox.list().map((entry) => entry.id)).toEqual([owed!.id]);
+
         await boot();
         await daemon.chats.create({ chatId: 'chat-lead' });
         // The worker takes up what was owed beside the start, so it may be idle before it has begun.

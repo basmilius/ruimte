@@ -223,6 +223,30 @@ describe('start', () => {
         expect(fake.service.definition).toBeNull();
     });
 
+    for (const stopMachine of [false, true]) {
+        test(`a quit waits for a start that waits for an earlier stop, and leaves the service ${stopMachine ? 'stopped' : 'running'}`, async () => {
+            const { controller, fake } = setup({ keepRunning: true });
+            const waiting = Promise.withResolvers<void>();
+            const stopped = Promise.withResolvers<void>();
+            const { start } = fake.manager;
+
+            fake.manager.start = () => {
+                waiting.resolve();
+
+                return stopped.promise.then(start);
+            };
+
+            const started = controller.start();
+            await waiting.promise;
+            const runningAtQuit = controller.quit(stopMachine).then(() => fake.service.running);
+            stopped.resolve();
+
+            expect(await runningAtQuit).toEqual(stopMachine ? null : EXPECTED);
+            await started;
+            expect(fake.service.running).toEqual(stopMachine ? null : EXPECTED);
+        });
+    }
+
     test('a proof that arrives after quitting neither opens the machine nor reports a stranger', async () => {
         for (const proves of [false, true]) {
             const { controller, deps } = setup({ fake: fakeManager({ installed: true, running: EXPECTED }) });

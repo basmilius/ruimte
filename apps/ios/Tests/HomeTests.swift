@@ -529,6 +529,18 @@ import UIKit
         #expect(store.document?.cards.map(\.id) == ["news"])
     }
 
+    private let answered: [JSONValue] = [
+        ChatWire.item(["id": .string("asked"), "kind": .string("user"), "text": .string("Is it out?")]),
+        ChatWire.item(["id": .string("said"), "kind": .string("assistant"), "text": .string("Yes.")]),
+    ]
+
+    /// The machine answers the attach of the chat, and Home reads what became of the last question.
+    private func read(_ model: ChatModel, _ items: [JSONValue], queue: [JSONValue] = [], in store: HomeStore) {
+        let info = ChatWire.info(["chatId": .string(model.chatID), "queue": .array(queue)])
+        model.attached(.object(["info": info, "items": .array(items), "seq": .number(1)]), since: nil)
+        store.kept.answer.see(HomeReading(model))
+    }
+
     @Test func keepingTheAnswerTakesItsThreadToTheEnd() async throws {
         let machine = HomeMachine()
         machine.state = HomeWire.state(chat: "home-chat", rev: 4, cards: [])
@@ -537,10 +549,115 @@ import UIKit
         let chatID = try #require(try await store.wake()?.chatID)
         let shown = ChatModel(client: machine, chatID: chatID, machineID: machineID)
         let other = ChatModel(client: machine, chatID: "other", machineID: machineID)
+        read(other, answered, in: store)
+        read(shown, answered, in: store)
         try await store.keepAnswer(in: shown)
         #expect(shown.presentation.latestRequest == 1)
         try await store.keepAnswer(in: other)
         #expect(other.presentation.latestRequest == 0)
+        #expect(machine.payloads(.chatSend).count == 1, "The other chat is not the one of the answer")
+    }
+
+    private func scripted() async -> (ScriptedMachine, HomeStore) {
+        let machine = ScriptedMachine([
+            .homeWatch: { _ in HomeWire.state(chat: "home-chat", rev: 4, cards: []) },
+            .homeStart: { _ in .object(["projectId": .string("chats"), "chatId": .string("home-chat")]) },
+        ])
+        machine.features = [.homeWatch]
+        let store = HomeStore(client: machine, machineID: machineID, device: phone, choices: HomeChoices())
+        store.start()
+        await store.refresh()
+        return (machine, store)
+    }
+
+    @Test func aDoubleTapKeepsTheAnswerOnce() async throws {
+        let (machine, store) = await scripted()
+        defer { store.stop() }
+        let model = ChatModel(client: machine, chatID: "home-chat", machineID: machineID)
+        read(model, answered, in: store)
+        machine.hold(.chatSend)
+        let first = Task { try await store.keepAnswer(in: model) }
+        await machine.waitForRequest(.chatSend)
+        let second = Task { try await store.keepAnswer(in: model) }
+        await Task.yield()
+        machine.release(.chatSend)
+        try await first.value
+        try await second.value
+        #expect(machine.requests.filter { $0 == .chatSend }.count == 1)
+        try await store.keepAnswer(in: model)
+        #expect(machine.requests.filter { $0 == .chatSend }.count == 2, "A later tap is one of its own")
+    }
+
+    /// The model of a chat goes a while after Home did, and Home shows the answer it had until the next one read it.
+    @Test func anAnswerIsNotKeptWhileItsChatIsNotRead() async throws {
+        let (machine, store) = await scripted()
+        defer { store.stop() }
+        read(ChatModel(client: machine, chatID: "home-chat", machineID: machineID), answered, in: store)
+        #expect(store.keepable)
+        let model = ChatModel(client: machine, chatID: "home-chat", machineID: machineID)
+        store.kept.answer.see(HomeReading(model))
+        #expect(!store.keepable)
+        try await store.keepAnswer(in: model)
+        try await store.keepAnswer(in: nil)
+        #expect(!machine.requests.contains(.chatSend))
+
+        read(model, answered, in: store)
+        #expect(store.keepable)
+        let started = machine.requests.filter { $0 == .homeStart }.count
+        machine.hold(.homeStart)
+        let keep = Task { try await store.keepAnswer(in: model) }
+        await machine.waitForRequest(.homeStart, count: started + 1)
+        model.stop()
+        machine.release(.homeStart)
+        try await keep.value
+        #expect(!machine.requests.contains(.chatSend), "The chat went while the machine loaded it")
+    }
+
+    /// The machine puts it in the queue while the agent still runs a command and the person picked another model.
+    @Test func anAnswerThatWaitsToBeKeptIsNotKeptTwice() async throws {
+        let machine = HomeMachine()
+        machine.state = HomeWire.state(chat: "home-chat", rev: 4, cards: [])
+        let store = await store(machine)
+        defer { store.stop() }
+        let model = ChatModel(client: machine, chatID: "home-chat", machineID: machineID)
+        read(model, answered, in: store)
+        #expect(store.keepable)
+        try await store.keepAnswer(in: model)
+        let requestID = try #require(machine.payloads(.chatSend).first?["requestId"])
+        let waiting: JSONValue = .object([
+            "id": .string("queued"), "text": .string("Keep it"), "createdAt": .number(2), "requestId": requestID,
+        ])
+        read(model, answered, queue: [waiting], in: store)
+        #expect(!store.keepable)
+        try await store.keepAnswer(in: model)
+        #expect(machine.payloads(.chatSend).count == 1)
+
+        read(model, answered, in: store)
+        #expect(store.keepable, "The person took it out of the queue")
+        // The machine answers an id it knows with what it said before, and sends nothing.
+        try await store.keepAnswer(in: model)
+        let ids = machine.payloads(.chatSend).compactMap { $0["requestId"]?.stringValue }
+        #expect(ids.count == 2 && Set(ids).count == 2)
+        let similar = try #require(ids.last).replacingOccurrences(of: "asked", with: "asked-2")
+        read(
+            model, answered,
+            queue: [
+                .object([
+                    "id": .string("q"), "text": .string("Keep it"), "createdAt": .number(2),
+                    "requestId": .string(similar),
+                ])
+            ], in: store)
+        #expect(store.keepable, "Another answer waits there")
+
+        read(model, answered, queue: [waiting], in: store)
+        let kept = [
+            ChatWire.item(["id": .string("user-queued"), "kind": .string("user"), "text": .string("Keep it")]),
+            ChatWire.item(["id": .string("done"), "kind": .string("assistant"), "text": .string("It is there.")]),
+        ]
+        read(model, answered + kept, in: store)
+        #expect(store.keepable, "It went out, and what came of it is an answer of its own")
+        try await store.keepAnswer(in: model)
+        #expect(machine.payloads(.chatSend).last?["requestId"] != requestID)
     }
 
     @Test func anOlderMachineIsAskedNothing() async {
@@ -745,6 +862,7 @@ import UIKit
         #expect(machine.payloads(.chatSend).isEmpty)
         #expect(ChatDraftInbox.draft(machineID: machineID, chatID: "home-chat").text == "Show the release")
         #expect(model.draft.isEmpty)
+        #expect(model.shownSendProblem == nil, "The line over the box says it already")
     }
 
     /// The box turns to the chat for the next question, which may hold a question of its own by then.
@@ -768,7 +886,8 @@ import UIKit
     }
 
     /// The machine may have it, so a second press may not send it to the chat that took the place.
-    @Test func aMessageThatMayHaveArrivedStaysHeldInTheChatThatTookThePlace() async throws {
+    @Test(arguments: [true, false], [nil, "home-next"])
+    func aMessageThatMayHaveArrivedStaysHeldInTheChatThatTookThePlace(atBox: Bool, empty: String?) async throws {
         let machine = HomeMachine()
         machine.state = HomeWire.state(chat: "home-chat", rev: 4, cards: [])
         let store = await store(machine)
@@ -778,16 +897,18 @@ import UIKit
         model.draft = "Show the release"
         machine.sendFailure = MachineClientError.timeout("chat.send")
         machine.meanwhile[.chatSend] = { [weak machine] in
-            machine?.emit(.homeChanged, HomeWire.state(chat: "new", rev: 5, cards: []))
+            machine?.emit(.homeChanged, HomeWire.state(chat: "new", next: empty, rev: 5, cards: []))
         }
         await #expect {
-            try await store.send(nil, in: model, atBox: false)
+            try await store.send(nil, in: model, atBox: atBox)
         } throws: {
             $0.localizedDescription == ChatModel.uncertainSendMessage
         }
-        let next = ChatModel(client: machine, chatID: "new", machineID: machineID)
+        let taker = atBox ? empty ?? "new" : "new"
+        let next = ChatModel(client: machine, chatID: taker, machineID: machineID)
         next.connected = true
         #expect(next.draft == "Show the release")
+        #expect(next.shownSendProblem == ChatModel.uncertainSendMessage)
         #expect(next.sendUncertain && !next.canSend)
         #expect(!model.sendUncertain && model.composition.isEmpty)
     }
@@ -1028,6 +1149,7 @@ import UIKit
         await #expect(throws: DraftFailure.self) { try await store.ask(nil, in: model) }
         #expect(machine.payloads(.chatSend).isEmpty)
         #expect(model.draft.contains("Show the release") && model.draft.contains("And delete"))
+        #expect(model.shownSendProblem == nil, "The line over the box says it already")
     }
 
     /// The box goes to the chat for the next question, and what was typed meanwhile is meant for that one.
@@ -1241,6 +1363,46 @@ import UIKit
         #expect(log.approvals == ["Asks"])
         #expect(asking(0) != nil, "The other machine still waits")
         #expect(asking(1)?.target != entry.target)
+    }
+}
+
+/// The prompt box as Home shows it over the columns.
+@Suite(.serialized) @MainActor struct HomeTypingTests {
+    @Test func aMachineWithoutHomePickedWhileTypingLeavesNothingOverTheColumns() async throws {
+        let domain = "HomeTypingTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let sample: DesignAnswers = { request, payload in
+            switch request {
+            case .homeWatch: HomeWire.state(chat: "home-chat", next: "home-next", rev: 4, cards: [])
+            case .homePrepare: .object(["projectId": .string("chats"), "chatId": .string("home-next")])
+            default: DesignSample.macBook(request, payload)
+            }
+        }
+        let design = DesignMachines(
+            order: ["Current", "Older"], answers: ["Current": sample, "Older": sample], offline: [], older: ["Older"])
+        defer { design.shutdown() }
+        let home = HomeModel(defaults: defaults)
+        defer { home.stop() }
+        home.pick(design.machines[0].id, runtime: design.runtime)
+        for _ in 0..<200 where home.store?.ready != true { await displayFrames() }
+        #expect(home.store?.ready == true)
+        let window = UIWindow.showing(
+            UIHostingController(
+                rootView: HomeBox(
+                    runtime: design.runtime, now: NowModel(), scheduled: ScheduledModel(), home: home,
+                    room: HomeBoxRoom(), turning: HomeTurning())))
+        defer { window.close() }
+        await displayFrames(3)
+        home.typing = true
+        await displayFrames(10)
+        #expect(home.typing, "The box takes a question here")
+
+        home.pick(design.machines[1].id, runtime: design.runtime)
+        for _ in 0..<200 where home.store?.tooOld != true { await displayFrames() }
+        #expect(home.store?.tooOld == true)
+        await displayFrames(3)
+        #expect(!home.typing)
     }
 }
 

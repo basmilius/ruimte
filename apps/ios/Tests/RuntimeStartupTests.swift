@@ -1,6 +1,7 @@
 import Foundation
 import RuimtePulsar
 import RuimteTransport
+import RuimteWatchLink
 import XCTest
 
 @testable import Ruimte
@@ -241,6 +242,38 @@ final class RuntimeStartupTests: XCTestCase {
         await fixture.runtime.start()
         XCTAssertNil(notifications.destination(in: window, active: true))
         XCTAssertEqual(notifications.take(in: "another window", active: false)?.nodeID, "chat")
+    }
+
+    /// The iPhone may hear a tap on the watch only after the person did something else here.
+    @MainActor func testATapOnTheWatchThatIsHeardLateLosesFromWhatCameAfterIt() async throws {
+        let fixture = try RuntimeStartupFixture()
+        defer { fixture.close() }
+        await fixture.probe.releaseMachines()
+        await fixture.runtime.start()
+        let notifications = fixture.runtime.notifications
+        let noon = Date(timeIntervalSince1970: 1_800_000_000)
+        var now = noon
+        notifications.clock = { now }
+        let show = WatchCommand(
+            action: .show(WatchShow(machineID: "startup-machine", nodeID: "chat", terminal: false)), issuedAt: noon)
+        now += 5
+        notifications.movedOn(in: window)
+        now += 5
+        notifications.ask(for: chat("chat"), tap: notifications.tap(at: show.tapped(heardAt: now)))
+        XCTAssertNil(notifications.destination(in: window, active: true))
+    }
+
+    /// A tap cannot come from the future, nor from before the watch would have given up on it.
+    func testATapOnAWatchWithAnotherTimeCountsFromWhenItIsHeard() {
+        let noon = Date(timeIntervalSince1970: 1_800_000_000)
+        func tapped(_ offset: TimeInterval) -> TimeInterval {
+            WatchCommand(action: .now(WatchNow()), issuedAt: noon + offset).tapped(heardAt: noon)
+                .timeIntervalSince(noon)
+        }
+        XCTAssertEqual(tapped(-10), -10)
+        XCTAssertEqual(tapped(3), 0)
+        XCTAssertEqual(tapped(3_600), 0)
+        XCTAssertEqual(tapped(-3_600), 0)
     }
 
     @MainActor func testATapIsOverAfterAWhile() async throws {

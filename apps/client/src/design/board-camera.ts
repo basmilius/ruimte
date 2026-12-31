@@ -1,8 +1,8 @@
+import { createCameraWheel, type WheelInput } from '@adecore/ui';
 import { createStore, type StoreApi } from 'zustand';
 import { createCameraSlice, type CameraSlice } from '@/canvas-model/camera-slice';
 import type { Point } from '@/canvas-model/math';
-import type { FrameClock } from '@/surface/canvas/pan-batch';
-import { createWheelCamera, type WheelInput } from '@/surface/canvas/use-wheel-camera';
+import { wheelCameraOf } from '@/surface/canvas/use-wheel-camera';
 
 export interface BoardCamera {
     store: StoreApi<CameraSlice>;
@@ -18,9 +18,9 @@ export interface BoardCamera {
  * sandbox, so it hands its wheel and drags here and draws the camera this sends back. Only the page can
  * measure the board, so a fit stays the page's and the camera it then reports is set here.
  */
-export function createBoardCamera(frames?: FrameClock): BoardCamera {
+export function createBoardCamera(): BoardCamera {
     const store = createStore<CameraSlice>((set, get) => createCameraSlice(set, get, { boundsOfAll: () => null, boundsOfSelection: () => null }));
-    const wheels = createWheelCamera<WheelInput>(store, () => ({}), frames);
+    const wheels = createCameraWheel<WheelInput>(wheelCameraOf(store));
 
     return {
         store,

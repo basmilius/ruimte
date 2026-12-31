@@ -7,10 +7,10 @@ interface MachineModeOptions {
     mode: MachineMode;
     machine: Pick<Machine, 'stopPreview' | 'stopOnQuit' | 'removeOwnService'>;
     store: MachineModeFile;
-    /* A window that holds a recording or edits it cannot save would stop the restart halfway; false when the person stays, and then nothing changes. */
-    settleWindows(): Promise<boolean>;
-    /* The app stays open after `settleWindows` said yes, so its windows are asked again when they close. */
-    calledOff(): void;
+    /* A window that holds a recording or edits it cannot save would stop the restart halfway; false when the person stays, and then nothing changes. A yes to a page ends with the window `asker` it stands in. */
+    settleWindows(asker?: number): Promise<boolean>;
+    /* The app stays open after `settleWindows` said yes, so its windows are asked again when they close. With `asker` only what that page asked for ends. */
+    calledOff(asker?: number): void;
     /* Quits and starts the app again, without the question the page already asked. */
     relaunch(): void;
     /* Runs after the current call, so the reply reaches the page before the windows go. */
@@ -25,8 +25,8 @@ export function installMachineMode(ipc: DesktopIpc, options: MachineModeOptions)
     let switching = false;
 
     ipc.handle('machine:stop-preview', () => machine.stopPreview());
-    ipc.handle('machine:settle-windows', () => options.settleWindows());
-    ipc.on('machine:called-off', () => options.calledOff());
+    ipc.handle('machine:settle-windows', (event) => options.settleWindows(ipc.senderWindow(event)?.id));
+    ipc.on('machine:called-off', (event) => options.calledOff(ipc.senderWindow(event)?.id));
     ipc.handle('machine:choose', async (_event, next: unknown) => {
         if (next !== 'local' && next !== 'none') {
             throw new Error('Unknown machine mode');

@@ -79,7 +79,7 @@ function virtualKeyCode({ key, code }: Pick<KeyInput, 'key' | 'code'>): number |
  * The edit a chord asks for. Chrome on macOS leaves these to the menu, which a page without a window lacks, and
  * the person's computer may have another command key than this machine.
  */
-function editCommand(key: string, modifiers: number): string | null {
+export function editCommand(key: string, modifiers: number): string | null {
     const command = modifiers & ~SHIFT;
 
     if (command !== CTRL && command !== META) {

@@ -72,6 +72,13 @@ final class HomeBoxChats {
         }
     }
 
+    /// Leaves a command about a thread in the composer of the last chat. While a card holds the box, it was typed there.
+    func passOn(_ command: String, from model: ChatModel) {
+        guard let last = last?.model, last !== model else { return }
+        if !last.composition.hasContent { last.draft = command }
+        model.draft = ""
+    }
+
     /// Reads what the machine refused to say before it had the chat loaded.
     func attach() {
         for model in models.values where !model.isAttached { model.attach() }

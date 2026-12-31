@@ -102,6 +102,17 @@ jobs:
       - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run test:integration --suite core --shard=${{ matrix.shard }}/3
 
+  # The integration shards skip WebKit, since its helper is not built there. A job of its own, so that build and the
+  # tests hold up no shard.
+  webkit:
+    name: WebKit pages (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/install
+      - run: bun apps/webkit-pages/scripts/build.ts
+      - run: bun --config=integration.bunfig.toml test --conditions=source apps/server/src/browser-runs/browsers.integration.test.ts -t 'in a real webkit'
+
   packaged:
     name: packaged (macOS)
     runs-on: macos-latest
@@ -205,7 +216,7 @@ jobs:
   checks:
     name: CI checks
     if: ${{ always() }}
-    needs: [native, verify, build, unit, windows, dom, integration, packaged, integration-linux, packaged-linux, docker-changes, docker, site-changes, site]
+    needs: [native, verify, build, unit, windows, dom, integration, webkit, packaged, integration-linux, packaged-linux, docker-changes, docker, site-changes, site]
     runs-on: ubuntu-latest
     steps:
       - name: Check job results

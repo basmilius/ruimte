@@ -276,7 +276,7 @@ final class MemorySessionStore: SessionStore {
     var features: Set<WireRequest> = []
     private(set) var sent: [(type: WireRequest, payload: JSONValue)] = []
     private var held = Set<WireRequest>()
-    private var pending: [WireRequest: CheckedContinuation<Void, Never>] = [:]
+    private var pending: [WireRequest: [CheckedContinuation<Void, Never>]] = [:]
     private var arrivals: [WireRequest: NativeArrival] = [:]
 
     init(_ answers: [WireRequest: (JSONValue) throws -> JSONValue] = [:]) {
@@ -289,7 +289,7 @@ final class MemorySessionStore: SessionStore {
         sent.append((type, payload))
         if held.contains(type) {
             await withCheckedContinuation {
-                pending[type] = $0
+                pending[type, default: []].append($0)
                 arrival(type).record()
             }
         } else {
@@ -305,7 +305,7 @@ final class MemorySessionStore: SessionStore {
 
     func release(_ type: WireRequest) {
         held.remove(type)
-        pending.removeValue(forKey: type)?.resume()
+        pending.removeValue(forKey: type)?.forEach { $0.resume() }
     }
 
     func waitForRequest(_ type: WireRequest, count: Int = 1) async { await arrival(type).wait(for: count) }

@@ -821,6 +821,11 @@ const typedRoots: [name: string, source: string, path: (string | number)[], keep
     ['ComputerApproval', 'event.computer.approvals', ['properties', 'approvals', 'items']],
     ['ComputerUseStatus', 'event.computer.status', []],
     ['ComputerFrame', 'request.computer.frame.result', []],
+    // Sessions, pages and cards are read one by one, and a page in a state this app cannot name still counts as one at work.
+    ['BrowserRunStatus', 'event.browserRun.status', [], ['sessions', 'approvals']],
+    ['BrowserRunSession', 'event.browserRun.status', ['properties', 'sessions', 'items'], ['pages']],
+    ['BrowserRunPage', 'event.browserRun.status', ['properties', 'sessions', 'items', 'properties', 'pages', 'items'], ['state']],
+    ['BrowserRunApproval', 'event.browserRun.status', ['properties', 'approvals', 'items']],
     // The views are read one by one, so a view this app cannot read does not blank the list.
     ['StoredDocument', 'request.project.open.result', ['properties', 'document'], ['views']],
     ['StoredView', 'request.project.open.result', ['properties', 'document', 'properties', 'views', 'items']],

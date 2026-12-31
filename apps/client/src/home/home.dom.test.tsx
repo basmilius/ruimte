@@ -25,6 +25,7 @@ import { act } from 'react';
 import { z } from 'zod';
 import { browserRunDialog } from '@/browser-runs/picture-dialog';
 import { useComputer } from '@/computer/computer';
+import { computerPictureDialog } from '@/computer/picture-dialog';
 import { appCommands } from '@/palette/app-commands';
 import { useProposals } from '@/proposals/proposals';
 import { usePulsarAccount } from '@/pulsar/account';
@@ -1580,6 +1581,59 @@ describe('the page of this device', () => {
                 conversationDialog.set(false);
             });
         } finally {
+            restore();
+        }
+    });
+
+    test('the window of an app in the whole conversation opens large', async () => {
+        const { last } = answered('app');
+        const restore = layOutChat();
+        const run = {
+            kind: 'tool',
+            id: 'run',
+            createdAt: JUST_NOW,
+            turnId: null,
+            toolUseId: 'run',
+            name: 'mcp__ruimte__computer_state',
+            input: { app: 'Mail' },
+            output: 'app\tMail\tcom.apple.mail\t812',
+            state: 'done',
+            parentToolUseId: null
+        } as unknown as ChatItem;
+        const app = { bundleId: 'com.apple.mail', name: 'Mail' };
+        studio.answer('chat.attach', ({ chatId }) => ({ info: chatInfoOf(chatId), items: chatId === last ? [run] : [] }));
+        studio.answer('computer.icon', () => ({ image: null }));
+        studio.answer('computer.frame', () => ({
+            locked: false,
+            picture: { image: 'AAAA', stamp: 'a1', width: 1280, height: 800, scale: 2, title: 'Inbox', cursor: null, still: false }
+        }));
+
+        try {
+            addMachine(studio, STUDIO, 'Studio', ATLAS);
+            await open();
+            await until(() => studio.requests('chat.attach').some(({ chatId }) => chatId === last));
+            await act(async () => {
+                useComputer.getState().setStatus(STUDIO, {
+                    enabled: true,
+                    present: true,
+                    running: true,
+                    accessibility: true,
+                    screenRecording: true,
+                    sessions: [{ nodeId: last, mode: 'running', app }]
+                });
+                conversationDialog.set(true);
+            });
+            const thumbnail = (): HTMLElement | null => document.body.querySelector('button[aria-label="Show larger"]:not(:disabled)');
+            await until(() => thumbnail() !== null);
+            await clickOn(thumbnail());
+            await until(() => document.querySelectorAll('[role="dialog"]').length === 2);
+            expect([...document.querySelectorAll('[role="dialog"]')].at(-1)!.textContent).toContain('Inbox');
+            await act(async () => {
+                computerPictureDialog.set(null);
+                conversationDialog.set(false);
+            });
+        } finally {
+            await act(async () => useComputer.getState().forget(STUDIO));
             restore();
         }
     });
