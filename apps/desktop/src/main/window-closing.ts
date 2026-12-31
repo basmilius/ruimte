@@ -34,6 +34,7 @@ function loseTextQuestion(files: readonly string[], language: string | undefined
 export function installWindowClosing(ipc: DesktopIpc, options: WindowClosingOptions): WindowClosing {
     const closing = new WindowClosing({
         tell: (windowId) => options.window(windowId)?.webContents.send('window:closing'),
+        stays: (windowId) => options.window(windowId)?.webContents.send('window:stays-open'),
         show: (windowId) => {
             const window = options.window(windowId);
 
@@ -52,6 +53,9 @@ export function installWindowClosing(ipc: DesktopIpc, options: WindowClosingOpti
             return () => clearTimeout(timer);
         }
     });
+
+    // Electron fires no `close` for a page's own `window.close()`, which would skip every question.
+    ipc.on('window:close', (event) => ipc.senderWindow(event)?.close());
 
     ipc.on('window:close-answer', (event, answer: unknown) => {
         const window = ipc.senderWindow(event);

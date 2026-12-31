@@ -9,9 +9,9 @@ import { z } from 'zod';
 /*
  * Where a page is: its browser starts (`starting`), it runs its steps
  * (`working`), it is through them (`idle`), or it stopped at one (`failed`). The browser of a `missing`
- * page is not on this machine, and this version cannot drive that of an `unsupported` one.
+ * page is not on this machine.
  */
-export const BrowserRunPageStateSchema = z.enum(['starting', 'working', 'idle', 'failed', 'missing', 'unsupported']);
+export const BrowserRunPageStateSchema = z.enum(['starting', 'working', 'idle', 'failed', 'missing']);
 export type BrowserRunPageState = z.infer<typeof BrowserRunPageStateSchema>;
 
 export const BrowserRunPageSchema = z.object({

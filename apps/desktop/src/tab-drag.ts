@@ -135,6 +135,11 @@ export function createTabDrag<Window extends DragWindow>(deps: TabDragDeps<Windo
     }
 
     return {
+        /* The press let go, but how the drag ends is not known yet: everything stays where it is until `end` or `cancel`. */
+        release(): void {
+            drag?.stop();
+        },
+
         /*
          * Starts a drag of `key` out of `source`, where `grab` is the point of the window the pointer
          * holds it by. `whole` moves `source` itself, for a window with that one tab. `tabWidth` is how

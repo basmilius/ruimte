@@ -3,7 +3,7 @@ import { migrateFilesCell, NO_LOOSE } from '@/layout/legacy-files-cell';
 import { cleanLayout, focusedViewId, layoutOf, locateView, openableViewIds, viewIdsIn } from '@/layout/split';
 import { forgetCameraHistories } from '@/state/camera-history';
 import type { DocumentState } from '@/state/document';
-import { localOfView, looseIdsOf, openEditors, settledOn, splitTrash, type DocumentKit } from '@/state/document-model';
+import { canStandInCell, localOfView, looseIdsOf, openEditors, settledOn, splitTrash, type DocumentKit } from '@/state/document-model';
 
 export function createDocumentContentSlice({
     set,
@@ -94,7 +94,9 @@ export function createDocumentContentSlice({
                 const { layout } = get();
 
                 if (layout !== null && gone.some((view) => locateView(layout, view.id) !== null)) {
-                    commit(cleanLayout(layout, openableViewIds(views), loose));
+                    // The view that fills a grid left empty is one no other window shows.
+                    const fitting = openableViewIds(views).filter((id) => canStandInCell({ views, layout }, id));
+                    commit(cleanLayout(layout, fitting, loose));
                     // Emptied by another writer, not by the person, so the Chats project may open its first chat again.
                     set({ emptyLayout: false });
                 }

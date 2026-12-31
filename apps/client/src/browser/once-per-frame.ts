@@ -1,4 +1,12 @@
-import { windowFrames, type FrameClock } from '@/surface/canvas/pan-batch';
+export interface FrameClock {
+    request(callback: () => void): number;
+    cancel(handle: number): void;
+}
+
+const windowFrames: FrameClock = {
+    request: (callback) => window.requestAnimationFrame(callback),
+    cancel: (handle) => window.cancelAnimationFrame(handle)
+};
 
 interface FrameRun {
     request(): void;

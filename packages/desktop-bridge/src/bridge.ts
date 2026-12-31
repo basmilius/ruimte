@@ -346,9 +346,15 @@ export interface DesktopBridge {
     setWindowState?(state: string | null): void;
     /* Closes this window when another one is open, and answers whether it did; the last window stays. */
     closeWindowIfOthers?(): Promise<boolean>;
+    /* Whether another window stays open once this project closed. Its own auxiliary windows go with it and do not count. */
+    hasOtherWindows?(): Promise<boolean>;
     /* This window is about to close, or the app quits: the page saves what it holds and answers. The shell asks only a page that said it is `ready`. */
     onWindowClosing?(listener: () => void): () => void;
     answerWindowClosing?(answer: CloseAnswer): void;
+    /* A quit this page agreed to was called off, so it asks again at the next close. */
+    onWindowStaysOpen?(listener: () => void): () => void;
+    /* Closes this window as its close button does, so its page is asked first. The page's own `window.close()` skips that. */
+    closeWindow?(): void;
     /* Asks the person in a system dialog on this window whether it may close although text in these files, by name, is lost with it. After the answer `asking`, which has the shell wait and show the window. */
     askToLoseText?(files: string[]): Promise<boolean>;
     /* The projects this window keeps as tabs, which no other window may show. Answers the ones it
@@ -357,9 +363,10 @@ export interface DesktopBridge {
     /* A tab pressed in this window left it (`start`), as a window of its own that follows the pointer,
        or the window itself when `whole`; `end` when the press lets go, where the shell hands the
        project to a window whose strip is under the pointer; `cancel` ends it with the project back in this
-       window, and answers whether another one had taken it. `grab` is where in the window the pointer
+       window, and answers whether another one had taken it. A page that still has to save before either sends
+       `release` first, which stops the window where it is. `grab` is where in the window the pointer
        holds it, and `tabWidth` how wide the tab is, so the pointer holds a torn off window by its tab. */
-    tabDrag?(phase: 'start' | 'end' | 'cancel', key: string, grab: WindowPoint, whole: boolean, tabWidth?: number): Promise<boolean>;
+    tabDrag?(phase: 'start' | 'release' | 'end' | 'cancel', key: string, grab: WindowPoint, whole: boolean, tabWidth?: number): Promise<boolean>;
     /* Something asked for a project this window keeps as a tab, and the window came to the front for it. */
     onShowProject?(listener: (key: string) => void): () => void;
     /* A tab dragged from another window came over this one, which keeps its project now and shows

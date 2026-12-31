@@ -65,7 +65,6 @@ export function withCameraHistory(base: Omit<CanvasState, 'stepCamera'>, set: Ca
             state.navigationId === null ? null : (state.derivedCards[state.navigationId]?.owner ?? state.navigationId)
         ),
         panBy: moving(base.panBy),
-        zoomAt: moving(base.zoomAt),
         zoomTo: moving(base.zoomTo),
         setPanning: (panning) => {
             base.setPanning(panning);

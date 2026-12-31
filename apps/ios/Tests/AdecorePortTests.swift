@@ -236,7 +236,7 @@ extension AdecorePortTests {
         case .forks: words = ["forks", entry.id]
         case .selectionSwitch: words = ["selection-switch", entry.id]
         case .limit: words = ["limit", entry.id] + limitWords(entry)
-        case .visual, .output, .computer: words = ["\(entry.kind)", entry.id]
+        case .visual, .output, .computer, .browser: words = ["\(entry.kind)", entry.id]
         }
         if let start = entry.start?.item.turnItem {
             words.append("start=\"\(ChatPresentation.agentTurnLabel(start))\"")

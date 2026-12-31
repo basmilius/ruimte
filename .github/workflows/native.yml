@@ -22,6 +22,7 @@ jobs:
       swift: ${{ steps.swift.outputs.changes }}
       computer_use: ${{ steps.paths.outputs.computer_use }}
       speech_bridge: ${{ steps.paths.outputs.speech_bridge }}
+      webkit_pages: ${{ steps.paths.outputs.webkit_pages }}
       ios: ${{ steps.paths.outputs.ios }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,6 +41,9 @@ jobs:
             speech_bridge:
               - '.github/workflows/native.yml'
               - 'apps/speech-bridge/**'
+            webkit_pages:
+              - '.github/workflows/native.yml'
+              - 'apps/webkit-pages/**'
             ios:
               - '.github/workflows/native.yml'
               - 'apps/ios/**'
@@ -123,7 +127,7 @@ jobs:
   helpers:
     name: swift helpers
     needs: changes
-    if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.computer_use == 'true' || needs.changes.outputs.speech_bridge == 'true') }}
+    if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.computer_use == 'true' || needs.changes.outputs.speech_bridge == 'true' || needs.changes.outputs.webkit_pages == 'true') }}
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -132,6 +136,8 @@ jobs:
         run: swift test --package-path apps/computer-use
       - if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.speech_bridge == 'true') }}
         run: swift test --package-path apps/speech-bridge
+      - if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.webkit_pages == 'true') }}
+        run: swift test --package-path apps/webkit-pages
 
   # Xcode Cloud builds the app only from a release tag, so a contract change that breaks it shows here first. Only on a
   # change under apps/ios and only a build: the app's own tests take long on these runners, and a release, whose full

@@ -1,12 +1,13 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import type { RequestMap } from '@ruimte/contracts';
 import type { CloseAnswer, DesktopBridge } from '@ruimte/desktop-bridge';
 import { act } from 'react';
+import { desktop } from '@/desktop/bridge';
 import { useLeaveConflict } from '@/project/leave-conflict';
 import { closeProject, openProject } from '@/project/open';
-import { setLetGo, startWindowClosing } from '@/project/window-closing';
+import { startWindowClosing } from '@/project/window-closing';
 import { NO_TABS, useWindowTabs } from '@/project/window-tabs';
-import { endTabDrag, goHome, moveToNewWindow, tearOutTab } from '@/project/windows';
+import { closeProjectOn, endTabDrag, goHome, moveToNewWindow, tearOutTab } from '@/project/windows';
 import { useDocument } from '@/state/document';
 import { liveDrawing } from '@/state/drawing';
 import { useProject } from '@/state/project';
@@ -218,8 +219,23 @@ test('a window dragged by its only tab keeps a project that cannot be saved, and
     useDocument.getState().renameView(SKETCH.id, 'Renamed');
     await endTabDrag(HERE, true);
 
-    expect(asked).toEqual(['cancel']);
+    expect(asked).toEqual(['release', 'cancel']);
     expect(useToasts.getState().toasts).toMatchObject([{ title: 'Could not save the project', description: 'Disk full' }]);
+});
+
+test('a window dragged by its only tab stops at the release, before its project is saved', async () => {
+    const saved = Promise.withResolvers<{ rev: number }>();
+    const asked: string[] = [];
+    installDesktop({ claimWindow: async () => true, tabDrag: async (phase) => asked.push(phase) > 0 });
+    machine.answer('project.save', () => saved.promise);
+    useDocument.getState().renameView(SKETCH.id, 'Renamed');
+    const ending = endTabDrag(HERE, true);
+    await until(() => machine.requests('project.save').length === 1);
+    expect(asked).toEqual(['release']);
+
+    saved.resolve({ rev: 2 });
+    await ending;
+    expect(asked).toEqual(['release', 'end']);
 });
 
 describe('a window dragged by its only tab with text that is kept nowhere', () => {
@@ -238,7 +254,7 @@ describe('a window dragged by its only tab with text that is kept nowhere', () =
         machine.answer('fs.write', refuse);
         await endTabDrag(HERE, true);
 
-        expect(asked).toEqual(['cancel']);
+        expect(asked).toEqual(['release', 'cancel']);
         expect(useToasts.getState().toasts).toMatchObject([
             { title: 'Could not move the project', description: 'You would lose your unsaved text in notes.md.' }
         ]);
@@ -248,7 +264,7 @@ describe('a window dragged by its only tab with text that is kept nowhere', () =
         machine.answer('fs.write', () => ({ mtime: 2, size: 4 }));
         await endTabDrag(HERE, true);
 
-        expect(asked).toEqual(['end']);
+        expect(asked).toEqual(['release', 'end']);
         expect(useToasts.getState().toasts).toEqual([]);
     });
 });
@@ -296,6 +312,7 @@ describe('a window that closes', () => {
     let answers: CloseAnswer[];
     let close: () => void;
     let expire: () => void;
+    let staysOpen: () => void;
     let stop: () => void;
     let questions: { files: string[]; answer: (closes: boolean) => void }[];
 
@@ -306,6 +323,11 @@ describe('a window that closes', () => {
             askToLoseText: (files) => new Promise((answer) => void questions.push({ files, answer })),
             onWindowClosing: (listener) => {
                 close = listener;
+
+                return () => undefined;
+            },
+            onWindowStaysOpen: (listener) => {
+                staysOpen = listener;
 
                 return () => undefined;
             },
@@ -423,19 +445,145 @@ describe('a window that closes', () => {
             expect(answers.at(-1)).toBe('stay');
         });
 
-        test('does not ask in a window that let go of its project, and a Cancel from before that does not keep it', async () => {
+        test('stays on a Cancel, also when its project closed while the question stood', async () => {
+            machine.answer('fs.write', refuse);
+            desktop()!.closeWindowIfOthers = async () => true;
+            close();
+            await until(() => questions.length === 1);
+            await closeProjectOn(ENDPOINT_ID, FAKE_PROJECT, async () => undefined);
+            questions[0]!.answer(false);
+            await until(() => answers.length > 2);
+
+            expect(answers.at(-1)).toBe('stay');
+        });
+
+        test('asks again for a later project when a recording held the window open after the first one closed', async () => {
+            machine.answer('fs.write', refuse);
+            desktop()!.closeWindowIfOthers = async () => true;
+            await closeProjectOn(ENDPOINT_ID, FAKE_PROJECT, async () => undefined);
+            await openProject(ENDPOINT_ID, NEXT.projectId);
+            close();
+            await until(() => questions.length === 1 || answers.length > 1);
+
+            expect(questions).toHaveLength(1);
+        });
+
+        test('asks about text typed while the project was saved', async () => {
+            const saved = Promise.withResolvers<{ rev: number }>();
+            machine.answer('fs.write', refuse);
+            machine.answer('project.save', () => saved.promise);
+            useDocument.getState().renameView(SKETCH.id, 'Renamed');
+            close();
+            await until(() => questions.length === 1);
+            questions[0]!.answer(true);
+            await until(() => machine.requests('project.save').length === 1);
+            textDrafts.edit(ENDPOINT_ID, NOTES, 'mine and more');
+            saved.resolve({ rev: 2 });
+            await until(() => questions.length === 2 || answers.length > 2);
+            expect(questions).toHaveLength(2);
+
+            questions[1]!.answer(false);
+            await until(() => answers.at(-1) === 'stay');
+        });
+
+        test('takes its yes back once more is typed, and asks at the next close', async () => {
             machine.answer('fs.write', refuse);
             close();
             await until(() => questions.length === 1);
-            setLetGo(true);
-            questions[0]!.answer(false);
+            questions[0]!.answer(true);
             await until(() => answers.length > 2);
-            expect(answers.at(-1)).toBe('close');
+            textDrafts.edit(ENDPOINT_ID, NOTES, 'mine and more');
+            textDrafts.edit(ENDPOINT_ID, NOTES, 'mine and even more');
+            expect(answers).toEqual(['ready', 'asking', 'close', 'ready']);
 
             close();
+            await until(() => questions.length === 2);
+        });
+
+        test('asks nothing again about the same text, until the close is called off', async () => {
+            machine.answer('fs.write', refuse);
+            close();
+            await until(() => questions.length === 1);
+            questions[0]!.answer(true);
+            await until(() => answers.length > 2);
+            close();
             await until(() => answers.length > 3);
-            expect(answers.at(-1)).toBe('close');
             expect(questions).toHaveLength(1);
+
+            staysOpen();
+            close();
+            await until(() => questions.length === 2);
+        });
+
+        describe('and closes with its last project', () => {
+            let closed: number;
+
+            beforeEach(() => {
+                closed = 0;
+                machine.answer('fs.write', refuse);
+                Object.assign(desktop()!, { hasOtherWindows: async () => true, closeWindowIfOthers: async () => ++closed > 0 });
+            });
+
+            test('asks before the project goes, and keeps it on a Cancel', async () => {
+                const closing = closeProjectOn(ENDPOINT_ID, FAKE_PROJECT, async () => undefined);
+                await until(() => questions.length === 1 || closed > 0);
+                expect(questions).toMatchObject([{ files: ['notes.md'] }]);
+
+                questions[0]!.answer(false);
+                expect(await closing).toBe(false);
+                expect(closed).toBe(0);
+                expect(shownProject()).toBe(FAKE_PROJECT.projectId);
+                expect(machine.requests('project.close')).toEqual([]);
+                expect(textDrafts.draft(ENDPOINT_ID, NOTES)?.text).toBe('mine');
+            });
+
+            test('asks once when the person lets the text go', async () => {
+                const closing = closeProjectOn(ENDPOINT_ID, FAKE_PROJECT, async () => undefined);
+                await until(() => questions.length === 1 || closed > 0);
+                questions[0]!.answer(true);
+                expect(await closing).toBe(true);
+                expect(closed).toBe(1);
+
+                close();
+                await until(() => answers.length > 1);
+                expect(answers).toEqual(['ready', 'close']);
+                expect(questions).toHaveLength(1);
+            });
+
+            test('keeps the text when the project could not be closed, and asks at the next try', async () => {
+                const { projects } = windowWorkspace()!.connection;
+                const failing = spyOn(projects, 'closeProject').mockRejectedValue(new Error('Disk full'));
+                const closing = closeProjectOn(ENDPOINT_ID, FAKE_PROJECT, async () => undefined);
+                await until(() => questions.length === 1);
+                questions[0]!.answer(true);
+                expect(await closing.catch(() => 'failed')).toBe('failed');
+                failing.mockRestore();
+                expect(textDrafts.draft(ENDPOINT_ID, NOTES)?.text).toBe('mine');
+
+                void closeProjectOn(ENDPOINT_ID, FAKE_PROJECT, async () => undefined);
+                await until(() => questions.length === 2);
+                questions[1]!.answer(false);
+            });
+
+            test('gives a quit the answer of the question that is already up', async () => {
+                const closing = closeProjectOn(ENDPOINT_ID, FAKE_PROJECT, async () => undefined);
+                await until(() => questions.length === 1);
+                close();
+                await until(() => answers.at(-1) === 'asking');
+                questions[0]!.answer(false);
+                expect(await closing).toBe(false);
+                await until(() => answers.at(-1) === 'stay');
+
+                expect(questions).toHaveLength(1);
+            });
+
+            test('asks nothing as the last window, which stays open with the text', async () => {
+                Object.assign(desktop()!, { hasOtherWindows: async () => false, closeWindowIfOthers: async () => false });
+
+                expect(await closeProjectOn(ENDPOINT_ID, FAKE_PROJECT, async () => undefined)).toBe(true);
+                expect(questions).toEqual([]);
+                expect(textDrafts.draft(ENDPOINT_ID, NOTES)?.text).toBe('mine');
+            });
         });
     });
 });

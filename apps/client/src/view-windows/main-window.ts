@@ -180,7 +180,8 @@ function reopenRestored(): void {
         reopenIn.delete(viewId);
 
         if (views.some((view) => view.id === viewId)) {
-            void fireAndForget('moveToNewWindow', moveToNewWindow([viewId], undefined, aux));
+            // That window stays open when a person kept it for its text, and asks for no views any more.
+            void fireAndForget('moveToNewWindow', moveToNewWindow([viewId], undefined, state.alive.includes(aux) ? undefined : aux));
         }
     }
 }

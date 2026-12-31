@@ -135,6 +135,9 @@ if (values.os === 'mac') {
     await placeExecutable(join(dirname(middleware), 'simcam', 'serve-sim-camera-helper'));
     await copyFile(join(dirname(middleware), 'simcam', 'libSimCameraInjector.dylib'), join(nativeDir, 'libSimCameraInjector.dylib'));
 
+    // The pages an agent opens in WebKit; any other system has no WebKit to run them in.
+    builds.push(run(['bun', resolve(root, '../webkit-pages/scripts/build.ts'), '--arch', values.arch, '--outfile', join(nativeDir, 'webkit-pages')], root));
+
     // Apple Speech exists only on macOS, so a Linux or Windows build has no helper and reports Speech to Text as unavailable.
     const speechRoot = join(root, '../speech-bridge');
     const speechSwift = ['swift', 'build', '-c', 'release', '--arch', values.arch === 'arm64' ? 'arm64' : 'x86_64', '--product', 'speech-bridge'];

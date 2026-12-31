@@ -1,12 +1,352 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ in %@ wants to reach public addresses with a browser of its own." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ in %2$@ wil met een eigen browser openbare adressen bereiken."
+          }
+        }
+      }
+    },
+    "%@ wants to reach public addresses with a browser of its own." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ wil met een eigen browser openbare adressen bereiken."
+          }
+        }
+      }
+    },
+    "%lld earlier steps" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld earlier step"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld earlier steps"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld eerdere stap"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld eerdere stappen"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Browsers for agents are turned off." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browsers voor agents staan uit."
+          }
+        }
+      }
+    },
+    "Clicked \"%@\"" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klikte op \"%@\""
+          }
+        }
+      }
+    },
+    "Clicking \"%@\"" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klikt op \"%@\""
+          }
+        }
+      }
+    },
+    "Closed the browser" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sloot de browser"
+          }
+        }
+      }
+    },
+    "Closing the browser" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sluit de browser"
+          }
+        }
+      }
+    },
+    "Couldn't click" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon niet klikken"
+          }
+        }
+      }
+    },
+    "Couldn't click \"%@\"" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon niet op \"%@\" klikken"
+          }
+        }
+      }
+    },
+    "Couldn't close the browser" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon de browser niet sluiten"
+          }
+        }
+      }
+    },
+    "Couldn't fill %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon %@ niet invullen"
+          }
+        }
+      }
+    },
+    "Couldn't fill in a field" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon een veld niet invullen"
+          }
+        }
+      }
+    },
+    "Couldn't go back" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon niet teruggaan"
+          }
+        }
+      }
+    },
+    "Couldn't go to %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon niet naar %@ gaan"
+          }
+        }
+      }
+    },
+    "Couldn't go to the page" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon niet naar de pagina gaan"
+          }
+        }
+      }
+    },
+    "Couldn't open %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon %@ niet openen"
+          }
+        }
+      }
+    },
+    "Couldn't open the page" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon de pagina niet openen"
+          }
+        }
+      }
+    },
+    "Couldn't pick an option" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon geen optie kiezen"
+          }
+        }
+      }
+    },
+    "Couldn't pick an option in %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon geen optie kiezen bij %@"
+          }
+        }
+      }
+    },
+    "Couldn't point at \"%@\"" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon \"%@\" niet aanwijzen"
+          }
+        }
+      }
+    },
+    "Couldn't point at something" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon niets aanwijzen"
+          }
+        }
+      }
+    },
+    "Couldn't press keys" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon niet op toetsen drukken"
+          }
+        }
+      }
+    },
+    "Couldn't read the page" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon de pagina niet lezen"
+          }
+        }
+      }
+    },
+    "Couldn't reload" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon niet opnieuw laden"
+          }
+        }
+      }
+    },
+    "Couldn't run the script" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon het script niet uitvoeren"
+          }
+        }
+      }
+    },
+    "Couldn't scroll" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon niet scrollen"
+          }
+        }
+      }
+    },
+    "Couldn't take a screenshot" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon geen schermafbeelding maken"
+          }
+        }
+      }
+    },
+    "Couldn't use the browser" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon de browser niet gebruiken"
+          }
+        }
+      }
+    },
+    "Couldn't wait any longer" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon niet langer wachten"
+          }
+        }
+      }
+    },
     "Dismiss suggestion" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Suggestie sluiten"
+          }
+        }
+      }
+    },
+    "Don't allow" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niet toestaan"
           }
         }
       }
@@ -21,12 +361,182 @@
         }
       }
     },
+    "Filled %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vulde %@ in"
+          }
+        }
+      }
+    },
+    "Filling %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vult %@ in"
+          }
+        }
+      }
+    },
     "Fills in the suggested message" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vult het voorgestelde bericht in"
+          }
+        }
+      }
+    },
+    "Going back" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gaat terug"
+          }
+        }
+      }
+    },
+    "Going to %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gaat naar %@"
+          }
+        }
+      }
+    },
+    "Going to a page" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gaat naar een pagina"
+          }
+        }
+      }
+    },
+    "Install %@ on this machine to let agents use it." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installeer %@ op deze machine zodat agents die kunnen gebruiken."
+          }
+        }
+      }
+    },
+    "It didn't work." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het lukte niet."
+          }
+        }
+      }
+    },
+    "It is not on the page." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het staat niet op de pagina."
+          }
+        }
+      }
+    },
+    "It is not visible." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het is niet zichtbaar."
+          }
+        }
+      }
+    },
+    "It is out of reach." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het is niet te bereiken."
+          }
+        }
+      }
+    },
+    "It is turned off." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het staat uit."
+          }
+        }
+      }
+    },
+    "It keeps moving." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het blijft bewegen."
+          }
+        }
+      }
+    },
+    "It takes a file." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het vraagt om een bestand."
+          }
+        }
+      }
+    },
+    "It took too long." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het duurde te lang."
+          }
+        }
+      }
+    },
+    "Left the browser open, since not every step worked" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liet de browser open, want niet elke stap lukte"
+          }
+        }
+      }
+    },
+    "Let an agent open %@?" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mag een agent %@ openen?"
+          }
+        }
+      }
+    },
+    "Needs your permission" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeft je toestemming nodig"
           }
         }
       }
@@ -121,6 +631,36 @@
         }
       }
     },
+    "not available" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "niet beschikbaar"
+          }
+        }
+      }
+    },
+    "Opened a page" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opende een pagina"
+          }
+        }
+      }
+    },
+    "Opening a page" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opent een pagina"
+          }
+        }
+      }
+    },
     "Opens Ruimte and starts a conversation with Voice." : {
       "localizations" : {
         "nl" : {
@@ -151,6 +691,86 @@
         }
       }
     },
+    "Picked an option" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koos een optie"
+          }
+        }
+      }
+    },
+    "Picked an option in %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koos een optie bij %@"
+          }
+        }
+      }
+    },
+    "Picking an option" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kiest een optie"
+          }
+        }
+      }
+    },
+    "Picking an option in %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kiest een optie bij %@"
+          }
+        }
+      }
+    },
+    "Pointed at \"%@\"" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wees \"%@\" aan"
+          }
+        }
+      }
+    },
+    "Pointed at something" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wees iets aan"
+          }
+        }
+      }
+    },
+    "Pointing at \"%@\"" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wijst \"%@\" aan"
+          }
+        }
+      }
+    },
+    "Pointing at something" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wijst iets aan"
+          }
+        }
+      }
+    },
     "Quote" : {
       "localizations" : {
         "nl" : {
@@ -161,12 +781,92 @@
         }
       }
     },
+    "Ran a script" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voerde een script uit"
+          }
+        }
+      }
+    },
+    "Read the page" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las de pagina"
+          }
+        }
+      }
+    },
+    "Reading the page" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leest de pagina"
+          }
+        }
+      }
+    },
+    "Reloaded" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laadde opnieuw"
+          }
+        }
+      }
+    },
+    "Reloading" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laadt opnieuw"
+          }
+        }
+      }
+    },
     "Reply per point" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Reageer per punt"
+          }
+        }
+      }
+    },
+    "Ruimte uses that port itself." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruimte gebruikt die poort zelf."
+          }
+        }
+      }
+    },
+    "Running a script" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voert een script uit"
+          }
+        }
+      }
+    },
+    "Something covers it." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er ligt iets overheen."
           }
         }
       }
@@ -301,6 +1001,236 @@
         }
       }
     },
+    "Stopped waiting for \"%@\"" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wacht niet meer op \"%@\""
+          }
+        }
+      }
+    },
+    "Taking a screenshot" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maakt een schermafbeelding"
+          }
+        }
+      }
+    },
+    "The agent has too many browsers open." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De agent heeft te veel browsers open."
+          }
+        }
+      }
+    },
+    "The agent wrote a wrong step." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De agent schreef een verkeerde stap."
+          }
+        }
+      }
+    },
+    "The browser quit." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De browser is gestopt."
+          }
+        }
+      }
+    },
+    "The browser starts empty, without your sign-ins. Your answer holds for every public address until this browser closes." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De browser begint leeg, zonder jouw aanmeldingen. Je antwoord geldt voor elk openbaar adres tot deze browser sluit."
+          }
+        }
+      }
+    },
+    "The list has no such option." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die optie staat niet in de lijst."
+          }
+        }
+      }
+    },
+    "The page did not load." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De pagina laadde niet."
+          }
+        }
+      }
+    },
+    "The page has more than one." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De pagina heeft er meer dan één."
+          }
+        }
+      }
+    },
+    "The script failed." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het script mislukte."
+          }
+        }
+      }
+    },
+    "There is no page at that address." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er is geen pagina op dat adres."
+          }
+        }
+      }
+    },
+    "Too many pages are open." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er staan te veel pagina's open."
+          }
+        }
+      }
+    },
+    "Took a screenshot" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maakte een schermafbeelding"
+          }
+        }
+      }
+    },
+    "Waited" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wachtte"
+          }
+        }
+      }
+    },
+    "Waited for \"%@\"" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wachtte op \"%@\""
+          }
+        }
+      }
+    },
+    "Waited on the page" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wachtte op de pagina"
+          }
+        }
+      }
+    },
+    "Waiting for \"%@\"" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wacht op \"%@\""
+          }
+        }
+      }
+    },
+    "Waiting on the page" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wacht op de pagina"
+          }
+        }
+      }
+    },
+    "Wants to open public addresses" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wil openbare adressen openen"
+          }
+        }
+      }
+    },
+    "WebKit pages need a Mac." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebKit-pagina's hebben een Mac nodig."
+          }
+        }
+      }
+    },
+    "Went back" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ging terug"
+          }
+        }
+      }
+    },
+    "Went to %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ging naar %@"
+          }
+        }
+      }
+    },
+    "Went to a page" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ging naar een pagina"
+          }
+        }
+      }
+    },
     "What do you want to send?" : {
       "localizations" : {
         "nl" : {
@@ -318,6 +1248,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Verstuurd naar %@."
+          }
+        }
+      }
+    },
+    "Worked in the browser" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Werkte in de browser"
+          }
+        }
+      }
+    },
+    "Working in the browser" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Werkt in de browser"
+          }
+        }
+      }
+    },
+    "You did not allow public addresses." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je stond openbare adressen niet toe."
           }
         }
       }

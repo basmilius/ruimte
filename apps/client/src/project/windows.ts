@@ -5,7 +5,7 @@ import { closeListedProjectLocally } from '@/clients/project/list';
 import { desktop, type DesktopBridge, type WindowPoint } from '@/desktop/bridge';
 import { confirmLeavingConflict } from '@/project/leave-conflict';
 import { closeProject, isOpenHere, openProject } from '@/project/open';
-import { filesToLose, setLetGo } from '@/project/window-closing';
+import { filesToLose, forgetAgreed, letTextGo } from '@/project/window-closing';
 import { detachWindowTab, dropWindowTab, isOnlyTab, restoreWindowTabs, tabAfterClosing, useWindowTabs } from '@/project/window-tabs';
 import { useDocument } from '@/state/document';
 import { endpointKey, splitKey } from '@/state/keys';
@@ -53,23 +53,20 @@ async function closeShownProject(leaving?: LeaveAnswer): Promise<void> {
 
     await workspace.connection.projects.closeProject(leaving);
 
-    setLetGo(true);
-
     if (!(await closeWindow().catch(() => false))) {
-        setLetGo(false);
+        forgetAgreed();
         showStart();
     }
 }
 
 /*
  * The daemon can close a background project without switching the window to it. Answers false when the
- * project stays open: the person kept an open conflict, or the tab beside it did not open. `letGo`
+ * project stays open: the person kept an open conflict or unsaved text, or the tab beside it did not open. `letGo`
  * runs once nothing can keep it open any more, before the machine hears of the close.
  */
 export async function closeProjectOn(endpointId: string, summary: ProjectSummary, letGo: () => Promise<void>): Promise<boolean> {
     const key = endpointKey(endpointId, summary.projectId);
     const next = isOpenHere(endpointId, summary.projectId) ? tabAfterClosing(key) : null;
-    let leaving: LeaveAnswer | undefined;
 
     if (next !== null) {
         // With tabs the window moves to the tab beside it first, and the project closes once it is off screen.
@@ -85,18 +82,21 @@ export async function closeProjectOn(endpointId: string, summary: ProjectSummary
             return false;
         }
 
-        leaving = answer;
+        const close = async (): Promise<boolean> => {
+            await letGo();
+
+            // The switcher gives each project the whole window.
+            const tabs = useSettings.getState().projectNavigation === 'tabs';
+            await (!tabs || isOnlyTab(key) ? closeShownProject(answer) : closeProject(answer));
+
+            return true;
+        };
+
+        // The window goes with its last project, unless it is the last one.
+        return (await orNull('desktop', desktop()?.hasOtherWindows?.())) === true ? letTextGo(close) : close();
     }
 
     await letGo();
-
-    if (isOpenHere(endpointId, summary.projectId)) {
-        // The switcher gives each project the whole window.
-        const tabs = useSettings.getState().projectNavigation === 'tabs';
-        await (!tabs || isOnlyTab(key) ? closeShownProject(leaving) : closeProject(leaving));
-
-        return true;
-    }
 
     const transport = transportFor(endpointId);
 
@@ -344,6 +344,9 @@ export async function endTabDrag(key: string, whole: boolean): Promise<void> {
     const drag = desktop()?.tabDrag;
 
     if (whole) {
+        // The window stops where it was let go while the saves below take their time.
+        void fireAndForget('desktop', drag?.('release', key, { x: 0, y: 0 }, whole));
+
         const cancel = async (): Promise<boolean> => (await orNull('desktop', drag?.('cancel', key, { x: 0, y: 0 }, whole))) === true;
 
         try {

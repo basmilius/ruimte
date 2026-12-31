@@ -4,7 +4,7 @@
     "version": "0.0.0",
     "type": "module",
     "scripts": {
-        "dev": "bun ../computer-use/scripts/build.ts && bun scripts/dev.ts",
+        "dev": "bun ../computer-use/scripts/build.ts && bun ../webkit-pages/scripts/build.ts && bun scripts/dev.ts",
         "start": "bun src/main.ts",
         "typecheck": "bun check --no-script --incremental",
         "compile": "bun scripts/compile.ts",

@@ -3,7 +3,7 @@ import type { BrowserStep } from '@ruimte/actions';
 import type { BrowserRunSession } from '@ruimte/contracts';
 import { bestEffort } from '../best-effort.ts';
 import type { AddressGate } from './address-gate.ts';
-import type { BrowserProcess } from './page-driver.ts';
+import type { BrowserProcess, EngineName } from './page-driver.ts';
 import type { PageName } from './page-names.ts';
 import { RunPage } from './run-page.ts';
 
@@ -24,7 +24,7 @@ interface RunSessionOptions {
     names: readonly PageName[];
     gate: AddressGate;
     clock: Clock;
-    launch(crashed: () => void, signal: AbortSignal): Promise<BrowserProcess | null>;
+    launch(engine: EngineName, crashed: () => void, signal: AbortSignal): Promise<BrowserProcess | null>;
     changed(): void;
     /* Its close step was reached and none of its pages runs any more. */
     closes(session: RunSession): void;
@@ -40,7 +40,7 @@ function shortAddress(url: string): string | null {
         : `${parsed.host}${parsed.pathname === '/' ? '' : parsed.pathname}`;
 }
 
-/* The pages one agent opened together, in one browser process, until it closes them or somebody ends them. */
+/* The pages one agent opened together, in one process per browser, until it closes them or somebody ends them. */
 export class RunSession {
     readonly id: string;
     readonly nodeId: string;
@@ -51,7 +51,7 @@ export class RunSession {
     readonly over: Promise<Ending>;
     private readonly options: RunSessionOptions;
     private settleOver: (ending: Ending) => void = () => undefined;
-    private browser: Promise<BrowserProcess | null> | null = null;
+    private readonly browsers = new Map<EngineName, Promise<BrowserProcess | null>>();
     private readonly stopping = new AbortController();
     /* Per call that ends in a close step, the pages that still have to get there. */
     private closers: Set<RunPage>[] = [];
@@ -81,11 +81,6 @@ export class RunSession {
                     writeShot: (page, image) => options.writeShot(`${this.id}-${page}`, image)
                 })
         );
-        for (const page of this.pages) {
-            if (page.name.browser !== 'chrome') {
-                page.without('unsupported');
-            }
-        }
     }
 
     get address(): string | null {
@@ -121,7 +116,7 @@ export class RunSession {
             this.closers.push(new Set(usable));
         }
         for (const page of usable) {
-            page.begin(this.launched(), url, steps);
+            page.begin(this.launched(page.name.browser), url, steps);
         }
     }
 
@@ -136,7 +131,7 @@ export class RunSession {
         this.changed();
     }
 
-    /* Ends the browser at once, whatever it was at. Resolves when its process and profile are gone. */
+    /* Ends its browsers at once, whatever they were at. Resolves when their processes and profiles are gone. */
     async end(ending: Ending): Promise<void> {
         if (this.ending === null) {
             this.ending = ending;
@@ -149,21 +144,40 @@ export class RunSession {
             this.options.ended(this, ending);
             this.settleOver(ending);
         }
-        await bestEffort(
-            'browser',
-            this.browser?.then((browser) => browser?.close())
+        await Promise.all(
+            [...this.browsers.values()].map((starting) =>
+                bestEffort(
+                    'browser',
+                    starting.then((browser) => browser?.close())
+                )
+            )
         );
     }
 
-    private launched(): Promise<BrowserProcess | null> {
-        if (this.browser === null) {
-            this.browser = this.options.launch(() => void this.end('crashed'), this.stopping.signal);
-            // Every page that waits for it hears the failure itself; a next call tries again.
-            this.browser.catch(() => {
-                this.browser = null;
-            });
+    private launched(engine: EngineName): Promise<BrowserProcess | null> {
+        const running = this.browsers.get(engine);
+        if (running !== undefined) {
+            return running;
         }
-        return this.browser;
+        const starting = this.options.launch(engine, () => this.crashed(engine), this.stopping.signal);
+        this.browsers.set(engine, starting);
+        // Every page that waits for it hears the failure itself; a next call tries again.
+        starting.catch(() => this.browsers.delete(engine));
+        return starting;
+    }
+
+    /* A browser that ended by itself takes its own pages along, and the session only when no other browser is left. */
+    private crashed(engine: EngineName): void {
+        if (!this.pages.some((page) => page.name.browser !== engine && page.usable)) {
+            void this.end('crashed');
+            return;
+        }
+        this.browsers.delete(engine);
+        for (const page of this.pages) {
+            if (page.name.browser === engine) {
+                page.lose('This browser ended by itself; the next call starts it again, so begin with a go step');
+            }
+        }
     }
 
     /*

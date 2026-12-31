@@ -2,8 +2,10 @@ import type { LiveStreamFrame } from '@ruimte/contracts';
 import { isLocalAddress } from '../visuals/local-address.ts';
 import {
     StepProblem,
+    type BrowserEngine,
     type BrowserProcess,
     type BrowserRunSeam,
+    type EngineName,
     type LaunchOptions,
     type PageDriver,
     type PageEvents,
@@ -56,6 +58,7 @@ export class FakePage implements PageDriver {
             throw new StepProblem('load-failed', 'connection refused');
         }
         this.documents += 1;
+        this.events.moved(this.url);
     }
 
     async evaluate<T>(expression: string): Promise<T> {
@@ -111,10 +114,12 @@ export class FakePage implements PageDriver {
 export class FakeBrowser implements BrowserProcess {
     readonly pages: FakePage[] = [];
     closed = false;
+    readonly engine: EngineName;
     readonly options: LaunchOptions;
     readonly site: FakeBrowsers;
 
-    constructor(options: LaunchOptions, site: FakeBrowsers) {
+    constructor(engine: EngineName, options: LaunchOptions, site: FakeBrowsers) {
+        this.engine = engine;
         this.options = options;
         this.site = site;
     }
@@ -134,7 +139,7 @@ export class FakeBrowser implements BrowserProcess {
 export class FakeBrowsers {
     readonly launched: FakeBrowser[] = [];
     readonly cleared: string[] = [];
-    installed = true;
+    readonly installed = new Set<EngineName>(['chrome', 'firefox']);
     /* A browser that never comes up, until it is told to stop. */
     hangs = false;
     /* What a lookup and a picture on its way to the disk wait for. */
@@ -148,19 +153,7 @@ export class FakeBrowsers {
     script: (expression: string) => unknown = () => undefined;
 
     readonly seam: BrowserRunSeam = {
-        chrome: {
-            launch: async (options) => {
-                if (!this.installed) {
-                    return null;
-                }
-                if (this.hangs) {
-                    await new Promise((_resolve, reject) => options.signal.addEventListener('abort', () => reject(new Error('stopped'))));
-                }
-                const browser = new FakeBrowser(options, this);
-                this.launched.push(browser);
-                return browser;
-            }
-        },
+        engines: { chrome: this.engine('chrome'), firefox: this.engine('firefox'), webkit: this.engine('webkit') },
         resolve: async (host) => {
             await this.lookup;
             const addresses = this.names[host];
@@ -182,5 +175,21 @@ export class FakeBrowsers {
 
     get pages(): FakePage[] {
         return this.launched.flatMap((browser) => browser.pages);
+    }
+
+    private engine(name: EngineName): BrowserEngine {
+        return {
+            launch: async (options) => {
+                if (!this.installed.has(name)) {
+                    return null;
+                }
+                if (this.hangs) {
+                    await new Promise((_resolve, reject) => options.signal.addEventListener('abort', () => reject(new Error('stopped'))));
+                }
+                const browser = new FakeBrowser(name, options, this);
+                this.launched.push(browser);
+                return browser;
+            }
+        };
     }
 }

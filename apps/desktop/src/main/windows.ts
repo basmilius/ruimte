@@ -1,7 +1,7 @@
 import type { Theme, Windows } from '@adecore/shell';
 import type { ThemeState } from '@adecore/shell/bridge';
 import { splitAuxWindowKey } from '@ruimte/desktop-bridge';
-import { auxIdsOf, isWindowKey, isWindowMessage, isWindowState, isWindowView, tabStripOf, windowPointOf } from '../app-windows';
+import { auxIdsOf, isWindowKey, isWindowMessage, isWindowState, isWindowView, outliveProject, tabStripOf, windowPointOf } from '../app-windows';
 import { createCloseIfOthers } from '../close-if-others';
 import { electron } from '../electron';
 import { createTabDrag, type ScreenPoint } from '../tab-drag';
@@ -193,6 +193,10 @@ export function installWindows(ipc: DesktopIpc, options: WindowChannelOptions): 
             tabDrag.end();
             return true;
         }
+        if (phase === 'release') {
+            tabDrag.release();
+            return true;
+        }
         if (phase === 'cancel') {
             return tabDrag.cancel();
         }
@@ -236,6 +240,18 @@ export function installWindows(ipc: DesktopIpc, options: WindowChannelOptions): 
     ipc.handle('window:close-if-others', (event) => {
         const window = ipc.senderWindow(event);
         return window !== null && closeIfOthers(window);
+    });
+
+    ipc.handle('window:has-others', (event) => {
+        const window = ipc.senderWindow(event);
+        if (window === null) {
+            return false;
+        }
+        const others = windows.all().filter((other) => other !== window);
+        return outliveProject(
+            others.map((other) => windows.keyOf(other)),
+            windows.keyOf(window)
+        );
     });
 
     // What the page keeps of itself, such as its tabs, comes back in its address at the next start.
