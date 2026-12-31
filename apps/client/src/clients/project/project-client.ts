@@ -179,6 +179,8 @@ interface ProjectClientOptions {
     /* Runs in the tick the opened project reaches the stores, so the window shows it with nothing in between. A throw stops the open before the stores take it. */
     onLoad?: (summary: ProjectSummary) => void;
     forgetSessions?: (endpointId: string, views: readonly ProjectView[]) => void;
+    /* Whether a view holds work that is in neither the project file nor its own yet, such as a stroke in a drawing. */
+    holdsOtherWork?: () => boolean;
     /* Runs once the project is open on the daemon again after the link came back, so the drawings on screen can follow. */
     afterResume?: () => Promise<void>;
     /* The copy of this project's remote nodes on the machines they run on, which is let go of with the project. */
@@ -243,6 +245,7 @@ export class ProjectClient {
     private readonly beforeLeave: () => Promise<void>;
     private readonly onLoad: (summary: ProjectSummary) => void;
     private readonly forgetSessions: (endpointId: string, views: readonly ProjectView[]) => void;
+    private readonly holdsOtherWork: () => boolean;
     private readonly afterResume: () => Promise<void>;
     private readonly remote: NonNullable<ProjectClientOptions['remote']>;
     private readonly unsubscribe: Array<() => void> = [];
@@ -300,6 +303,7 @@ export class ProjectClient {
         this.beforeLeave = options.beforeLeave ?? (() => Promise.resolve());
         this.onLoad = options.onLoad ?? ((): void => undefined);
         this.forgetSessions = options.forgetSessions ?? ((): void => undefined);
+        this.holdsOtherWork = options.holdsOtherWork ?? ((): boolean => false);
         this.afterResume = options.afterResume ?? (() => Promise.resolve());
         this.remote = options.remote ?? { close: () => Promise.resolve(), release: (): void => undefined };
         this.nextFrame = options.nextFrame === undefined ? (typeof window === 'undefined' ? null : nextFrame) : options.nextFrame;
@@ -837,7 +841,7 @@ export class ProjectClient {
         return read !== null;
     }
 
-    /* False when it conflicts with edits on this screen that are in no file yet, which asking about would put at risk. */
+    /* False when it conflicts while this window holds work that is in no file yet, which asking about would put at risk. */
     private takeDraft(draft: ProjectDraft): boolean {
         if (!this.base) {
             return false;
@@ -849,14 +853,15 @@ export class ProjectClient {
         const merge = mergeProject(base, screen, theirs, this.documents.getState().heldNodeIds());
         // This screen has the file's version of what is new to the draft, and the draft may hold the later one.
         if (merge.ok && !addedApart(base, screen, theirs)) {
-            const file = { views: this.base.views, shared: this.documents.getState().shared };
+            const file = { rev: this.baseRev, shared: this.documents.getState().shared };
             this.showMerge(merge, mergedSharing(draft.base, file, draft.document.shared ?? []));
             this.markEdited();
             this.scheduleSave();
             return true;
         }
         const { current, dirty } = this.sink.getState();
-        if (dirty || !current) {
+        // The reload lets go of every view the draft does not know, with the work in it.
+        if (dirty || !current || this.holdsOtherWork()) {
             return false;
         }
         // What opening the project with this draft does, but always asked about: a merge would take the draft's side.
@@ -1309,9 +1314,8 @@ export class ProjectClient {
             return false;
         }
         /* Which file a view is in is the folder's answer, as when a colleague's pull shares one, except for a
-           view this person made private since the last save, or shared while nobody else changed it. */
-        const chosen = this.documents.getState().shared.filter((id) => merge.content.views.some((view) => view.id === id));
-        const shared = mergedSharing({ views: this.base.views, shared: this.baseShared }, document, chosen);
+           view this person made private since the last save, or shared while nobody else saved. */
+        const shared = mergedSharing({ rev: this.baseRev, shared: this.baseShared }, document, this.documents.getState().shared);
         this.setBase(document);
         this.sink.setRev(document.rev);
         this.showMerge(merge, shared);

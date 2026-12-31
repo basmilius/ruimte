@@ -485,11 +485,10 @@ export function mergeProject(base: ProjectContent, mine: ProjectContent, theirs:
         const before = known.get(view.id);
         const standing = held.get(view.id);
         if (!before) {
-            if (standing === undefined) {
-                added.push(view);
-            } else if (!same(standing, view)) {
+            if (standing) {
                 return refuse(`the view ${view.id} arrived, and this client already has one with that id`);
             }
+            added.push(view);
             continue;
         }
         if (!standing) {
@@ -562,16 +561,15 @@ export function addedApart(base: ProjectContent, mine: ProjectContent, theirs: P
     });
 }
 
-type SharedViews = Pick<ProjectDocument, 'views' | 'shared'>;
+type Sharing = Pick<ProjectDocument, 'rev' | 'shared'>;
 
 /*
  * Which views are shared once `chosen` goes in beside what the file says. Making a view private always stands. Sharing
- * one stands only while the file has it as `base` did: the choice may have landed and been taken back since, and
- * repeating it must not share what somebody else put in the view.
+ * one stands only on the revision it was made on: after that it may have been taken back, and somebody may have put
+ * something in the view, or in its drawing, that they never shared.
  */
-export function mergedSharing(base: SharedViews, file: SharedViews, chosen: readonly string[]): string[] {
-    const viewOf = ({ views }: SharedViews, id: string): ProjectView | undefined => views.find((view) => view.id === id);
-    const standing = chosen.filter((id) => base.shared?.includes(id) || same(viewOf(base, id), viewOf(file, id)));
+export function mergedSharing(base: Sharing, file: Sharing, chosen: readonly string[]): string[] {
+    const standing = file.rev === base.rev ? chosen : chosen.filter((id) => base.shared?.includes(id));
 
     return mergedSet(base.shared, file.shared ?? [], standing);
 }

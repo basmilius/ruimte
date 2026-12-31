@@ -17,6 +17,7 @@ import { SessionClient } from '@/clients/terminal/session-client';
 import { useChatTextSizes } from '@/state/chat-text-size';
 import { chatSinkFor } from '@/state/chats';
 import { activeEndpoint, endpointById, endpointIdOfMachine, useEndpoints, type Endpoint } from '@/state/endpoints';
+import { useFiles } from '@/state/files';
 import { isOfEndpoint } from '@/state/keys';
 import { isRealMachine } from '@/state/local-machine';
 import { forgetMachinePanels } from '@/state/panel-memory';
@@ -290,6 +291,12 @@ function connect(endpoint: Endpoint, onLoad: (connection: Connection, summary: P
         diagrams: stores.diagrams,
         beforeLeave: async (): Promise<void> => {
             await Promise.all([drawings.flushOrKeep(), diagrams.flushOrKeep()]);
+        },
+        // Text of a file outlives its view. Rows of a table that were not submitted go with it.
+        holdsOtherWork: () => {
+            const { unsubmitted } = useFiles.getState();
+
+            return drawings.holdsUnsaved() || diagrams.holdsUnsaved() || stores.document.getState().views.some((view) => unsubmitted[view.id] === true);
         },
         forgetSessions: forgetProjectSessions,
         afterResume: async (): Promise<void> => {

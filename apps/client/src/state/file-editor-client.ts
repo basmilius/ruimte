@@ -203,6 +203,11 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
         await Promise.all(this.held().map((file) => this.flushOne(file)));
     }
 
+    /* Whether a file on screen, or one off screen that is still to be written, has work the machine did not take yet. */
+    holdsUnsaved(): boolean {
+        return this.held().some((file) => !this.isSettled(file));
+    }
+
     /* The last flush of a project on its way out. What it could not write is kept for the next open, and with no room for that the project stays. */
     async flushOrKeep(): Promise<void> {
         await this.flush();

@@ -16,7 +16,7 @@ import { createWorkspaceStores } from '../../testing/workspace-stores';
 
 type Call = { type: RequestType; payload: unknown };
 
-type Client = Pick<FileEditorClient<never, never, never>, 'copy' | 'dispose' | 'flush' | 'flushOrKeep' | 'resolveConflict' | 'resume'>;
+type Client = Pick<FileEditorClient<never, never, never>, 'copy' | 'dispose' | 'flush' | 'flushOrKeep' | 'holdsUnsaved' | 'resolveConflict' | 'resume'>;
 
 /* What every file editor's state has, whatever it edits. */
 interface EditorState {
@@ -545,6 +545,27 @@ function suite<S extends EditorState>(kind: EditableKind<S>): void {
                 `${kind.name}.close`
             ]);
             expect(harness.editorOf('view-1').viewId).toBeNull();
+        });
+
+        test('holds unsaved work from an edit until its save is answered, also off screen', async () => {
+            await open();
+            expect(harness.client.holdsUnsaved()).toBe(false);
+
+            const release = harness.transport.hold('save', 'view-1');
+            kind.add(harness.current(), 'b');
+            expect(harness.client.holdsUnsaved()).toBe(true);
+            await tick(20);
+            expect(harness.current().dirty).toBe(false);
+            expect(harness.client.holdsUnsaved()).toBe(true);
+            release();
+            await tick(20);
+            expect(harness.client.holdsUnsaved()).toBe(false);
+
+            harness.transport.setStatus('closed');
+            kind.add(harness.current(), 'c');
+            documents().getState().setActiveView('main');
+            await tick(20);
+            expect(harness.client.holdsUnsaved()).toBe(true);
         });
 
         test('a cell that comes back while its edits wait takes them up rather than loading the file over them', async () => {
