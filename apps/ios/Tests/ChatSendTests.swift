@@ -188,6 +188,7 @@ import XCTest
         func stops(_ changes: [String: JSONValue]) -> Bool {
             let running: [String: JSONValue] = [
                 "status": .string("running"), "running": .bool(true), "activeTurnId": .string("t1"),
+                "permissionMode": .string("default"),
             ]
             model.info = ChatWire.info(running.merging(changes) { _, changed in changed }).chatInfo
             return model.sendNowStops(ChatInfoQueueItem(id: "waiting", text: "Look at the tests", createdAt: 0))
@@ -208,6 +209,7 @@ import XCTest
         model.info =
             ChatWire.info([
                 "status": .string("running"), "running": .bool(true), "activeTurnId": .string("t1"),
+                "permissionMode": .string("default"),
                 "slashCommands": .array([.string("team/review")]),
             ]).chatInfo
         func stops(_ text: String) -> Bool {
@@ -256,16 +258,69 @@ import XCTest
                     "t1", "turn", at: 0, pending.merging(["state": .string("running")]) { $1 }
                 ).chatItem)
         }
-        model.info =
-            ChatWire.info([
+        func info(_ changes: [String: JSONValue]) -> ChatInfo {
+            let running: [String: JSONValue] = [
                 "status": .string("running"), "running": .bool(true), "activeTurnId": .string("t1"),
-            ]).chatInfo
+                "permissionMode": .string("default"),
+            ]
+            return ChatWire.info(running.merging(changes) { $1 }).chatInfo
+        }
+        model.info = info([:])
         model.apply(.item(turn(["deliveryPending": .bool(true)])))
         XCTAssertTrue(model.sendNowStops(waiting))
         model.apply(.item(turn([:])))
         XCTAssertFalse(model.sendNowStops(waiting))
+        // Claude Code never says it took a slash command, so the mark stays until the turn ends.
+        let work: [(String, [String: JSONValue])] = [
+            ("assistant", ["text": .string("On it"), "streaming": .bool(true)]),
+            ("thinking", ["text": .string("Hm"), "streaming": .bool(true)]),
+        ]
+        for (kind, fields) in work {
+            let id = "t-" + kind
+            model.info = info(["activeTurnId": .string(id)])
+            let pending = ChatWire.item(
+                id, "turn", at: 1, ["state": .string("running"), "deliveryPending": .bool(true)])
+            model.apply(.item(ChatItemEvent(item: pending.chatItem)))
+            XCTAssertTrue(model.sendNowStops(waiting), kind)
+            let item = ChatWire.item(kind, kind, at: 2, fields.merging(["turnId": .string(id)]) { $1 })
+            model.apply(.item(ChatItemEvent(item: item.chatItem)))
+            XCTAssertFalse(model.sendNowStops(waiting), kind)
+        }
+        model.info = info([:])
+        model.apply(
+            .item(
+                ChatItemEvent(
+                    item: ChatWire.item(
+                        "answer", "assistant", at: 3,
+                        ["turnId": .string("t1"), "text": .string("Half"), "streaming": .bool(false)]
+                    ).chatItem)))
         model.apply(.item(turn(["resumePending": .bool(true)])))
-        XCTAssertTrue(model.sendNowStops(waiting))
+        XCTAssertTrue(model.sendNowStops(waiting), "Taken up again after it had worked")
+    }
+
+    /// A compaction and a turn from before the loaded messages bring no mark of their own start.
+    func testSendNowSaysItStopsATurnWhoseProcessStillStarts() {
+        client.answered = [.chatMoveQueued, .chatStopQueue]
+        model.providers = [ProviderWire.provider("claude", capabilities: ["steer": .bool(true)]).providerInfo]
+        let waiting = ChatInfoQueueItem(id: "waiting", text: "Look at the tests", createdAt: 0)
+        func run(_ id: String, _ fields: [String: JSONValue] = [:]) {
+            let running: [String: JSONValue] = [
+                "status": .string("running"), "running": .bool(true), "activeTurnId": .string(id),
+            ]
+            model.info = ChatWire.info(running.merging(fields) { $1 }).chatInfo
+        }
+        for id in ["compaction", "unloaded"] {
+            if id == "compaction" {
+                let turn = ChatWire.item(id, "turn", at: 0, ["state": .string("running")])
+                model.apply(.item(ChatItemEvent(item: turn.chatItem)))
+            }
+            run(id, ["running": .bool(false)])
+            XCTAssertTrue(model.sendNowStops(waiting), id)
+            run(id)
+            XCTAssertTrue(model.sendNowStops(waiting), id)
+            run(id, ["permissionMode": .string("default")])
+            XCTAssertFalse(model.sendNowStops(waiting), id)
+        }
     }
 
     func testAMessageOpenInTheComposerIsNeitherSentNorRemoved() async {
@@ -463,6 +518,37 @@ import XCTest
         await model.send()
         XCTAssertTrue(model.draft.isEmpty)
         XCTAssertNil(model.sendProblem)
+    }
+
+    func testAPickedWayHoldsWhereTheListWaitsForThePerson() {
+        client.answered = [.chatMoveQueued, .chatStopQueue]
+        model.providers = [ProviderWire.provider("claude", capabilities: ["steer": .bool(true)]).providerInfo]
+        let task = try! JSONValue(encoding: [ChatInfoQueueItem(id: "task", text: "Next", createdAt: 0)])
+        model.draft = "Look at the tests"
+        for fields: [String: JSONValue] in [["queueStops": .bool(true)], ["queuePaused": .bool(true)]] {
+            model.info = ChatWire.info(fields.merging(["queue": task]) { $1 }).chatInfo
+            XCTAssertEqual(model.destination(.queue).delivery, .queue)
+            XCTAssertTrue(model.destination(.queue).listed)
+            XCTAssertEqual(model.destination(.steer).delivery, .steer)
+            XCTAssertFalse(model.destination(.steer).listed)
+        }
+        model.info = ChatWire.info(["queueStops": .bool(true), "queue": task]).chatInfo
+        XCTAssertEqual(model.destination().delivery, .steer, "Without a pick it is the answer")
+    }
+
+    /// The pick belongs to the message that failed, and goes with its error.
+    func testAnErrorThatIsGoneTakesThePickAlong() async {
+        model.providers = [ProviderWire.provider("claude", capabilities: ["steer": .bool(true)]).providerInfo]
+        model.info = ChatWire.info(["provider": .string("claude"), "activeTurnId": .string("turn")]).chatInfo
+        for gone in [{ self.model.sendProblem = nil }, { self.model.sendProblem = "Already sent." }] {
+            model.draft = "Keep this"
+            client.failure = .server(code: "invalid", message: "Refused")
+            await model.send(.steer)
+            gone()
+            client.failure = nil
+            await model.sendAgain()
+            XCTAssertEqual(client.requests.last?.1["delivery"], .string("queue"))
+        }
     }
 
     func testSendingAgainGoesTheWayThatWasPicked() async {

@@ -659,7 +659,14 @@ private enum ChatDraftStyle {
         let result = NSMutableAttributedString(
             string: text, attributes: [.font: font, .foregroundColor: MobileStyle.textColor])
         guard text.utf16.count <= limit else { return result }
-        let code = ChatDraftSyntax.codeRanges(in: ChatDraftSyntax.hiding(questions, in: text))
+        let whole = NSRange(location: 0, length: result.length)
+        let code =
+            ChatDraftSyntax.codeRanges(in: ChatDraftSyntax.hiding(questions, in: text))
+            + questions.map { NSIntersectionRange($0, whole) }.flatMap { question in
+                ChatDraftSyntax.codeRanges(in: (text as NSString).substring(with: question)).map {
+                    NSRange(location: $0.location + question.location, length: $0.length)
+                }
+            }
         func apply(_ pattern: String, _ values: [NSAttributedString.Key: Any]) {
             for match in ChatDraftSyntax.matches(pattern, in: text)
             where !code.contains(where: { NSIntersectionRange($0, match.range).length > 0 }) {
