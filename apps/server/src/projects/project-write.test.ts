@@ -10,7 +10,7 @@ import { projectOverlays } from './overlays.ts';
 import { projectLinks, viewFileStores } from './project-file-test-helpers.ts';
 import { documentPathInFolder, privatePathOf, viewFilePathOf } from './project-files.ts';
 import { ProjectStore } from './project-store.ts';
-import { pendingWritePathOf, PROJECT_WRITE_IO, type ProjectWriteIO } from './project-write.ts';
+import { pendingWritePathOf, PROJECT_WRITE_IO, writeProjectFiles, type ProjectWriteIO } from './project-write.ts';
 
 let root: string;
 let folder: string;
@@ -126,6 +126,21 @@ describe('durable project saves', () => {
         expect(await projects.save(projectId, 1, renamed)).toBe(2);
         expect(operations).toBe(1);
         expect((await projects.read(projectId)).views.map((view) => view.name)).toEqual(['Renamed', 'Flow']);
+    });
+    test('a save of one file leaves an outside edit of the other one made meanwhile', async () => {
+        const path = documentPathInFolder(folder);
+        const mine = await readFile(privatePathOf(path), 'utf8');
+        const io: ProjectWriteIO = {
+            write: async (...args) => {
+                await PROJECT_WRITE_IO.write(...args);
+                await writeFile(privatePathOf(path), 'edited outside');
+            },
+            remove: PROJECT_WRITE_IO.remove
+        };
+        await writeProjectFiles(path, { text: 'saved', private: mine }, [], [], io);
+
+        expect(await readFile(path, 'utf8')).toBe('saved');
+        expect(await readFile(privatePathOf(path), 'utf8')).toBe('edited outside');
     });
     test('a view relocation failure is reported and can be completed without restarting', async () => {
         failAt = 4;

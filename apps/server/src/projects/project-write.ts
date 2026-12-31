@@ -168,7 +168,9 @@ export async function writeProjectFiles(
     await mkdir(privateDirOf(path), { recursive: true });
     // One file lands whole or not at all by itself, so only a write of two files or of a view's file needs an intent to finish from.
     if (moves.length === 0 && (before.text === after.text || before.private === after.private)) {
-        await writeChangedFiles(filesOf(path, { version: 1, before, after, moves }), io);
+        // Only the file this save changed: the other one may have been edited outside Ruimte since it was read.
+        const changed = filesOf(path, { version: 1, before, after, moves }).filter((file) => file.before !== file.after);
+        await writeChangedFiles(changed, io);
         return;
     }
     // The intent is durable before the first project file changes, including every view file's bytes.
