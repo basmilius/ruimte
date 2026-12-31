@@ -5,6 +5,8 @@ import { CHAT_HOST } from '@/chat/host';
 import { WORKSPACE_CHAT_HOST } from '@/chat/workspace-host';
 import { useCardPrompts } from '@/prompts/use-card-prompts';
 import { useEndpoints } from '@/state/endpoints';
+import { transportFor } from '@/transport';
+import { machineAnswers } from '@/transport/features';
 import { ConnectionProvider } from '@/workspace/ConnectionProvider';
 import { machineIn } from '@/workspace/connections';
 import { FollowsUp } from './asking';
@@ -15,14 +17,21 @@ import { whenMet } from './pages';
 
 const NO_STATUS: ReturnType<NonNullable<ChatHost['useComposerStatus']>> = [];
 
-/* Asks once the machine knows this connection, since it refuses what stands in the Home chat to any other. */
+/*
+ * Asks once the machine knows this connection, since it refuses what stands in the Home chat to any other. One without
+ * Home never does, and says itself why it refuses a block in the run of a routine.
+ */
 function onceMet<Payload, Answer>(
     ask: ((endpointId: string, payload: Payload) => Promise<Answer>) | undefined
 ): ((endpointId: string, payload: Payload) => Promise<Answer>) | undefined {
     return (
         ask &&
         (async (endpointId, payload) => {
-            await whenMet(endpointId);
+            const connection = transportFor(endpointId)?.connection;
+
+            if (connection?.status !== 'open' || machineAnswers(connection, 'home.watch')) {
+                await whenMet(endpointId);
+            }
 
             return await ask(endpointId, payload);
         })

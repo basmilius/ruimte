@@ -624,7 +624,7 @@ describe('forkChat', () => {
             { ...deps, read: canvas.read, mutate: canvas.mutate, recordFork: async (record) => void recorded.push(record) },
             { chatId: 'chat-lead', turnId: 'turn-1' },
             opener,
-            true
+            { onHome: null }
         );
 
         const main = canvas.document.views[0] as ProjectCanvasView;

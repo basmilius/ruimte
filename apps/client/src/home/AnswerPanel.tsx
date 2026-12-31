@@ -78,7 +78,7 @@ function AnswerBody({
 }
 
 /* Folds the answer once a person goes on with the page behind it. */
-function useFoldOnPage(id: string | null) {
+function useFoldOnPage(endpointId: string, id: string | null) {
     const panel = useRef<HTMLElement | null>(null);
 
     useEffect(() => {
@@ -92,14 +92,14 @@ function useFoldOnPage(id: string | null) {
             const dock = panel.current?.closest('[data-home-dock]');
 
             if (event.target instanceof Node && dock?.contains(event.target) !== true) {
-                putAnswer(id, 'folded');
+                putAnswer(endpointId, id, 'folded');
             }
         };
 
         page.addEventListener('click', fold);
 
         return () => page.removeEventListener('click', fold);
-    }, [id]);
+    }, [endpointId, id]);
 
     return panel;
 }
@@ -118,7 +118,7 @@ interface AnswerPanelProps {
 export function AnswerPanel({ endpointId, chatId, answer: { exchange, running, view }, refusal, closed }: AnswerPanelProps) {
     const { t } = useTranslation(['home', 'common']);
     const id = exchange?.id ?? null;
-    const panel = useFoldOnPage(view === 'open' ? id : null);
+    const panel = useFoldOnPage(endpointId, view === 'open' ? id : null);
     const updated = view === 'updated';
 
     useEffect(() => {
@@ -126,10 +126,10 @@ export function AnswerPanel({ endpointId, chatId, answer: { exchange, running, v
             return;
         }
 
-        const timer = setTimeout(() => putAnswer(id, 'closed'), UPDATED_MS);
+        const timer = setTimeout(() => putAnswer(endpointId, id, 'closed'), UPDATED_MS);
 
         return () => clearTimeout(timer);
-    }, [updated, id]);
+    }, [updated, endpointId, id]);
 
     if (exchange === null || view === 'none') {
         return null;
@@ -146,7 +146,7 @@ export function AnswerPanel({ endpointId, chatId, answer: { exchange, running, v
         answerHome(endpointId, chatId, text).catch(report);
     };
 
-    const close = <IconButton icon={X} size="sm" label={t('common:action.close')} onClick={() => putAnswer(exchange.id, 'closed')} />;
+    const close = <IconButton icon={X} size="sm" label={t('common:action.close')} onClick={() => putAnswer(endpointId, exchange.id, 'closed')} />;
 
     if (view === 'working') {
         return (
@@ -170,7 +170,11 @@ export function AnswerPanel({ endpointId, chatId, answer: { exchange, running, v
     if (view === 'folded') {
         return (
             <Line>
-                <button type="button" className="flex min-h-11 min-w-0 grow items-center gap-2 text-left" onClick={() => putAnswer(exchange.id, 'open')}>
+                <button
+                    type="button"
+                    className="flex min-h-11 min-w-0 grow items-center gap-2 text-left"
+                    onClick={() => putAnswer(endpointId, exchange.id, 'open')}
+                >
                     <span className="min-w-0 grow truncate">{exchange.question}</span>
                     {running ? <WorkingMark plain /> : <ElapsedTime since={exchange.at} />}
                 </button>

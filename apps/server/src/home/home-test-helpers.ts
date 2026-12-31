@@ -1,13 +1,14 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fakeClaude, ManualClock, type FakeCli } from '@adecore/agents/testing';
+import type { ProviderAccountsService } from '@adecore/agents/providers';
+import { fakeClaude, ManualClock, testAccounts, type FakeCli } from '@adecore/agents/testing';
 import type { ChatInfo, HomeChat, HomeDevice, HomeState } from '@ruimte/contracts';
 import { connectionHostOf, FakeChannel } from '../connection-test-helpers.ts';
 import { connectionOpener } from '../connection.ts';
 import { OWNER } from '../handlers/test-helpers.ts';
 import { projectOverlays } from '../projects/overlays.ts';
-import { projectLinks, UNSYNCED_WRITE_IO } from '../projects/project-file-test-helpers.ts';
+import { projectLinks } from '../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../projects/project-store.ts';
 import { canvasContent, chatNode } from '../testing/canvas-content.ts';
 import { bootTestDaemon, invokeTool, itemsOf, type TestDaemon } from '../testing/test-daemon.ts';
@@ -25,7 +26,7 @@ const claudeCli: FakeCli = (io) => {
             const frame = JSON.parse(line) as { type: string; message?: { content: { text?: string }[] } };
 
             for (const block of frame.type === 'user' ? (frame.message?.content ?? []) : []) {
-                block.text = /^(?:tool|ask): .*$/m.exec(block.text ?? '')?.[0] ?? block.text;
+                block.text = /^(?:(?:tool|ask): .*|limit:\d+)$/m.exec(block.text ?? '')?.[0] ?? block.text;
             }
 
             program.onLine(JSON.stringify(frame));
@@ -46,11 +47,6 @@ export interface HomeClient {
     leave(): void;
 }
 
-/* Every test opens a machine of its own, and flushing its projects to disk took most of that time on a Windows runner. */
-function projectStoreOf(home: string): ProjectStore {
-    return new ProjectStore(home, projectLinks(), projectOverlays(home), undefined, UNSYNCED_WRITE_IO);
-}
-
 /* A machine with two open projects, `parser` with the chat `lexer` in it and `shop` with the chat `cart`. */
 export class HomeMachine {
     readonly clock = new ManualClock();
@@ -62,6 +58,7 @@ export class HomeMachine {
     private store: ProjectStore;
     private connect!: ReturnType<typeof connectionOpener>;
     private asked = 0;
+    private accounts: ProviderAccountsService | undefined;
 
     private constructor(root: string, store: ProjectStore, projects: { parser: string; shop: string }) {
         this.root = root;
@@ -73,7 +70,7 @@ export class HomeMachine {
     static async open(): Promise<HomeMachine> {
         const root = await mkdtemp(join(tmpdir(), 'ruimte-home-'));
         const home = join(root, 'home');
-        const store = projectStoreOf(home);
+        const store = new ProjectStore(home, projectLinks(), projectOverlays(home));
 
         const project = async (name: string, chatId: string, title: string): Promise<string> => {
             const folder = join(root, name);
@@ -93,8 +90,20 @@ export class HomeMachine {
         return machine;
     }
 
+    /* Boots again with a second Claude account, `personal`, which reads none of what the first one wrote. */
+    async withSecondAccount(): Promise<void> {
+        const folder = join(this.root, 'personal');
+        this.accounts = await testAccounts({
+            home: this.home,
+            env: { HOME: this.home, USERPROFILE: this.home },
+            accounts: { personal: { kind: 'claude', label: 'Personal', home: folder } },
+            folders: new Set([folder])
+        });
+        await this.restart();
+    }
+
     async boot(): Promise<void> {
-        this.daemon = await bootTestDaemon({ home: this.home, store: this.store, clock: this.clock, web: this.web, claudeCli });
+        this.daemon = await bootTestDaemon({ home: this.home, store: this.store, clock: this.clock, web: this.web, claudeCli, accounts: this.accounts });
         this.connect = connectionOpener(connectionHostOf(this.daemon.dispatcher, this.daemon.areas));
     }
 
@@ -103,7 +112,7 @@ export class HomeMachine {
         await this.daemon.stop();
         this.store.closeAll();
         await between();
-        this.store = projectStoreOf(this.home);
+        this.store = new ProjectStore(this.home, projectLinks(), projectOverlays(this.home));
         await this.boot();
     }
 

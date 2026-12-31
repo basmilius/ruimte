@@ -97,28 +97,31 @@ interface ChatBoxProps {
 
 interface Boxed {
     chatId: string;
-    /* The person is asked something in the last chat or by an agent under it, which its own composer lets them answer. */
+    /* It is the last chat, where it or an agent under it asks the person something its own composer lets them answer. */
     asks: boolean;
-    /* The next message goes on in the last chat: its answer is open, or it asks the person something. */
+    /* It is the last chat and the next message goes on there: its answer is open, or it asks the person something. */
     follows: boolean;
 }
 
-/* The chat whose composer the box shows. It stays until the one after it was read, so the box never loses its controls between two questions. */
+/*
+ * The chat whose composer the box shows. It stays until the one after it was read, so the box never loses its controls
+ * between two questions. What a message in it does goes by how things stand now.
+ */
 function useBoxed(endpointId: string, last: string | null, next: string | null, answerOpen: boolean): Boxed | null {
     const asks = useAskingChatId(endpointId, last) !== null;
     const follows = asks || answerOpen;
     const chatId = follows ? last : (next ?? last);
-    const [boxed, setBoxed] = useState<Boxed | null>(null);
+    const [shown, setShown] = useState<string | null>(null);
     const isRead = (id: string | null) => (state: ReturnType<typeof useChats.getState>) =>
         id !== null && state.byKey[endpointKey(endpointId, id)]?.info !== undefined;
     const read = useChats(isRead(chatId));
-    const stays = useChats(isRead(boxed?.chatId ?? null));
+    const stays = useChats(isRead(shown));
 
-    if (chatId !== null && (read || !stays) && (boxed?.chatId !== chatId || boxed.asks !== asks || boxed.follows !== follows)) {
-        setBoxed({ chatId, asks, follows });
+    if (chatId !== null && chatId !== shown && (read || !stays)) {
+        setShown(chatId);
     }
 
-    return boxed;
+    return shown === null ? null : { chatId: shown, asks: asks && shown === last, follows: follows && shown === last };
 }
 
 function ChatBox({ endpointId, focusWithin, onFocusWithin, last, next, usable, placeholder }: ChatBoxProps) {
@@ -155,9 +158,13 @@ function ChatBox({ endpointId, focusWithin, onFocusWithin, last, next, usable, p
 
     // A send that timed out or lost its link may have arrived, so the composer does not offer it again.
     const send = async (text: string, extras: ChatSendExtras): Promise<ChatSendAnswer> => {
+        // A composer leaves out how to deliver only Continue and a command of the CLI. Continue is about the turn that was
+        // stopped in this chat, so the machine hears of that one and refuses it once another question took its place.
+        const continues = extras.delivery === undefined && !text.startsWith('/');
+
         try {
             setQuestion(endpointId, { failure: null });
-            await (follows && chatId !== null ? answerHome(endpointId, chatId, text, extras) : askHome(endpointId, text, extras));
+            await ((follows || continues) && chatId !== null ? answerHome(endpointId, chatId, text, extras) : askHome(endpointId, text, extras));
 
             return 'sent';
         } catch (e) {

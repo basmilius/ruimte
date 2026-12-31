@@ -11,10 +11,12 @@ pathIgnorePatterns = ["**/*.integration.test.ts", "**/*.dom.test.tsx", "**/*.col
 # (`dom.bunfig.toml`) tests the compiled client.
 # Neither run has the client's action registry or the workspace's wiring from the start: a test that needs
 # them imports `apps/client/testing/client-actions.ts` or calls `installWorkspaceRegistries`, as the workspace's chunk does.
-# The last one makes every process start fail (`scripts/no-process-preload.ts`).
+# The last two make every process start fail (`scripts/no-process-preload.ts`) and every fsync do nothing
+# (`scripts/no-fsync-preload.ts`).
 preload = [
     "./apps/client/node_modules/@adecore/ui/src/testing/dedupe.ts",
     "./apps/client/testing/built-in-preload.ts",
     "./apps/client/test-preload.ts",
-    "./scripts/no-process-preload.ts"
+    "./scripts/no-process-preload.ts",
+    "./scripts/no-fsync-preload.ts"
 ]
