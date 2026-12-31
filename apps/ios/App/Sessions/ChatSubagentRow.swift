@@ -139,7 +139,7 @@ private struct ChatSubagentOwnRow: View {
             if running {
                 Spinner(size: ChatLineMetrics.icon).foregroundStyle(MobileStyle.statusRunning)
             } else {
-                ChatAgentMark(provider: word == .failed ? nil : presentation.info?.provider)
+                ChatAgentMark(provider: word == .failed ? nil : presentation.provider)
             }
         } words: {
             Text(ChatSubagents.title(item)).chatLineName()
