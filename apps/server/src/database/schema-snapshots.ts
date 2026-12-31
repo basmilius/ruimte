@@ -355,8 +355,17 @@ export class SchemaSnapshots {
             const { tables } = await call<{ tables: TableInfo[] }>('tables', { schema: name });
             const entries: Record<string, unknown>[] = [];
             const triggers: Record<string, unknown>[] = [];
+            const { structures } = await call<{ structures: TableStructure[] }>('structures', { schema: name });
+            const structureOf = new Map(structures.map((structure) => [structure.name, structure]));
+
             for (const table of tables) {
-                const structure = await call<TableStructure>('structure', { schema: name, table: table.name });
+                const structure = structureOf.get(table.name);
+
+                // Dropped between the two reads.
+                if (structure === undefined) {
+                    continue;
+                }
+
                 entries.push(tableOf(table, structure));
                 triggers.push(...(structure.triggers ?? []).map((entry) => trigger(entry, table.name)));
             }
