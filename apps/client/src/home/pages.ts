@@ -288,8 +288,13 @@ export async function forgetHomeDevice(machineId: string, deviceId: string): Pro
     await transport.request('home.forget', { deviceId });
 }
 
+interface MetMachine {
+    endpointId: string;
+    transport: Transport;
+}
+
 /* The link to the machine, once it knows which device this is: whose chat it is about would be unknown otherwise. */
-async function metMachine(machineId: string): Promise<{ endpointId: string; transport: Transport }> {
+async function metMachine(machineId: string): Promise<MetMachine> {
     const { endpointId, transport } = await connectedTransport(machineId);
     await whenMet(endpointId);
 
@@ -299,9 +304,7 @@ async function metMachine(machineId: string): Promise<{ endpointId: string; tran
 type ReadyChat = HomeChat & { endpointId: string };
 
 /* The empty chat for the next question. A quiet one leaves the memory of its machine, so this goes before every question. */
-async function nextChat(machineId: string, payload: HomePreparePayload = {}): Promise<ReadyChat> {
-    const { endpointId, transport } = await metMachine(machineId);
-
+async function nextChat({ endpointId, transport }: MetMachine, payload: HomePreparePayload = {}): Promise<ReadyChat> {
     return { ...(await transport.request('home.prepare', payload)), endpointId };
 }
 
@@ -322,12 +325,15 @@ async function lastChat(machineId: string, chatId: string): Promise<ReadyChat> {
  * the start. This sends the agent nothing. Where it fails the box still takes a question, which tries again and says why.
  */
 export function prepareHomeChat(machineId: string): void {
-    void fireAndForget('home.prepare', nextChat(machineId));
+    void fireAndForget(
+        'home.prepare',
+        metMachine(machineId).then((machine) => nextChat(machine))
+    );
 }
 
 /* Has the next question go to another CLI, which takes another chat. */
 export async function switchHomeChat(machineId: string, choice: Required<HomePreparePayload>): Promise<void> {
-    await nextChat(machineId, choice);
+    await nextChat(await metMachine(machineId), choice);
 }
 
 /* The last question of this window to each machine. */
@@ -335,14 +341,16 @@ const asked = new Map<string, Promise<void>>();
 
 /*
  * Asks something from the prompt box, which a new chat answers. One at a time, since the empty chat is taken only once
- * the machine has the question, and one asked before that would get the same chat.
+ * the machine has the question, and one asked before that would get the same chat. The machine is met before the wait,
+ * in which a person may have Home on another one.
  */
-export function askHome(machineId: string, text: string, extras?: ChatSendExtras): Promise<void> {
-    const ask = (): Promise<void> => sendTo(nextChat(machineId), text, extras);
+export async function askHome(machineId: string, text: string, extras?: ChatSendExtras): Promise<void> {
+    const machine = await metMachine(machineId).catch(notAsked);
+    const ask = (): Promise<void> => sendTo(nextChat(machine), text, extras);
     const asking = (asked.get(machineId) ?? Promise.resolve()).then(ask, ask);
     asked.set(machineId, asking);
 
-    return asking;
+    await asking;
 }
 
 /* Goes on in the chat of the last question, the one the person has in front of them. */
@@ -354,10 +362,12 @@ export async function answerHome(machineId: string, chatId: string, text: string
  * A chat that could not be had carried no question, so that failure gets a code of its own: the text can be offered
  * again (`failedSendOutcome`).
  */
+function notAsked(e: unknown): never {
+    throw new TransportError('not-asked', homeErrorOf(e), e instanceof Error ? { cause: e } : undefined);
+}
+
 async function sendTo(ready: Promise<ReadyChat>, text: string, extras: ChatSendExtras | undefined): Promise<void> {
-    const { endpointId, chatId } = await ready.catch((e: unknown): never => {
-        throw new TransportError('not-asked', homeErrorOf(e), e instanceof Error ? { cause: e } : undefined);
-    });
+    const { endpointId, chatId } = await ready.catch(notAsked);
     const chats = chatClientFor(endpointId);
 
     if (chats === null) {

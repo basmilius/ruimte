@@ -2431,6 +2431,25 @@ describe('two machines that each keep a Home', () => {
         expect(text()).not.toContain('What broke in the attic?');
     });
 
+    test('still asks a second question that waited for the first one once Home shows another machine', async () => {
+        const first = Promise.withResolvers<{ queued: boolean }>();
+        studio.answer('chat.send', ({ text: sent }) => (sent === 'What is left?' ? first.promise : { queued: false }));
+        studio.answer('home.prepare', () => ({ projectId: 'chats', chatId: 'asked-late' }));
+        await openBoth();
+        await act(async () => useHome.getState().pickMachine(STUDIO));
+        await until(() => button('Studio, options for Home') !== null);
+        const asking = askHome(STUDIO, 'What is left?');
+        const second = askHome(STUDIO, 'And my reviews?');
+        await until(() => studio.requests('chat.send').length === 1);
+        await act(async () => useHome.getState().pickMachine(ATTIC));
+        await until(() => button('Attic, options for Home') !== null);
+
+        first.resolve({ queued: false });
+        await asking;
+        await second;
+        expect(studio.requests('chat.send')).toMatchObject([{ text: 'What is left?' }, { text: 'And my reviews?' }]);
+    });
+
     test('Output that is open can be closed on a machine without it, and on one that is away', async () => {
         const shown = (): boolean => button('Output')?.dataset.active === 'true';
         studio.answer('artifact.list', () => ({ artifacts: [] }));
