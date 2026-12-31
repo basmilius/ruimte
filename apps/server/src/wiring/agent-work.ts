@@ -19,6 +19,7 @@ import { SnoozeStore } from '../push/snoozes.ts';
 import type { TaskWiring } from '../tasks/wiring.ts';
 import type { AgentStores, AgentsBundle } from './agents.ts';
 import type { ClientsBundle } from './clients.ts';
+import { forkHandOver, type ForkHandOver } from './fork-hand-over.ts';
 import type { GitBundle } from './git.ts';
 import { wireOutbox, type UnlessClosed } from './outbox.ts';
 import type { ProvidersBundle } from './providers.ts';
@@ -29,6 +30,8 @@ import type { DaemonSeams } from './seams.ts';
 export interface AgentWorkBundle {
     worker: OutboxWorker<OutboxWork>;
     tasks: TaskWiring;
+    /* What Continue on hands to a fork, and what a restart left of that. */
+    handOver: ForkHandOver;
     endChildren: EndChildrenWiring;
     summaries: SummaryWiring;
     unlessClosed: UnlessClosed;
@@ -195,6 +198,7 @@ export function wireAgentWork({ home, identity, stores, agents, projects, remote
     return {
         worker,
         tasks: wiring.tasks,
+        handOver: forkHandOver({ stores, agents, projects, clock }),
         endChildren: wiring.endChildren,
         summaries: wiring.summaries,
         unlessClosed: wiring.unlessClosed,

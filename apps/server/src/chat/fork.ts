@@ -11,6 +11,7 @@ import {
     isDesignView,
     joinGroupUnder,
     nodeChats,
+    WAITING_NOTE_PREFIX,
     withView,
     type AgentKind,
     type ChatAttachment,
@@ -487,7 +488,9 @@ export async function forkChat(deps: ChatForkDeps, payload: ChatForkPayload, ope
 
     const now = deps.now();
     const original = { id: payload.chatId, title: originalTitle, where: standingWord(place) };
-    const copied = withoutRunningWork(itemsThrough(source.items, turn.id), now);
+    const kept = itemsThrough(source.items, turn.id);
+    // What an agent of the original still waits on is told to a fork that takes it over anew, under the same id, which its own agent then hears.
+    const copied = withoutRunningWork(takesOver === undefined ? kept : kept.filter(({ id }) => !id.startsWith(WAITING_NOTE_PREFIX)), now);
     const start = forkStart(deps, info, provider, switching, payload.selection, opener?.ceiling);
     let notes = forkNotes(cut, original, files);
     if (handoff) {

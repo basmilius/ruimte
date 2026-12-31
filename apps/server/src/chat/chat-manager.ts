@@ -329,7 +329,8 @@ export class ChatManager {
         return this.core.require(chatId).wake({ ...wake, taskIds: [] });
     }
 
-    private async loadStored(chatId: string): Promise<boolean> {
+    /* Whether the machine has this chat, which is loaded then. */
+    async loadStored(chatId: string): Promise<boolean> {
         await this.core.loaded(chatId);
         if (this.core.get(chatId)) {
             return true;
@@ -436,7 +437,7 @@ export class ChatManager {
     async continueInFork(
         originalId: string,
         forkId: string,
-        work: { limit: ChatTurnLimit['kind']; taskIds: readonly string[]; lostWork: readonly string[] }
+        work: { limit: ChatTurnLimit['kind']; taskIds: readonly string[]; results: string | null; lostWork: readonly string[] }
     ): Promise<void> {
         const original = (await this.loadStored(originalId)) ? this.core.require(originalId) : null;
         const info = await this.core.create({ chatId: forkId });
@@ -459,7 +460,7 @@ export class ChatManager {
             }
         }
 
-        fork.wake({ ...continueOnWake(work.limit, this.core.accountLabel(info.provider, info.account), true), taskIds: [...work.taskIds] });
+        fork.wake({ ...continueOnWake(work.limit, this.core.accountLabel(info.provider, info.account), true, work.results), taskIds: [...work.taskIds] });
         letQueueGo(fork);
     }
 

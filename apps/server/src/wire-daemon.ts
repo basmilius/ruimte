@@ -421,6 +421,8 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
             providers.accounts.start();
             processes.processes.start();
 
+            // First, so what recovers next owes each result to the chat that has the task now.
+            await work.handOver.recover();
             await work.tasks.recover();
             await work.peerTasks.recover();
             // Before the outbox works, so a routine whose time passed while the machine was off runs once now.

@@ -144,7 +144,7 @@ export function daemonAreas(input: AreaInput, later: AreaLater): Area[] {
         gitArea(gitDeps(input)),
         hostArea({ changes: input.git.shownChanges, machineHome: machine.machineHome, folderOf: (projectId) => store.index.folderOf(projectId) }),
         mergeProposalsArea({ proposals: input.git.mergeProposals }),
-        agentWorkLifecycle(work, stores.outbox),
+        agentWorkLifecycle(work, stores.outbox, stores.lifecycle),
         agentsLifecycle(agents),
         usageCountsLifecycle(stats),
         usageArea({ usage: usage.usage, limits: usage.limits, agentUsage: usage.agentUsage }),
