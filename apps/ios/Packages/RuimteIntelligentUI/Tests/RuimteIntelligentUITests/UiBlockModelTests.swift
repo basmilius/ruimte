@@ -683,6 +683,54 @@ private actor UiRequestRecorder {
     }
 
     /// A card without nodes folds shut, which showed for a frame at the end of a turn and when a chat opened.
+    /// `$zeta` asks for what `$limit` says, `$alpha` always for the same.
+    @Test(arguments: [(3, false, false), (1, false, true), (3, true, true)])
+    func anAnswerOnOtherValuesLeavesOutTheReadingsItDidNotSee(answered: Int, rereads: Bool, keeps: Bool) async throws {
+        var fields = try #require(parityBlock("live input").objectValue)
+        fields["queries"] = .object([
+            "$alpha": .object(["source": .string("git.status"), "args": .object([:])]),
+            "$zeta": .object([
+                "source": .string("git.status"), "args": .object(["limit": .number(1)]),
+                "expression": .object([
+                    "kind": .string("object"),
+                    "entries": .array([
+                        .object([
+                            "key": .string("limit"),
+                            "value": .object(["kind": .string("reference"), "name": .string("$limit")]),
+                        ])
+                    ]),
+                ]),
+            ]),
+        ])
+        let block = JSONValue.object(fields)
+        let reading = fresh(status(files: 2, rows: []), at: 1_000)
+        let frozen = JSONValue.object([
+            "revision": block["revision"] ?? .null, "readings": .object(["$alpha": reading, "$zeta": reading]),
+        ])
+        let answer = JSONValue.object([
+            "revision": block["revision"] ?? .null, "choiceId": .string("ship"),
+            "values": .object(["$limit": .number(Double(answered))]),
+        ])
+        let model = { (chat: String) in
+            UiBlockModel(chatID: chat, itemID: "item", block: block, rereads: rereads) { _, _ in .null }
+        }
+        // The answer is there when the conversation opens, or comes while it is open.
+        let opened = model("opened \(answered) \(rereads)")
+        await opened.update(block: block, frozen: frozen, answered: answer)
+        let open = model("open \(answered) \(rereads)")
+        await open.update(block: block, frozen: frozen)
+        #expect(open.readings["$zeta"] == reading)
+        await open.update(block: block, frozen: frozen, answered: answer)
+        for model in [opened, open] {
+            #expect(model.values["$limit"] == .number(Double(answered)))
+            #expect(model.readings["$alpha"] == reading)
+            #expect(model.readings["$zeta"] == (keeps ? reading : nil))
+            #expect(model.lastReadAt["$zeta"] == (keeps ? 1_000 : nil))
+            let stat = try #require(model.nodes.last?["children"]?.arrayValue?.first)
+            #expect(stat["props"]?["value"] == (keeps ? .number(4) : nil))
+        }
+    }
+
     @Test func aFinishedBlockKeepsWhatItShowedUntilItIsRead() async throws {
         guard case .object(let finished) = try block(2) else { return }
         var written = finished

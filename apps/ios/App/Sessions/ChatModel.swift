@@ -32,7 +32,7 @@ final class ChatModel {
         var selection: ChatTurnItemSelection?
     }
     @ObservationIgnored private var turn: Turn?
-    /// Whether the agent has not taken the prompt of the running turn yet. Kept apart from `items` like `hasSubagentRows`.
+    /// Whether the running turn waits for its agent to start. Kept apart from `items` like `hasSubagentRows`.
     private(set) var turnStarts = false
     var items: [ChatItem] = []
     private(set) var messageCount = 0
@@ -117,8 +117,8 @@ final class ChatModel {
     var recalled: ChatRecalledPrompt?
     /// The message a send held back for its open questions, which the next send lets go.
     private var heldText: String?
-    var sendProblem: String?
-    /// How a person asked to send the message that did not go out; nil where they left it to the machine's setting.
+    var sendProblem: String? { didSet { failedDelivery = nil } }
+    /// How a person asked to send the message `sendProblem` is about; nil where they left it to the machine's setting.
     private var failedDelivery: ChatDelivery?
     var sendUncertain: Bool {
         get { composition.deliveryUncertain }
@@ -506,7 +506,7 @@ final class ChatModel {
                 items.append(item)
             }
             refreshPending()
-            if case .turn = item { refreshTurn() }
+            if turnStarts || item.turnItem != nil { refreshTurn() }
             presentation.upsert(item)
             if Self.concernsSubagent(item) { subagentRevision += 1 }
             if Self.isWorkflow(item) { workflowRevision += 1 }
@@ -614,9 +614,26 @@ final class ChatModel {
         {
             item = found
         }
-        let starts = item?.deliveryPending == true || item?.resumePending == true
+        let starts = Self.starts(item, info: info, items: items)
         if starts != turnStarts { turnStarts = starts }
         if turn?.selection == nil { turn?.selection = item?.selection }
+    }
+
+    /// Whether the running turn still waits for its agent. A CLI does not say it took a slash command, so work in the turn
+    /// shows that too. A compaction and a turn from before the loaded messages carry no mark here. For those a process
+    /// that has not reported its permissions yet counts, since every start clears them.
+    private static func starts(_ turn: ChatTurnItem?, info: ChatInfo, items: [ChatItem]) -> Bool {
+        let unreported = info.permissionMode == nil && info.effectiveRuntimeMode == nil
+        guard let turn else { return unreported }
+        if turn.resumePending == true { return true }
+        guard turn.deliveryPending == true || unreported else { return false }
+        return !items.reversed().contains { item in
+            guard item.turnId == turn.id else { return false }
+            return switch item {
+            case .assistant, .thinking, .tool, .subagent: true
+            default: false
+            }
+        }
     }
 
     private static func concernsSubagent(_ item: ChatItem) -> Bool {
@@ -678,9 +695,10 @@ final class ChatModel {
             return joins ? (.steer, false) : (.queue, true)
         }
         guard tasksWait else { return (canSteer ? asked ?? sendDelivery : .queue, false) }
+        if asked == .queue { return (.queue, true) }
         // The list waits for the person, so what they write is their answer and no task.
         if info?.queueAsked != nil || info?.queueStops == true { return (.steer, false) }
-        return ordersQueue && steersByDefault() ? (.steer, false) : (.queue, true)
+        return ordersQueue && (asked == .steer || steersByDefault()) ? (.steer, false) : (.queue, true)
     }
 
     /// The messages for the running turn the agent did not get, which only the person sends again.
@@ -782,7 +800,6 @@ final class ChatModel {
         let (delivery, listed) = destination(asked)
         sending = true
         sendProblem = nil
-        failedDelivery = nil
         defer { sending = false }
         // Taken out before the first wait, so what a person types meanwhile is a message of its own.
         let (message, uploads) = composition.takeOut()
@@ -803,7 +820,6 @@ final class ChatModel {
             await composition.flush()
         } catch {
             composition.putBack()
-            failedDelivery = asked
             if Self.mayHaveArrived(error) {
                 sendUncertain = true
                 sendProblem = Self.uncertainSendMessage
@@ -812,6 +828,7 @@ final class ChatModel {
                 if error is MachineClientError { sendUncertain = false }
                 sendProblem = error.localizedDescription
             }
+            failedDelivery = asked
             await composition.flush()
         }
     }

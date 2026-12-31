@@ -47,7 +47,7 @@ public enum UiLinkDestination: Equatable, Sendable {
 
     public static func externalURL(_ address: String) -> URL? {
         guard address.utf8.count <= 16384, let url = URL(string: address),
-            ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil
+            ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host?.isEmpty == false
         else { return nil }
         return url
     }

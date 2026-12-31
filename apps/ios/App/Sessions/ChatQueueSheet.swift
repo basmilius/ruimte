@@ -77,22 +77,24 @@ struct ChatQueueSheet: View {
                 .disabled(locked || editing(message))
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            Button(role: .destructive) {
-                Task { await model.queueAction(message) }
-            } label: {
-                Label(String(localized: "Remove"), lucideIcon: "trash")
+            if !editing(message) {
+                Button(role: .destructive) {
+                    Task { await model.queueAction(message) }
+                } label: {
+                    Label(String(localized: "Remove"), lucideIcon: "trash")
+                }
+                .tint(MobileStyle.swipeDestructive)
             }
-            .tint(MobileStyle.swipeDestructive)
-            .disabled(editing(message))
         }
         .swipeActions(edge: .leading) {
-            Button {
-                Task { await model.queueAction(message, sendNow: true) }
-            } label: {
-                Label(sendTitle(message), lucideIcon: "fast-forward")
+            if !editing(message) {
+                Button {
+                    Task { await model.queueAction(message, sendNow: true) }
+                } label: {
+                    Label(sendTitle(message), lucideIcon: "fast-forward")
+                }
+                .tint(MobileStyle.swipeQuiet)
             }
-            .tint(MobileStyle.swipeQuiet)
-            .disabled(editing(message))
         }
         .contextMenu {
             Group {

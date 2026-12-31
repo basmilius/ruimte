@@ -92,6 +92,8 @@ import XCTest
         let answer = NSMaxRange(asked) + 1
         XCTAssertNotNil(view.textStorage.attribute(ComposerChipRanges.key, at: answer + 5, effectiveRange: nil))
         XCTAssertNil(view.textStorage.attribute(.backgroundColor, at: answer, effectiveRange: nil))
+        XCTAssertNotNil(view.textStorage.attribute(.backgroundColor, at: answer - 2, effectiveRange: nil))
+        XCTAssertNil(view.textStorage.attribute(.backgroundColor, at: 0, effectiveRange: nil))
     }
 
     private var chips: ChatComposerChips {
