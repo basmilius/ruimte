@@ -1434,6 +1434,52 @@ describe('the page of this device', () => {
         expect(studio.requests('chat.send')[0]).toMatchObject({ chatId: last, text: 'Continue.' });
     });
 
+    test('Continue is refused when another question took the place of the stopped one, and asks nothing new', async () => {
+        const { last } = answered('replaced');
+        const read = Promise.withResolvers<void>();
+        home = { ...home, next: null };
+        studio.answer('home.prepare', () => Promise.reject(new TransportError('chat-busy', 'Not now')));
+        studio.answer('home.start', () => home.chat!);
+        studio.answer('chat.attach', async ({ chatId }) => {
+            if (chatId !== last) {
+                await read.promise;
+            }
+
+            return {
+                info: chatInfoOf(chatId),
+                items: [
+                    { kind: 'turn', id: 'turn-1', turnId: 'turn-1', createdAt: 1, endedAt: 3, state: 'aborted' } as unknown as ChatItem,
+                    { kind: 'user', id: 'asked-replaced', turnId: 'turn-1', createdAt: 2, text: 'What is out?' } as unknown as ChatItem
+                ]
+            };
+        });
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => button('Continue', page.host) !== null);
+        await act(async () => changeHome({ chat: { projectId: 'chats', chatId: 'asked-elsewhere' } }));
+        await clickOn(button('Continue', page.host));
+
+        await until(() => text().includes('This just changed.'));
+        expect(studio.requests('chat.send')).toEqual([]);
+        await act(async () => read.resolve());
+    });
+
+    test('a command of the CLI is a question of its own, also while the box still shows the last chat', async () => {
+        const { last, next } = answered('command');
+        home = { ...home, next: null };
+        chats = [chatInfoOf(last, { slashCommands: ['review'] })];
+        studio.answer('home.prepare', () => ({ projectId: 'chats', chatId: next }));
+        studio.answer('home.start', () => home.chat!);
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => button('Add to the message', page.host) !== null);
+        await type('/review');
+        await clickOn(button('Send'));
+        await until(() => studio.requests('chat.send').length === 1);
+
+        expect(studio.requests('chat.send')[0]).toMatchObject({ chatId: next, text: '/review' });
+    });
+
     test('a long answer finds its question in the pages before the one the chat opens with', async () => {
         const { last } = answered('long');
         const said = { kind: 'assistant', id: 'said', createdAt: JUST_NOW, text: 'The page now lists your releases.', streaming: false };
@@ -2278,6 +2324,30 @@ describe('asking something over a connection its machine does not know yet', () 
         await askHome(STUDIO, 'What is left?');
         expect(studio.requests('chat.send')).toHaveLength(1);
         await act(async () => conversationDialog.set(false));
+    });
+
+    test.each(['taken', 'refused'])('asks a second question only once the first one was %s', async (outcome) => {
+        const first = Promise.withResolvers<{ queued: boolean }>();
+        studio.answer('home.prepare', () => home.next!);
+        studio.answer('chat.send', ({ text: sent }) => (sent === 'What is left?' ? first.promise : { queued: false }));
+        await open();
+        await until(() => button('Send') !== null);
+        home = { ...home, next: { projectId: 'chats', chatId: 'empty-1' } };
+        const asking = askHome(STUDIO, 'What is left?').catch((e: unknown) => e);
+        const second = askHome(STUDIO, 'And my reviews?');
+        await until(() => studio.requests('chat.send').length === 1);
+        expect(studio.requests('home.prepare')).toHaveLength(1);
+
+        if (outcome === 'taken') {
+            home = { ...home, next: { projectId: 'chats', chatId: 'empty-2' } };
+            first.resolve({ queued: false });
+        } else {
+            first.reject(new TransportError('chat-busy', 'Not now'));
+        }
+
+        await asking;
+        await second;
+        expect(studio.requests('chat.send').map(({ chatId }) => chatId)).toEqual(['empty-1', outcome === 'taken' ? 'empty-2' : 'empty-1']);
     });
 
     test('ends with the Home it was asked on', async () => {

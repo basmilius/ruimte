@@ -330,9 +330,19 @@ export async function switchHomeChat(machineId: string, choice: Required<HomePre
     await nextChat(machineId, choice);
 }
 
-/* Asks something from the prompt box, which a new chat answers. */
-export async function askHome(machineId: string, text: string, extras?: ChatSendExtras): Promise<void> {
-    await sendTo(nextChat(machineId), text, extras);
+/* The last question of this window to each machine. */
+const asked = new Map<string, Promise<void>>();
+
+/*
+ * Asks something from the prompt box, which a new chat answers. One at a time, since the empty chat is taken only once
+ * the machine has the question, and one asked before that would get the same chat.
+ */
+export function askHome(machineId: string, text: string, extras?: ChatSendExtras): Promise<void> {
+    const ask = (): Promise<void> => sendTo(nextChat(machineId), text, extras);
+    const asking = (asked.get(machineId) ?? Promise.resolve()).then(ask, ask);
+    asked.set(machineId, asking);
+
+    return asking;
 }
 
 /* Goes on in the chat of the last question, the one the person has in front of them. */
