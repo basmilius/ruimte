@@ -550,6 +550,7 @@
   "eventTypes": [
     "accounts.changed",
     "activity.changed",
+    "agent.opened",
     "artifact.changed",
     "browser.drive",
     "browser.frame",

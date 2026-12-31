@@ -6,10 +6,12 @@ import { commandPlace, provideCommandRelay } from '@/commands/behavior';
 import type { DesktopBridge } from '@/desktop/bridge';
 import { viewIdsIn } from '@/layout/split';
 import { undoLatestDeletion } from '@/project/view-trash';
+import { useDesignChat } from '@/state/design-chat';
 import { useDocument } from '@/state/document';
 import { useProject } from '@/state/project';
 import { useToasts } from '@/state/toasts';
 import { setAuxWindowId } from '@/state/window-target';
+import { usePromptFront } from '@/surface/canvas/prompt-stack';
 import type { Workspace } from '@/workspace/connections';
 import { useWindow } from '@/workspace/window';
 import { memoryStorage } from '../../testing/memory-storage';
@@ -452,6 +454,35 @@ describe('an auxiliary window', () => {
 
         expect(standing()).toEqual(['b']);
         expect(readAuxViews()).toEqual({ [own]: ['b'] });
+    });
+
+    test('shows a design it is asked for on the chat that comes along', async () => {
+        const shell = fakeShell(['w1']);
+        setAuxWindowId('w1');
+        open(shell, ['a', 'b'], side('a', 'b'));
+        const chats = ['draft', 'newest'].map((id) => ({ id, name: id, node: {} }));
+        useDocument.setState({ views: [canvasOf('a'), { kind: 'design', id: 'b', name: 'Landing', path: 'landing', node: {}, chats }] });
+        stop = startAuxWindow({ close: () => undefined });
+        await settleAll();
+        shell.message(PROJECT, { type: 'show', viewId: 'b', nodeId: 'draft' });
+
+        expect(useDocument.getState().activeViewId).toBe('b');
+        expect(useDesignChat.getState().picked).toEqual({ b: 'draft' });
+        useDesignChat.setState({ picked: {}, listing: {} });
+    });
+
+    test('brings the card of the agent it is asked for to the front of its canvas', async () => {
+        const shell = fakeShell(['w1']);
+        setAuxWindowId('w1');
+        open(shell, ['a', 'b'], side('a', 'b'));
+        stop = startAuxWindow({ close: () => undefined });
+        await settleAll();
+        shell.message(PROJECT, { type: 'show', viewId: 'b' });
+        expect(usePromptFront.getState().request).toBeNull();
+
+        shell.message(PROJECT, { type: 'show', viewId: 'b', nodeId: 'reviewer' });
+        expect(usePromptFront.getState().request?.nodeId).toBe('reviewer');
+        usePromptFront.setState({ request: null });
     });
 
     test('goes when no window has views for it', async () => {

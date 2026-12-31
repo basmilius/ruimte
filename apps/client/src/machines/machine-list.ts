@@ -121,7 +121,7 @@ export function pickForTarget(
         return null;
     }
     // A target that names its machine, as the Access tab of the machine a new client came in on.
-    const named = /^machines\.machine\.access:(.+)$/.exec(target)?.[1];
+    const named = /^machines\.machine\.(?:access|storage\.output):(.+)$/.exec(target)?.[1];
     const namedEntry = named === undefined ? undefined : entries.find((entry) => entry.endpoint?.id === named);
     if (namedEntry !== undefined) {
         return { kind: 'machine', id: namedEntry.id };

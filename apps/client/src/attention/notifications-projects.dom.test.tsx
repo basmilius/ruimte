@@ -1,29 +1,37 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import { projectSidebarViews, type AgentInfo, type ChatInfo, type ProjectView } from '@ruimte/contracts';
-import { useWindowTabs } from '@/project/window-tabs';
+import { openProject } from '@/project/open';
+import { startWindowTabs, useWindowTabs } from '@/project/window-tabs';
+import { startRoutineWatch } from '@/routines/routine-list';
 import { useDocument } from '@/state/document';
 import { HOME_CHATS_STORAGE_KEY, HOME_MACHINE_STORAGE_KEY, keepHomeChats, useHome } from '@/state/home';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
+import { useRoutineLists } from '@/state/routine-lists';
+import { useRoutinesStage } from '@/state/routines-stage';
 import { useSettings } from '@/state/settings';
 import { useSnoozes } from '@/state/snooze';
 import { useTasks } from '@/state/tasks';
 import { provideViewHomes } from '@/state/view-homes';
 import { setAuxWindowId } from '@/state/window-target';
 import { usePromptFront } from '@/surface/canvas/prompt-stack';
+import { startTaskWatch } from '@/tasks/watch';
 import { enterWorkspace } from '@/workspace/connections';
 import { windowWorkspace } from '@/workspace/window';
 import { chatInfoOf } from '../../testing/chat-info';
 import { until } from '../../testing/dom';
+import { installDesktop, removeDesktop } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { fakeNotifications, type RaisedNotification } from '../../testing/fake-notification';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas, projectSummary } from '../../testing/project-fixtures';
+import { AMS, routineEntry, routineRun } from '../../testing/routine-fixtures';
 import { recordPlayed, soundsSettled } from '../../testing/sounds';
 import { taskOf } from '../../testing/task';
 import { startAgentNotifications } from './notifications';
 import { setSoundPorts } from './sounds';
+import { holdWindowProjects } from './window-projects';
 
 const ENDPOINT = 'fake-machine';
 const HERE = projectSummary('project-atlas', 'Atlas', '/work/atlas');
@@ -411,6 +419,164 @@ describe('a sub-agent in no view', () => {
         await status({ status: 'running' }, HELPER);
         await waits(2, HELPER);
         expect(bodies()).toEqual(['Wants to run: bun test']);
+    });
+});
+
+describe('a sub-agent in no view that was given no task', () => {
+    const HELPER = 'helper';
+    const opened = (nodeId: string, openedBy: string) => ({ projectId: THERE.projectId, nodeId, openedBy });
+
+    async function startWithTasks(): Promise<void> {
+        stops.push(startTaskWatch(), () => useTasks.getState().forget(ENDPOINT));
+        await start();
+    }
+
+    test('announces its question under the agent that opened it, and a click opens that agent', async () => {
+        machine.answer('task.list', ({ projectId }) => ({ tasks: [], agents: projectId === THERE.projectId ? [opened(HELPER, REVIEW.id)] : [] }));
+        await startWithTasks();
+        await status({ status: 'running' }, HELPER);
+        await waits(1, HELPER);
+        expect(shown.map(({ title, options }) => [title, options.body])).toEqual([['Review', 'Wants to run: bun test']]);
+
+        shown[0]!.onclick?.();
+        jest.useRealTimers();
+        await until(() => usePromptFront.getState().request !== null);
+        expect(usePromptFront.getState().request?.nodeId).toBe('review');
+    });
+
+    test('announces its question while the person looks at its parent, which does not show it', async () => {
+        await enterWorkspace(ENDPOINT, { projectId: THERE.projectId });
+        replaceGlobal(document, 'hasFocus', () => true);
+        machine.answer('task.list', () => ({ tasks: [], agents: [opened(HELPER, REVIEW.id)] }));
+        await startWithTasks();
+        await status({ status: 'running' }, HELPER);
+        await waits(1, HELPER);
+
+        expect(bodies()).toEqual(['Wants to run: bun test']);
+    });
+
+    test('announces the question of one opened later, also by a sub-agent that has a task', async () => {
+        machine.answer('task.list', () => ({ tasks: [], agents: [] }));
+        await startWithTasks();
+        useTasks.getState().putTask(ENDPOINT, taskOf('tests', { projectId: THERE.projectId, parentId: REVIEW.id, childId: HELPER }));
+        machine.emit('agent.opened', { agent: opened('scout', HELPER) });
+        await waits(1, 'scout');
+
+        expect(shown.map(({ title }) => title)).toEqual(['Review']);
+    });
+
+    test('stays quiet on a machine that does not name its parent, where one with a task is still announced', async () => {
+        machine.answer('task.list', ({ projectId }) => ({
+            tasks: projectId === THERE.projectId ? [taskOf('tests', { projectId, parentId: REVIEW.id, childId: 'tasked' })] : []
+        }));
+        await startWithTasks();
+        await waits(1, HELPER);
+        expect(shown).toEqual([]);
+
+        await waits(2, 'tasked');
+        expect(bodies()).toEqual(['Wants to run: bun test']);
+    });
+});
+
+describe('a hidden agent that the run of a routine opened', () => {
+    const RUN_CHAT = 'run-chat';
+    const HELPER = 'helper';
+
+    async function startWithRun(projectId: string): Promise<void> {
+        const run = routineRun('run-1', 26, { state: 'running', projectId, chatId: RUN_CHAT });
+        machine.answer('routine.list', () => ({ routines: [routineEntry('morning', 'Morning check', { projectId, runs: [run] })], revs: {}, timeZone: AMS }));
+        machine.answer('task.list', ({ projectId: asked }) => ({
+            tasks: [],
+            agents: asked === projectId ? [{ projectId, nodeId: HELPER, openedBy: RUN_CHAT }] : []
+        }));
+        stops.push(startTaskWatch(), () => useTasks.getState().forget(ENDPOINT));
+        stops.push(startRoutineWatch(), () => useRoutineLists.setState({ lists: {} }));
+        await start();
+    }
+
+    test.each([HERE, THERE])('announces its question under the routine, and a click opens the run ($name)', async ({ projectId }) => {
+        stops.push(() => useRoutinesStage.setState({ open: false, routine: null, runId: null }));
+        await startWithRun(projectId);
+        await status({ status: 'running' }, HELPER);
+        await waits(1, HELPER);
+        expect(shown.map(({ title, options }) => [title, options.body])).toEqual([['Morning check', 'Wants to run: bun test']]);
+
+        shown[0]!.onclick?.();
+        jest.useRealTimers();
+        await until(() => useRoutinesStage.getState().open);
+        expect(useProject.getState().current?.projectId).toBe(projectId);
+        expect(useRoutinesStage.getState()).toMatchObject({ routine: { projectId, routineId: 'morning' }, runId: 'run-1' });
+    });
+
+    test('is left to the window that has its project, and not to an auxiliary one', async () => {
+        const shownThere = { name: THERE_SHOWN_LOCK, mode: 'shared' };
+        const mainThere = { name: THERE_MAIN_LOCK, mode: 'shared' };
+        locks.held.push(shownThere, mainThere);
+        await startWithRun(THERE.projectId);
+        await status({ status: 'running' }, HELPER);
+        await waits(1, HELPER);
+        expect(shown).toEqual([]);
+
+        locks.held.splice(locks.held.indexOf(mainThere), 1);
+        await status({ status: 'running' }, HELPER);
+        await waits(2, HELPER);
+        expect(bodies()).toEqual(['Wants to run: bun test']);
+    });
+
+    test('is announced by the main window after tabs were turned on beside an auxiliary window, and the project opens there', async () => {
+        const auxTabs: string[] = [];
+        const { projectNavigation } = useSettings.getState();
+        stops.push(() => useSettings.setState({ projectNavigation }));
+        stops.push(removeDesktop);
+        useSettings.setState({ projectNavigation: 'switcher' });
+
+        // This page is the auxiliary window first, and the locks it holds stay behind for the main window.
+        installDesktop({
+            holdTabs: async (keys) => {
+                auxTabs.splice(0, auxTabs.length, ...keys);
+
+                return keys;
+            }
+        });
+        setAuxWindowId('w1');
+        stops.push(() => setAuxWindowId(undefined));
+        await enterWorkspace(ENDPOINT, { projectId: THERE.projectId });
+        const stopAuxTabs = startWindowTabs();
+        const stopAuxLocks = holdWindowProjects();
+        useSettings.setState({ projectNavigation: 'tabs' });
+        await soundsSettled();
+        const ofAux = locks.held.map((lock) => ({ ...lock }));
+        const keptByAux = [...auxTabs];
+        stopAuxLocks();
+        stopAuxTabs();
+        await soundsSettled();
+        expect(ofAux.map(({ name }) => name)).toContain(THERE_SHOWN_LOCK);
+
+        installDesktop({
+            holdTabs: async (keys) => keys.filter((key) => !keptByAux.includes(key)),
+            claimWindow: async (key) => key === null || !keptByAux.includes(key)
+        });
+        setAuxWindowId(null);
+        await enterWorkspace(ENDPOINT, { projectId: HERE.projectId });
+        locks.held.push(...ofAux);
+        stops.push(startWindowTabs());
+        await startWithRun(THERE.projectId);
+        await status({ status: 'running' }, HELPER);
+        await waits(1, HELPER);
+        expect(bodies()).toEqual(['Wants to run: bun test']);
+
+        jest.useRealTimers();
+        expect(await openProject(ENDPOINT, THERE.projectId)).toBe('done');
+        expect(useWindowTabs.getState().tabs.keys).toEqual([HERE, THERE].map(({ projectId }) => endpointKey(ENDPOINT, projectId)));
+    });
+
+    test('says nothing of the run itself', async () => {
+        await startWithRun(THERE.projectId);
+        await status({ status: 'running' }, RUN_CHAT);
+        await waits(1, RUN_CHAT);
+        await status({ status: 'idle' }, RUN_CHAT);
+
+        expect(shown).toEqual([]);
     });
 });
 

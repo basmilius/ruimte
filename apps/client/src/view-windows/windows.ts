@@ -2,11 +2,13 @@ import { auxWindowKey, splitAuxWindowKey } from '@ruimte/desktop-bridge';
 import i18next from 'i18next';
 import { desktop, type WindowPoint } from '@/desktop/bridge';
 import { locateView, viewIdsIn } from '@/layout/split';
+import { designChatInFront } from '@/project/views';
 import { useDocument } from '@/state/document';
 import { useFiles } from '@/state/files';
 import { currentProjectKey } from '@/state/project';
 import { useToasts } from '@/state/toasts';
 import { auxWindowId } from '@/state/window-target';
+import { bringPromptToFront } from '@/surface/canvas/prompt-stack';
 import { looseTabLabel } from '@/surface/panels/tab-label';
 import { fireAndForget } from '@/transport-api/transport';
 import { windowWorkspace } from '@/workspace/window';
@@ -313,6 +315,11 @@ export function answerWindow(from: string, message: WindowMessage): boolean {
 
         case 'show':
             showHere(message.viewId);
+
+            if (message.nodeId !== undefined) {
+                designChatInFront(message.nodeId);
+                bringPromptToFront(message.nodeId);
+            }
 
             return true;
 

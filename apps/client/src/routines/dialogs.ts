@@ -10,7 +10,7 @@ const RoutinesStage = lazyDialog(
     (state) => state.open
 );
 
-const RoutineFormDialog = lazyDialog(
+export const RoutineFormDialog = lazyDialog(
     () => import('@/routines/RoutineFormDialog'),
     'RoutineFormDialog',
     useRoutineForm,

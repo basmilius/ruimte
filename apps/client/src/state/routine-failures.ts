@@ -80,9 +80,7 @@ export function forgetRoutineFailures(endpointId: string): void {
 }
 
 /* The routines whose last finished run failed without this person having looked at it, the newest failure first. */
-export function useUnseenFailures(endpointId: string, entries: readonly RoutineEntry[]): Array<{ entry: RoutineEntry; run: RoutineRun }> {
-    const seen = useRoutineFailures((state) => state.seen[endpointId]);
-
+export function unseenFailures(entries: readonly RoutineEntry[], seen: SeenFailures): Array<{ entry: RoutineEntry; run: RoutineRun }> {
     return entries
         .flatMap((entry) => {
             const run = lastFailure(entry);
@@ -90,4 +88,10 @@ export function useUnseenFailures(endpointId: string, entries: readonly RoutineE
             return run === null || seesFailure(entry, seen) ? [] : [{ entry, run }];
         })
         .sort((left, right) => right.run.at - left.run.at);
+}
+
+export function useUnseenFailures(endpointId: string, entries: readonly RoutineEntry[]): Array<{ entry: RoutineEntry; run: RoutineRun }> {
+    const seen = useRoutineFailures((state) => state.seen[endpointId]);
+
+    return unseenFailures(entries, seen);
 }

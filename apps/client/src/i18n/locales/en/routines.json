@@ -127,7 +127,8 @@
         "every": "Every {{day}} at {{time}}",
         "some": "{{days}} at {{time}}",
         "interval": "{{days}}, {{every}} from {{from}} to {{to}}",
-        "cron": "Cron {{expression}}"
+        "cron": "Cron {{expression}}",
+        "machineTime": "{{schedule}} ({{machine}} time)"
     },
     "repeatDays": {
         "daily": "Daily",
@@ -190,6 +191,7 @@
     "form": {
         "newTitle": "New routine",
         "editTitle": "Edit routine",
+        "machine": "Machine",
         "project": "Project",
         "kind": "What it runs",
         "title": "Name",
@@ -239,6 +241,7 @@
         "save": "Save",
         "failed": "Could not save the routine.",
         "changedMeanwhile": "The routines changed in the meantime. Try again.",
+        "machineAway": "{{machine}} is not connected, so you cannot save yet.",
         "changedElsewhere": "This list changed elsewhere. Saving overwrites changes to this routine.",
         "saveAnyway": "Save anyway",
         "outputAgent": "Results go to Output, not into the project.",
