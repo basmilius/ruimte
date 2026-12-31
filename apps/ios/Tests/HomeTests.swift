@@ -596,6 +596,20 @@ import UIKit
 
         read(asked, queue: [])
         #expect(store.keepable, "The person took it out of the queue")
+        // The machine answers an id it knows with what it said before, and sends nothing.
+        try await store.keepAnswer(in: model)
+        let ids = machine.payloads(.chatSend).compactMap { $0["requestId"]?.stringValue }
+        #expect(ids.count == 2 && Set(ids).count == 2)
+        let similar = try #require(ids.last).replacingOccurrences(of: "asked", with: "asked-2")
+        read(
+            asked,
+            queue: [
+                .object([
+                    "id": .string("q"), "text": .string("Keep it"), "createdAt": .number(2),
+                    "requestId": .string(similar),
+                ])
+            ])
+        #expect(store.keepable, "Another answer waits there")
 
         read(asked, queue: [waiting])
         let kept = [

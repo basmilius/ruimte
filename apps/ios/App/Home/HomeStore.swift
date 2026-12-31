@@ -353,7 +353,7 @@ final class HomeStore {
     func keepAnswer(in model: ChatModel?) async throws {
         guard !keeping, !kept.answer.keepWaits else { return }
         // Read before the waits, in which another answer may take the place of the one the person kept.
-        let keepID = kept.answer.exchange?.keepID
+        let keepID = kept.answer.exchange?.newKeepID()
         keeping = true
         defer { keeping = false }
         guard let chat = try await wake() else { return }

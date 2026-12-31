@@ -64,13 +64,17 @@ struct HomeExchange: Equatable {
         onlyPlaced = !filled
     }
 
-    /// What the machine knows the message under that has this answer kept. One per answer, so a message sent twice
-    /// arrives once.
-    var keepID: String { "home-keep-\(id)" }
+    /// How the id of every message that has this answer kept starts. The slash ends the id of the exchange, which may be
+    /// the start of another one.
+    private var keepMark: String { "home-keep-\(id)/" }
+
+    /// The id for one message that has this answer kept. Each has its own, since the machine sends nothing for an id it
+    /// answered before, also when that message was taken out of the queue.
+    func newKeepID() -> String { keepMark + UUID().uuidString }
 
     /// Whether the message that has this answer kept is still in the queue of the chat.
     func keepWaits(in queue: [ChatInfoQueueItem]?) -> Bool {
-        queue?.contains { $0.requestId == keepID } == true
+        queue?.contains { $0.requestId?.hasPrefix(keepMark) == true } == true
     }
 
     /// Every CLI puts the server in front of the name of a tool in a way of its own.
