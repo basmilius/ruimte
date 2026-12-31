@@ -121,6 +121,7 @@ struct ChatFoundCommit: Equatable {
     private func find(
         _ hashes: [String], in place: Place, client: any MachineRequesting
     ) async -> [String: ChatFoundCommit]? {
+        guard client.machineAnswers(.gitFindCommits) else { return nil }
         var payload: [String: JSONValue] = [
             "cwd": .string(place.cwd), "hashes": .array(hashes.map(JSONValue.string)),
         ]

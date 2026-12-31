@@ -366,6 +366,7 @@
 		74C49C8FF69574D8408DE421 /* WorkspaceViewSections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19E795084D99E041A22F82D5 /* WorkspaceViewSections.swift */; };
 		7539F2ED8B23CFA9E88FB1C4 /* DesignBoard.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2952DE9BD14732DC4B874D6 /* DesignBoard.swift */; };
 		7615B8DE933BA6A889564A74 /* MachineStartFolderRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C77364B541B38DAE88B7927 /* MachineStartFolderRow.swift */; };
+		767B6D382C2B63021289B79B /* ChatBlockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D6CE3CC4EC936F97BAB290F /* ChatBlockTests.swift */; };
 		76CA655E573C0AC57FFF05FA /* ChatEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66E25314AC84B7438B99212B /* ChatEntity.swift */; };
 		76FF15F54D2754D8DA6E71C1 /* ruimte-tine-rise.wav in Resources */ = {isa = PBXBuildFile; fileRef = 0092D16002EEEDC85DA131DD /* ruimte-tine-rise.wav */; };
 		77207C8AC9853E191CE3D8E2 /* VoiceScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC44D00034858B44169CFA7C /* VoiceScene.swift */; };
@@ -1343,6 +1344,7 @@
 		9C643B60396F3B4722E36367 /* MachinePath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MachinePath.swift; sourceTree = "<group>"; };
 		9CC32D4A0EAE3D4FD8B5A0A0 /* ProjectOutput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectOutput.swift; sourceTree = "<group>"; };
 		9CF697CDD7F529EA19C518A9 /* ruimte-string-fall.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "ruimte-string-fall.wav"; sourceTree = "<group>"; };
+		9D6CE3CC4EC936F97BAB290F /* ChatBlockTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatBlockTests.swift; sourceTree = "<group>"; };
 		9DA742A0FF7D17442D13EE4F /* LaunchesPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchesPage.swift; sourceTree = "<group>"; };
 		9E090439358C62866638E3DD /* SessionEnding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionEnding.swift; sourceTree = "<group>"; };
 		9EA298D49FE8A9452D15132A /* GitRepositoriesPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitRepositoriesPage.swift; sourceTree = "<group>"; };
@@ -2279,6 +2281,7 @@
 				65FE3E25FCB85CCD415693B4 /* CanvasTerminalPreviewsTests.swift */,
 				FFAD82929FC18ED7495FE58A /* ChatAnsiTests.swift */,
 				464B50E2B31AF36172A2DEE9 /* ChatBackgroundOutputTests.swift */,
+				9D6CE3CC4EC936F97BAB290F /* ChatBlockTests.swift */,
 				F23C5CBDE2125C2680DFC11D /* ChatBookmarkTests.swift */,
 				6427C61B6BBEFC4388F68554 /* ChatBrowserSnapshots.swift */,
 				61DD689F6550254FD187F8BF /* ChatBrowserTests.swift */,
@@ -3257,6 +3260,7 @@
 				4942E0E9D88883813E39A126 /* CanvasTerminalPreviewsTests.swift in Sources */,
 				420B57DBF3BDD6AC8228F748 /* ChatAnsiTests.swift in Sources */,
 				6E17F4755ED9D8A342CC1016 /* ChatBackgroundOutputTests.swift in Sources */,
+				767B6D382C2B63021289B79B /* ChatBlockTests.swift in Sources */,
 				1C3CB02C227E64106F86125E /* ChatBookmarkTests.swift in Sources */,
 				8DE063256396B61F8CAA30F1 /* ChatBrowserSnapshots.swift in Sources */,
 				327F71F2D7C4A720B385DBE6 /* ChatBrowserTests.swift in Sources */,

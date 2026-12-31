@@ -27,6 +27,10 @@ final class ChatItemState: Identifiable {
         }
     }
 
+    /// The timelines that have the row on screen, since two windows and a sheet can show one chat. Another may still
+    /// have a cell with its view.
+    private(set) var shownIn: Set<UUID> = []
+
     init(_ item: ChatItem) {
         id = item.id
         self.item = item
@@ -56,9 +60,12 @@ final class ChatItemState: Identifiable {
         return pacer
     }
 
-    /// The row of the reply comes on screen, or goes off it.
-    func rowShows(_ shows: Bool) {
-        if shows { keptPacer?.enter() } else { keptPacer?.leave() }
+    /// The row of the reply comes on screen in a timeline, or goes off it.
+    func rowShows(_ shows: Bool, in timeline: UUID) {
+        if shownIn.contains(timeline) != shows {
+            if shows { shownIn.insert(timeline) } else { shownIn.remove(timeline) }
+        }
+        if shows { keptPacer?.enter() } else if shownIn.isEmpty { keptPacer?.leave() }
     }
 
     private func prose(of reply: ChatAssistantItem) -> String {
@@ -83,6 +90,27 @@ final class ChatItemState: Identifiable {
         let next = UiReplyTrees(reply)
         trees = (key, next)
         return next
+    }
+}
+
+/// Tells what stands in a row whether the row is on screen. It keeps what it told, since a row that was folded away has
+/// left the entries by the time its cell goes.
+@MainActor struct ChatShownRows {
+    let timeline = UUID()
+    private var records: [String: [ChatItemState]] = [:]
+
+    /// The list also builds the cells of rows it expects next, which may never come on screen.
+    mutating func build(_ entry: ChatTimelineEntry) {
+        if records[entry.id] != nil { enter(entry) }
+    }
+
+    mutating func enter(_ entry: ChatTimelineEntry) {
+        records[entry.id] = entry.items
+        for record in entry.items { record.rowShows(true, in: timeline) }
+    }
+
+    mutating func leave(_ id: String) {
+        for record in records.removeValue(forKey: id) ?? [] { record.rowShows(false, in: timeline) }
     }
 }
 
