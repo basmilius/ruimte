@@ -331,26 +331,39 @@ export function prepareHomeChat(machineId: string): void {
     );
 }
 
-/* Has the next question go to another CLI, which takes another chat. */
-export async function switchHomeChat(machineId: string, choice: Required<HomePreparePayload>): Promise<void> {
-    await nextChat(await metMachine(machineId), choice);
-}
-
-/* The last question of this window to each machine. */
-const asked = new Map<string, Promise<void>>();
+/* The last question or switch of this window on each machine. */
+const turns = new Map<string, Promise<void>>();
 
 /*
- * Asks something from the prompt box, which a new chat answers. One at a time, since the empty chat is taken only once
- * the machine has the question, and one asked before that would get the same chat. The machine is met before the wait,
+ * Does what a person does with the empty chat of a machine in the order they did it, whether what came before failed or
+ * not. The empty chat is taken only once the machine has the question, so one asked before that would get the same chat,
+ * and a switch to another CLI would take a question along that was asked before it. The machine is met before the wait,
  * in which a person may have Home on another one.
  */
-export async function askHome(machineId: string, text: string, extras?: ChatSendExtras): Promise<void> {
-    const machine = await metMachine(machineId).catch(notAsked);
-    const ask = (): Promise<void> => sendTo(nextChat(machine), text, extras);
-    const asking = (asked.get(machineId) ?? Promise.resolve()).then(ask, ask);
-    asked.set(machineId, asking);
+function inTurn(machineId: string, work: (met: Promise<MetMachine>) => Promise<void>): Promise<void> {
+    const met = metMachine(machineId);
+    const turn = Promise.allSettled([turns.get(machineId), met]).then(() => work(met));
+    turns.set(machineId, turn);
 
-    await asking;
+    return turn;
+}
+
+/* Has the next question go to another CLI, which takes another chat. */
+export function switchHomeChat(machineId: string, choice: Required<HomePreparePayload>): Promise<void> {
+    return inTurn(machineId, async (met) => {
+        await nextChat(await met, choice);
+    });
+}
+
+/* Asks something from the prompt box, which a new chat answers. */
+export function askHome(machineId: string, text: string, extras?: ChatSendExtras): Promise<void> {
+    return inTurn(machineId, (met) =>
+        sendTo(
+            met.then((machine) => nextChat(machine)),
+            text,
+            extras
+        )
+    );
 }
 
 /* Goes on in the chat of the last question, the one the person has in front of them. */
@@ -362,12 +375,10 @@ export async function answerHome(machineId: string, chatId: string, text: string
  * A chat that could not be had carried no question, so that failure gets a code of its own: the text can be offered
  * again (`failedSendOutcome`).
  */
-function notAsked(e: unknown): never {
-    throw new TransportError('not-asked', homeErrorOf(e), e instanceof Error ? { cause: e } : undefined);
-}
-
 async function sendTo(ready: Promise<ReadyChat>, text: string, extras: ChatSendExtras | undefined): Promise<void> {
-    const { endpointId, chatId } = await ready.catch(notAsked);
+    const { endpointId, chatId } = await ready.catch((e: unknown): never => {
+        throw new TransportError('not-asked', homeErrorOf(e), e instanceof Error ? { cause: e } : undefined);
+    });
     const chats = chatClientFor(endpointId);
 
     if (chats === null) {

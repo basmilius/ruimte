@@ -72,7 +72,7 @@ import { taskOf } from '../../testing/task';
 import { HOME_CLOSED_STORAGE_KEY, reloadAnswerStandings } from './answer-standing';
 import { forgetQuestions, questionOf } from './asking';
 import { conversationDialog } from './conversation';
-import { askHome, whenMet } from './pages';
+import { askHome, switchHomeChat, whenMet } from './pages';
 import { takeOverDialog } from './take-over';
 
 const STUDIO = 'home-studio';
@@ -2348,6 +2348,38 @@ describe('asking something over a connection its machine does not know yet', () 
         await asking;
         await second;
         expect(studio.requests('chat.send').map(({ chatId }) => chatId)).toEqual(['empty-1', outcome === 'taken' ? 'empty-2' : 'empty-1']);
+    });
+
+    test.each(['taken', 'refused'])('goes to another CLI only after the questions before it, the first of them %s', async (outcome) => {
+        const first = Promise.withResolvers<{ queued: boolean }>();
+        studio.answer('home.prepare', ({ provider }) => {
+            if (provider === 'codex') {
+                throw new TransportError('provider-not-installed', 'Codex is not installed');
+            }
+
+            return { projectId: 'chats', chatId: 'empty' };
+        });
+        studio.answer('chat.send', ({ text: sent }) => (sent === 'What is left?' ? first.promise : { queued: false }));
+        await open();
+        await until(() => button('Send') !== null);
+        const asking = askHome(STUDIO, 'What is left?').catch((e: unknown) => e);
+        const second = askHome(STUDIO, 'And my reviews?');
+        const switching = switchHomeChat(STUDIO, { provider: 'codex', selection: { model: 'gpt', options: {} } }).catch((e: unknown) => e);
+        await until(() => studio.requests('chat.send').length === 1);
+        await act(async () => undefined);
+        expect(studio.requests('home.prepare')).toEqual([{}]);
+
+        if (outcome === 'taken') {
+            first.resolve({ queued: false });
+        } else {
+            first.reject(new TransportError('chat-busy', 'Not now'));
+        }
+
+        await asking;
+        await second;
+        expect(await switching).toMatchObject({ code: 'provider-not-installed' });
+        expect(studio.requests('chat.send')).toHaveLength(2);
+        expect(studio.requests('home.prepare')).toMatchObject([{}, {}, { provider: 'codex' }]);
     });
 
     test('ends with the Home it was asked on', async () => {
