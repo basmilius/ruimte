@@ -34,11 +34,21 @@ function distanceOf({ store, id }: Waiting): number {
     return Math.hypot(node.x + node.w / 2 - (view.x + view.w / 2), node.y + node.h / 2 - (view.y + view.h / 2));
 }
 
-/* A queue that lets `perFrame` of what waits in it go on each frame. Its `join` returns how to leave again. */
+/*
+ * A queue that lets `perFrame` of what waits in it go on each frame. Its `join` returns how to leave again. Between
+ * two frames it lets go of the thread: a frame that ran late is followed by the next one at once, and what the
+ * machine answered to the first bodies would wait until the last one is mounted.
+ */
 function createTurns(perFrame: number): { readonly join: (entry: Waiting) => () => void } {
     const waiting = new Set<Waiting>();
 
     let frame: number | null = null;
+    let pause: ReturnType<typeof setTimeout> | null = null;
+
+    const ask = (): void => {
+        pause = null;
+        frame = requestAnimationFrame(grantNext);
+    };
 
     const grantNext = (): void => {
         frame = null;
@@ -50,21 +60,33 @@ function createTurns(perFrame: number): { readonly join: (entry: Waiting) => () 
         }
 
         if (waiting.size > 0) {
-            frame = requestAnimationFrame(grantNext);
+            pause = setTimeout(ask, 0);
         }
     };
 
     const join = (entry: Waiting): (() => void) => {
         waiting.add(entry);
-        frame ??= requestAnimationFrame(grantNext);
+
+        if (frame === null && pause === null) {
+            ask();
+        }
 
         return () => {
             waiting.delete(entry);
 
             // Nothing left to wait for: a frame asked for now would only find an empty queue, or never come in a window that closed.
-            if (waiting.size === 0 && frame !== null) {
+            if (waiting.size > 0) {
+                return;
+            }
+
+            if (frame !== null) {
                 cancelAnimationFrame(frame);
                 frame = null;
+            }
+
+            if (pause !== null) {
+                clearTimeout(pause);
+                pause = null;
             }
         };
     };
