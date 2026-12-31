@@ -441,6 +441,17 @@ describe('a sub-agent in no view that was given no task', () => {
         expect(usePromptFront.getState().request?.nodeId).toBe('review');
     });
 
+    test('announces its question while the person looks at its parent, which does not show it', async () => {
+        await enterWorkspace(ENDPOINT, { projectId: THERE.projectId });
+        replaceGlobal(document, 'hasFocus', () => true);
+        machine.answer('task.list', () => ({ tasks: [], agents: [opened(HELPER, REVIEW.id)] }));
+        await startWithTasks();
+        await status({ status: 'running' }, HELPER);
+        await waits(1, HELPER);
+
+        expect(bodies()).toEqual(['Wants to run: bun test']);
+    });
+
     test('announces the question of one opened later, also by a sub-agent that has a task', async () => {
         machine.answer('task.list', () => ({ tasks: [], agents: [] }));
         await startWithTasks();
@@ -492,6 +503,21 @@ describe('a hidden agent that the run of a routine opened', () => {
         await until(() => useRoutinesStage.getState().open);
         expect(useProject.getState().current?.projectId).toBe(projectId);
         expect(useRoutinesStage.getState()).toMatchObject({ routine: { projectId, routineId: 'morning' }, runId: 'run-1' });
+    });
+
+    test('is left to the window that has its project, and not to an auxiliary one', async () => {
+        const shownThere = { name: THERE_SHOWN_LOCK, mode: 'shared' };
+        const mainThere = { name: THERE_MAIN_LOCK, mode: 'shared' };
+        locks.held.push(shownThere, mainThere);
+        await startWithRun(THERE.projectId);
+        await status({ status: 'running' }, HELPER);
+        await waits(1, HELPER);
+        expect(shown).toEqual([]);
+
+        locks.held.splice(locks.held.indexOf(mainThere), 1);
+        await status({ status: 'running' }, HELPER);
+        await waits(2, HELPER);
+        expect(bodies()).toEqual(['Wants to run: bun test']);
     });
 
     test('says nothing of the run itself', async () => {

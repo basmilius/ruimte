@@ -212,7 +212,7 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
                 return !here && isHomeLeftToAnotherWindow(splitKey(place.key).endpointId);
             }
 
-            return project !== null && (here ? isNodeLeftToAnotherWindow(place.id, project) : isLeftToAnotherWindow(project));
+            return project !== null && (here ? isNodeLeftToAnotherWindow(place.id, project) : isLeftToAnotherWindow(project, place.run !== undefined));
         };
 
         if (await isLeft()) {
@@ -252,8 +252,8 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
             // What another project was at when this window first heard of it is no news, or every start would announce it all.
             const before = node.here || previous.has(key) ? previous.get(key) : status;
             // Nothing is announced about a node somebody is already looking at. A chat on a view behind the one you are
-            // reading is as unseen as one in a window behind it.
-            const visible = node.here && seen.has(place.id);
+            // reading is as unseen as one in a window behind it, and so is a sub-agent whose question the chat in front leaves out.
+            const visible = node.here && seen.has(place.id) && node.asksInParent !== false;
             current.set(key, status);
 
             if (status === 'running') {

@@ -3,7 +3,7 @@ import { isRecentProject, type AgentStatus, type ProjectSidebarView, type WaitAs
 import i18next from 'i18next';
 import { sidebarMachineSnapshot } from '@/project/sidebar-projects';
 import { currentEndpointId } from '@/state/current-endpoint';
-import { childNeedsYou, hiddenAgentsBelow } from '@/state/delegation';
+import { childNeedsYou, delegatesOf, hiddenAgentsBelow } from '@/state/delegation';
 import { useHome } from '@/state/home';
 import { endpointKey, endpointOfNode, splitKey } from '@/state/keys';
 import { nodeStop, stopCause } from '@/state/node-stop';
@@ -44,6 +44,9 @@ export interface AnnouncedNode {
 
     /* For a sub-agent in no view: the agent it works for, whose chat shows what it asks. */
     parent?: AnnouncedNode;
+
+    /* Whether the chat of `parent` shows what this sub-agent asks, which it does only for one with a task. */
+    asksInParent?: boolean;
 
     status: AgentStatus | undefined;
 
@@ -221,8 +224,13 @@ function hiddenAgents(nodes: readonly AnnouncedNode[]): AnnouncedNode[] {
     const since = useWaitingSince.getState().byKey;
     const placed = new Set(nodes.map((node) => node.id));
 
-    return nodes.flatMap((parent) =>
-        hiddenAgentsBelow(parent.id, tasks, splitKey(parent.key).endpointId, placed).map(({ endpointId, id }): AnnouncedNode => {
+    return nodes.flatMap((parent) => {
+        const { endpointId: machine } = splitKey(parent.key);
+        const delegated = new Set(
+            delegatesOf(parent.id, tasks.byEndpoint, machine, placed).map(({ endpointId, task }) => endpointKey(endpointId, task.childId))
+        );
+
+        return hiddenAgentsBelow(parent.id, tasks, machine, placed).map(({ endpointId, id }): AnnouncedNode => {
             const key = endpointKey(endpointId, id);
             const ref: StatusOf = { id, kind: sessions[key] === undefined ? 'chat' : 'terminal' };
             const known = sessions[key] !== undefined || chats[key] !== undefined;
@@ -235,6 +243,7 @@ function hiddenAgents(nodes: readonly AnnouncedNode[]): AnnouncedNode[] {
                 key,
                 id,
                 parent,
+                asksInParent: delegated.has(key),
                 status: waits ? 'needs-you' : undefined,
                 stop: null,
                 ask: nodeWaitAsk(ref, sessions, chats, endpointId),
@@ -242,8 +251,8 @@ function hiddenAgents(nodes: readonly AnnouncedNode[]): AnnouncedNode[] {
                 waitingSince: waitDetailsOf(ref, sessions, chats, since, endpointId).since,
                 turn: undefined
             };
-        })
-    );
+        });
+    });
 }
 
 /*
