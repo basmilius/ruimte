@@ -5,7 +5,7 @@ import { HOME_MAX_CARDS, type ChatInfo, type HomeChat, type HomeState, type Proj
 import { catalog } from '../mcp/catalog-test-helpers.ts';
 import { visibleTools } from '../mcp/mcp-route.ts';
 import { canvasContent, chatNode } from '../testing/canvas-content.ts';
-import { itemsOf } from '../testing/test-daemon.ts';
+import { itemsOf, turnsOf } from '../testing/test-daemon.ts';
 import { HomeChats } from './home-chat.ts';
 import { card, HomeMachine, MAC, PHONE, refusalOf, resultOf, type HomeClient, type Reply } from './home-test-helpers.ts';
 
@@ -376,6 +376,135 @@ describe('a chat of Home', () => {
         await machine.daemon.bundles.home.chats.settled();
         expect(chatIds()).not.toContain(chatId);
         expect(await readdir(scratchFolder)).not.toContain(first.chatId);
+    });
+
+    test('goes on under another account out of sight when another question takes its place meanwhile, and goes once it is done', async () => {
+        await machine.withSecondAccount();
+        mac = machine.client();
+        const { core } = machine.daemon.bundles.agents.chatManager;
+        const { chats } = machine.daemon.bundles.home;
+        const { scratchFolder } = machine.daemon.bundles.projects.store;
+        const first = await ask('limit:1600');
+        const forking = Promise.withResolvers<void>();
+        const replaced = Promise.withResolvers<void>();
+        const readChat = core.readChat.bind(core);
+        const read = spyOn(core, 'readChat').mockImplementationOnce(async (chatId) => {
+            forking.resolve();
+            await replaced.promise;
+
+            return await readChat(chatId);
+        });
+
+        try {
+            const continuing = mac.ask<{ chatId: string }>('chat.continueOn', { chatId: first.chatId, account: 'personal' });
+            await forking.promise;
+            const other = await ask('Something else');
+            await chats.settled();
+            expect(chatIds()).toContain(first.chatId);
+            replaced.resolve();
+
+            const { chatId } = resultOf(await continuing);
+            expect(mac.statusOf(chatId)).toMatchObject({ account: 'personal', cwd: join(scratchFolder, first.chatId) });
+            await machine.daemon.until(() => (machine.daemon.chats.get(chatId)?.info.activeTurnId ?? null) === null);
+            await chats.settled();
+            expect(chatIds()).toEqual([other.chatId]);
+            expect((await mac.watch(MAC)).chat).toEqual(other);
+            expect(await readdir(scratchFolder)).not.toContain(first.chatId);
+        } finally {
+            read.mockRestore();
+        }
+    });
+
+    /* A chat of Home that stopped on a limit while two messages waited behind that turn. */
+    async function limitedWithQueue(): Promise<HomeChat> {
+        await mac.watch(MAC);
+        const chat = resultOf(await mac.ask<HomeChat>('home.prepare', {}));
+        const { chatId } = chat;
+        resultOf(await mac.ask('chat.send', { chatId, text: 'ask: Which color?' }));
+        await machine.daemon.until(() => machine.daemon.chats.get(chatId)?.info.status === 'needs-you');
+        const [request] = machine.daemon.chats.get(chatId)!.info.requests!;
+
+        for (const text of ['limit:1600', 'ask: Which size?', 'Tag the release']) {
+            resultOf(await mac.ask('chat.send', { chatId, text, delivery: 'queue' }));
+        }
+
+        resultOf(await mac.ask('chat.answer', { chatId, requestId: request!.requestId, answers: { 'Which color?': 'Blue' } }));
+        await machine.daemon.until(() => turnsOf(machine.daemon, chatId).at(-1)?.limit !== undefined);
+        await machine.settled(chatId);
+        expect(machine.daemon.chats.get(chatId)!.info.queue).toHaveLength(2);
+
+        return chat;
+    }
+
+    test.each<[string, () => Promise<HomeChat>, (chatId: string) => Promise<void>]>([
+        ['got a message', () => ask('limit:1600'), async (chatId) => void (await machine.say(mac, { projectId: 'chats', chatId }, 'And my reviews?'))],
+        [
+            'sent the first of its queue',
+            limitedWithQueue,
+            async (chatId) => {
+                const [waiting] = machine.daemon.chats.get(chatId)!.info.queue!;
+                resultOf(await mac.ask('chat.sendNow', { chatId, messageId: waiting!.id }));
+                await machine.daemon.until(() => machine.daemon.chats.get(chatId)?.info.status === 'needs-you');
+            }
+        ],
+        [
+            'was woken',
+            () => ask('limit:1600'),
+            async (chatId) => {
+                machine.daemon.chats.get(chatId)!.wake({ text: 'A task is done.', label: 'Task', taskIds: [] });
+                await machine.settled(chatId);
+            }
+        ]
+    ])('stays where it is when it %s while the fork under another account was made', async (_, stopOnLimit, goOn) => {
+        await machine.withSecondAccount();
+        mac = machine.client();
+        const { core } = machine.daemon.bundles.agents.chatManager;
+        const first = await stopOnLimit();
+        await machine.daemon.bundles.home.chats.settled();
+        const before = chatIds();
+        const forking = Promise.withResolvers<void>();
+        const told = Promise.withResolvers<void>();
+        const copySidecars = core.copySidecars.bind(core);
+        const copy = spyOn(core, 'copySidecars').mockImplementationOnce(async (...copied) => {
+            forking.resolve();
+            await told.promise;
+            await copySidecars(...copied);
+        });
+
+        try {
+            const continuing = mac.ask('chat.continueOn', { chatId: first.chatId, account: 'personal' });
+            await forking.promise;
+            await goOn(first.chatId);
+            told.resolve();
+
+            expect(refusalOf(await continuing)).toBe('chat-busy');
+            await machine.daemon.bundles.home.chats.settled();
+            expect((await mac.watch(MAC)).chat).toEqual(first);
+            expect(chatIds()).toEqual(before);
+        } finally {
+            copy.mockRestore();
+        }
+    });
+
+    test('leaves no fork behind when Home could not keep the one that went on under another account', async () => {
+        await machine.withSecondAccount();
+        mac = machine.client();
+        const { chats, store } = machine.daemon.bundles.home;
+        const first = await ask('limit:1600');
+        await chats.settled();
+        const before = chatIds();
+        const write = spyOn(store, 'setChats').mockImplementationOnce(() => {
+            throw new Error('The disk is full');
+        });
+
+        try {
+            const refused = await mac.ask('chat.continueOn', { chatId: first.chatId, account: 'personal' });
+            expect(refused.ok).toBe(false);
+            expect(chatIds()).toEqual(before);
+            expect((await mac.watch(MAC)).chat).toEqual(first);
+        } finally {
+            write.mockRestore();
+        }
     });
 
     test('is made anew once its view is gone, which its device hears', async () => {
