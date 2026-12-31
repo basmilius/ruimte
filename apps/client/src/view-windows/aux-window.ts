@@ -3,7 +3,7 @@ import { provideCommandRelay } from '@/commands/behavior';
 import { desktop } from '@/desktop/bridge';
 import { closeWindow } from '@/desktop/close-window';
 import { viewIdsIn } from '@/layout/split';
-import { letTextGo, provideStayed } from '@/project/window-closing';
+import { letTextGo, provideStayed, requestClose } from '@/project/window-closing';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { useFiles } from '@/state/files';
@@ -29,7 +29,7 @@ interface AuxWindowDeps {
 }
 
 const REAL_DEPS: AuxWindowDeps = {
-    close: (asksFirst) => (asksFirst ? closeWindow() : window.close())
+    close: (asksFirst) => (asksFirst ? requestClose(closeWindow) : window.close())
 };
 
 /* Loose views are left out: they are no views of the project, so two windows may show the same one. */
@@ -70,7 +70,8 @@ export function startAuxWindow(overrides: Partial<AuxWindowDeps> = {}): () => vo
     let closing = false;
 
     const close = (asksFirst = true): void => {
-        if (closing) {
+        // Its project going still closes a window that a person kept, or that is asking them.
+        if (closing && asksFirst) {
             return;
         }
 
@@ -102,10 +103,7 @@ export function startAuxWindow(overrides: Partial<AuxWindowDeps> = {}): () => vo
         closeLast: (viewIds, closeViews) =>
             isWholeWindow(viewIds)
                 ? // The key of a loose file is its path, and its tab does not close over text it cannot save.
-                  letTextGo(
-                      closeViews,
-                      viewIds.map((id) => endpointKey(currentEndpointId(), id))
-                  )
+                  letTextGo(viewIds.join('\n'), closeViews, (key) => viewIds.some((id) => endpointKey(currentEndpointId(), id) === key))
                 : closeViews()
     });
 

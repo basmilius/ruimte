@@ -5,7 +5,7 @@ import { closeListedProjectLocally } from '@/clients/project/list';
 import { desktop, type DesktopBridge, type WindowPoint } from '@/desktop/bridge';
 import { confirmLeavingConflict } from '@/project/leave-conflict';
 import { closeProject, isOpenHere, openProject } from '@/project/open';
-import { filesToLose, forgetAgreed, letTextGo } from '@/project/window-closing';
+import { filesToLose, letTextGo, requestClose } from '@/project/window-closing';
 import { detachWindowTab, dropWindowTab, isOnlyTab, restoreWindowTabs, tabAfterClosing, useWindowTabs } from '@/project/window-tabs';
 import { useDocument } from '@/state/document';
 import { endpointKey, splitKey } from '@/state/keys';
@@ -53,8 +53,7 @@ async function closeShownProject(leaving?: LeaveAnswer): Promise<void> {
 
     await workspace.connection.projects.closeProject(leaving);
 
-    if (!(await closeWindow().catch(() => false))) {
-        forgetAgreed();
+    if (!(await requestClose(closeWindow).catch(() => false))) {
         showStart();
     }
 }
@@ -85,6 +84,11 @@ export async function closeProjectOn(endpointId: string, summary: ProjectSummary
         const close = async (): Promise<boolean> => {
             await letGo();
 
+            // The person can go on to another project while the text is saved, and then only this one closes.
+            if (!isOpenHere(endpointId, summary.projectId)) {
+                return closeInBackground(endpointId, summary);
+            }
+
             // The switcher gives each project the whole window.
             const tabs = useSettings.getState().projectNavigation === 'tabs';
             await (!tabs || isOnlyTab(key) ? closeShownProject(answer) : closeProject(answer));
@@ -93,11 +97,17 @@ export async function closeProjectOn(endpointId: string, summary: ProjectSummary
         };
 
         // The window goes with its last project, unless it is the last one.
-        return (await orNull('desktop', desktop()?.hasOtherWindows?.())) === true ? letTextGo(close) : close();
+        return (await orNull('desktop', desktop()?.hasOtherWindows?.())) === true
+            ? letTextGo(key, close, () => !isOpenHere(endpointId, summary.projectId))
+            : close();
     }
 
     await letGo();
 
+    return closeInBackground(endpointId, summary);
+}
+
+async function closeInBackground(endpointId: string, summary: ProjectSummary): Promise<boolean> {
     const transport = transportFor(endpointId);
 
     if (transport?.status === 'open') {

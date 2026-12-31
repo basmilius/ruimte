@@ -124,7 +124,6 @@ const bridge = {
     hasOtherWindows: () => invoke('window:has-others'),
     onWindowClosing: on('window:closing'),
     closeWindow: () => send('window:close'),
-    onWindowStaysOpen: on('window:stays-open'),
     answerWindowClosing: (answer) => send('window:close-answer', answer),
     askToLoseText: (files) => invoke('window:ask-lose-text', files),
     holdTabs: (keys) => invoke('window:hold', keys),

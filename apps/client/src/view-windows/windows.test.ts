@@ -18,6 +18,7 @@ import { handDeletionElsewhere } from '@/state/view-homes';
 import { setAuxWindowId } from '@/state/window-target';
 import type { Workspace } from '@/workspace/connections';
 import { useWindow } from '@/workspace/window';
+import { closingShell } from '../../testing/closing-shell';
 import { memoryStorage } from '../../testing/memory-storage';
 import { canvasOf } from '../../testing/project-fixtures';
 import { settleAll } from '../../testing/settle';
@@ -56,6 +57,8 @@ interface FakeShell {
     opened: unknown[][];
     drags: unknown[][];
     posted: { to: string; message: WindowMessage }[];
+    /* How often the page closed itself. */
+    gone: number;
     bridge: Partial<DesktopBridge>;
     changed(): void;
     closed(key: string): void;
@@ -77,6 +80,7 @@ function fakeShell(alive: string[]): FakeShell {
         opened: [],
         drags: [],
         posted: [],
+        gone: 0,
         bridge: {
             auxWindows: async () => [...shell.alive],
             onAuxWindows: listen(listeners.changed),
@@ -107,7 +111,12 @@ const before = { window: scope.window, localStorage: scope.localStorage };
 let stop: () => void = () => undefined;
 
 function open(shell: FakeShell, ids: readonly string[], local: ProjectLocal): void {
-    scope.window = { ruimteDesktop: shell.bridge, addEventListener: () => undefined, removeEventListener: () => undefined };
+    scope.window = {
+        ruimteDesktop: shell.bridge,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        close: () => void (shell.gone += 1)
+    };
     useDocument.getState().load(document(ids), local);
     useProject.getState().setCurrent({ projectId: 'p1', name: 'P' } as ProjectSummary, 1, 'local');
 }
@@ -552,8 +561,9 @@ describe('an auxiliary window', () => {
 
         let lost: ReturnType<typeof spyOn<typeof textDrafts, 'lostWithPage'>>;
         let save: ReturnType<typeof spyOn<typeof textDrafts, 'save'>>;
-        let questions: { files: string[]; answer: (closes: boolean) => void }[];
-        let answers: string[];
+        let closing: ReturnType<typeof closingShell>;
+        let questions: (typeof closing)['questions'];
+        let answers: (typeof closing)['answers'];
         let shell: FakeShell;
         let stopClosing: () => void;
 
@@ -565,20 +575,10 @@ describe('an auxiliary window', () => {
         beforeEach(() => {
             lost = spyOn(textDrafts, 'lostWithPage').mockReturnValue([]);
             save = spyOn(textDrafts, 'save').mockResolvedValue(false);
-            questions = [];
-            answers = [];
+            closing = closingShell();
+            ({ answers, questions } = closing);
             shell = fakeShell(['w1']);
-            let tell: () => void = () => undefined;
-            Object.assign(shell.bridge, {
-                askToLoseText: (files) => new Promise((answer) => void questions.push({ files, answer })),
-                onWindowClosing: (listener) => {
-                    tell = listener;
-
-                    return () => undefined;
-                },
-                answerWindowClosing: (answer) => void answers.push(answer),
-                closeWindow: () => tell()
-            } satisfies Partial<DesktopBridge>);
+            Object.assign(shell.bridge, closing.bridge);
             setAuxWindowId('w1');
         });
 
@@ -615,8 +615,7 @@ describe('an auxiliary window', () => {
 
         test.each([
             ['its last cell closes', () => closeCellGuarded({ column: 0, cell: 0 })],
-            ['its last tab closes', () => closeTabGuarded('b')],
-            ['its last view moves to the main window', () => moveToMainWindow(['b'])]
+            ['its last tab closes', () => closeTabGuarded('b')]
         ] as const)('asks before %s, once, and keeps the view on a Cancel', async (_what, leave) => {
             type('mine');
             await show('b');
@@ -627,20 +626,59 @@ describe('an auxiliary window', () => {
             await leaving;
             expect(standing()).toEqual(['b']);
             expect(answers).toEqual(['ready']);
-            expect(shell.posted).toEqual([]);
 
             const again = leave();
             await settleAll();
             questions[1]!.answer(true);
             await again;
-
-            if (shell.posted.length > 0) {
-                shell.message(PROJECT, { type: 'took', ids: ['b'] });
-            }
-
             await settleAll();
             expect(answers).toEqual(['ready', 'close']);
             expect(questions).toHaveLength(2);
+            expect(closing.closed).toBe(1);
+        });
+
+        test('asks once about a move to the main window, only when that took the view and this window goes', async () => {
+            type('mine');
+            await show('b');
+            await moveToMainWindow(['b']);
+            expect(questions).toEqual([]);
+
+            // The main window can hold the view for good, and then this window closes with it.
+            closing.close();
+            await settleAll();
+            expect(questions).toHaveLength(1);
+            questions[0]!.answer(false);
+            await settleAll();
+            expect(standing()).toEqual(['b']);
+
+            shell.message(PROJECT, { type: 'took', ids: ['b'] });
+            await settleAll();
+            expect(questions).toHaveLength(2);
+            questions[1]!.answer(true);
+            await settleAll();
+            expect(closing.closed).toBe(1);
+        });
+
+        test.each([
+            ['while the question is up', false],
+            ['after a person kept it empty', true]
+        ] as const)('goes with its project %s', async (_when, kept) => {
+            // The text of another machine does not come back in this window.
+            lost.mockReturnValue([{ key: 'other:/p/notes.md', path: NOTES, text: 'mine' }]);
+            await show('b');
+            useDocument.getState().closeViewTab('b');
+            await settleAll();
+            expect(questions).toHaveLength(1);
+
+            if (kept) {
+                questions[0]!.answer(false);
+                await settleAll();
+                expect(standing()).toEqual([]);
+            }
+
+            shell.message(PROJECT, { type: 'leave' });
+            await settleAll();
+            expect(shell.gone).toBe(1);
         });
 
         test('asks nothing while another view stays', async () => {

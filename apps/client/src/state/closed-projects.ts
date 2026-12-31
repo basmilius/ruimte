@@ -1,6 +1,6 @@
 import type { ProjectSummary } from '@ruimte/contracts';
 import type { StorageTarget } from '@/state/other-windows';
-import { browserStorage, type KeyValueStorage } from '@/state/stored-json';
+import { browserStorage, storedText, type KeyValueStorage } from '@/state/stored-json';
 
 const KEY_PREFIX = 'ruimte.closedProject.';
 
@@ -30,9 +30,9 @@ export function followReopenedProjects(
     return () => target.removeEventListener('storage', onStorage);
 }
 
-// An offline close belongs to this client. Reconnecting must not stop remote sessions later.
+// An offline close belongs to this client. Reconnecting must not stop remote sessions later. A full storage forgets it, and the project still closes.
 export function rememberClosedProject(endpointId: string, projectId: string, storage: KeyValueStorage | null = browserStorage(), closedAt = Date.now()): void {
-    storage?.setItem(keyOf(endpointId, projectId), String(closedAt));
+    storedText(keyOf(endpointId, projectId)).write(String(closedAt), storage);
 }
 
 export function forgetClosedProject(endpointId: string, projectId: string, storage: KeyValueStorage | null = browserStorage()): void {
