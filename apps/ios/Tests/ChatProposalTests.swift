@@ -42,8 +42,8 @@ final class ChatProposalTests: XCTestCase {
         let store = ProposalStore(client: machine)
         store.start()
         defer { store.stop() }
-        let read = await waitUntil(timeout: .seconds(1)) { !store.tunnels.isEmpty }
-        XCTAssertTrue(read, "The tunnel list reaches the store")
+        let read = await waitUntil(timeout: .seconds(1)) { !store.projects.isEmpty && !store.tunnels.isEmpty }
+        XCTAssertTrue(read, "Both lists reach the store")
 
         XCTAssertEqual(Set(machine.sent.map(\.0)), [.chatProposals, .tunnelProposals])
         XCTAssertEqual(store.tunnels.map(\.proposalId), ["t1", "t2"], "a card that does not decode stays out alone")
@@ -64,8 +64,8 @@ final class ChatProposalTests: XCTestCase {
         let store = ProposalStore(client: machine)
         store.start()
         defer { store.stop() }
-        let failed = await waitUntil(timeout: .seconds(1)) { !store.unread.isEmpty }
-        XCTAssertTrue(failed, "The failed reads reach the store")
+        let failed = await waitUntil(timeout: .seconds(1)) { store.unread == [.chatProposals, .tunnelProposals] }
+        XCTAssertTrue(failed, "Both failed reads reach the store")
         await store.readAgainIfFailed()
         XCTAssertTrue(store.cards(for: "chat").isEmpty)
 
@@ -98,6 +98,20 @@ final class ChatProposalTests: XCTestCase {
 
         XCTAssertEqual(store.cards(for: "chat").map(\.id).first, "project:p1")
         XCTAssertFalse(store.unread.contains(.chatProposals))
+    }
+
+    func testACardShowsWhileTheListsBeforeItAreStillOnTheirWay() async {
+        let machine = ProposalMachine(answering: [.chatProposals, .tunnelProposals])
+        machine.lists[.tunnelProposals] = .object(["proposals": .array([tunnel("t1")])])
+        machine.suspended = [.chatProposals]
+        let store = ProposalStore(client: machine)
+        store.start()
+        defer {
+            machine.resume(.chatProposals)
+            store.stop()
+        }
+        let shown = await waitUntil(timeout: .seconds(1)) { !store.tunnels.isEmpty }
+        XCTAssertTrue(shown, "The tunnel card waited on the list of projects")
     }
 
     func testAListAnEventBringsIsNoLongerUnread() async {
