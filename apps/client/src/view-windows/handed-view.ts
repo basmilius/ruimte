@@ -62,9 +62,15 @@ function showHeld(): void {
 
     const { project, viewId } = held;
     const { endpointId, id: projectId } = splitKey(project);
+    const isView = (id: string): boolean => views.some((view) => view.id === id);
     const artifactId = artifactIdOfKey(viewId);
 
-    if (artifactId !== null) {
+    // First, since a project file written by hand may name a view like one of the keys below.
+    if (isView(viewId)) {
+        dropHandedView();
+        showInChat(endpointId, viewId, []);
+        revealSidebarTarget({ endpointId, projectId, viewId });
+    } else if (artifactId !== null) {
         void showArtifact(held, artifactId);
     } else if (isUiLinkKey(viewId)) {
         const link = uiLinkOfKey(viewId);
@@ -74,10 +80,6 @@ function showHeld(): void {
             leaveRoutines();
             void fireAndForget('ui-links', showLink(endpointId, { ...link, projectId }));
         }
-    } else if (views.some((view) => view.id === viewId)) {
-        dropHandedView();
-        showInChat(endpointId, viewId, []);
-        revealSidebarTarget({ endpointId, projectId, viewId });
     }
 }
 

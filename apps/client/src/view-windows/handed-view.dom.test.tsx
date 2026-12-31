@@ -155,6 +155,13 @@ describe('a view another window hands to this one', () => {
         expect(seen).not.toContain('board');
     });
 
+    test('is the view with that very id, also one that reads like a link', async () => {
+        await act(async () => useDocument.setState(({ views }) => ({ views: [...views, emptyCanvas('link:board', 'By hand')] })));
+        await act(async () => hand('link:board', ATLAS_KEY));
+
+        expect(inFront()).toBe('link:board');
+    });
+
     test('waits for a view that lands a moment later', async () => {
         await act(async () => hand('soon', ATLAS_KEY));
         expect(inFront()).toBe('main');
