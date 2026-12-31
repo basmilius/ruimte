@@ -5940,10 +5940,14 @@ var ArtifactSchema = object({
 var ArtifactSummarySchema = ArtifactSchema.extend({
   latest: ArtifactVersionSchema,
   versionCount: number2().int().positive(),
-  totalBytes: number2().int().nonnegative()
+  totalBytes: number2().int().nonnegative(),
+  chatIds: array(string2().min(1)).optional()
 });
 var ArtifactListPayloadSchema = object({ projectId: string2().min(1).optional(), chatId: string2().min(1).optional() });
-var ArtifactListResultSchema = object({ artifacts: array(ArtifactSummarySchema) });
+var ArtifactListResultSchema = object({
+  artifacts: array(ArtifactSummarySchema),
+  elsewhere: array(ArtifactSummarySchema).optional()
+});
 var ArtifactGetPayloadSchema = object({ artifactId: ArtifactIdSchema });
 var ArtifactGetResultSchema = object({
   artifact: ArtifactSchema,

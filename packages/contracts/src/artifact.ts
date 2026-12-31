@@ -126,14 +126,22 @@ export type Artifact = z.infer<typeof ArtifactSchema>;
 export const ArtifactSummarySchema = ArtifactSchema.extend({
     latest: ArtifactVersionSchema,
     versionCount: z.number().int().positive(),
-    totalBytes: z.number().int().nonnegative()
+    totalBytes: z.number().int().nonnegative(),
+    // The chats its versions were made in, each once. A machine from before this leaves it out.
+    chatIds: z.array(z.string().min(1)).optional()
 });
 export type ArtifactSummary = z.infer<typeof ArtifactSummarySchema>;
 
 export const ArtifactListPayloadSchema = z.object({ projectId: z.string().min(1).optional(), chatId: z.string().min(1).optional() });
 export type ArtifactListPayload = z.infer<typeof ArtifactListPayloadSchema>;
 
-export const ArtifactListResultSchema = z.object({ artifacts: z.array(ArtifactSummarySchema) });
+export const ArtifactListResultSchema = z.object({
+    artifacts: z.array(ArtifactSummarySchema),
+    // Only on the list of a project: what its chats made while they were in another one, such as Chats, whose Output it still is.
+    // A machine from before `chatIds` leaves it out, and is asked per chat instead.
+    elsewhere: z.array(ArtifactSummarySchema).optional()
+});
+export type ArtifactListResult = z.infer<typeof ArtifactListResultSchema>;
 
 export const ArtifactGetPayloadSchema = z.object({ artifactId: ArtifactIdSchema });
 

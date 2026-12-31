@@ -594,7 +594,15 @@ export class ArtifactStore {
     }
 
     private summaryOf(entry: Entry): ArtifactSummary {
-        return { ...entry.artifact, latest: publicVersion(entry.versions.at(-1)!), versionCount: entry.versions.length, totalBytes: totalOf(entry.versions) };
+        const chatIds = entry.versions.flatMap(({ provenance }) => (provenance.chatId === undefined ? [] : [provenance.chatId]));
+
+        return {
+            ...entry.artifact,
+            latest: publicVersion(entry.versions.at(-1)!),
+            versionCount: entry.versions.length,
+            totalBytes: totalOf(entry.versions),
+            chatIds: [...new Set(chatIds)]
+        };
     }
 
     /* An artifact as its folder holds it, its versions whole only; null for one without any and for one that does not read. */

@@ -16,7 +16,7 @@ export function artifactArea(deps: ArtifactDeps): Area {
 function registerRequests(dispatcher: Dispatcher, { artifacts, importer }: ArtifactDeps): void {
     dispatcher.register('artifact.importFrom', (payload) => importer.importFrom(payload));
 
-    dispatcher.register('artifact.list', async (payload) => ({ artifacts: await artifacts.list(payload) }));
+    dispatcher.register('artifact.list', (payload) => artifacts.listFor(payload));
 
     dispatcher.register('artifact.get', ({ artifactId }) => artifacts.get(artifactId));
 

@@ -649,6 +649,12 @@
         "routine"
     ],
     "request.artifact.list.result #/properties/artifacts/items/properties/latest/properties/provenance/properties/maker": ["agent", "person", "routine"],
+    "request.artifact.list.result #/properties/elsewhere/items/properties/latest/properties/origin/properties/provenance/properties/maker": [
+        "agent",
+        "person",
+        "routine"
+    ],
+    "request.artifact.list.result #/properties/elsewhere/items/properties/latest/properties/provenance/properties/maker": ["agent", "person", "routine"],
     "request.auth.sessions.result #/properties/sessions/items/properties/origin": ["link", "statement"],
     "request.browser.errors.result #/properties/pageErrors/anyOf/0/properties/entries/items/properties/level": ["error", "warning"],
     "request.browserRun.control.result #/properties/sessions/items/properties/pages/items/properties/state": [

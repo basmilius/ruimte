@@ -46,7 +46,7 @@ async function setup(linked: readonly string[]) {
         store,
         home: '/home',
         machineId: 'machine-b',
-        projects: { known: async () => [], projectOf: () => null },
+        projects: { known: async () => [], projectOf: () => null, placing: () => [] },
         chats: { findAttachment: async () => null, hasStored: async () => false },
         machineHome: { refuse: async () => undefined },
         provenanceOf: async () => ({ maker: 'agent', machineId: 'machine-b' }),

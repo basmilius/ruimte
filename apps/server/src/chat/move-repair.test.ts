@@ -10,7 +10,7 @@ import { OUTSIDE_CHECKOUT, projectLinks } from '../projects/project-file-test-he
 import { ProjectStore } from '../projects/project-store.ts';
 import { SnoozeStore } from '../push/snoozes.ts';
 import { bootTestDaemon, itemsOf, type TestDaemon } from '../testing/test-daemon.ts';
-import { NO_PROPOSALS } from '../wiring/chat-move-test-helpers.ts';
+import { NO_ARTIFACTS, NO_PROPOSALS } from '../wiring/chat-move-test-helpers.ts';
 import { chatMover } from '../wiring/chat-move.ts';
 import { moveClaudeTranscript } from './claude-move.ts';
 import { sayAndSettle } from './lead-chat-test-helpers.ts';
@@ -39,7 +39,8 @@ describe('finishing a chat move the machine stopped in the middle of', () => {
             machineHome: new MachineHome(store.home),
             journal,
             snoozes,
-            proposals: NO_PROPOSALS
+            proposals: NO_PROPOSALS,
+            artifacts: NO_ARTIFACTS
         }).repair();
 
     const viewIds = async (projectId: string): Promise<string[]> => (await store.read(projectId)).views.map((view) => view.id);

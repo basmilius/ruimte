@@ -25,7 +25,8 @@ beforeEach(async () => {
                 { projectId: 'p1', name: 'One', folder: '/work/one' },
                 { projectId: 'p2', name: 'Two', folder: '/work/two' }
             ],
-            projectOf
+            projectOf,
+            placing: (id) => [projectOf(id) ?? []].flat()
         },
         chats: { findAttachment: async () => null, hasStored: async () => true },
         machineHome: { refuse: async () => undefined },
