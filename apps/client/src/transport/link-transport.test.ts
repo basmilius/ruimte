@@ -6,7 +6,7 @@ import type { LinkProblem } from '@/telemetry/events';
 import { linkMetrics, type PageMetric } from '@/telemetry/metrics';
 import wire from '../../../ios/Packages/RuimtePulsar/Tests/RuimtePulsarTests/Fixtures/wire.json';
 import type { SignalRoute, TransportError, TransportStatus } from '../transport-api/transport';
-import { LinkTransport, type Link, type LinkEvents } from './link-transport';
+import { LinkTransport, RECONNECT_AWAY_MAX_MS, RECONNECT_QUICK_MAX_MS, RETRY_SPACING_MS, type Link, type LinkEvents } from './link-transport';
 
 class FakeLink implements Link {
     // The frames of requests; the protocol check the transport sends on its own lands in `checks`.
@@ -669,6 +669,232 @@ describe('LinkTransport', () => {
             links[0]!.events.close(null);
             await tick();
             transport.dispose();
+            expect(jest.getTimerCount()).toBe(0);
+        });
+    });
+    describe('the pauses between tries', () => {
+        const LADDER_MS = [500, 1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000];
+
+        let clock = 0;
+
+        /* A transport on a clock a test moves, whose pauses are never cut short by chance. */
+        function paced(options: Partial<SetupOptions> = {}) {
+            const context = setup({ random: () => 1, now: () => clock, log: { info: () => undefined, warn: () => undefined }, ...options });
+
+            return {
+                ...context,
+
+                /* Ends the newest attempt without an answer and says how long the transport waits before the next. */
+                async fail(): Promise<number> {
+                    context.links.at(-1)!.events.close('Away', undefined, true);
+                    await settle();
+
+                    return context.transport.connection.retryAt! - clock;
+                },
+
+                async waitOut(): Promise<void> {
+                    await pass(context.transport.connection.retryAt! - clock);
+                }
+            };
+        }
+
+        async function settle(): Promise<void> {
+            await new Promise((resolve) => setImmediate(resolve));
+        }
+
+        /* In small steps, so a timer that runs halfway reads a clock that is there as well. */
+        async function pass(ms: number): Promise<void> {
+            for (let left = ms; left > 0; left -= 100) {
+                const step = Math.min(left, 100);
+                clock += step;
+                jest.advanceTimersByTime(step);
+                await settle();
+            }
+        }
+
+        async function away(options: Partial<SetupOptions> = {}): Promise<ReturnType<typeof paced>> {
+            const machine = paced(options);
+            await settle();
+
+            while ((await machine.fail()) < RECONNECT_AWAY_MAX_MS) {
+                await machine.waitOut();
+            }
+
+            return machine;
+        }
+
+        test('of a machine that never answered double up to a minute, and stay there', async () => {
+            const machine = paced();
+            await settle();
+            const pauses: number[] = [];
+
+            for (const _ of LADDER_MS) {
+                pauses.push(await machine.fail());
+                await machine.waitOut();
+            }
+
+            expect(pauses).toEqual(LADDER_MS);
+            expect(machine.links).toHaveLength(LADDER_MS.length + 1);
+            machine.transport.dispose();
+        });
+
+        test('a pause of a minute ends on the minute and not before', async () => {
+            const machine = await away();
+            const tries = machine.links.length;
+            await pass(RECONNECT_AWAY_MAX_MS - 1);
+            expect(machine.links).toHaveLength(tries);
+            await pass(1);
+            expect(machine.links).toHaveLength(tries + 1);
+            machine.transport.dispose();
+        });
+
+        test('of a machine that dropped stay short for two minutes, and grow after that', async () => {
+            const machine = paced();
+            await settle();
+            open(machine.links[0]!);
+            const droppedAt = clock;
+            const quick: number[] = [];
+            const later: number[] = [];
+
+            while (later.at(-1) !== RECONNECT_AWAY_MAX_MS) {
+                (clock - droppedAt < 120_000 ? quick : later).push(await machine.fail());
+                await machine.waitOut();
+            }
+
+            expect(quick.slice(0, 7)).toEqual([500, 1_000, 2_000, 4_000, 8_000, 10_000, 10_000]);
+            expect(Math.max(...quick)).toBe(RECONNECT_QUICK_MAX_MS);
+            expect(later).toEqual([20_000, 40_000, 60_000]);
+            machine.transport.dispose();
+        });
+
+        test('a link let go because nothing came over it any more counts as a drop', async () => {
+            const machine = paced();
+            await settle();
+            open(machine.links[0]!);
+            machine.transport.reconnect();
+            await settle();
+
+            for (let i = 0; i < 8; i++) {
+                expect(await machine.fail()).toBeLessThanOrEqual(RECONNECT_QUICK_MAX_MS);
+                await machine.waitOut();
+            }
+
+            machine.transport.dispose();
+        });
+
+        test('never pass the ceiling a machine was given, however long it is away', async () => {
+            const machine = paced({ maxPauseMs: RECONNECT_QUICK_MAX_MS });
+            await settle();
+
+            for (let i = 0; i < 30; i++) {
+                expect(await machine.fail()).toBeLessThanOrEqual(RECONNECT_QUICK_MAX_MS);
+                await machine.waitOut();
+            }
+
+            machine.transport.dispose();
+        });
+
+        test('a person who comes back gets one try at once, which keeps the reason on the row and the long pause behind it', async () => {
+            const machine = await away();
+            const tries = machine.links.length;
+            await pass(RETRY_SPACING_MS);
+            machine.transport.retry('person');
+            await settle();
+            expect(machine.links).toHaveLength(tries + 1);
+            expect(machine.transport.connection).toMatchObject({ status: 'connecting', failure: 'Away' });
+            expect(machine.transport.connection.attempts).toBeGreaterThan(1);
+            expect(await machine.fail()).toBe(RECONNECT_AWAY_MAX_MS);
+            machine.transport.dispose();
+        });
+
+        test('a network that comes back gets a try at once and short pauses after it', async () => {
+            const machine = await away();
+            const tries = machine.links.length;
+            await pass(RETRY_SPACING_MS);
+            machine.transport.retry('network');
+            await settle();
+            expect(machine.links).toHaveLength(tries + 1);
+            expect(await machine.fail()).toBe(5_000);
+            await machine.waitOut();
+            expect(await machine.fail()).toBe(10_000);
+            machine.transport.dispose();
+        });
+
+        test('a network that comes back during a try is not followed by a long pause', async () => {
+            const machine = await away();
+            await machine.waitOut();
+            const tries = machine.links.length;
+            machine.transport.retry('network');
+            await settle();
+            expect(machine.links).toHaveLength(tries);
+            expect(await machine.fail()).toBe(5_000);
+            machine.transport.dispose();
+        });
+
+        test.each(['person', 'network'] as const)(
+            'a %s reason that repeats ten times a second starts no try within five seconds of the last',
+            async (reason) => {
+                const machine = await away();
+                const startedAt = [clock];
+                let tries = machine.links.length;
+
+                for (let i = 0; i < 600; i++) {
+                    machine.transport.retry(reason);
+                    await pass(100);
+
+                    if (machine.links.length > tries) {
+                        tries = machine.links.length;
+                        startedAt.push(clock);
+                        await machine.fail();
+                    }
+                }
+
+                const gaps = startedAt.slice(1).map((at, i) => at - startedAt[i]!);
+
+                expect(gaps.length).toBeGreaterThan(5);
+                expect(Math.min(...gaps)).toBeGreaterThanOrEqual(RETRY_SPACING_MS);
+                machine.transport.dispose();
+            }
+        );
+
+        test('no reason touches an open link, or one that was let go', async () => {
+            const machine = paced();
+            await settle();
+            open(machine.links[0]!);
+            machine.transport.retry('person');
+            machine.transport.retry('network');
+            await pass(1_000);
+            expect(machine.links).toHaveLength(1);
+            expect(machine.transport.status).toBe('open');
+            machine.transport.dispose();
+            machine.transport.retry('network');
+            await pass(60_000);
+            expect(machine.links).toHaveLength(1);
+        });
+
+        test('a computer that slept through a pause tries as soon as it wakes, with short pauses after it', async () => {
+            const machine = await away();
+            const tries = machine.links.length;
+            await pass(1_000);
+            clock += 3_600_000;
+            await pass(5_000);
+            expect(machine.links).toHaveLength(tries + 1);
+            expect(await machine.fail()).toBe(5_000);
+            machine.transport.dispose();
+        });
+
+        test('a short sleep takes its time off the pause', async () => {
+            const machine = await away();
+            const tries = machine.links.length;
+            clock += 58_000;
+            await pass(5_000);
+            expect(machine.links).toHaveLength(tries + 1);
+            machine.transport.dispose();
+        });
+
+        test('no timer is left once the transport is let go in a long pause', async () => {
+            const machine = await away();
+            machine.transport.dispose();
             expect(jest.getTimerCount()).toBe(0);
         });
     });

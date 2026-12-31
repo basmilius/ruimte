@@ -16,9 +16,10 @@ import { systemClock, type RaceClock } from './route-race';
 import { closeQuietly, withAccess, type SignalingOpener } from './signaling';
 
 /*
- * How long a socket nobody uses stays open. Longer than the pause between two attempts at a machine that is
- * away (at most 10 s, and a second for its doors), so retrying it does not announce the key every time: the
+ * How long a socket nobody uses stays open. Longer than the pause between two attempts at a machine that just
+ * dropped (at most 10 s, and a second for its doors), so retrying it does not announce the key every time: the
  * broker allows ten announcements at once and one per 6 s after that, for all machines of this client together.
+ * Attempts further apart than this announce again, at most four times a minute however many machines are away.
  */
 export const BROKER_IDLE_MS = 15_000;
 

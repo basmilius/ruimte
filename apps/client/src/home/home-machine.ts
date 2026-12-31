@@ -67,6 +67,13 @@ export function useHomeHolds(homeMachineId: string | null): void {
         };
     }, [endpoints]);
 
+    // After the holds above, and only when Home opens: a failed attempt changes a row, which takes those holds again.
+    useEffect(() => {
+        for (const endpointId of pool.ids()) {
+            pool.retry(endpointId, 'person');
+        }
+    }, []);
+
     // A machine only the account knows gets its row here, and with it the hold above.
     useEffect(() => {
         const gone = new AbortController();
@@ -89,6 +96,7 @@ export function useHomeHolds(homeMachineId: string | null): void {
 
         if (homeMachineId !== null && homeMachineId !== activeId && rows.some((row) => row.id === homeMachineId)) {
             setActive(homeMachineId);
+            pool.retry(homeMachineId, 'person');
         }
     }, [homeMachineId, endpoints]);
 }
