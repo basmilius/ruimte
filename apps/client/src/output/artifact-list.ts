@@ -21,6 +21,9 @@ type DateFilter = (typeof DATES)[number];
 type SizeFilter = (typeof SIZES)[number];
 type DateGroup = 'today' | 'week' | 'earlier';
 
+/* An artifact in a list over one or more machines, with the machine that keeps it. */
+export type ListedArtifact = ArtifactSummary & { endpointId: string };
+
 export interface OutputFilters {
     project: string;
     kind: KnownArtifactKind | 'all';
@@ -91,7 +94,7 @@ function dateGroupOf(at: number, now: number): DateGroup {
     return at >= today - 6 * DAY_MS ? 'week' : 'earlier';
 }
 
-export function groupByDate(artifacts: readonly ArtifactSummary[], now: number): { group: DateGroup; artifacts: ArtifactSummary[] }[] {
+export function groupByDate<Row extends ArtifactSummary>(artifacts: readonly Row[], now: number): { group: DateGroup; artifacts: Row[] }[] {
     const sorted = [...artifacts].sort((left, right) => right.latest.createdAt - left.latest.createdAt);
 
     return runsOf(sorted, (artifact) => dateGroupOf(artifact.latest.createdAt, now)).map(({ key, items }) => ({ group: key, artifacts: items }));

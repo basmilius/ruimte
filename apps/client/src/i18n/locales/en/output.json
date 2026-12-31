@@ -25,6 +25,8 @@
         "shown_one": "{{count}} shown, {{size}}",
         "shown_other": "{{count}} shown, {{size}}",
         "storage": "Storage",
+        "storageOf": "Storage of {{machine}}",
+        "machineLine": "{{machine}}: {{what}}",
         "versions_one": "{{count}} version",
         "versions_other": "{{count}} versions",
         "groups": {
@@ -184,6 +186,7 @@
         "removed": "Removed",
         "freed": "{{size}} freed",
         "failed": "Could not remove this",
-        "failedMany": "Could not remove these"
+        "failedMany": "Could not remove these",
+        "outdated": "Update this machine to remove several at once."
     }
 }

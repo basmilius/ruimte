@@ -45,7 +45,7 @@ export async function runRoutineAndShow(endpointId: string, entry: RoutineEntry)
     const runId = await runRoutineNow(endpointId, entry);
 
     if (runId !== null) {
-        showRoutine({ projectId: entry.projectId, routineId: entry.routine.id }, runId);
+        showRoutine({ endpointId, projectId: entry.projectId, routineId: entry.routine.id }, runId);
     }
 }
 

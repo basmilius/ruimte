@@ -1,3 +1,4 @@
+import { localTimeZone } from '@adecore/ui/format';
 import type { RoutineListResult } from '@ruimte/contracts';
 import { useEffect } from 'react';
 import { create } from 'zustand';
@@ -12,6 +13,12 @@ import { startMachineWatch } from '@/transport/machine-watch';
  */
 
 type RoutineListRow = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; result: RoutineListResult };
+
+/* The routines of one machine, for what shows those of several. */
+export interface MachineRoutines {
+    endpointId: string;
+    result: RoutineListResult;
+}
 
 export const useRoutineLists = create<{ lists: Readonly<Record<string, RoutineListRow>> }>(() => ({ lists: {} }));
 
@@ -80,6 +87,17 @@ function holdRoutines(endpointId: string): () => void {
             holds.delete(endpointId);
         }
     };
+}
+
+/* The time zone the schedules of a machine are written in, this device's own while its list is not in. */
+export function useMachineTimeZone(endpointId: string): string {
+    const timeZone = useRoutineLists((state) => {
+        const row = state.lists[endpointId];
+
+        return row?.status === 'ready' ? row.result.timeZone : null;
+    });
+
+    return timeZone ?? localTimeZone() ?? 'UTC';
 }
 
 /* The machine's routines while the caller is on screen; null on a machine that has none to give. */

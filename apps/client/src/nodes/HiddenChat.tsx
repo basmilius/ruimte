@@ -8,7 +8,7 @@ import { perform } from '@/action-port/perform';
 import { OutputChatContext } from '@/output/chat-scope';
 import { useEndpointId } from '@/state/current-endpoint';
 import { ConnectionNotice, NodeNotice } from '@/surface/nodes/NodeNotice';
-import { useTransportStatus } from '@/transport/status';
+import { useEndpointConnection } from '@/transport/status';
 import { chatClientFor } from '@/workspace/connections';
 
 const RETRY_FIRST_MS = 2000;
@@ -42,7 +42,7 @@ export function HiddenChat({
     const { t } = useTranslation('canvas');
     const endpointId = useEndpointId();
     const info = useChatRow(chatId, (row) => row?.info);
-    const status = useTransportStatus();
+    const { status } = useEndpointConnection(endpointId);
     const { trail } = useSubagentTrail(chatId);
     const subagent = trail.at(-1);
     const [failure, setFailure] = useState<string | null>(null);
