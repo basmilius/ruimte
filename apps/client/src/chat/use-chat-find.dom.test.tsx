@@ -134,6 +134,11 @@ describe('useTimelineFind', () => {
 
             expect(input).not.toBeNull();
 
+            // The bar opens on the last query of any find, which another test may have left.
+            await typeInto(input!, '');
+            textSpy.mockClear();
+            await page.render(<Harness text="Streaming delta three with its target" />);
+
             expect(textSpy).toHaveBeenCalledTimes(0);
 
             await typeInto(input!, 'target');
