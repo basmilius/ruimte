@@ -95,6 +95,7 @@ function CanvasTab() {
                         />
                     }
                 />
+                <SettingSwitchRow id="views.canvas.chatsOnSight" setting="canvasChatsConnectOnSight" />
             </SettingsSection>
             <NodeSizeSection />
         </>

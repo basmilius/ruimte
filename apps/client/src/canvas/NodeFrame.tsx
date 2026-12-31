@@ -448,7 +448,8 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
         renderBody: immediate ? renderBody : deferredRenderBody,
         focused: takesKeyboard,
         active,
-        sessionLive: immediate ? sessionLive : deferredSessionLive
+        sessionLive: immediate ? sessionLive : deferredSessionLive,
+        sessionWanted: sessionLive
     };
     const headerProps = { id, chatId, narrow: node.w < MACHINE_PILL_MIN_WIDTH, renaming };
     const collapsed = isGroup && node.collapsed === true;

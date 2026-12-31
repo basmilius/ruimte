@@ -745,6 +745,10 @@
                     "far": "Far",
                     "unlimited": "Unlimited"
                 }
+            },
+            "chatsOnSight": {
+                "label": "Connect chats when you see them",
+                "description": "A chat you have not looked at yet connects once it comes into view, so a large canvas opens faster. One that waits for you connects at once."
             }
         },
         "drawing": {
