@@ -9,12 +9,15 @@ class FakeWindow {
     files: string[] = [];
     opacity = 0;
     told = 0;
+    closes = 0;
     private readonly page: (window: FakeWindow) => void;
 
     readonly webContents = {
-        send: () => {
-            this.told++;
-            this.page(this);
+        send: (channel: string) => {
+            if (channel === 'window:closing') {
+                this.told++;
+                this.page(this);
+            }
         }
     };
 
@@ -33,6 +36,10 @@ class FakeWindow {
 
     show(): void {}
     focus(): void {}
+
+    close(): void {
+        this.closes++;
+    }
 }
 
 function rig(language = 'en') {
@@ -90,6 +97,13 @@ const CLOSE = 1;
 
 beforeEach(() => void jest.useFakeTimers());
 afterEach(() => void jest.useRealTimers());
+
+test('a page closes its window through the shell, which fires the `close` a page skips', () => {
+    const { first, second, send } = rig();
+    send(first, 'window:close', undefined);
+
+    expect([first.closes, second.closes]).toEqual([1, 0]);
+});
 
 describe('text that is kept nowhere', () => {
     test('is asked about in a dialog on its window, which is visible by then, and Cancel keeps the window', async () => {

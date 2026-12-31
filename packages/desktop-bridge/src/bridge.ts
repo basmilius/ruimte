@@ -351,6 +351,10 @@ export interface DesktopBridge {
     /* This window is about to close, or the app quits: the page saves what it holds and answers. The shell asks only a page that said it is `ready`. */
     onWindowClosing?(listener: () => void): () => void;
     answerWindowClosing?(answer: CloseAnswer): void;
+    /* A quit this page agreed to was called off, so it asks again at the next close. */
+    onWindowStaysOpen?(listener: () => void): () => void;
+    /* Closes this window as its close button does, so its page is asked first. The page's own `window.close()` skips that. */
+    closeWindow?(): void;
     /* Asks the person in a system dialog on this window whether it may close although text in these files, by name, is lost with it. After the answer `asking`, which has the shell wait and show the window. */
     askToLoseText?(files: string[]): Promise<boolean>;
     /* The projects this window keeps as tabs, which no other window may show. Answers the ones it

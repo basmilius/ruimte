@@ -5,11 +5,13 @@ function rig() {
     const told: number[] = [];
     const shown: number[] = [];
     const closed: number[] = [];
+    const staying: number[] = [];
     const limits = new Set<() => void>();
 
     const closing = new WindowClosing({
         tell: (windowId) => void told.push(windowId),
         show: (windowId) => void shown.push(windowId),
+        stays: (windowId) => void staying.push(windowId),
         later: (run) => {
             limits.add(run);
 
@@ -19,7 +21,7 @@ function rig() {
 
     const close = (windowId: number): boolean => closing.mayClose(windowId, () => closed.push(windowId));
 
-    return { closing, told, shown, closed, close, expire: () => limits.forEach((run) => run()) };
+    return { closing, told, shown, closed, staying, close, expire: () => limits.forEach((run) => run()) };
 }
 
 async function turns(): Promise<void> {
@@ -102,8 +104,8 @@ describe('a quit', () => {
         expect(close(2)).toBe(true);
     });
 
-    test('that a person calls off in one window leaves the others to be asked again', async () => {
-        const { closing, close } = rig();
+    test('that a person calls off in one window leaves the others to be asked again, and tells their pages', async () => {
+        const { closing, staying, close } = rig();
         closing.take(1, 'ready');
         closing.take(2, 'ready');
         const settled = closing.settle(() => [1, 2]);
@@ -112,7 +114,16 @@ describe('a quit', () => {
         closing.take(2, 'stay');
 
         expect(await settled).toBe(false);
+        expect(staying).toEqual([1, 2]);
         expect(close(1)).toBe(false);
+    });
+
+    test('tells no page that it stays when only its own recording held the close back', () => {
+        const { closing, staying } = rig();
+        closing.take(1, 'ready');
+        closing.calledOff(1);
+
+        expect(staying).toEqual([]);
     });
 });
 

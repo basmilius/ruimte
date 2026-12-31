@@ -3,7 +3,6 @@ import type { WindowPoint } from '@/desktop/bridge';
 import { locateView } from '@/layout/split';
 import { useDocument } from '@/state/document';
 import { currentProjectKey } from '@/state/project';
-import { textDrafts } from '@/state/text-drafts';
 import { isElsewhere } from '@/state/view-homes';
 import { auxWindowId } from '@/state/window-target';
 import type { TabDragKind } from '@/surface/tab-drags';
@@ -53,11 +52,6 @@ export function carryToWindows(transfer: DataTransfer, viewId: string, whole: bo
 
     // One tab that has to stay keeps the whole cell it is dragged with.
     if (taken.held.length > 0 || taken.items.length === 0) {
-        return;
-    }
-
-    // The drop would close this window, and by then it is too late to ask about its text.
-    if (staysHere(ids) && textDrafts.lostWithPage().length > 0) {
         return;
     }
 

@@ -11,8 +11,8 @@ interface ViewHomes {
     /* A person deletes a view here. True when another window does it, since this one goes with the view. */
     handDeletion?(viewId: string): boolean;
 
-    /* Asked before these views close. Null when the window stays, else whether the person lets it go with them. */
-    closeLast?(viewIds: readonly string[]): Promise<boolean> | null;
+    /* Closes these views with `close`, and asks first when this window goes with them. False when a person kept one. */
+    closeLast?(viewIds: readonly string[], close: () => Promise<boolean>): Promise<boolean>;
 }
 
 const ALL_HERE: ViewHomes = { elsewhere: () => false, reach: () => undefined };
@@ -32,8 +32,8 @@ export function reachElsewhere(viewId: string): void {
     homes.reach(viewId);
 }
 
-export function closeLastHere(viewIds: readonly string[]): Promise<boolean> | null {
-    return homes.closeLast?.(viewIds) ?? null;
+export function closeLastHere(viewIds: readonly string[], close: () => Promise<boolean>): Promise<boolean> {
+    return homes.closeLast?.(viewIds, close) ?? close();
 }
 
 export function handDeletionElsewhere(viewId: string): boolean {

@@ -40,9 +40,23 @@ async function saveWithin(save: Promise<unknown>, ms: number, after: After): Pro
     return saved;
 }
 
-/* The text that goes with this window, but for `agreed`: the browser storage has no room for it, and its machine did not take it just now. */
-async function textToLose(agreed: readonly UnsavedText[], ms: number, after: After): Promise<UnsavedText[]> {
-    const lost = (): UnsavedText[] => textDrafts.lostWithPage().filter(({ key, text }) => !agreed.some((entry) => entry.key === key && entry.text === text));
+/* The text the person lets go of with this window, until it turns out to stay open. */
+let agreed: readonly UnsavedText[] = [];
+
+/* The question that is up now. A second close of this window takes its answer. */
+let question: Promise<boolean> | null = null;
+
+export function forgetAgreed(): void {
+    agreed = [];
+}
+
+function isAgreed({ key, text }: UnsavedText): boolean {
+    return agreed.some((entry) => entry.key === key && entry.text === text);
+}
+
+/* The text that goes with this window and nobody agreed to lose: the browser storage has no room for it, and its machine did not take it just now. */
+async function textToLose(ms: number, after: After): Promise<UnsavedText[]> {
+    const lost = (): UnsavedText[] => textDrafts.lostWithPage().filter((text) => !isAgreed(text));
 
     const saves = lost().map(({ key }) => {
         const { endpointId, id } = splitKey(key);
@@ -61,7 +75,7 @@ async function textToLose(agreed: readonly UnsavedText[], ms: number, after: Aft
 
 /* The names of the files whose text goes with this window. */
 export async function filesToLose(): Promise<string[]> {
-    return (await textToLose([], TEXT_WAIT_MS, afterTimeout)).map(({ path }) => basenameOf(path));
+    return (await textToLose(TEXT_WAIT_MS, afterTimeout)).map(({ path }) => basenameOf(path));
 }
 
 /* Whether the person lets go of these texts; true at once when there are none. */
@@ -74,17 +88,69 @@ async function agreesToLose(texts: readonly UnsavedText[], asking: () => void): 
 
     asking();
 
-    return ask(texts.map(({ path }) => basenameOf(path)));
+    while (question !== null) {
+        if (!(await question)) {
+            return false;
+        }
+    }
+
+    const fresh = texts.filter((text) => !isAgreed(text));
+
+    if (fresh.length === 0) {
+        return true;
+    }
+
+    question = ask(fresh.map(({ path }) => basenameOf(path)))
+        .then((closes) => {
+            if (closes) {
+                agreed = [...agreed, ...fresh];
+            }
+
+            return closes;
+        })
+        .finally(() => {
+            question = null;
+        });
+
+    return question;
 }
 
-/*
- * Asks before this window lets go of the last thing it shows, and answers the text the person agreed to
- * lose, or null when they stay. The drafts in `except` are left out, since their own tab asks about them.
- */
-export async function letGoOfText(except: readonly string[] = []): Promise<UnsavedText[] | null> {
-    const texts = (await textToLose([], TEXT_WAIT_MS, afterTimeout)).filter(({ key }) => !except.includes(key));
+/* What `letTextGo` has under way. */
+let going: Promise<boolean> | null = null;
 
-    return (await agreesToLose(texts, () => undefined)) ? texts : null;
+/*
+ * Asks before `run` takes the last thing this window shows, so a Cancel keeps all of it. False when the
+ * person stays or `run` did not go through. The drafts in `except` are left out, since their own tab asks
+ * about them. Asked again while it is under way, it answers the same.
+ */
+export function letTextGo(run: () => Promise<boolean>, except: readonly string[] = []): Promise<boolean> {
+    going ??= askAndRun(run, except).finally(() => {
+        going = null;
+    });
+
+    return going;
+}
+
+async function askAndRun(run: () => Promise<boolean>, except: readonly string[]): Promise<boolean> {
+    const texts = (await textToLose(TEXT_WAIT_MS, afterTimeout)).filter(({ key }) => !except.includes(key));
+    let gone = false;
+
+    try {
+        gone = (await agreesToLose(texts, () => undefined)) && (await run());
+    } finally {
+        if (!gone) {
+            forgetAgreed();
+        }
+    }
+
+    return gone;
+}
+
+let stayed: (() => void) | null = null;
+
+/* Hears that this window stays open after it was asked to close. */
+export function provideStayed(listener: (() => void) | null): void {
+    stayed = listener;
 }
 
 /*
@@ -93,14 +159,12 @@ export async function letGoOfText(except: readonly string[] = []): Promise<Unsav
  */
 async function mayClose(asking: () => void, after: After): Promise<boolean> {
     // First, since a person who stays for it finds nothing else saved or dropped.
-    const agreed = await textToLose([], TEXT_WAIT_MS, after);
-
-    if (!(await agreesToLose(agreed, asking)) || !(await mayLeaveProject(asking, after))) {
+    if (!(await agreesToLose(await textToLose(TEXT_WAIT_MS, after), asking)) || !(await mayLeaveProject(asking, after))) {
         return false;
     }
 
     // The person could type on while the project was saved.
-    return agreesToLose(await textToLose(agreed, LATE_TEXT_WAIT_MS, after), asking);
+    return agreesToLose(await textToLose(LATE_TEXT_WAIT_MS, after), asking);
 }
 
 async function mayLeaveProject(asking: () => void, after: After): Promise<boolean> {
@@ -172,15 +236,24 @@ export function startWindowClosing(after: After = afterTimeout): () => void {
                 if (closes) {
                     // A quit may wait minutes for the answer of another window, and this one can be typed in until then.
                     stopWatching = onceTyped(() => answer('ready'));
+                } else {
+                    forgetAgreed();
+                    stayed?.();
                 }
             },
             () => answer('close')
         );
     });
+    // Another window called the quit off, so what was agreed to here no longer holds either.
+    const stopStaying = shell.onWindowStaysOpen?.(forgetAgreed);
     answer('ready');
 
     return () => {
         stopWatching();
+        stopStaying?.();
         stop();
+        forgetAgreed();
+        question = null;
+        going = null;
     };
 }

@@ -4,14 +4,17 @@ import { auxWindowKey } from '@ruimte/desktop-bridge';
 import { localIdOf, readClientLocal, writeClientLocal } from '@/clients/project/client-local';
 import { commandPlace, provideCommandRelay } from '@/commands/behavior';
 import type { DesktopBridge } from '@/desktop/bridge';
-import { viewIdsIn } from '@/layout/split';
+import { cellViewIds, viewIdsIn } from '@/layout/split';
 import { undoLatestDeletion } from '@/project/view-trash';
+import { startWindowClosing } from '@/project/window-closing';
 import { closeCellGuarded } from '@/state/cell-close';
 import { useDocument } from '@/state/document';
+import { openTab, useFiles } from '@/state/files';
 import { useProject } from '@/state/project';
-import { closeTabGuarded } from '@/state/tab-close';
+import { closeTabGuarded, closeTabsAround } from '@/state/tab-close';
 import { textDrafts } from '@/state/text-drafts';
 import { useToasts } from '@/state/toasts';
+import { handDeletionElsewhere } from '@/state/view-homes';
 import { setAuxWindowId } from '@/state/window-target';
 import type { Workspace } from '@/workspace/connections';
 import { useWindow } from '@/workspace/window';
@@ -26,7 +29,7 @@ import { startMainWindow } from './main-window';
 import type { WindowMessage } from './messages';
 import { usePendingViews } from './pending-views';
 import { readAuxViews, writeAuxViews } from './registry';
-import { endFollowing, moveToMainWindow, moveToNewWindow, startFollowing } from './windows';
+import { endFollowing, grant, moveToMainWindow, moveToNewWindow, startFollowing } from './windows';
 
 const PROJECT = 'local:p1';
 
@@ -369,6 +372,22 @@ describe('the window that has the project', () => {
         expect(shell.posted.at(-1)).toEqual({ to: aux, message: { type: 'give', items: [{ kind: 'view', id: 'b' }] } });
     });
 
+    test('puts an Undo in a window of its own when the auxiliary window of the deletion stayed open', async () => {
+        const shell = fakeShell(['w1']);
+        open(shell, ['a', 'b'], side('a'));
+        const stored = followStorage();
+        stop = startMainWindow();
+        await settleAll();
+        addHandedDeletion(PROJECT, { viewId: 'b', aux: 'w1' });
+        stored();
+        undoLatestDeletion(useDocument);
+        const key = String(shell.opened[0]?.[0]);
+        expect(key).not.toBe(auxWindowKey(PROJECT, 'w1'));
+
+        shell.message(key, { type: 'ready' });
+        expect(shell.posted.at(-1)).toEqual({ to: key, message: { type: 'give', items: [{ kind: 'view', id: 'b' }] } });
+    });
+
     test('finds a deletion left while it was closed, and shows the view itself when no window opened for its Undo', async () => {
         const shell = fakeShell([]);
         addHandedDeletion(PROJECT, { viewId: 'b', aux: 'w1' });
@@ -486,58 +505,103 @@ describe('an auxiliary window', () => {
     });
 
     describe('with text that is kept nowhere', () => {
+        const NOTES = '/p/notes.md';
+
         let lost: ReturnType<typeof spyOn<typeof textDrafts, 'lostWithPage'>>;
         let save: ReturnType<typeof spyOn<typeof textDrafts, 'save'>>;
         let questions: { files: string[]; answer: (closes: boolean) => void }[];
-        let closed: number;
+        let answers: string[];
         let shell: FakeShell;
+        let stopClosing: () => void;
+
+        /* What is typed and fits nowhere from here on. */
+        function type(text: string, path = NOTES): void {
+            lost.mockReturnValue([{ key: `local:${path}`, path, text }]);
+        }
 
         beforeEach(() => {
-            lost = spyOn(textDrafts, 'lostWithPage').mockReturnValue([{ key: 'local:/p/notes.md', path: '/p/notes.md', text: 'mine' }]);
+            lost = spyOn(textDrafts, 'lostWithPage').mockReturnValue([]);
             save = spyOn(textDrafts, 'save').mockResolvedValue(false);
             questions = [];
-            closed = 0;
+            answers = [];
             shell = fakeShell(['w1']);
-            shell.bridge.askToLoseText = (files) => new Promise((answer) => void questions.push({ files, answer }));
+            let tell: () => void = () => undefined;
+            Object.assign(shell.bridge, {
+                askToLoseText: (files) => new Promise((answer) => void questions.push({ files, answer })),
+                onWindowClosing: (listener) => {
+                    tell = listener;
+
+                    return () => undefined;
+                },
+                answerWindowClosing: (answer) => void answers.push(answer),
+                closeWindow: () => tell()
+            } satisfies Partial<DesktopBridge>);
             setAuxWindowId('w1');
         });
 
         afterEach(() => {
+            stopClosing();
             lost.mockRestore();
             save.mockRestore();
+            useFiles.setState({ tabs: [], unsubmitted: {} });
         });
 
         async function show(...ids: string[]): Promise<void> {
             open(shell, ['a', 'b'], side(...ids));
-            stop = startAuxWindow({ close: () => (closed += 1) });
+            stop = startAuxWindow();
+            stopClosing = startWindowClosing();
             await settleAll();
+        }
+
+        /* A file opened loose, as the only thing in the window. */
+        async function showLoose(path: string): Promise<void> {
+            await show('b');
+            grant([path]);
+            useFiles.getState().open(path, 5);
+            useDocument.getState().closeViewTab('b');
+        }
+
+        async function cancelled(): Promise<void> {
+            await settleAll();
+            expect(questions).toMatchObject([{ files: ['notes.md'] }]);
+            questions[0]!.answer(false);
+            await settleAll();
+            expect(answers.at(-1)).toBe('stay');
+            expect(standing()).toEqual([NOTES]);
         }
 
         test.each([
             ['its last cell closes', () => closeCellGuarded({ column: 0, cell: 0 })],
             ['its last tab closes', () => closeTabGuarded('b')],
             ['its last view moves to the main window', () => moveToMainWindow(['b'])]
-        ] as const)('asks before %s, and keeps the view on a Cancel', async (_what, leave) => {
+        ] as const)('asks before %s, once, and keeps the view on a Cancel', async (_what, leave) => {
+            type('mine');
             await show('b');
             const leaving = leave();
             await settleAll();
             expect(questions).toMatchObject([{ files: ['notes.md'] }]);
-            expect(standing()).toEqual(['b']);
-
             questions[0]!.answer(false);
             await leaving;
             expect(standing()).toEqual(['b']);
-            expect(closed).toBe(0);
+            expect(answers).toEqual(['ready']);
             expect(shell.posted).toEqual([]);
 
             const again = leave();
             await settleAll();
             questions[1]!.answer(true);
             await again;
-            expect(closed + shell.posted.length).toBe(1);
+
+            if (shell.posted.length > 0) {
+                shell.message(PROJECT, { type: 'took', ids: ['b'] });
+            }
+
+            await settleAll();
+            expect(answers).toEqual(['ready', 'close']);
+            expect(questions).toHaveLength(2);
         });
 
         test('asks nothing while another view stays', async () => {
+            type('mine');
             await show('a', 'b');
             await moveToMainWindow(['b']);
             expect(shell.posted).toHaveLength(1);
@@ -547,15 +611,111 @@ describe('an auxiliary window', () => {
             expect(questions).toEqual([]);
         });
 
-        test('does not carry its last view to another window', async () => {
+        test('asks about text typed while the main window had not taken its last view yet, and puts the file back on a Cancel', async () => {
             await show('b');
-            const carried: string[] = [];
-            carryToWindows({ setData: (type: string) => void carried.push(type) } as unknown as DataTransfer, 'b', false);
-            expect(carried).toEqual([]);
+            await moveToMainWindow(['b']);
+            type('mine');
+            shell.message(PROJECT, { type: 'took', ids: ['b'] });
+            await cancelled();
+            expect(readAuxViews()).toEqual({ [own]: [] });
 
-            lost.mockReturnValue([]);
-            carryToWindows({ setData: (type: string) => void carried.push(type) } as unknown as DataTransfer, 'b', false);
-            expect(carried).toEqual([windowDragType(PROJECT)]);
+            // The file closes as any other last view does.
+            type('more');
+            useFiles.getState().release(NOTES);
+            useDocument.getState().closeViewTab(NOTES);
+            await settleAll();
+            expect(questions).toHaveLength(2);
+        });
+
+        test('asks about text typed in another file while its last cell still saved', async () => {
+            const saved = Promise.withResolvers<boolean>();
+            const unsaved = spyOn(textDrafts, 'isUnsaved').mockReturnValue(true);
+            save.mockReturnValue(saved.promise);
+            await showLoose('/p/slow.md');
+            const closing = closeCellGuarded({ column: 0, cell: 0 });
+            await settleAll();
+            type('mine');
+            save.mockResolvedValue(false);
+            saved.resolve(true);
+            await closing;
+            unsaved.mockRestore();
+            await cancelled();
+        });
+
+        test('asks again about text that changed since the person let it go', async () => {
+            const saved = Promise.withResolvers<boolean>();
+            const unsaved = spyOn(textDrafts, 'isUnsaved').mockReturnValue(true);
+            type('mine');
+            await showLoose('/p/slow.md');
+            const closing = closeCellGuarded({ column: 0, cell: 0 });
+            await settleAll();
+            save.mockReturnValue(saved.promise);
+            questions[0]!.answer(true);
+            await settleAll();
+            type('mine and more');
+            save.mockResolvedValue(false);
+            saved.resolve(true);
+            await closing;
+            unsaved.mockRestore();
+            await settleAll();
+
+            expect(questions).toHaveLength(2);
+        });
+
+        test('asks when its last loose tab closes without the guards of the grid', async () => {
+            type('mine');
+            await showLoose('/p/other.md');
+            useFiles.getState().close('/p/other.md');
+            await cancelled();
+        });
+
+        test('asks when a person deletes its last view here', async () => {
+            type('mine');
+            await show('b');
+            expect(handDeletionElsewhere('b')).toBe(true);
+            expect(readHandedDeletions(PROJECT)).toEqual([{ viewId: 'b', aux: 'w1' }]);
+            await cancelled();
+        });
+
+        test('asks when a person deletes its last view in the main window', async () => {
+            type('mine');
+            await show('b');
+            useDocument.getState().applyMerge([canvasOf('a')], {}, [], {});
+            await cancelled();
+        });
+
+        test('asks once before a group of tabs closes, and keeps them all on a Cancel', async () => {
+            type('mine');
+            await showLoose('/p/one.md');
+            grant(['/p/two.md']);
+            useFiles.getState().dropTab(openTab(useFiles.getState(), '/p/two.md'), 5, { column: 0, cell: 0 }, 'center');
+            const [first] = useDocument.getState().layout!.columns;
+            expect(cellViewIds(first!.cells[0]!)).toEqual(['/p/one.md', '/p/two.md']);
+            const closing = closeTabsAround('/p/one.md', 'all');
+            await settleAll();
+            expect(questions).toHaveLength(1);
+            expect(useFiles.getState().tabs).toHaveLength(2);
+
+            questions[0]!.answer(false);
+            expect(await closing).toBe(false);
+            expect(useFiles.getState().tabs).toHaveLength(2);
+        });
+
+        test('asks once when the close is asked for twice', async () => {
+            const saved = Promise.withResolvers<boolean>();
+            save.mockReturnValue(saved.promise);
+            type('mine');
+            await show('b');
+            const closing = [closeCellGuarded({ column: 0, cell: 0 }), closeCellGuarded({ column: 0, cell: 0 })];
+            await settleAll();
+            saved.resolve(false);
+            await settleAll();
+            questions[0]!.answer(true);
+            expect(await Promise.all(closing)).toEqual([true, true]);
+            await settleAll();
+
+            expect(questions).toHaveLength(1);
+            expect(answers.at(-1)).toBe('close');
         });
     });
 

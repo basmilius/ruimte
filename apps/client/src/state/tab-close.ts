@@ -41,12 +41,7 @@ function hostTabIds(id: string): string[] {
     return cell === null ? [] : cellViewIds(cell);
 }
 
-/* False when a person kept the tab at one of its questions. */
-export async function closeTabGuarded(id: string): Promise<boolean> {
-    const last = closeLastHere([id]);
-    if (last !== null && !(await last)) {
-        return false;
-    }
+async function closeTab(id: string): Promise<boolean> {
     if (asksOnClose(id)) {
         return useFiles.getState().closeGuarded(id);
     }
@@ -54,15 +49,21 @@ export async function closeTabGuarded(id: string): Promise<boolean> {
     return true;
 }
 
-async function closeTabsGuarded(ids: readonly string[]): Promise<boolean> {
+async function closeTabs(ids: readonly string[]): Promise<boolean> {
     for (const id of ids) {
-        if (!(await closeTabGuarded(id))) {
+        if (!(await closeTab(id))) {
             return false;
         }
     }
     return true;
 }
 
+/* False when a person kept the tab at one of its questions. */
+export function closeTabGuarded(id: string): Promise<boolean> {
+    return closeLastHere([id], () => closeTab(id));
+}
+
 export function closeTabsAround(id: string, closing: TabsClosing): Promise<boolean> {
-    return closeTabsGuarded(tabsToClose(hostTabIds(id), id, closing, isTabPinned));
+    const ids = tabsToClose(hostTabIds(id), id, closing, isTabPinned);
+    return closeLastHere(ids, () => closeTabs(ids));
 }

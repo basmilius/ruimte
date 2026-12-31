@@ -13,6 +13,9 @@ interface WindowClosingOptions {
     /* Brings a window to the front, whose page asks the person something. */
     show(windowId: number): void;
 
+    /* Tells the page of a window that no close it agreed to goes on. */
+    stays(windowId: number): void;
+
     /* Runs once after `ms`; answers how to call it off. */
     later(run: () => void, ms: number): () => void;
 }
@@ -91,6 +94,7 @@ export class WindowClosing {
         if (windowId === undefined) {
             this.endApproval();
             this.free.clear();
+            this.ready.forEach((id) => this.options.stays(id));
         } else {
             this.free.delete(windowId);
         }

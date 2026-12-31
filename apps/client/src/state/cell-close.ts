@@ -26,17 +26,17 @@ function cellOfView(viewId: string): CellAt | null {
     return layout === null ? null : locateView(layout, viewId);
 }
 
-export async function closeCellGuarded(at: CellAt): Promise<boolean> {
+export function closeCellGuarded(at: CellAt): Promise<boolean> {
     const { layout } = useDocument.getState();
     const cell = layout === null ? null : cellAt(layout, at);
     if (cell === null) {
-        return false;
+        return Promise.resolve(false);
     }
     const ids = cellViewIds(cell);
-    const last = closeLastHere(ids);
-    if (last !== null && !(await last)) {
-        return false;
-    }
+    return closeLastHere(ids, () => closeCellOf(ids));
+}
+
+async function closeCellOf(ids: readonly string[]): Promise<boolean> {
     const loose = looseKeysIn(ids);
     if (!(await useFiles.getState().closeInOrder(loose))) {
         return false;

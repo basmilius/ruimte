@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import type { RequestMap } from '@ruimte/contracts';
 import type { CloseAnswer, DesktopBridge } from '@ruimte/desktop-bridge';
 import { act } from 'react';
@@ -312,6 +312,7 @@ describe('a window that closes', () => {
     let answers: CloseAnswer[];
     let close: () => void;
     let expire: () => void;
+    let staysOpen: () => void;
     let stop: () => void;
     let questions: { files: string[]; answer: (closes: boolean) => void }[];
 
@@ -322,6 +323,11 @@ describe('a window that closes', () => {
             askToLoseText: (files) => new Promise((answer) => void questions.push({ files, answer })),
             onWindowClosing: (listener) => {
                 close = listener;
+
+                return () => undefined;
+            },
+            onWindowStaysOpen: (listener) => {
+                staysOpen = listener;
 
                 return () => undefined;
             },
@@ -494,6 +500,21 @@ describe('a window that closes', () => {
             await until(() => questions.length === 2);
         });
 
+        test('asks nothing again about the same text, until the close is called off', async () => {
+            machine.answer('fs.write', refuse);
+            close();
+            await until(() => questions.length === 1);
+            questions[0]!.answer(true);
+            await until(() => answers.length > 2);
+            close();
+            await until(() => answers.length > 3);
+            expect(questions).toHaveLength(1);
+
+            staysOpen();
+            close();
+            await until(() => questions.length === 2);
+        });
+
         describe('and closes with its last project', () => {
             let closed: number;
 
@@ -526,6 +547,33 @@ describe('a window that closes', () => {
                 close();
                 await until(() => answers.length > 1);
                 expect(answers).toEqual(['ready', 'close']);
+                expect(questions).toHaveLength(1);
+            });
+
+            test('keeps the text when the project could not be closed, and asks at the next try', async () => {
+                const { projects } = windowWorkspace()!.connection;
+                const failing = spyOn(projects, 'closeProject').mockRejectedValue(new Error('Disk full'));
+                const closing = closeProjectOn(ENDPOINT_ID, FAKE_PROJECT, async () => undefined);
+                await until(() => questions.length === 1);
+                questions[0]!.answer(true);
+                expect(await closing.catch(() => 'failed')).toBe('failed');
+                failing.mockRestore();
+                expect(textDrafts.draft(ENDPOINT_ID, NOTES)?.text).toBe('mine');
+
+                void closeProjectOn(ENDPOINT_ID, FAKE_PROJECT, async () => undefined);
+                await until(() => questions.length === 2);
+                questions[1]!.answer(false);
+            });
+
+            test('gives a quit the answer of the question that is already up', async () => {
+                const closing = closeProjectOn(ENDPOINT_ID, FAKE_PROJECT, async () => undefined);
+                await until(() => questions.length === 1);
+                close();
+                await until(() => answers.at(-1) === 'asking');
+                questions[0]!.answer(false);
+                expect(await closing).toBe(false);
+                await until(() => answers.at(-1) === 'stay');
+
                 expect(questions).toHaveLength(1);
             });
 

@@ -2,7 +2,7 @@ import { auxWindowKey, splitAuxWindowKey } from '@ruimte/desktop-bridge';
 import i18next from 'i18next';
 import { desktop, type WindowPoint } from '@/desktop/bridge';
 import { locateView, viewIdsIn } from '@/layout/split';
-import { letGoOfText } from '@/project/window-closing';
+import { letTextGo } from '@/project/window-closing';
 import { useDocument } from '@/state/document';
 import { useFiles } from '@/state/files';
 import { currentProjectKey } from '@/state/project';
@@ -187,20 +187,27 @@ export async function moveToMainWindow(ids: readonly string[]): Promise<void> {
     const taken = itemsOf(ids);
     sayHeld(taken);
 
-    if (taken.items.length === 0 || (isWholeWindow(taken.items.map(idOf)) && (await letGoOfText()) === null)) {
+    if (taken.items.length === 0) {
         return;
     }
 
-    flushProject();
-    // Raised first, since a window that keeps the project as a tab in the back takes the views only once it shows the project.
-    desktop()?.openWindow?.(project);
-
     const given = taken.items.map(idOf);
-    given.forEach((id) => unanswered.ids.add(id));
 
-    if (!(await postToWindow(project, { type: 'give', items: taken.items }))) {
-        given.forEach((id) => unanswered.ids.delete(id));
-    }
+    const give = async (): Promise<boolean> => {
+        flushProject();
+        // Raised first, since a window that keeps the project as a tab in the back takes the views only once it shows the project.
+        desktop()?.openWindow?.(project);
+        given.forEach((id) => unanswered.ids.add(id));
+        const posted = await postToWindow(project, { type: 'give', items: taken.items });
+
+        if (!posted) {
+            given.forEach((id) => unanswered.ids.delete(id));
+        }
+
+        return posted;
+    };
+
+    await (isWholeWindow(given) ? letTextGo(give) : give());
 }
 
 export function runInMainWindow(command: string): void {
