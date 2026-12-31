@@ -12,6 +12,7 @@ import { splitKey } from '@/state/keys';
 import { currentProjectKey, useProject } from '@/state/project';
 import { leaveRoutines, useRoutinesStage } from '@/state/routines-stage';
 import { isElsewhere } from '@/state/view-homes';
+import { bringPromptToFront } from '@/surface/canvas/prompt-stack';
 import { machineTransport } from '@/transport';
 import { fireAndForget, orNull } from '@/transport-api/transport';
 import { canMoveViews } from './messages';
@@ -84,6 +85,10 @@ function showHeld(): void {
             showView(viewId, { nodeId: wait.nodeId });
         } else {
             revealSidebarTarget({ endpointId, projectId, viewId });
+
+            if (wait !== null) {
+                bringPromptToFront(wait.nodeId);
+            }
         }
     } else if (artifactId !== null) {
         void showArtifact(held, artifactId);

@@ -17,6 +17,7 @@ import { useProjectList } from '@/state/project-list';
 import { showRoutine, useRoutinesStage } from '@/state/routines-stage';
 import { isElsewhere } from '@/state/view-homes';
 import { setAuxWindowId } from '@/state/window-target';
+import { usePromptFront } from '@/surface/canvas/prompt-stack';
 import { startHandedView } from '@/view-windows/handed-view';
 import type { WindowMessage } from '@/view-windows/messages';
 import { writeAuxViews } from '@/view-windows/registry';
@@ -100,6 +101,7 @@ afterEach(async () => {
     setAuxWindowId(undefined);
     removeDesktop();
     useArtifactSelection.setState({ versions: {} });
+    usePromptFront.setState({ request: null });
     localStorage.clear();
 });
 
@@ -194,6 +196,13 @@ describe('a view another window hands to this one', () => {
             to: auxWindowKey(BEACON_KEY, 'w1'),
             message: { type: 'show', viewId: 'landing', nodeId: 'draft' }
         });
+    });
+
+    test('is a canvas with the card of the waiting agent in front', async () => {
+        await act(async () => hand(waitKey({ viewId: 'board', nodeId: 'reviewer', since: 1 }), ATLAS_KEY));
+        await until(() => inFront() === 'board');
+
+        expect(usePromptFront.getState().request?.nodeId).toBe('reviewer');
     });
 
     test('waits for a view that lands a moment later', async () => {

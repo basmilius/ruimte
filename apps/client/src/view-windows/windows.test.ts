@@ -11,6 +11,7 @@ import { useDocument } from '@/state/document';
 import { useProject } from '@/state/project';
 import { useToasts } from '@/state/toasts';
 import { setAuxWindowId } from '@/state/window-target';
+import { usePromptFront } from '@/surface/canvas/prompt-stack';
 import type { Workspace } from '@/workspace/connections';
 import { useWindow } from '@/workspace/window';
 import { memoryStorage } from '../../testing/memory-storage';
@@ -468,6 +469,20 @@ describe('an auxiliary window', () => {
         expect(useDocument.getState().activeViewId).toBe('b');
         expect(useDesignChat.getState().picked).toEqual({ b: 'draft' });
         useDesignChat.setState({ picked: {}, listing: {} });
+    });
+
+    test('brings the card of the agent it is asked for to the front of its canvas', async () => {
+        const shell = fakeShell(['w1']);
+        setAuxWindowId('w1');
+        open(shell, ['a', 'b'], side('a', 'b'));
+        stop = startAuxWindow({ close: () => undefined });
+        await settleAll();
+        shell.message(PROJECT, { type: 'show', viewId: 'b' });
+        expect(usePromptFront.getState().request).toBeNull();
+
+        shell.message(PROJECT, { type: 'show', viewId: 'b', nodeId: 'reviewer' });
+        expect(usePromptFront.getState().request?.nodeId).toBe('reviewer');
+        usePromptFront.setState({ request: null });
     });
 
     test('goes when no window has views for it', async () => {
