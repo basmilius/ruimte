@@ -23,7 +23,7 @@ interface Asking {
     settle(closes: boolean): void;
 }
 
-/* What one `settle` lets close. */
+/* What one `settle` lets close. Once it ended it lets nothing close any more, whatever a window still answers. */
 interface Approval {
     /* The window whose page asked and still has to act on the answer; null when the shell closes the windows itself. */
     readonly asker: number | null;
@@ -41,7 +41,7 @@ export class WindowClosing {
     private readonly asking = new Map<number, Asking>();
     /* The windows that may close without being asked again. */
     private readonly free = new Set<number>();
-    /* The last one asked for. A quit takes over from a page that asked, whose window then closes without ending it. */
+    /* The one that holds now. There is never a second: a newer request ends it, and only the shell takes over from the shell. */
     private approval: Approval | null = null;
 
     constructor(options: WindowClosingOptions) {
@@ -71,9 +71,12 @@ export class WindowClosing {
         this.ready.delete(windowId);
         this.free.delete(windowId);
         this.asking.get(windowId)?.settle(true);
+        this.gaveUp(windowId);
+    }
 
+    /* The page that asked does not go on. That ends only what it asked for itself, never a quit or what another page asked. */
+    gaveUp(windowId: number): void {
         if (this.approval?.asker === windowId) {
-            this.approval.ended = true;
             this.calledOff();
         }
     }
@@ -81,7 +84,7 @@ export class WindowClosing {
     /* The app or a window stays open after all, so the next close asks again. */
     calledOff(windowId?: number): void {
         if (windowId === undefined) {
-            this.approval = null;
+            this.endApproval();
             this.free.clear();
         } else {
             this.free.delete(windowId);
@@ -107,31 +110,63 @@ export class WindowClosing {
 
     /*
      * Whether a quit may close all these windows. One at a time, so a person who stays gets no question of the next.
-     * With an `asker`, the window whose page wants to know, the answer holds only while that page is there.
+     * With an `asker`, the window whose page wants to know, the answer holds only while that page is there. `first`
+     * runs before the windows are asked, and false from it keeps them open.
      */
-    async settle(windowIds: readonly number[], asker: number | null = null): Promise<boolean> {
-        // The page can go while a recording is settled, before this runs.
-        if (asker !== null && !this.ready.has(asker)) {
+    async settle(windowIds: () => readonly number[], asker: number | null = null, first?: () => Promise<boolean>): Promise<boolean> {
+        // Before anything is waited for, since the page can go or a quit can start meanwhile.
+        const approval = this.approve(asker);
+
+        if (approval === null) {
             return false;
         }
 
-        const approval: Approval = { asker, ended: false };
-        this.approval = approval;
+        let closes = false;
 
-        for (const windowId of windowIds) {
+        try {
+            closes = (first === undefined || (await first())) && (await this.askAll(windowIds, approval));
+        } finally {
+            if (!closes && !approval.ended) {
+                this.calledOff();
+            }
+        }
+
+        return closes;
+    }
+
+    /* Null for a page that asks while the shell already closes the windows. */
+    private approve(asker: number | null): Approval | null {
+        if (this.approval?.asker === null) {
+            return asker === null ? this.approval : null;
+        }
+
+        // The windows that said yes are not asked twice; they answer to the new one from here.
+        this.endApproval();
+        this.approval = { asker, ended: false };
+
+        return this.approval;
+    }
+
+    private endApproval(): void {
+        if (this.approval !== null) {
+            this.approval.ended = true;
+            this.approval = null;
+        }
+    }
+
+    private async askAll(windowIds: () => readonly number[], approval: Approval): Promise<boolean> {
+        if (approval.ended) {
+            return false;
+        }
+
+        for (const windowId of windowIds()) {
             if (this.free.has(windowId) || !this.ready.has(windowId)) {
                 continue;
             }
 
             const closes = await this.ask(windowId);
 
-            if (approval.ended) {
-                return false;
-            }
-
-            if (!closes) {
-                this.calledOff();
-
+            if (!closes || approval.ended) {
                 return false;
             }
 

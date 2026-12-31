@@ -173,13 +173,11 @@ const captureHolds = installCaptureHolds(ipc, {
 const windowClosing = installWindowClosing(ipc, { window: (id) => windows.all().find((window) => window.id === id) });
 
 /* Before anything closes the windows: what they record and what they did not save yet. False keeps the app open. */
-async function settleWindows(asker?: number): Promise<boolean> {
-    return (
-        (await captureHolds.settle()) &&
-        (await windowClosing.settle(
-            windows.all().map((window) => window.id),
-            asker
-        ))
+function settleWindows(asker?: number): Promise<boolean> {
+    return windowClosing.settle(
+        () => windows.all().map((window) => window.id),
+        asker,
+        () => captureHolds.settle()
     );
 }
 
@@ -272,7 +270,7 @@ installMachineMode(ipc, {
     machine,
     store: machineModeStore,
     settleWindows,
-    calledOff: () => windowClosing.calledOff(),
+    calledOff: (asker) => (asker === undefined ? windowClosing.calledOff() : windowClosing.gaveUp(asker)),
     relaunch: () => void relaunchApp()
 });
 installSafeMode(ipc, { argv: process.argv, relaunch: (args) => void relaunchApp(args), askBeforeQuit: () => askBeforeQuit().catch(() => true) });
