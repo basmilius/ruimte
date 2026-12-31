@@ -347,7 +347,8 @@ export function OutputList({ projectId, status, machines, notice }: OutputListPr
                 </div>
             ) : (
                 machines.length > 0 && (
-                    <div className="flex shrink-0 flex-col border-t border-border">
+                    // Three lines and a half, so many machines leave room for the list and show that there are more.
+                    <ScrollArea className="max-h-32 shrink-0 border-t border-border">
                         {machines.map(({ endpointId }) => (
                             <StorageLine
                                 key={endpointId}
@@ -356,7 +357,7 @@ export function OutputList({ projectId, status, machines, notice }: OutputListPr
                                 artifacts={shown.filter((artifact) => artifact.endpointId === endpointId)}
                             />
                         ))}
-                    </div>
+                    </ScrollArea>
                 )
             )}
             {copying !== null && (
