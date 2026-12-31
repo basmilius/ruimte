@@ -1,7 +1,8 @@
 import { CodedError } from '@adecore/agents';
 import type { TaskCoordinator, TaskStore } from '@adecore/agents/coordination';
-import { BYTES_CHUNK_MAX, type PeerResultResult, type PeerTaskStartPayload, type PeerTaskStartResult } from '@ruimte/contracts';
+import type { PeerResultResult, PeerTaskStartPayload, PeerTaskStartResult } from '@ruimte/contracts';
 import { bestEffort } from '../../best-effort.ts';
+import { readPieces, sendPieces } from '../../bytes/piece-transfer.ts';
 import { errorText } from '../../error-text.ts';
 import { BundleStore, bundleIdFor, fetchBundle, makeBundle } from '../../git/bundles.ts';
 import type { CheckpointService } from '../../git/checkpoints.ts';
@@ -223,7 +224,7 @@ export class RemoteTasks {
         }
     }
 
-    /* Writes the checkout as a bundle and sends it a piece at a time; a transfer that stops starts over, since offset 0 starts a bundle anew. */
+    /* Writes the checkout as a bundle and sends it in pieces; a transfer that stops starts over, since offset 0 starts a bundle anew. */
     private async send(link: PeerLink, entry: StartRemoteAgentEntry, name: string): Promise<{ bundleId: string; sha256: string }> {
         const { bundles, checkpoints } = this.deps.git();
         // Under the id of the task, so a second try replaces the copy the machine still holds of the first.
@@ -234,18 +235,24 @@ export class RemoteTasks {
             bundleIdFor(entry.payload.taskId)
         );
         const file = Bun.file(bundles.pathOf(made.bundleId));
-        for (let offset = 0; offset < made.size; offset += BYTES_CHUNK_MAX) {
-            const piece = new Uint8Array(await file.slice(offset, Math.min(offset + BYTES_CHUNK_MAX, made.size)).arrayBuffer());
-            const { received } = await link.request<{ received: number }>('peer.bundlePut', {
-                bundleId: made.bundleId,
-                offset,
-                data: base64(piece),
-                total: made.size
-            });
-            if (received !== offset + piece.byteLength) {
-                throw new Error('The other machine lost part of the transfer');
+
+        await sendPieces({
+            size: made.size,
+            load: async (offset, end) => new Uint8Array(await file.slice(offset, end).arrayBuffer()),
+            send: async (offset, piece) => {
+                const { received } = await link.request<{ received: number }>('peer.bundlePut', {
+                    bundleId: made.bundleId,
+                    offset,
+                    data: base64(piece),
+                    total: made.size
+                });
+
+                if (received !== offset + piece.byteLength) {
+                    throw new Error('The other machine lost part of the transfer');
+                }
             }
-        }
+        });
+
         return { bundleId: made.bundleId, sha256: made.sha256 };
     }
 
@@ -384,7 +391,7 @@ export class RemoteTasks {
         return text;
     }
 
-    /* Reads the bundle of the machine a piece at a time and takes it in as a remote branch with a worktree on it that the node owns. */
+    /* Reads the bundle of the machine in pieces and takes it in as a remote branch with a worktree on it that the node owns. */
     private async bringBack(
         link: PeerLink,
         entry: TakeRemoteResultEntry,
@@ -398,18 +405,16 @@ export class RemoteTasks {
             return 'The work stayed on the other machine: this project is not on this machine any more.';
         }
         const { bundles, worktrees } = deps.git();
-        for (let offset = 0; offset < bundle.size;) {
-            const piece = await link.readPiece('peer.bundleRead', {
-                bundleId: bundle.bundleId,
-                offset,
-                length: Math.min(BYTES_CHUNK_MAX, bundle.size - offset)
-            });
-            if (piece.size !== bundle.size || piece.offset !== offset || piece.bytes.byteLength === 0) {
-                throw new Error('The work changed while it was being sent');
-            }
-            await bundles.receive(bundle.bundleId, offset, piece.bytes, bundle.size);
-            offset += piece.bytes.byteLength;
-        }
+
+        await readPieces({
+            size: bundle.size,
+            read: (offset, length) => link.readPiece('peer.bundleRead', { bundleId: bundle.bundleId, offset, length }),
+            accept: async (bytes, offset) => void (await bundles.receive(bundle.bundleId, offset, bytes, bundle.size)),
+            damaged: () => new Error('The work changed while it was being sent'),
+            // The machine drops the bundle once its last byte was read, whichever pieces are still being read there.
+            lastAlone: true
+        });
+
         // Work of a machine this one no longer shares an account with is never taken into a repository.
         if (this.leaves !== era) {
             throw new Error('This machine left its account while the work came back');

@@ -1,8 +1,15 @@
 import { formatBytes } from '@adecore/ui/format';
-import { blobTypeFor, BYTES_CHUNK_MAX, BYTES_READ_MAX_BYTES, CHAT_MODEL_MAX_BYTES, type ByteResource, type BytesReadPayload } from '@ruimte/contracts';
+import {
+    blobTypeFor,
+    BYTES_CHUNK_MAX,
+    BYTES_READ_MAX_BYTES,
+    CHAT_MODEL_MAX_BYTES,
+    PieceWindow,
+    type ByteResource,
+    type BytesReadPayload
+} from '@ruimte/contracts';
 import i18next from 'i18next';
 import type { BytesPiece } from '../transport-api/piece';
-import { PieceWindow } from './piece-window';
 
 // 4 MiB of pieces, which fills 300 Mbit/s to a machine 100 ms away.
 const MOST_IN_FLIGHT = 16;
