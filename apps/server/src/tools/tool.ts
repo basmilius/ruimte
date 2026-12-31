@@ -15,6 +15,7 @@ import type { AgentFiles } from '../agent-files/files.ts';
 import type { ArtifactUploads } from '../agent-files/uploads.ts';
 import { countToolCall } from '../stats/usage-stats.ts';
 import { noteActivity } from '../telemetry/activity.ts';
+import { trackWork } from '../telemetry/work-board.ts';
 
 /*
  * Who sees a tool: every caller, only an AI chat, only while computer use is on, only an AI chat while agents may use browsers, only in a project with a database
@@ -160,7 +161,7 @@ export async function runTool(tool: Tool, raw: unknown, call: ToolCaller): Promi
             images.push(path);
         }
     };
-    const lines = await tool.run(input, ran);
+    const lines = await trackWork(`tool ${tool.name}`, () => tool.run(input, ran));
     countToolCall(tool.counter);
 
     return { lines, images };

@@ -12,6 +12,7 @@ import { deniedRuimtePorts } from './ports/reserved-ports.ts';
 import { countUsages } from './stats/usage-stats.ts';
 import { noteActivity } from './telemetry/activity.ts';
 import { noteMoment, recordRequestDuration, type Launcher } from './telemetry/reporter.ts';
+import { trackWork } from './telemetry/work-board.ts';
 import { COMPILED as compiled } from './version.ts';
 import { wireAgentHost } from './wiring/agent-host.ts';
 import { wireAgentWork } from './wiring/agent-work.ts';
@@ -335,6 +336,7 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
     const areas = daemonAreas({ ...wired, runtime, machineModel: await machineModel, sessionFs: await seams.machine.sessionFs() }, later);
     const dispatcher = new Dispatcher();
     dispatcher.observe({
+        around: (type, run) => trackWork(`request ${type}`, run),
         started: (type) => noteActivity(`request ${type}`),
         answered: (type, ms, counts) => {
             recordRequestDuration(type, ms);

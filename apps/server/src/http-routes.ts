@@ -1,4 +1,5 @@
 import type { Server } from 'bun';
+import { trackWork } from './telemetry/work-board.ts';
 
 interface RouteRequest<Data> {
     request: Request;
@@ -25,6 +26,11 @@ export function routeFor<Data>(routes: readonly Route<Data>[], pathname: string)
     return routes.find((route) => route.exact?.includes(pathname) === true || (route.below !== undefined && pathname.startsWith(`${route.below}/`))) ?? null;
 }
 
+/* The path the table names a route by, never the one asked for. Without slashes, since a report drops anything that looks like a path. */
+function routeName(route: Route<unknown>): string {
+    return (route.below ?? route.exact?.[0] ?? '').split('/').filter(Boolean).join(' ');
+}
+
 /*
  * Answers a request from the table, and 404 for a path no route answers. A body declared past what its
  * route takes is refused before anything reads it; one sent without a length stops at the server's ceiling.
@@ -43,5 +49,6 @@ export async function answerRoute<Data>(
     if (Number(request.headers.get('content-length') ?? 0) > (route.bodyBytes ?? bodyBytes)) {
         return new Response('Payload too large', { status: 413 });
     }
-    return route.handle({ request, url, remote: server.requestIP(request)?.address ?? '', server });
+
+    return trackWork(`http ${routeName(route)}`, () => route.handle({ request, url, remote: server.requestIP(request)?.address ?? '', server }));
 }

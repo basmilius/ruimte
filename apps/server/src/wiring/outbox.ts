@@ -7,6 +7,7 @@ import {
     resumeRunParked,
     type AgentLineageStore,
     type NoticeStore,
+    type OutboxHandlers,
     type Clock,
     type OutboxOutcome
 } from '@adecore/agents/coordination';
@@ -29,6 +30,7 @@ import type { ProjectStore } from '../projects/project-store.ts';
 import type { SessionManager } from '../sessions/manager.ts';
 import type { HandedTaskStore } from '../tasks/handed-tasks.ts';
 import { wireTasks, type TaskWiring } from '../tasks/wiring.ts';
+import { trackWork } from '../telemetry/work-board.ts';
 import type { WiringObservers } from './seams.ts';
 
 interface OutboxLinkOptions {
@@ -37,6 +39,13 @@ interface OutboxLinkOptions {
     projectOf(chatId: string): string | null;
     clock: Clock;
     observers: Pick<WiringObservers, 'enqueued'>;
+}
+
+/* Writes down which kind of work runs, for the hang watchdog. */
+class TrackedOutboxWorker extends OutboxWorker<OutboxWork> {
+    override handle<K extends OutboxWork['kind']>(kind: K, handler: OutboxHandlers<OutboxWork>[K]): void {
+        super.handle(kind, ((entry) => trackWork(`task ${kind}`, () => handler(entry))) as OutboxHandlers<OutboxWork>[K]);
+    }
 }
 
 /*
@@ -53,7 +62,7 @@ export class OutboxLink {
     private readonly held = new Set<string>();
 
     constructor(options: OutboxLinkOptions) {
-        this.worker = new OutboxWorker({
+        this.worker = new TrackedOutboxWorker({
             store: options.outbox,
             kinds: OUTBOX_KIND_NAMES,
             retries: outboxRetries(),

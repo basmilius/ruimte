@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { isNotFound } from '@adecore/utils/errors';
 import { writeAtomic } from '@adecore/utils/fs';
 import { errorText } from '../error-text.ts';
+import { trackWork } from '../telemetry/work-board.ts';
 
 const SNAPSHOT_INTERVAL_MS = 10_000;
 
@@ -112,7 +113,7 @@ export function scheduleSnapshots(source: SnapshotSource, store: SnapshotStore):
     };
 
     const timer = setInterval(() => {
-        run(false).catch((e) => console.error('Snapshot pass failed:', errorText(e)));
+        trackWork('task terminal-snapshots', () => run(false)).catch((e) => console.error('Snapshot pass failed:', errorText(e)));
     }, SNAPSHOT_INTERVAL_MS);
 
     return {

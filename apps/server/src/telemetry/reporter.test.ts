@@ -128,11 +128,18 @@ describe('keptMetricAttributes', () => {
 describe('daemonBeforeSend', () => {
     test('a blocked loop keeps what the daemon had open, and leaves out what is unknown', async () => {
         const beforeSend = daemonBeforeSend({ ...SETTINGS, ruimteHome: await newHome() });
-        const blocked = { blockedMs: 5200, activity: [{ label: 'server.ping', at: 1000 }], memoryMb: 310 };
-        const event = blockedEvent({ ...blocked, state: { sessions: 2, chats: 3, gitWatches: 1 }, sinceWakeMs: 8400 }, 6200);
+        const blocked = { blockedMs: 5200, activity: [{ label: 'server.ping', at: 1000 }], open: [], woke: false, cpuMs: 40, memoryMb: 310 };
+        const open = [
+            { label: 'request fs.list', at: 1200, holdsThread: true },
+            { label: 'http hooks', at: 200, holdsThread: false }
+        ];
+        const event = blockedEvent({ ...blocked, open, state: { sessions: 2, chats: 3, gitWatches: 1 }, sinceWakeMs: 8400 }, 6200);
 
         expect(beforeSend(event)?.extra).toEqual({
             blocked_ms: 5200,
+            cause: 'request fs.list for 5.0 s',
+            open_work: ['request fs.list for 5.0 s', 'http hooks for 6.0 s'],
+            cpu_ms: 40,
             activity: ['server.ping 5.2 s before'],
             memory_mb: 310,
             sessions: 2,
@@ -140,7 +147,14 @@ describe('daemonBeforeSend', () => {
             git_watches: 1,
             since_wake_s: 8
         });
-        expect(Object.keys(blockedEvent({ ...blocked, state: null, sinceWakeMs: null }, 6200).extra)).toEqual(['blocked_ms', 'activity', 'memory_mb']);
+        expect(Object.keys(blockedEvent({ ...blocked, state: null, sinceWakeMs: null }, 6200).extra)).toEqual([
+            'blocked_ms',
+            'cause',
+            'open_work',
+            'cpu_ms',
+            'activity',
+            'memory_mb'
+        ]);
     });
 
     test('scrubs and lets the same error out once a day, remembered under the home', async () => {
