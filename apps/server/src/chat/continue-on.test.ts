@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { MAX_MESSAGE_TURNS } from '@adecore/agents/coordination';
 import { fakeClaude, ManualClock, testAccounts, type FakeCli } from '@adecore/agents/testing';
 import type { ChatInfo } from '@ruimte/contracts';
 import type { ProjectStore } from '../projects/project-store.ts';
@@ -250,5 +251,110 @@ describe('what waits to wake a chat that goes on in a fork', () => {
         expect(daemon.notices.waiting(CHAT)).toEqual([]);
         expect(turnsOf(daemon, CHAT)).toHaveLength(1);
         expect(owed(daemon)).toEqual([]);
+    });
+
+    /* What another agent sends while `step` of Continue on is under way; it is delivered as any message, and then the step goes on. */
+    async function continueWithMessage(daemon: TestDaemon, step: 'copy' | 'start'): Promise<string> {
+        const notify = () => daemon.host.messages.notify({ projectId, targetId: CHAT, from: OTHER, fromTitle: 'Other', text: 'The build is green' });
+
+        if (step === 'copy') {
+            const { core } = daemon.chatManager;
+            const copySidecars = core.copySidecars.bind(core);
+            core.copySidecars = async (...copied) => {
+                await notify();
+                await copySidecars(...copied);
+            };
+        } else {
+            const start = daemon.chatManager.continueInFork.bind(daemon.chatManager);
+            daemon.chatManager.continueInFork = async (...started) => {
+                await start(...started);
+                await notify();
+            };
+        }
+
+        return continueInFork(daemon);
+    }
+
+    const toldGreen = (daemon: TestDaemon, chatId: string): number =>
+        itemsOf(daemon, chatId).filter((item) => item.kind === 'note' && item.message?.text === 'The build is green').length;
+
+    test('wakes the fork for a message that arrives once its first turn runs, and never the original', async () => {
+        const daemon = await boot();
+        await limited(daemon);
+        const forkId = await continueWithMessage(daemon, 'start');
+        await daemon.until(() => turnsOf(daemon, forkId).length === 3 && atRest(daemon, forkId)());
+        await daemon.worker.settled();
+
+        expect(turnsOf(daemon, forkId).map((turn) => turn.label)).toEqual([undefined, 'Continued on Personal', 'Message from Other']);
+        expect(toldGreen(daemon, forkId)).toBe(1);
+        expect(heard.join('\n').split('sent you a message: The build is green')).toHaveLength(2);
+        expect(daemon.notices.waiting(CHAT)).toEqual([]);
+        expect(daemon.notices.waiting(forkId)).toEqual([]);
+        expect(turnsOf(daemon, CHAT)).toHaveLength(1);
+        expect(owed(daemon)).toEqual([]);
+    });
+
+    test('gives the fork a message that arrives while it is made, also when no resume keeps the original asleep', async () => {
+        const daemon = await boot();
+        await limited(daemon);
+        await daemon.setSwitches({ resumeAtReset: false });
+        daemon.chats.get(CHAT)!.lapseResume();
+        await daemon.worker.settled();
+        const forkId = await continueWithMessage(daemon, 'copy');
+        await daemon.until(atRest(daemon, forkId));
+        await daemon.worker.settled();
+
+        expect(turnsOf(daemon, forkId).map((turn) => turn.label)).toEqual([undefined, 'Continued on Personal']);
+        expect(toldGreen(daemon, forkId)).toBe(1);
+        expect(heard.join('\n')).toContain('The build is green');
+        expect(daemon.notices.waiting(CHAT)).toEqual([]);
+        expect(turnsOf(daemon, CHAT)).toHaveLength(1);
+        expect(owed(daemon)).toEqual([]);
+    });
+
+    test('opens no turn in the fork for a message once messages took all they may this hour', async () => {
+        const daemon = await boot();
+        await limited(daemon);
+        const now = Date.now();
+        daemon.chats
+            .get(CHAT)!
+            .upsertItems(
+                Array.from({ length: MAX_MESSAGE_TURNS }, (_, index) => ({
+                    ...turnsOf(daemon, CHAT)[0]!,
+                    id: `spent-${index}`,
+                    turnId: `spent-${index}`,
+                    limit: undefined,
+                    state: 'done' as const,
+                    origin: 'agent' as const,
+                    createdAt: now,
+                    messageFrom: [OTHER]
+                }))
+            );
+        daemon.chats.get(CHAT)!.upsertItems([{ ...turnsOf(daemon, CHAT)[0]!, id: 'last', turnId: 'last' }]);
+        const forkId = await continueWithMessage(daemon, 'start');
+        await daemon.until(atRest(daemon, forkId));
+        await daemon.worker.settled();
+
+        expect(turnsOf(daemon, forkId).at(-1)?.label).toBe('Continued on Personal');
+        expect(daemon.notices.waiting(forkId)).toHaveLength(1);
+        expect(daemon.notices.waiting(CHAT)).toEqual([]);
+    });
+
+    test('lets the original go again when the fork could not be made', async () => {
+        const daemon = await boot();
+        await limited(daemon);
+        await daemon.setSwitches({ resumeAtReset: false });
+        daemon.chats.get(CHAT)!.lapseResume();
+        await daemon.worker.settled();
+        const { core } = daemon.chatManager;
+        core.copySidecars = async () => {
+            await daemon.host.messages.notify({ projectId, targetId: CHAT, from: OTHER, fromTitle: 'Other', text: 'The build is green' });
+            throw new Error('The disk is full');
+        };
+
+        expect(await daemon.request('chat.continueOn', { chatId: CHAT, account: 'claude_personal' })).toMatchObject({ ok: false });
+        await daemon.until(() => turnsOf(daemon, CHAT).length === 2 && atRest(daemon, CHAT)());
+
+        expect(turnsOf(daemon, CHAT).at(-1)?.label).toBe('Message from Other');
     });
 });

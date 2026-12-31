@@ -1,7 +1,7 @@
 import type { ChatCore } from '@adecore/agents/chat';
 import { chatNoticeTargets, showNotices, steerNotices, type NoticeChat, type NoticeStore } from '@adecore/agents/coordination';
 import type { MessageHost } from '../agent-calls/host.ts';
-import { deliverNotice, messageWords } from '../context/notices.ts';
+import { deliverNotice, MESSAGE_WORDS, messageWords } from '../context/notices.ts';
 import { errorText } from '../error-text.ts';
 import type { OutboxWork } from '../outbox/outbox.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
@@ -45,15 +45,20 @@ export async function wakeForWaitingMessages(
     }
 }
 
+/* Where a message a person has not seen goes: the thread of the chat left under that node id. */
+export function showWaitingMessages(notices: Pick<NoticeStore, 'show'>, chats: Pick<ChatCore, 'hasStored' | 'addNote'>, chatId: string): Promise<void> {
+    const thread: NoticeChat = {
+        has: (id) => chats.hasStored(id),
+        note: (id, text, message) => chats.addNote(id, 'info', text, message)
+    };
+
+    return showNotices(notices, thread, MESSAGE_WORDS, chatId);
+}
+
 /* What `notify` and `alert` reach: another node's agent, and the person's devices. */
 export function agentMessages(deps: AgentMessageDeps): MessageHost {
     const { notices, sessions, chats, projects } = deps;
     const words = messageWords(deps.giverOf);
-    /* Where a message a person has not seen goes: the thread of the chat left under that node id. */
-    const noticeChat: NoticeChat = {
-        has: (id) => chats.hasStored(id),
-        note: (id, text, message) => chats.addNote(id, 'info', text, message)
-    };
     return {
         alert: (nodeId, text) => {
             const place = projects.index.locate(nodeId);
@@ -83,7 +88,7 @@ export function agentMessages(deps: AgentMessageDeps): MessageHost {
             );
             /* A chat shows it to a person the moment it lands. Never in the way of the answer to the
                sender: the message is in the queue by now, so the model hears it whatever a thread does. */
-            await showNotices(notices, noticeChat, words, notice.targetId).catch((e) =>
+            await showWaitingMessages(notices, chats, notice.targetId).catch((e) =>
                 console.error(`Showing a message in chat ${notice.targetId} failed:`, errorText(e))
             );
             /* After the line in the thread, so a person sees the message itself above the turn it opens. */

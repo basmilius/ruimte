@@ -10,11 +10,13 @@ import type { ForkOpener } from './fork.ts';
  * The results of tasks the chat gave stay with it, since those tasks do.
  */
 export interface WakeHandOver {
+    /* Lets nothing that is owed to the chat open a turn there until the answer is called. */
+    hold(chatId: string): () => void;
     /* The notes in the chat's thread about work a restart took, which its agent has not heard yet. */
     lostWork(chatId: string): string[];
     /* Before the fork's first turn, which then hears them. */
     passMessages(fromId: string, toId: string): Promise<void>;
-    /* Once the fork's first turn runs, which the answers wait for. */
+    /* Once the fork's first turn runs, which the answers wait for, and so do the messages that came in since `passMessages`. */
     passWakes(fromId: string, toId: string): Promise<void>;
 }
 
@@ -36,6 +38,15 @@ export async function continueOn(deps: ContinueOnDeps, payload: ChatContinueOnPa
     if (deps.chats.core.isRelocating(payload.chatId)) {
         throw new ChatError('chat-busy', 'The chat is moving to a project. Switch accounts when that is done');
     }
+    const release = deps.wakes.hold(payload.chatId);
+    try {
+        return await goOn(deps, payload);
+    } finally {
+        release();
+    }
+}
+
+async function goOn(deps: ContinueOnDeps, payload: ChatContinueOnPayload): Promise<ChatContinueOnResult> {
     const { turnId, limit, inPlace } = await deps.chats.limitedTurnFor(payload.chatId, payload.account);
     if (inPlace) {
         deps.chats.continueInPlace(payload.chatId, payload.account);

@@ -34,6 +34,7 @@ import { trustedStatementKeys } from '../pulsar/statement.ts';
 import { PrepareTerminal, shellSyntax } from '../sessions/prepare-terminal.ts';
 import { realTimers } from '../timers.ts';
 import { VERSION } from '../version.ts';
+import { showWaitingMessages } from './agent-messages.ts';
 import type { DaemonBundles } from './bundles.ts';
 import type { Later } from './later.ts';
 import { projectSearch } from './project-search.ts';
@@ -120,7 +121,9 @@ export function chatDeps(input: AreaInput): ChatDeps {
     const wakes = wakeHandOver({
         outbox: stores.outbox,
         notices: stores.notices,
-        enqueue: (projectId, target, entryWork) => agents.outboxLink.enqueue(projectId, target, entryWork)
+        enqueue: (projectId, target, entryWork) => agents.outboxLink.enqueue(projectId, target, entryWork),
+        show: (chatId) => showWaitingMessages(stores.notices, chats, chatId),
+        hold: (chatId) => agents.outboxLink.hold(chatId)
     });
 
     return {

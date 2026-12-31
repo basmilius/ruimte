@@ -50,6 +50,7 @@ export class OutboxLink {
     private readonly observers: Pick<WiringObservers, 'enqueued'>;
     private readonly outbox: OutboxStore;
     private readonly projectOf: (chatId: string) => string | null;
+    private readonly held = new Set<string>();
 
     constructor(options: OutboxLinkOptions) {
         this.worker = new OutboxWorker({
@@ -71,6 +72,23 @@ export class OutboxLink {
     async enqueue(projectId: string, target: string, work: OutboxWork, notBefore?: number): Promise<void> {
         await this.worker.enqueue(projectId, target, work, notBefore);
         this.observers.enqueued(work);
+    }
+
+    /*
+     * Keeps everything owed to a chat from opening a turn there until the answer is called: its work is on its
+     * way to another chat, which would otherwise start beside it.
+     */
+    hold(chatId: string): () => void {
+        this.held.add(chatId);
+
+        return () => {
+            this.held.delete(chatId);
+            this.worker.wake(chatId);
+        };
+    }
+
+    holds(chatId: string): boolean {
+        return this.held.has(chatId);
     }
 
     /* Owes the chat the turn that tells it how a person answered its card; a chat no project holds is owed nothing. */
@@ -284,6 +302,10 @@ export function wireOutbox(deps: OutboxWiringDeps): OutboxWiring {
 
     // Closing keeps a chat's record for the next open, so nothing may start its CLI while every project that places it is under Recent.
     const unlessClosed: UnlessClosed = (handler) => async (entry) => {
+        if (link.holds(entry.target)) {
+            return 'wait';
+        }
+
         const placing = projects.index.projectsPlacing(entry.target);
 
         if (placing.length === 0 || workOfPeerOrRoutine(entry.target)) {
@@ -296,10 +318,10 @@ export function wireOutbox(deps: OutboxWiringDeps): OutboxWiring {
                     return 'closed';
                 }
 
-                // A stored chat takes I/O to load, in which the project may start closing, so it loads before the last look.
+                // A stored chat takes I/O to load, in which the project may start closing or the chat be held, so it loads before the last look.
                 await openChat(entry.target);
 
-                return projects.isClosing(projectId) ? 'closed' : handler(entry);
+                return projects.isClosing(projectId) || link.holds(entry.target) ? 'closed' : handler(entry);
             });
 
             if (outcome !== 'closed') {
