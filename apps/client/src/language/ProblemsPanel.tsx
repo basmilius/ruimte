@@ -23,13 +23,17 @@ import { useWindowProject } from './window-project';
 
 const NONE: readonly ProblemFile[] = [];
 const NO_COUNTS: ProblemCounts = { error: 0, warning: 0, info: 0 };
-const NO_SUBSCRIPTION = (): (() => void) => () => undefined;
 
 const NO_STATUSES: readonly LanguageServerStatus[] = [];
 
 /* The problems drawn at first, and how many more each time the list nears its end. */
 const ROWS_STEP = 200;
 const NEAR_END_PX = 1_000;
+
+/* What a store has to subscribe to while there is no language project. */
+function neverChanges(): () => void {
+    return () => undefined;
+}
 
 /* The first files that together hold at least `limit` problems. */
 function filesUpTo(files: readonly ProblemFile[], limit: number): readonly ProblemFile[] {
@@ -58,7 +62,7 @@ export function ProblemsPanel() {
     const project = useWindowProject();
     const language = project?.language ?? null;
     // Once a frame, since a check of the whole project reports every file on its own.
-    const subscribe = language?.problems.subscribeFrame ?? NO_SUBSCRIPTION;
+    const subscribe = language?.problems.subscribeFrame ?? neverChanges;
     const files = useSyncExternalStore(subscribe, language?.problems.getSnapshot ?? (() => NONE));
     const counts = useSyncExternalStore(subscribe, language?.problems.getCounts ?? (() => NO_COUNTS));
     const tracker = project?.status ?? null;
