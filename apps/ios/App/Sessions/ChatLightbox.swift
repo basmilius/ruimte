@@ -136,7 +136,7 @@ struct ChatLightbox: View {
         self.start = start
         self.onClose = onClose
         _selection = State(initialValue: start.id)
-        _photos = State(initialValue: ChatLightboxPhotos(client: client))
+        _photos = State(initialValue: ChatLightboxPhotos(client: client, count: start.images.count))
         _radius = State(initialValue: start.radius)
         _flight = State(initialValue: start.sources.frames[start.id] ?? .zero)
     }
@@ -350,8 +350,13 @@ struct ChatLightbox: View {
         return files
     }()
     @ObservationIgnored private let client: any MachineRequesting
+    /// Whether a swipe can drop a photo at all: of one or two, both stay decoded and nothing reads a file again.
+    @ObservationIgnored private let keepsFiles: Bool
 
-    init(client: any MachineRequesting) { self.client = client }
+    init(client: any MachineRequesting, count: Int) {
+        self.client = client
+        keepsFiles = count > 2
+    }
 
     /// Reads and decodes one photo, and answers whether it could.
     func load(_ image: ChatLightboxImage) async throws -> Bool {
@@ -372,7 +377,7 @@ struct ChatLightbox: View {
         let key = image.id as NSString
         if let file = files.object(forKey: key) { return file as Data }
         let data = try await client.readResource(image.resource).data
-        files.setObject(data as NSData, forKey: key, cost: data.count)
+        if keepsFiles { files.setObject(data as NSData, forKey: key, cost: data.count) }
         return data
     }
 }
