@@ -112,11 +112,15 @@ export const IPC_INVOKE = {
     'window:claim': invoke<[key: string | null], boolean>(),
     'window:move-to-new': invoke<[at: WindowPoint | null], boolean>(),
     'window:close-if-others': invoke<[], boolean>(),
+    'window:has-others': invoke<[], boolean>(),
     'window:hold': invoke<[keys: string[]], string[]>(),
     'window:view-drag': invoke<[phase: 'start' | 'end', key: string, keep: boolean], boolean>(),
     'window:aux-list': invoke<[project: string], string[]>(),
     'window:post': invoke<[to: string, message: string], boolean>(),
-    'window:tab-drag': invoke<[phase: 'start' | 'end' | 'cancel', key: string, grab: WindowPoint, whole: boolean, tabWidth: number | null], boolean>(),
+    'window:tab-drag': invoke<
+        [phase: 'start' | 'release' | 'end' | 'cancel', key: string, grab: WindowPoint, whole: boolean, tabWidth: number | null],
+        boolean
+    >(),
     'power:idle-state': invoke<[thresholdSeconds: number], SystemIdleState>(),
     'update:state': invoke<[], UpdateState>(),
     'update:configure': invoke<[autoDownload: boolean]>(),

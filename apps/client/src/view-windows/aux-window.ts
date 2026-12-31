@@ -2,8 +2,10 @@ import { auxWindowKey } from '@ruimte/desktop-bridge';
 import { provideCommandRelay } from '@/commands/behavior';
 import { desktop } from '@/desktop/bridge';
 import { viewIdsIn } from '@/layout/split';
-import { setLetGo } from '@/project/window-closing';
+import { letGoOfText } from '@/project/window-closing';
+import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
+import { endpointKey } from '@/state/keys';
 import { currentProjectKey, useProject } from '@/state/project';
 import { provideViewHomes } from '@/state/view-homes';
 import { auxWindowId } from '@/state/window-target';
@@ -23,10 +25,7 @@ interface AuxWindowDeps {
 }
 
 const REAL_DEPS: AuxWindowDeps = {
-    close: () => {
-        setLetGo(true);
-        window.close();
-    }
+    close: () => window.close()
 };
 
 /* Loose views are left out: they are no views of the project, so two windows may show the same one. */
@@ -79,7 +78,12 @@ export function startAuxWindow(overrides: Partial<AuxWindowDeps> = {}): () => vo
             close();
 
             return true;
-        }
+        },
+        closeLast: (viewIds) =>
+            isWholeWindow(viewIds)
+                ? // The key of a loose file is its path, and its tab does not close over text it cannot save.
+                  letGoOfText(viewIds.map((id) => endpointKey(currentEndpointId(), id))).then((texts) => texts !== null)
+                : null
     });
 
     const first = useDocument.getState().layout;

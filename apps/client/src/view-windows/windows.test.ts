@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import type { ProjectDocument, ProjectLocal, ProjectSummary } from '@ruimte/contracts';
 import { auxWindowKey } from '@ruimte/desktop-bridge';
 import { localIdOf, readClientLocal, writeClientLocal } from '@/clients/project/client-local';
@@ -6,8 +6,11 @@ import { commandPlace, provideCommandRelay } from '@/commands/behavior';
 import type { DesktopBridge } from '@/desktop/bridge';
 import { viewIdsIn } from '@/layout/split';
 import { undoLatestDeletion } from '@/project/view-trash';
+import { closeCellGuarded } from '@/state/cell-close';
 import { useDocument } from '@/state/document';
 import { useProject } from '@/state/project';
+import { closeTabGuarded } from '@/state/tab-close';
+import { textDrafts } from '@/state/text-drafts';
 import { useToasts } from '@/state/toasts';
 import { setAuxWindowId } from '@/state/window-target';
 import type { Workspace } from '@/workspace/connections';
@@ -480,6 +483,80 @@ describe('an auxiliary window', () => {
 
         expect(closed).toBe(1);
         expect(readAuxViews()).toEqual({});
+    });
+
+    describe('with text that is kept nowhere', () => {
+        let lost: ReturnType<typeof spyOn<typeof textDrafts, 'lostWithPage'>>;
+        let save: ReturnType<typeof spyOn<typeof textDrafts, 'save'>>;
+        let questions: { files: string[]; answer: (closes: boolean) => void }[];
+        let closed: number;
+        let shell: FakeShell;
+
+        beforeEach(() => {
+            lost = spyOn(textDrafts, 'lostWithPage').mockReturnValue([{ key: 'local:/p/notes.md', path: '/p/notes.md', text: 'mine' }]);
+            save = spyOn(textDrafts, 'save').mockResolvedValue(false);
+            questions = [];
+            closed = 0;
+            shell = fakeShell(['w1']);
+            shell.bridge.askToLoseText = (files) => new Promise((answer) => void questions.push({ files, answer }));
+            setAuxWindowId('w1');
+        });
+
+        afterEach(() => {
+            lost.mockRestore();
+            save.mockRestore();
+        });
+
+        async function show(...ids: string[]): Promise<void> {
+            open(shell, ['a', 'b'], side(...ids));
+            stop = startAuxWindow({ close: () => (closed += 1) });
+            await settleAll();
+        }
+
+        test.each([
+            ['its last cell closes', () => closeCellGuarded({ column: 0, cell: 0 })],
+            ['its last tab closes', () => closeTabGuarded('b')],
+            ['its last view moves to the main window', () => moveToMainWindow(['b'])]
+        ] as const)('asks before %s, and keeps the view on a Cancel', async (_what, leave) => {
+            await show('b');
+            const leaving = leave();
+            await settleAll();
+            expect(questions).toMatchObject([{ files: ['notes.md'] }]);
+            expect(standing()).toEqual(['b']);
+
+            questions[0]!.answer(false);
+            await leaving;
+            expect(standing()).toEqual(['b']);
+            expect(closed).toBe(0);
+            expect(shell.posted).toEqual([]);
+
+            const again = leave();
+            await settleAll();
+            questions[1]!.answer(true);
+            await again;
+            expect(closed + shell.posted.length).toBe(1);
+        });
+
+        test('asks nothing while another view stays', async () => {
+            await show('a', 'b');
+            await moveToMainWindow(['b']);
+            expect(shell.posted).toHaveLength(1);
+
+            await closeCellGuarded({ column: 0, cell: 0 });
+            expect(standing()).toEqual(['b']);
+            expect(questions).toEqual([]);
+        });
+
+        test('does not carry its last view to another window', async () => {
+            await show('b');
+            const carried: string[] = [];
+            carryToWindows({ setData: (type: string) => void carried.push(type) } as unknown as DataTransfer, 'b', false);
+            expect(carried).toEqual([]);
+
+            lost.mockReturnValue([]);
+            carryToWindows({ setData: (type: string) => void carried.push(type) } as unknown as DataTransfer, 'b', false);
+            expect(carried).toEqual([windowDragType(PROJECT)]);
+        });
     });
 
     test('shows no view it was not handed, and sends a person who asks for one to the window that has the project', async () => {

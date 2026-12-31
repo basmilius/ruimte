@@ -5,12 +5,13 @@ import { closeListedProjectLocally } from '@/clients/project/list';
 import { desktop, type DesktopBridge, type WindowPoint } from '@/desktop/bridge';
 import { confirmLeavingConflict } from '@/project/leave-conflict';
 import { closeProject, isOpenHere, openProject } from '@/project/open';
-import { filesToLose, setLetGo } from '@/project/window-closing';
+import { filesToLose, letGoOfText } from '@/project/window-closing';
 import { detachWindowTab, dropWindowTab, isOnlyTab, restoreWindowTabs, tabAfterClosing, useWindowTabs } from '@/project/window-tabs';
 import { useDocument } from '@/state/document';
 import { endpointKey, splitKey } from '@/state/keys';
 import { currentProjectKey, DROPS_NOTHING, type LeaveAnswer, useProject } from '@/state/project';
 import { useSettings } from '@/state/settings';
+import { textDrafts } from '@/state/text-drafts';
 import { toastFailure } from '@/state/toasts';
 import { auxWindowId } from '@/state/window-target';
 import { transportFor } from '@/transport';
@@ -53,17 +54,26 @@ async function closeShownProject(leaving?: LeaveAnswer): Promise<void> {
 
     await workspace.connection.projects.closeProject(leaving);
 
-    setLetGo(true);
-
     if (!(await closeWindow().catch(() => false))) {
-        setLetGo(false);
         showStart();
     }
 }
 
+/* Asked before the project goes, since its window goes with it unless that is the last one. The text goes at once, so nothing asks about it again. */
+async function letGoWithWindow(): Promise<boolean> {
+    if ((await orNull('desktop', desktop()?.hasOtherWindows?.())) !== true) {
+        return true;
+    }
+
+    const texts = await letGoOfText();
+    textDrafts.dropUnsaved(texts ?? []);
+
+    return texts !== null;
+}
+
 /*
  * The daemon can close a background project without switching the window to it. Answers false when the
- * project stays open: the person kept an open conflict, or the tab beside it did not open. `letGo`
+ * project stays open: the person kept an open conflict or unsaved text, or the tab beside it did not open. `letGo`
  * runs once nothing can keep it open any more, before the machine hears of the close.
  */
 export async function closeProjectOn(endpointId: string, summary: ProjectSummary, letGo: () => Promise<void>): Promise<boolean> {
@@ -81,7 +91,7 @@ export async function closeProjectOn(endpointId: string, summary: ProjectSummary
     } else if (isOpenHere(endpointId, summary.projectId)) {
         const answer = await confirmLeavingConflict();
 
-        if (answer === null) {
+        if (answer === null || !(await letGoWithWindow())) {
             return false;
         }
 
@@ -344,6 +354,9 @@ export async function endTabDrag(key: string, whole: boolean): Promise<void> {
     const drag = desktop()?.tabDrag;
 
     if (whole) {
+        // The window stops where it was let go while the saves below take their time.
+        void fireAndForget('desktop', drag?.('release', key, { x: 0, y: 0 }, whole));
+
         const cancel = async (): Promise<boolean> => (await orNull('desktop', drag?.('cancel', key, { x: 0, y: 0 }, whole))) === true;
 
         try {

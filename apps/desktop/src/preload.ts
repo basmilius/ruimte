@@ -121,6 +121,7 @@ const bridge = {
     moveToNewWindow: (at) => invoke('window:move-to-new', at ?? null),
     setWindowState: (state) => send('window:state', state),
     closeWindowIfOthers: () => invoke('window:close-if-others'),
+    hasOtherWindows: () => invoke('window:has-others'),
     onWindowClosing: on('window:closing'),
     answerWindowClosing: (answer) => send('window:close-answer', answer),
     askToLoseText: (files) => invoke('window:ask-lose-text', files),

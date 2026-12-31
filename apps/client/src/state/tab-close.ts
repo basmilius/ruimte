@@ -2,6 +2,7 @@ import { cellAt, cellViewIds, locateView } from '@/layout/split';
 import { asksOnClose } from '@/state/cell-close';
 import { useDocument } from '@/state/document';
 import { useFiles } from '@/state/files';
+import { closeLastHere } from '@/state/view-homes';
 import { isViewPinned, setViewPinned } from '@/state/view-pins';
 
 /*
@@ -41,12 +42,16 @@ function hostTabIds(id: string): string[] {
 }
 
 /* False when a person kept the tab at one of its questions. */
-export function closeTabGuarded(id: string): Promise<boolean> {
+export async function closeTabGuarded(id: string): Promise<boolean> {
+    const last = closeLastHere([id]);
+    if (last !== null && !(await last)) {
+        return false;
+    }
     if (asksOnClose(id)) {
         return useFiles.getState().closeGuarded(id);
     }
     useDocument.getState().closeViewTab(id);
-    return Promise.resolve(true);
+    return true;
 }
 
 async function closeTabsGuarded(ids: readonly string[]): Promise<boolean> {

@@ -2,6 +2,7 @@ import { auxWindowKey, splitAuxWindowKey } from '@ruimte/desktop-bridge';
 import i18next from 'i18next';
 import { desktop, type WindowPoint } from '@/desktop/bridge';
 import { locateView, viewIdsIn } from '@/layout/split';
+import { letGoOfText } from '@/project/window-closing';
 import { useDocument } from '@/state/document';
 import { useFiles } from '@/state/files';
 import { currentProjectKey } from '@/state/project';
@@ -186,7 +187,7 @@ export async function moveToMainWindow(ids: readonly string[]): Promise<void> {
     const taken = itemsOf(ids);
     sayHeld(taken);
 
-    if (taken.items.length === 0) {
+    if (taken.items.length === 0 || (isWholeWindow(taken.items.map(idOf)) && (await letGoOfText()) === null)) {
         return;
     }
 

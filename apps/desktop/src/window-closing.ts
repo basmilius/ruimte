@@ -54,6 +54,8 @@ export class WindowClosing {
         switch (answer) {
             case 'ready':
                 this.ready.add(windowId);
+                // Also what a page says that let its window close and got new text since.
+                this.free.delete(windowId);
                 break;
             case 'asking':
                 asking?.wait();
@@ -118,11 +120,10 @@ export class WindowClosing {
         const approval: Approval = { asker, ended: false };
         this.approval = approval;
 
-        for (const windowId of windowIds) {
-            if (this.free.has(windowId) || !this.ready.has(windowId)) {
-                continue;
-            }
+        const next = (): number | undefined => windowIds.find((windowId) => this.ready.has(windowId) && !this.free.has(windowId));
 
+        // From the first one again every time, since a window can take its yes back while another one is asked.
+        for (let windowId = next(); windowId !== undefined; windowId = next()) {
             const closes = await this.ask(windowId);
 
             if (approval.ended) {
