@@ -10,13 +10,14 @@ import {
     type RoutineSchedule
 } from '@ruimte/contracts';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
 
 // A day's noon, so a date written from its midnight never slips to the day before around a clock change.
 export const NOON_MS = DAY_MS / 2;
 
-// Every quarter hour of a week, the most a schedule can be due in one.
-const WEEK_TIMES_MAX = 7 * 24 * 4;
+// Every quarter hour of the longest week, the one whose clocks go back, the most a schedule can be due in one.
+const WEEK_TIMES_MAX = (7 * 24 + 1) * 4;
 
 /* What a block in the week says about its run. `next` and a `paused` without a run are times the client works out from the schedule. */
 export type BlockLook = 'done' | 'waited' | 'caught-up' | 'limit' | 'skipped' | 'paused' | 'next' | 'running' | 'waiting' | 'failed';
@@ -146,6 +147,23 @@ export type CellItem =
     // A cron's times have no one step, so its chip counts them.
     | { kind: 'coming'; key: string; at: number; blocks: AgendaBlock[]; every: null };
 
+/* The coming times of a repeat, apart where they stop for longer than its step: on another clock a day can hold the end of one series and the start of the next. */
+function seriesOf(coming: readonly AgendaBlock[], every: number): AgendaBlock[][] {
+    const series: AgendaBlock[][] = [];
+
+    for (const block of coming) {
+        const current = series.at(-1);
+
+        if (current !== undefined && block.at - current.at(-1)!.at <= every * MINUTE_MS) {
+            current.push(block);
+        } else {
+            series.push([block]);
+        }
+    }
+
+    return series;
+}
+
 function single(block: AgendaBlock): CellItem {
     return { kind: 'block', key: block.key, at: block.at, block };
 }
@@ -173,8 +191,15 @@ export function cellItems(blocks: readonly AgendaBlock[], schedule: RoutineSched
         items.push(...runs.map(single));
     }
     const comingKey = `coming-${coming[0]?.key}`;
-    if (schedule.kind === 'interval' && coming.length > 1) {
-        items.push({ kind: 'coming', key: comingKey, at: coming[0]!.at, blocks: coming, every: schedule.every, to: onItsClock ? schedule.to : null });
+    if (schedule.kind === 'interval' && !onItsClock) {
+        for (const blocks of seriesOf(coming, schedule.every)) {
+            const first = blocks[0]!;
+            items.push(
+                blocks.length === 1 ? single(first) : { kind: 'coming', key: `coming-${first.key}`, at: first.at, blocks, every: schedule.every, to: null }
+            );
+        }
+    } else if (schedule.kind === 'interval' && coming.length > 1) {
+        items.push({ kind: 'coming', key: comingKey, at: coming[0]!.at, blocks: coming, every: schedule.every, to: schedule.to });
     } else if (schedule.kind === 'cron' && coming.length > 1) {
         items.push({ kind: 'coming', key: comingKey, at: coming[0]!.at, blocks: coming, every: null });
     } else {
