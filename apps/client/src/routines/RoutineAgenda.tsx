@@ -290,7 +290,7 @@ function AgendaRow({
                         {cellItems(
                             blocks.filter((block) => block.day === index),
                             entry.routine.schedule,
-                            ownTimeZone === timeZone
+                            ownTimeZone === timeZone ? null : ownTimeZone
                         ).map((item) =>
                             item.kind === 'block' ? (
                                 <Block
