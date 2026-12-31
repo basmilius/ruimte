@@ -111,8 +111,15 @@ export class MeasuredPage {
         const row = (text: string, where: string): string =>
             // The shortest match: a frame around the row holds the same words.
             `[...document.querySelectorAll('button,a,[role=menuitem],[role=menuitemradio],[role=option]')].filter((element) => element.textContent.includes(${JSON.stringify(text)}) && element.getBoundingClientRect().width > 0 && ${where}).sort((left, right) => left.textContent.length - right.textContent.length)[0]`;
-        await this.click(row(from, 'element.getBoundingClientRect().y < 48'));
-        await this.until(`${row(name, 'element.getBoundingClientRect().y >= 48')} !== undefined`, `“${name}” in the switcher`);
+        const listed = `${row(name, 'element.getBoundingClientRect().y >= 48')} !== undefined`;
+
+        // A click that lands while the window still works can open the menu and close it again.
+        for (let attempt = 0; attempt < 5 && !(await this.evaluate<boolean>(listed)); attempt++) {
+            await this.click(row(from, 'element.getBoundingClientRect().y < 48'));
+            await Bun.sleep(1000);
+        }
+
+        await this.until(listed, `“${name}” in the switcher`);
 
         this.requests = [];
         this.trace = [];
