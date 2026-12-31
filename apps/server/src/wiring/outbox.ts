@@ -8,8 +8,7 @@ import {
     type AgentLineageStore,
     type NoticeStore,
     type Clock,
-    type OutboxOutcome,
-    type TaskStore
+    type OutboxOutcome
 } from '@adecore/agents/coordination';
 import type { Task } from '@ruimte/contracts';
 import type { PendingPromptStore } from '../agent-calls/pending-prompts.ts';
@@ -28,6 +27,7 @@ import type { MovedTaskStore } from '../projects/moved-tasks.ts';
 import { placesOf } from '../projects/project-index.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import type { SessionManager } from '../sessions/manager.ts';
+import type { HandedTaskStore } from '../tasks/handed-tasks.ts';
 import { wireTasks, type TaskWiring } from '../tasks/wiring.ts';
 import type { WiringObservers } from './seams.ts';
 
@@ -150,7 +150,7 @@ interface OutboxWiringDeps {
     lineage: AgentLineageStore;
     prompts: PendingPromptStore;
     notices: NoticeStore;
-    tasks: TaskStore;
+    tasks: HandedTaskStore;
     movedTasks: MovedTaskStore;
     chats: ChatCore;
     chatManager: ChatManager;
@@ -234,7 +234,17 @@ export function wireOutbox(deps: OutboxWiringDeps): OutboxWiring {
         tasks,
         chats: chatManager,
         placed,
-        messages: notices,
+        // A correction the chat before sent is the giver's as well, so the task waits for it all the same.
+        messages: {
+            waiting: (chatId) => {
+                const task = tasks.openFor(chatId);
+                const waiting = notices.waiting(chatId);
+
+                return task === undefined
+                    ? waiting
+                    : waiting.map((notice) => (tasks.gaveBefore(notice.from, task.id) ? { ...notice, from: task.parentId } : notice));
+            }
+        },
         entries: () => outbox.list(),
         remove: (id) => outbox.remove(id),
         titleFor: (nodeId) => projects.index.titleFor(nodeId),

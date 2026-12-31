@@ -94,6 +94,11 @@ export function agentTree(chatId: string, items: readonly ChatSubagentItem[], st
             const row = latest.get(childId)!;
 
             const task = taskOf(row);
+
+            if (wasHandedOn(row, task, chatId)) {
+                return [];
+            }
+
             // A fork copies the rows of the tasks its original gave. Only the original's follow the task, so only there a stop is sure to reach the agent.
             const call = task === null || task.parentId === chatId ? row : null;
 
@@ -101,6 +106,17 @@ export function agentTree(chatId: string, items: readonly ChatSubagentItem[], st
         });
 
     return itemAgents(undefined);
+}
+
+/* A chat that went on in another account's fork stopped following the agents that fork took over, so its row ended before the task did. */
+function wasHandedOn(row: ChatSubagentItem, task: Task | null, chatId: string): boolean {
+    return (
+        task !== null &&
+        task.parentId !== chatId &&
+        row.stopped === true &&
+        row.finishedAt !== undefined &&
+        (task.settledAt === null || row.finishedAt < task.settledAt)
+    );
 }
 
 /* `since` is when the chat got the work it is on, so what it started for an earlier task is left out. */

@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { cleanTitle } from '@adecore/agents';
 import { AttachmentStore, BookmarkStore, ChatCore, ChatStore, ClaudeTitleReader, VisualStore } from '@adecore/agents/chat';
-import { AgentLineageStore, NoticeNotes, NoticeStore, TaskStore, restartBackgroundLimits, unshownNotes, type Clock } from '@adecore/agents/coordination';
+import { AgentLineageStore, NoticeNotes, NoticeStore, restartBackgroundLimits, unshownNotes, type Clock } from '@adecore/agents/coordination';
 import { homeFolder } from '@ruimte/service/home';
 import { PendingPromptStore } from '../agent-calls/pending-prompts.ts';
 import { AgentStore } from '../agents/agent-store.ts';
@@ -52,6 +52,7 @@ import { ShortTextModels } from '../short-text/model.ts';
 import { RUIMTE_SKILLS } from '../skills/catalog.ts';
 import { RuimteSkills } from '../skills/ruimte-skills.ts';
 import { withSkillTitlesRead } from '../skills/skill-note.ts';
+import { HandedTaskStore } from '../tasks/handed-tasks.ts';
 import { wakefulClock } from '../timers.ts';
 import { agentBounds } from './agent-bounds.ts';
 import { wakeForWaitingMessages } from './agent-messages.ts';
@@ -77,7 +78,7 @@ export interface AgentStores {
     lineage: AgentLineageStore;
     notices: NoticeStore;
     outbox: OutboxStore;
-    tasks: TaskStore;
+    tasks: HandedTaskStore;
     /* Which of those tasks went to another project with their chat. */
     movedTasks: MovedTaskStore;
     commandApprovals: CommandApprovals;
@@ -95,7 +96,7 @@ export async function loadAgentStores(home: string, clock: Clock): Promise<Agent
     const lineage = new AgentLineageStore(home);
     const notices = new NoticeStore(home, () => clock.now());
     const outbox = new OutboxStore(home);
-    const tasks = new TaskStore(home);
+    const tasks = new HandedTaskStore(home);
     const movedTasks = new MovedTaskStore(home, tasks);
     const commandApprovals = new CommandApprovals(home);
     const modeApprovals = new ModeApprovals(home);
