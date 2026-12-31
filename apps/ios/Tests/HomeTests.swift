@@ -566,6 +566,48 @@ import UIKit
         #expect(machine.requests.filter { $0 == .chatSend }.count == 2, "A later tap is one of its own")
     }
 
+    /// The machine puts it in the queue while the agent still runs a command and the person picked another model.
+    @Test func anAnswerThatWaitsToBeKeptIsNotKeptTwice() async throws {
+        let machine = HomeMachine()
+        machine.state = HomeWire.state(chat: "home-chat", rev: 4, cards: [])
+        let store = await store(machine)
+        defer { store.stop() }
+        let model = ChatModel(client: machine, chatID: "home-chat", machineID: machineID)
+        let asked: [JSONValue] = [
+            ChatWire.item(["id": .string("asked"), "kind": .string("user"), "text": .string("Is it out?")]),
+            ChatWire.item(["id": .string("said"), "kind": .string("assistant"), "text": .string("Yes.")]),
+        ]
+        func read(_ items: [JSONValue], queue: [JSONValue]) {
+            let info = ChatWire.info(["chatId": .string("home-chat"), "queue": .array(queue)])
+            model.attached(.object(["info": info, "items": .array(items), "seq": .number(1)]), since: nil)
+            store.kept.answer.see(HomeReading(model))
+        }
+        read(asked, queue: [])
+        #expect(store.keepable)
+        try await store.keepAnswer(in: model)
+        let requestID = try #require(machine.payloads(.chatSend).first?["requestId"])
+        let waiting: JSONValue = .object([
+            "id": .string("queued"), "text": .string("Keep it"), "createdAt": .number(2), "requestId": requestID,
+        ])
+        read(asked, queue: [waiting])
+        #expect(!store.keepable)
+        try await store.keepAnswer(in: model)
+        #expect(machine.payloads(.chatSend).count == 1)
+
+        read(asked, queue: [])
+        #expect(store.keepable, "The person took it out of the queue")
+
+        read(asked, queue: [waiting])
+        let kept = [
+            ChatWire.item(["id": .string("user-queued"), "kind": .string("user"), "text": .string("Keep it")]),
+            ChatWire.item(["id": .string("done"), "kind": .string("assistant"), "text": .string("It is there.")]),
+        ]
+        read(asked + kept, queue: [])
+        #expect(store.keepable, "It went out, and what came of it is an answer of its own")
+        try await store.keepAnswer(in: model)
+        #expect(machine.payloads(.chatSend).last?["requestId"] != requestID)
+    }
+
     @Test func anOlderMachineIsAskedNothing() async {
         let machine = HomeMachine(answersHome: false)
         let store = await store(machine)

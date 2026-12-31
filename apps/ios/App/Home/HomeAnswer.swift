@@ -64,9 +64,34 @@ struct HomeExchange: Equatable {
         onlyPlaced = !filled
     }
 
+    /// What the machine knows the message under that has this answer kept. One per answer, so a message sent twice
+    /// arrives once.
+    var keepID: String { "home-keep-\(id)" }
+
+    /// Whether the message that has this answer kept is still in the queue of the chat.
+    func keepWaits(in queue: [ChatInfoQueueItem]?) -> Bool {
+        queue?.contains { $0.requestId == keepID } == true
+    }
+
     /// Every CLI puts the server in front of the name of a tool in a way of its own.
     private static func writesPage(_ name: String) -> Bool {
         name.range(of: "(^|[^a-z])home_(layout|fill|card)$", options: .regularExpression) != nil
+    }
+}
+
+/// What the chat of the last question says of it.
+struct HomeReading: Equatable {
+    let exchange: HomeExchange?
+    let working: Bool
+    let keepWaits: Bool
+    /// The chat is read again as Home comes back, and what stood there stays until it was.
+    let unread: Bool
+
+    @MainActor init(_ model: ChatModel) {
+        exchange = HomeExchange(items: model.items)
+        working = model.working
+        keepWaits = exchange?.keepWaits(in: model.info?.queue) == true
+        unread = exchange == nil && model.info == nil
     }
 }
 
@@ -82,6 +107,8 @@ final class HomeAnswer {
 
     private(set) var exchange: HomeExchange?
     private(set) var working = false
+    /// The machine took the message that has this answer kept and did not start on it yet.
+    private(set) var keepWaits = false
     private var put: (id: String, how: Put)?
     /// The question that ran while Home showed, so its end is news.
     private var followed: String?
@@ -111,10 +138,15 @@ final class HomeAnswer {
 
     var opens: Bool { view == .open }
 
-    func see(_ exchange: HomeExchange?, working: Bool) {
+    func see(_ exchange: HomeExchange?, working: Bool, keepWaits: Bool = false) {
         if working, let id = exchange?.id, followed != id { followed = id }
         if self.exchange != exchange { self.exchange = exchange }
         if self.working != working { self.working = working }
+        if self.keepWaits != keepWaits { self.keepWaits = keepWaits }
+    }
+
+    func see(_ reading: HomeReading) {
+        if !reading.unread { see(reading.exchange, working: reading.working, keepWaits: reading.keepWaits) }
     }
 
     func open() { set(.open) }
@@ -149,23 +181,9 @@ struct HomeAnswerReader: View {
     let model: ChatModel
     let answer: HomeAnswer
 
-    private struct Seen: Equatable {
-        let exchange: HomeExchange?
-        let working: Bool
-        /// The chat is read again as Home comes back, and what stood there stays until it was.
-        let unread: Bool
-    }
-
-    private var seen: Seen {
-        let exchange = HomeExchange(items: model.items)
-        return Seen(exchange: exchange, working: model.working, unread: exchange == nil && model.info == nil)
-    }
-
     var body: some View {
         Color.clear
-            .onChange(of: seen, initial: true) { _, seen in
-                if !seen.unread { answer.see(seen.exchange, working: seen.working) }
-            }
+            .onChange(of: HomeReading(model), initial: true) { _, reading in answer.see(reading) }
             .task(id: model.missesQuestion) { await model.loadQuestion() }
             .task(id: answer.view) {
                 guard answer.view == .updated else { return }

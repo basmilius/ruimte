@@ -343,18 +343,26 @@ final class HomeStore {
         throw replaced
     }
 
+    /// Whether the last answer can go on the page. One that was asked for already waits its turn on the machine.
+    var keepable: Bool {
+        connected && !keeping && !kept.answer.keepWaits && !kept.answer.working
+            && kept.answer.exchange?.answered == true
+    }
+
     /// Asks the agent of the last question to make a card of its answer, and takes the thread on screen to its end.
     func keepAnswer(in model: ChatModel?) async throws {
-        guard !keeping else { return }
+        guard !keeping, !kept.answer.keepWaits else { return }
+        // Read before the waits, in which another answer may take the place of the one the person kept.
+        let keepID = kept.answer.exchange?.keepID
         keeping = true
         defer { keeping = false }
         guard let chat = try await wake() else { return }
-        let answer = try await client.request(
-            .chatSend,
-            payload: .object([
-                "chatId": .string(chat.chatID),
-                "text": .string(String(localized: "Keep this answer on Home as a card.")),
-            ]))
+        var message: [String: JSONValue] = [
+            "chatId": .string(chat.chatID),
+            "text": .string(String(localized: "Keep this answer on Home as a card.")),
+        ]
+        if let keepID { message["requestId"] = .string(keepID) }
+        let answer = try await client.request(.chatSend, payload: .object(message))
         if let model, model.chatID == chat.chatID { model.presentation.sent(answer) }
         AppUsage.count(.messageSent)
     }
