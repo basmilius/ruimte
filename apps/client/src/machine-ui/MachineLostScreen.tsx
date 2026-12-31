@@ -10,6 +10,7 @@ import { offersMachineRestart } from '@/machines/machine-lost';
 import { MachineCard } from '@/machines/MachineCard';
 import { useMachineEntry } from '@/machines/use-machine-entry';
 import { useEndpointId } from '@/state/current-endpoint';
+import { auxWindowId } from '@/state/window-target';
 import { pool } from '@/transport/index';
 import { useEndpointConnection } from '@/transport/status';
 import { leaveWorkspace, showStart } from '@/workspace/connections';
@@ -45,15 +46,18 @@ export function MachineLostScreen() {
                 line={retrying ? t('machineLost.retrying', { machine }) : (connection.failure ?? t('machineLost.silent', { machine }))}
                 failed={!retrying}
             >
-                <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => {
-                        void leaveWorkspace().then(showStart, () => setUnsaved(true));
-                    }}
-                >
-                    {t('machineLost.openAnother')}
-                </Button>
+                {/* An auxiliary window never leaves its project and has no Home to pick another in. */}
+                {auxWindowId() === null && (
+                    <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                            void leaveWorkspace().then(showStart, () => setUnsaved(true));
+                        }}
+                    >
+                        {t('machineLost.openAnother')}
+                    </Button>
+                )}
                 <Button size="sm" variant="primary" disabled={retrying} onClick={() => pool.reconnect(endpointId)}>
                     {t('common:action.retry')}
                 </Button>
