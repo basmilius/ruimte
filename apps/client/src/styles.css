@@ -379,29 +379,30 @@
         outline-offset: 2px;
     }
     /* Zoomed out the frame grows inward over the edge of the content, which nobody reads there, and stays 2 to 3 pixels on
-       screen (`boldFrameStep`, `BOLD_FRAME_INSETS_PX`). A strip under the header narrows along with it. The content is clipped and never resized; the color of the node lies behind it. */
+       screen (`boldFrameStep`, `BOLD_FRAME_INSETS_PX`). A strip under the header (`data-node-strip`) narrows along with it; by its own attribute, since a selector
+       that ends in `:not()` has the browser visit every element of every node at each step. The content is clipped and never resized; the color of the node lies behind it. */
     [data-frame-step='1'] > .node-bold > [data-node-body] {
         clip-path: inset(0 2px 2px);
     }
-    [data-frame-step='1'] > .node-bold > header + :not([data-node-body]) {
+    [data-frame-step='1'] > .node-bold > [data-node-strip] {
         clip-path: inset(0 2px);
     }
     [data-frame-step='2'] > .node-bold > [data-node-body] {
         clip-path: inset(0 5px 5px);
     }
-    [data-frame-step='2'] > .node-bold > header + :not([data-node-body]) {
+    [data-frame-step='2'] > .node-bold > [data-node-strip] {
         clip-path: inset(0 5px);
     }
     [data-frame-step='3'] > .node-bold > [data-node-body] {
         clip-path: inset(0 10px 10px);
     }
-    [data-frame-step='3'] > .node-bold > header + :not([data-node-body]) {
+    [data-frame-step='3'] > .node-bold > [data-node-strip] {
         clip-path: inset(0 10px);
     }
     [data-frame-step='4'] > .node-bold > [data-node-body] {
         clip-path: inset(0 17px 17px);
     }
-    [data-frame-step='4'] > .node-bold > header + :not([data-node-body]) {
+    [data-frame-step='4'] > .node-bold > [data-node-strip] {
         clip-path: inset(0 17px);
     }
     [data-frame-step='2'] > .node-bold.node-selected {
@@ -412,6 +413,13 @@
     }
     [data-frame-step='4'] > .node-bold.node-selected {
         outline-offset: 13px;
+    }
+
+    /* A chat's composer blurs the thread behind it, and a pan moves every one of them on every frame. On a
+       canvas it is a solid card. */
+    [data-node-body] {
+        --composer-backdrop: none;
+        --composer-ground: var(--surface-raised);
     }
 
     /* The wheel over a body nobody works in pans the canvas, so its scroller only moves from code

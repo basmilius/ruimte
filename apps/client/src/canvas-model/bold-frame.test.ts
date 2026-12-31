@@ -22,6 +22,7 @@ test('the frame takes the place of the 1px border and stands out the rest, with 
 test('a live page and the hole in one stand by what the styles draw at every step', () => {
     for (const step of [1, 2, 3, 4]) {
         expect(STYLES).toContain(`[data-frame-step='${step}'] > .node-bold > [data-node-body] {\n        clip-path: inset(0 ${BOLD_FRAME_INSETS_PX[step]}px`);
+        expect(STYLES).toContain(`[data-frame-step='${step}'] > .node-bold > [data-node-strip] {\n        clip-path: inset(0 ${BOLD_FRAME_INSETS_PX[step]}px)`);
         const ring = new RegExp(`\\[data-frame-step='${step}'\\] > \\.node-bold\\.node-selected \\{\\s+outline-offset: (\\d+)px`).exec(STYLES);
         expect(ring === null ? BOLD_RING_GAPS_PX[0] : Number(ring[1])).toBe(BOLD_RING_GAPS_PX[step]!);
     }
