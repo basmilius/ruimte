@@ -6,7 +6,7 @@ Every macOS build carries the helper, the npm one included. It needs macOS 14 or
 
 ## Development
 
-`bun scripts/build.ts` builds it where a daemon of this checkout looks for it, which `bun dev` does by itself and which takes Xcode. The tests are `swift test`. What it does to a real page is tested through the daemon, in `apps/server/src/browser-runs/browsers.integration.test.ts`.
+`bun scripts/build.ts` builds it where a daemon of this checkout looks for it, which `bun dev` does by itself and which takes Xcode. The tests are `swift test`. What it does to a real page is tested through the daemon, in `apps/server/src/browser-runs/engines.browser.integration.test.ts`. CI does not run that one, so run `bun run test:browsers` after a change here.
 
 ## Protocol
 

@@ -4,11 +4,16 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { delimiter, dirname, join, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 
-const SUITES = ['default', 'core', 'package', 'devices'] as const;
+const SUITES = ['default', 'core', 'package', 'devices', 'browsers'] as const;
 type IntegrationSuite = (typeof SUITES)[number];
 
 const EXTENSION_HOST_TESTS = /^extensions\/(?:poc\/)?[^/]+\/test\//;
 const DEVICE_TEST = '.device.integration.test.ts';
+const GROUPS: readonly (readonly [suffix: string, suite: IntegrationSuite])[] = [
+    [DEVICE_TEST, 'devices'],
+    ['.browser.integration.test.ts', 'browsers'],
+    ['.package.integration.test.ts', 'package']
+];
 // They hold the counters of a process against `ps` and `top`, or give a real shell a second or two, which busy workers beside them skew.
 const MEASURES_THE_MACHINE =
     /(?:^|\/)apps\/(?:server\/src\/(?:processes\/|sessions\/(?:background-cwd|shell-editor(?:-review)?|shell-integration)\.)|desktop\/src\/login-path\.)/;
@@ -26,7 +31,9 @@ export function integrationFiles(root: string, suite: IntegrationSuite = 'defaul
                 if (path.split('/').includes('node_modules') || EXTENSION_HOST_TESTS.test(path)) {
                     return false;
                 }
-                const group = path.endsWith(DEVICE_TEST) ? 'devices' : path.endsWith('.package.integration.test.ts') ? 'package' : 'core';
+
+                const group = GROUPS.find(([suffix]) => path.endsWith(suffix))?.[1] ?? 'core';
+
                 return suite === 'default' ? group === 'core' || group === 'package' : group === suite;
             })
             .sort()

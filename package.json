@@ -60,6 +60,7 @@
     "test:integration": "bun scripts/test-integration.ts",
     "test:package": "bun scripts/test-integration.ts --suite package",
     "test:devices": "bun scripts/test-integration.ts --suite devices",
+    "test:browsers": "bun scripts/test-integration.ts --suite browsers",
     "ui-check": "bun scripts/ui-check.ts",
     "test:terminal": "bun --config=integration.bunfig.toml test --conditions=source apps/server/src/sessions/terminal-stream.integration.test.ts",
     "fmt": "bun fmt --no-script \"apps/*/{src,testing,scripts,Scripts,build}/**/*.{ts,tsx,mjs,cjs}\" \"apps/*/*.{ts,tsx,mjs}\" \"extensions/**/*.{ts,tsx,js}\" \"packages/*/{src,scripts}/**/*.{ts,tsx}\" \"packages/extension/*.d.ts\" \"scripts/**/*.ts\"",
