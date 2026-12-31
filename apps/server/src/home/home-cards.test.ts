@@ -354,6 +354,25 @@ describe('what a person does on a card', () => {
         expect((await mac.watch(MAC)).chat).toEqual(chat);
     });
 
+    test('asks a choice under the account of the prompt box, and refuses it once that one is off', async () => {
+        await machine.withSecondAccount();
+        mac = machine.client();
+        await mac.watch(MAC);
+        const { accounts } = machine.daemon.bundles.providers;
+        await accounts.reorder('claude', ['personal', 'claude']);
+        const plan = await put('plan', '<Choices><Choice>Start now</Choice></Choices>');
+
+        resultOf(await choose(plan));
+        const pressed = await asked();
+        const info = await machine.daemon.chats.readChatInfo(pressed.chatId);
+        expect(info).not.toBeNull();
+        expect(info!.account).toBeUndefined();
+
+        await accounts.save({ ...accounts.snapshot().accounts, claude: { kind: 'claude', enabled: false } });
+        expect(refusalOf(await choose(plan))).toBe('account-unavailable');
+        expect(await asked()).toEqual(pressed);
+    });
+
     test('never sends what a card read to an agent that may not reach other projects', async () => {
         await working('lexer');
         const plan = await put('plan', '$agents = @Query("agents", {})\n<Choices><Choice context={$agents[0].title}>Look at this</Choice></Choices>');

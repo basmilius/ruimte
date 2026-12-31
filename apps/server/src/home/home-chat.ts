@@ -156,13 +156,14 @@ export class HomeChats {
 
     /*
      * Asks a choice on a card in a chat of its own, which starts the way the empty one would. That one stays with the
-     * prompt box, whose question may be on its way there. A chat whose choice was not sent goes again.
+     * prompt box, whose question may be on its way there. A chat whose choice was not sent goes again. Where it cannot
+     * start that way the choice is refused, since a person picked what it runs on.
      */
     async askApart<Answer>(deviceId: string, send: (chatId: string) => Promise<Answer>): Promise<Answer> {
         const { chatId } = await this.alone(async () => {
             const { chat, next } = this.of(deviceId);
 
-            return await this.makeLike(deviceId, null, await this.openingOf(next ?? chat));
+            return await this.make(deviceId, null, await this.openingOf(next ?? chat));
         });
 
         try {
@@ -264,7 +265,10 @@ export class HomeChats {
     private async openingOf(chat: HomeChat | null): Promise<Opening> {
         const info = chat === null ? null : await this.deps.chats.readChatInfo(chat.chatId).catch(() => null);
 
-        return info === null ? {} : { provider: info.provider, account: info.account, selection: info.selection, runtimeMode: info.runtimeMode };
+        // The default account by its name, since a start without one takes the account a person put first.
+        return info === null
+            ? {}
+            : { provider: info.provider, account: info.account ?? info.provider, selection: info.selection, runtimeMode: info.runtimeMode };
     }
 
     /* Makes a chat that starts as another one did, or with only its mode where that cannot start anymore. */
