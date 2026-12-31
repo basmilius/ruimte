@@ -29,10 +29,12 @@ interface ReadPiecesOptions {
 export async function readPieces({ size, read, accept, damaged, lastAlone = false }: ReadPiecesOptions): Promise<void> {
     const inFlight = new PieceWindow(FIRST_IN_FLIGHT, MOST_IN_FLIGHT, WAIT_MS);
     const queue: Array<{ offset: number; piece: Promise<TransferPiece> }> = [];
+    const failures: unknown[] = [];
     let next = 0;
 
     for (let offset = 0; offset < size;) {
-        while (queue.length < inFlight.size && next < size) {
+        // The pieces before one that failed still land, and the read ends at it, so nothing more is asked for.
+        while (failures.length === 0 && queue.length < inFlight.size && next < size) {
             if (lastAlone && next + BYTES_CHUNK_MAX >= size && queue.length > 0) {
                 break;
             }
@@ -43,8 +45,7 @@ export async function readPieces({ size, read, accept, damaged, lastAlone = fals
 
                 return answer;
             });
-            // A piece left behind by a failure may still reject, and nobody waits on it any more.
-            piece.catch(() => undefined);
+            piece.catch((error: unknown) => failures.push(error));
             queue.push({ offset: next, piece });
             next += BYTES_CHUNK_MAX;
         }
@@ -62,6 +63,11 @@ export async function readPieces({ size, read, accept, damaged, lastAlone = fals
         if (offset < size && (queue[0]?.offset ?? next) !== offset) {
             // A short piece leaves the ones already asked for at the wrong offsets, so the read goes on from here.
             await Promise.allSettled(queue.map((pending) => pending.piece));
+
+            if (failures.length > 0) {
+                throw failures[0];
+            }
+
             queue.length = 0;
             next = offset;
         }
@@ -81,13 +87,18 @@ interface SendPiecesOptions {
 export async function sendPieces({ size, load, send }: SendPiecesOptions): Promise<void> {
     const inFlight = new PieceWindow(FIRST_IN_FLIGHT, MOST_IN_FLIGHT, WAIT_MS);
     const queue: Array<Promise<void>> = [];
+    const failures: unknown[] = [];
 
     for (let offset = 0; offset < size; offset += BYTES_CHUNK_MAX) {
         const bytes = await load(offset, Math.min(offset + BYTES_CHUNK_MAX, size));
+
+        if (failures.length > 0) {
+            throw failures[0];
+        }
+
         const landed = inFlight.send();
         const sent = send(offset, bytes).then(landed);
-        // Another piece may fail first, and then nobody waits on this one any more.
-        sent.catch(() => undefined);
+        sent.catch((error: unknown) => failures.push(error));
         queue.push(sent);
 
         while (queue.length >= (offset === 0 ? 1 : inFlight.size)) {

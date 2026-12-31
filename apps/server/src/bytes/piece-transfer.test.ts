@@ -138,6 +138,20 @@ describe('readPieces', () => {
 
         await expect(done).rejects.toThrow('gone');
         expect(bytes().byteLength).toBe(BYTES_CHUNK_MAX);
+        expect(machine.asked).toHaveLength(asked);
+    });
+
+    test('a piece that fails after a short one ends the read', async () => {
+        const { machine, done } = reading(fileOf(SIZE), { longest: BYTES_CHUNK_MAX - 7 });
+        await settle();
+        const asked = machine.asked.length;
+        const [first, second, third] = machine.onTheWay;
+        first!.answer();
+        second!.fail(new Error('gone'));
+        third!.answer();
+
+        await expect(done).rejects.toThrow('gone');
+        expect(machine.asked).toHaveLength(asked);
     });
 });
 
@@ -177,6 +191,21 @@ describe('sendPieces', () => {
 
         await expect(done).rejects.toThrow('no place');
         expect(machine.asked).toEqual([0]);
+    });
+
+    test('sends nothing more once a later piece failed', async () => {
+        const { machine, done } = sending(fileOf(SIZE));
+        await settle();
+        machine.onTheWay.shift()!.answer();
+        await settle();
+        const asked = machine.asked.length;
+        const [first, second] = machine.onTheWay;
+        second!.fail(new Error('gone'));
+        await settle();
+        first!.answer();
+
+        await expect(done).rejects.toThrow('gone');
+        expect(machine.asked).toHaveLength(asked);
     });
 
     test('is not done while a piece is on its way, and fails with one that is lost at the end', async () => {
