@@ -114,7 +114,7 @@ function wasHandedOn(row: ChatSubagentItem, task: Task | null, chatId: string): 
         task !== null &&
         task.parentId !== chatId &&
         row.stopped === true &&
-        row.finishedAt !== undefined &&
+        row.finishedAt !== null &&
         (task.settledAt === null || row.finishedAt < task.settledAt)
     );
 }
