@@ -107,10 +107,14 @@ function addMachine(machine: FakeMachine, id: string, label: string, project: ty
     });
 }
 
+function listCellar(brokerUrl: string | null): void {
+    usePulsarMachines.setState({ machines: [{ id: CELLAR, name: 'Cellar', icon: null, publicKey: 'C'.repeat(43), brokerUrl, lastSeenAt: null }] });
+}
+
 /* A machine the account lists without a broker, so this client has no way to reach it and no row for it. */
 function listUnreachable(): void {
     usePulsarAccount.setState({ status: 'signed-in' });
-    usePulsarMachines.setState({ machines: [{ id: CELLAR, name: 'Cellar', icon: null, publicKey: 'C'.repeat(43), brokerUrl: null, lastSeenAt: null }] });
+    listCellar(null);
     release.push(() => {
         usePulsarAccount.setState({ status: 'loading' });
         usePulsarMachines.setState({ machines: null });
@@ -256,6 +260,43 @@ describe('Output of every machine', () => {
 
         await act(async () => markForgotten(CELLAR));
         expect(outputPanel()).not.toContain('Cellar');
+    });
+
+    test('opens a machine of the account once it can be reached, and names it again while it is away', async () => {
+        const cellar = machineWith(ATLAS);
+        cellar.answer('artifact.list', () => ({ artifacts: [saved('cellar', 'Cellar report', ATLAS, NOW - HOUR)] }));
+        addMachine(cellar, CELLAR, 'Cellar', ATLAS);
+        useEndpoints.getState().remove(CELLAR);
+        listUnreachable();
+        await page.renderApp();
+        await openOutput();
+        await until(() => outputPanel().includes('Cellar: Not connected'));
+
+        await act(async () => listCellar('wss://broker.ruimte.app'));
+        await until(() => outputPanel().includes('Cellar report'));
+        expect(outputPanel()).not.toContain('Cellar: Not connected');
+
+        await act(async () => cellar.lose());
+        await until(() => outputPanel().includes('Cellar: Not connected'));
+    });
+
+    test('does not keep loading for a machine that could be reached but did not answer', async () => {
+        const cellar = machineWith(ATLAS);
+        cellar.lose();
+        addMachine(cellar, CELLAR, 'Cellar', ATLAS);
+        useEndpoints.getState().remove(CELLAR);
+        studio.answer('artifact.list', () => ({ artifacts: [] }));
+        attic.answer('artifact.list', () => ({ artifacts: [] }));
+        listUnreachable();
+        await page.renderApp();
+        await until(() => button('Output') !== null);
+        await clickOn(button('Output'));
+        await until(() => outputPanel().includes('Nothing saved yet'));
+
+        await act(async () => listCellar('wss://broker.ruimte.app'));
+        await until(() => useEndpoints.getState().endpoints.some(({ id }) => id === CELLAR));
+        await until(() => outputPanel().includes('Cellar: Not connected'));
+        expect(outputPanel()).toContain('Nothing saved yet');
     });
 
     test('a row opens its project on the machine that keeps it', async () => {

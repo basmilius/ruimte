@@ -45,7 +45,8 @@ export function useHomeHolds(homeMachineId: string | null): void {
     const endpoints = useEndpoints((state) => state.endpoints);
     const open = useOpenEndpoints();
     const unopened = homeMachines(useKeptMachineEntries())
-        .filter(({ entry }) => entry.endpoint === null)
+        // One without a broker cannot be opened, and counts from the moment it has one.
+        .filter(({ entry }) => entry.endpoint === null && entry.machine?.brokerUrl !== null)
         .map(({ id }) => id)
         .join('\n');
 
