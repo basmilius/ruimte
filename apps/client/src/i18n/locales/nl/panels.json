@@ -1131,8 +1131,11 @@
             "view": "Alle wijzigingen bekijken"
         },
         "set": {
+            "looseFiles_one": "{{count}} bestand buiten elke repository",
+            "looseFiles_other": "{{count}} bestanden buiten elke repository",
             "memberWork": "{{repo}} bevat {{work}}",
-            "notInIt": "niet in deze worktree"
+            "notInIt": "niet in deze worktree",
+            "unreadable": "{{name}} kon niet worden gelezen"
         },
         "verdict": {
             "inspecting": "Controleren…",

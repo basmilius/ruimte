@@ -7,7 +7,7 @@ import { worktreeLists } from '@/controllers/worktrees';
 import { nodeWorking } from '@/state/agent-work';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useToasts } from '@/state/toasts';
-import { nodesInWorktree, removeAllQuestion, removedToast } from '@/worktree-rules/worktree-rows';
+import { hasWork, nodesInWorktree, removeAllQuestion, removedToast } from '@/worktree-rules/worktree-rows';
 import { worktreeMergeDialog, worktreeRemovalDialog } from '@/worktrees/dialogs';
 import { showRemoveFailure } from '@/worktrees/merge-toasts';
 import { useWorktreeAgents } from '@/worktrees/worktree-agents';
@@ -63,7 +63,8 @@ export function RemoveWorktreeDialog() {
                 const result = await perform('worktree.remove', {
                     path: worktree.path,
                     branch: worktree.branch,
-                    force: question.force,
+                    // Per worktree: one shown without work may have gained some since, and the machine then refuses.
+                    force: hasWork(worktree.work),
                     stopAgent: stopping
                 }).catch((error: unknown) => {
                     // Its folder is the person's to deal with, which says nothing about the others.

@@ -57189,6 +57189,9 @@
       "folder": {
         "type": "string",
         "minLength": 1
+      },
+      "loose": {
+        "type": "boolean"
       }
     },
     "required": [
@@ -57371,6 +57374,26 @@
               "items": {
                 "type": "string"
               }
+            },
+            "loose": {
+              "type": "object",
+              "properties": {
+                "files": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "unreadable": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "files",
+                "unreadable"
+              ]
             }
           },
           "required": [

@@ -2588,6 +2588,7 @@
     "reply git.worktreeSetRemove #": [],
     "reply git.worktreeSets #": ["sets"],
     "reply git.worktreeSets #/properties/sets/items": ["branch","members","path","skipped"],
+    "reply git.worktreeSets #/properties/sets/items/properties/loose": ["files","unreadable"],
     "reply git.worktreeSets #/properties/sets/items/properties/members/items": ["label","main","path"],
     "reply git.worktreeSets #/properties/sets/items/properties/members/items/properties/size": ["added","deleted","files"],
     "reply git.worktreeSets #/properties/sets/items/properties/members/items/properties/tests": [],

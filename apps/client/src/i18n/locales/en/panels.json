@@ -1131,8 +1131,11 @@
             "view": "View all changes"
         },
         "set": {
+            "looseFiles_one": "{{count}} file outside every repository",
+            "looseFiles_other": "{{count}} files outside every repository",
             "memberWork": "{{repo}} holds {{work}}",
-            "notInIt": "not in this worktree"
+            "notInIt": "not in this worktree",
+            "unreadable": "{{name}} could not be read"
         },
         "verdict": {
             "inspecting": "Inspecting…",

@@ -19,17 +19,17 @@ import { useWorktreeAgents } from '@/worktrees/worktree-agents';
 import { defaultSubject, hasLooseWork, mergeContents, type MergeRun } from '@/worktrees/worktree-merge';
 import { CommitFirstRow, MergeConfirm, MergeStrategyField, StoppingNote, WorkedByLine } from '@/worktrees/WorktreeDialogParts';
 
-type Reading = { request: WorktreeSetRequest; set: WorktreeSet | null; error: string | null };
+type Reading = { request: WorktreeSetRequest; attempt: number; set: WorktreeSet | null; error: string | null };
 
-/* The set a request names with every member's work counted now; null once the machine no longer lists it. */
-async function readSet(transport: Transport, request: WorktreeSetRequest): Promise<WorktreeSet | null> {
-    const answer = await transport.request('git.worktreeSets', { folder: request.folder });
+/* The set a request names with every member's work counted now, and with `loose` the files beside them; null once the machine no longer lists it. */
+async function readSet(transport: Transport, request: WorktreeSetRequest, loose: boolean): Promise<WorktreeSet | null> {
+    const answer = await transport.request('git.worktreeSets', { folder: request.folder, ...(loose ? { loose: true } : {}) });
 
     return answer.sets.find((set) => set.path === request.path) ?? null;
 }
 
 /* Reads the set again whenever the request, `attempt` or a worktree changes, and keeps only the answer to the request on screen. */
-function useSetReading(request: WorktreeSetRequest | null, attempt = 0): Reading | null {
+function useSetReading(request: WorktreeSetRequest | null, { attempt = 0, loose = false } = {}): Reading | null {
     const transport = useTransport();
     const [reading, setReading] = useState<Reading | null>(null);
 
@@ -44,15 +44,15 @@ function useSetReading(request: WorktreeSetRequest | null, attempt = 0): Reading
         const read = (): void => {
             const ask = ++asked;
 
-            readSet(transport, request)
+            readSet(transport, request, loose)
                 .then((set) => {
                     if (ask === asked) {
-                        setReading({ request, set, error: null });
+                        setReading({ request, attempt, set, error: null });
                     }
                 })
                 .catch((error: unknown) => {
                     if (ask === asked) {
-                        setReading({ request, set: null, error: messageOf(error) });
+                        setReading({ request, attempt, set: null, error: messageOf(error) });
                     }
                 });
         };
@@ -65,9 +65,9 @@ function useSetReading(request: WorktreeSetRequest | null, attempt = 0): Reading
             asked++;
             offChanged();
         };
-    }, [transport, request, attempt]);
+    }, [transport, request, attempt, loose]);
 
-    return reading !== null && reading.request === request ? reading : null;
+    return reading !== null && reading.request === request && reading.attempt === attempt ? reading : null;
 }
 
 /*
@@ -202,7 +202,7 @@ export function RemoveWorktreeSetDialog() {
     const [attempt, setAttempt] = useState(0);
     const [busy, setBusy] = useState(false);
     const [agentWorking, setAgentWorking] = useState(false);
-    const shown = useSetReading(request, attempt);
+    const shown = useSetReading(request, { attempt, loose: true });
 
     const set = shown?.set ?? null;
     const failure = shown === null ? null : (shown.error ?? (set === null ? t('removeWorktree.alreadyGone') : null));
@@ -224,6 +224,17 @@ export function RemoveWorktreeSetDialog() {
         setBusy(true);
 
         try {
+            // `force` counts for the whole set, so work the question did not name has to show before it goes out. An agent
+            // the person chose to stop may still be writing, and its work would ask again on every confirm.
+            if (force && !stopping) {
+                const now = await readSet(transport, request, true);
+
+                if (now === null || setWorkSentence(now) !== work) {
+                    setAttempt((count) => count + 1);
+                    return;
+                }
+            }
+
             await transport.request('git.worktreeSetRemove', {
                 folder: request.folder,
                 path: request.path,
