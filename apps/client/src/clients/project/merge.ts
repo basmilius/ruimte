@@ -4,6 +4,7 @@ import {
     type ProjectCanvasLine,
     type ProjectCanvasView,
     type ProjectContent,
+    type ProjectDocument,
     type ProjectFlags,
     type ProjectLayout,
     type ProjectNode,
@@ -47,7 +48,7 @@ const NODE_SETS: ReadonlySet<string> = new Set(['memberIds']);
  * What both sides made of a list of ids: what either added is in, what either took out is gone, in this client's order.
  * A side without the list took nothing out: 0.29 drops a group's members when it opens it and reads them off the frame.
  */
-export function mergedSet(base: unknown, mine: unknown, theirs: unknown): string[] {
+function mergedSet(base: unknown, mine: unknown, theirs: unknown): string[] {
     const list = (value: unknown): string[] => (Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : []);
     if (!Array.isArray(theirs)) {
         return list(mine);
@@ -484,10 +485,11 @@ export function mergeProject(base: ProjectContent, mine: ProjectContent, theirs:
         const before = known.get(view.id);
         const standing = held.get(view.id);
         if (!before) {
-            if (standing) {
+            if (standing === undefined) {
+                added.push(view);
+            } else if (!same(standing, view)) {
                 return refuse(`the view ${view.id} arrived, and this client already has one with that id`);
             }
-            added.push(view);
             continue;
         }
         if (!standing) {
@@ -539,4 +541,37 @@ export function mergeProject(base: ProjectContent, mine: ProjectContent, theirs:
         },
         changes: { views: added, canvases }
     };
+}
+
+/*
+ * Whether both sides have something on a canvas that `base` does not know, each in a version of its own, as after a save
+ * whose answer got lost. `mergeProject` keeps `mine`, which is right only where that is the later one.
+ */
+export function addedApart(base: ProjectContent, mine: ProjectContent, theirs: ProjectContent): boolean {
+    const partsOf = ({ views }: ProjectContent, viewId: string): readonly { id: string }[] => {
+        const view = views.find((candidate) => candidate.id === viewId);
+
+        return view !== undefined && isCanvasView(view) ? [...view.nodes, ...view.texts, ...view.edges, ...(view.lines ?? [])] : [];
+    };
+
+    return theirs.views.some(({ id }) => {
+        const known = new Set(partsOf(base, id).map((part) => part.id));
+        const here = new Map(partsOf(mine, id).map((part) => [part.id, part]));
+
+        return partsOf(theirs, id).some((part) => !known.has(part.id) && here.has(part.id) && !same(here.get(part.id), part));
+    });
+}
+
+type SharedViews = Pick<ProjectDocument, 'views' | 'shared'>;
+
+/*
+ * Which views are shared once `chosen` goes in beside what the file says. Making a view private always stands. Sharing
+ * one stands only while the file has it as `base` did: the choice may have landed and been taken back since, and
+ * repeating it must not share what somebody else put in the view.
+ */
+export function mergedSharing(base: SharedViews, file: SharedViews, chosen: readonly string[]): string[] {
+    const viewOf = ({ views }: SharedViews, id: string): ProjectView | undefined => views.find((view) => view.id === id);
+    const standing = chosen.filter((id) => base.shared?.includes(id) || same(viewOf(base, id), viewOf(file, id)));
+
+    return mergedSet(base.shared, file.shared ?? [], standing);
 }

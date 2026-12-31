@@ -1936,6 +1936,23 @@ describe('which views are shared, after another writer saved', () => {
         client.dispose();
     });
 
+    test('a view shared here is not shared again once somebody else changed what is in it', async () => {
+        const client = await offlineWith([], (store) => store.getState().setShared('main', true));
+        await comeBack(client, [], [{ ...canvasView('main'), name: 'Private again' }, canvasView('notes'), canvasView('ideas')]);
+
+        expect(client.state.conflict).toBeNull();
+        expect(client.stores.document.getState().shared).toEqual([]);
+        client.dispose();
+    });
+
+    test('a view made private here stays private, also when somebody else changed what is in it', async () => {
+        const client = await offlineWith(['notes'], (store) => store.getState().setShared('notes', false));
+        await comeBack(client, ['notes'], [canvasView('main'), { ...canvasView('notes'), name: 'Changed' }, canvasView('ideas')]);
+
+        expect(lastSave(client.transport).shared).toEqual([]);
+        client.dispose();
+    });
+
     test('what the file says stands for a view nobody chose about here', async () => {
         const client = await offlineWith(['notes'], (store) => store.getState().renameView('main', 'Board'));
         await comeBack(client, ['ideas']);
@@ -2184,6 +2201,68 @@ describe('a draft per window', () => {
         await tick(10);
         expect(lastSave(main.transport).content.views[1]).toMatchObject({ name: 'From aux', futureField: { kept: true } });
         main.dispose();
+    });
+
+    /* A draft whose last save reached the file without an answer, so its base does not know what that save added. */
+    const putDraft = (storage: Map<string, string>, base: ProjectView[], views: ProjectView[], shared: string[] = []): void => {
+        storage.set(AUX_DRAFT, JSON.stringify({ base: document(3, base), document: { ...document(3, views), shared } }));
+    };
+
+    const noted = (title: string): ProjectCanvasView => ({
+        ...canvasView('main'),
+        nodes: [{ id: 'n1', kind: 'note', title, x: 0, y: 0, w: 100, h: 100 }]
+    });
+
+    for (const choice of ['mine', 'theirs'] as const) {
+        test(`a new note the draft and the file both have in another version is asked about, and ${choice} settles it`, async () => {
+            const storage = new Map<string, string>();
+            putDraft(storage, VIEWS, [noted('First and more'), canvasView('notes')]);
+            const main = await open(storage, undefined, { rev: 4, views: [noted('First'), canvasView('notes')] });
+
+            await main.client.takeAuxDrafts([]);
+            await tick(10);
+            expect(main.state.conflict?.rev).toBe(4);
+            expect(main.transport.of('project.save')).toEqual([]);
+            expect(drafts(storage)).toEqual([AUX_DRAFT]);
+
+            await main.client.resolveConflict(choice);
+            await tick(10);
+            const [view] = main.stores.document.getState().exportViews();
+            expect(view).toMatchObject({ nodes: [{ title: choice === 'mine' ? 'First and more' : 'First' }] });
+            expect(baseRevs(main.transport)).toEqual(choice === 'mine' ? [4] : []);
+            expect(drafts(storage)).toEqual([]);
+            main.dispose();
+        });
+    }
+
+    test('a new note and a new view that are the same in the draft and the file are no conflict', async () => {
+        const storage = new Map<string, string>();
+        const views = [noted('First'), canvasView('notes'), canvasView('ideas')];
+        putDraft(storage, VIEWS, [views[0]!, { ...canvasView('notes'), name: 'From aux' }, views[2]!]);
+        const main = await open(storage, undefined, { rev: 4, views });
+
+        await main.client.takeAuxDrafts([]);
+        await tick(10);
+        expect(main.state.conflict).toBeNull();
+        expect(savedNames(main)).toEqual(['main', 'From aux', 'ideas']);
+        main.dispose();
+    });
+
+    test('a draft shares a view only while the file has it as the draft found it', async () => {
+        for (const [file, shared] of [
+            [canvasView('main'), ['main']],
+            [noted('Added since'), []]
+        ] as const) {
+            const storage = new Map<string, string>();
+            putDraft(storage, VIEWS, [canvasView('main'), { ...canvasView('notes'), name: 'From aux' }], ['main']);
+            const main = await open(storage, undefined, { rev: 4, views: [file, canvasView('notes')] });
+
+            await main.client.takeAuxDrafts([]);
+            await tick(10);
+            expect(savedNames(main)).toEqual(['main', 'From aux']);
+            expect(lastSave(main.transport).shared).toEqual([...shared]);
+            main.dispose();
+        }
     });
 
     test('three auxiliary windows that close during a slow save all have their draft taken over', async () => {

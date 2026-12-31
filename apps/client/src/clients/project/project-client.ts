@@ -33,7 +33,7 @@ import { goneAuxWithDeletions, readDeletedViews, writeDeletedViews } from './del
 import { restoreDesignFolders } from './design-folder-refusal';
 import { projectIconAppearance } from './icon-appearance';
 import { rememberProject } from './last-project';
-import { mergedSet, mergeProject, withNewerKeysOf, type ProjectMerge } from './merge';
+import { addedApart, mergedSharing, mergeProject, withNewerKeysOf, type ProjectMerge } from './merge';
 import type { PanelsPort } from './panels-port';
 import { dropProjectDraft, goneAuxDraftKeys, projectDraftKey, readProjectDraft, writeProjectDraft, type ProjectDraft } from './project-draft';
 import { withoutSessionLayout } from './session-local';
@@ -804,7 +804,7 @@ export class ProjectClient {
             if (!(await this.settled(projectId))) {
                 break;
             }
-            if (this.takeDraft(projectId, draft)) {
+            if (this.takeDraft(draft)) {
                 this.drafts.set(key, draft.text);
             }
         }
@@ -838,16 +838,19 @@ export class ProjectClient {
     }
 
     /* False when it conflicts with edits on this screen that are in no file yet, which asking about would put at risk. */
-    private takeDraft(projectId: string, draft: ProjectDraft): boolean {
+    private takeDraft(draft: ProjectDraft): boolean {
         if (!this.base) {
             return false;
         }
         const screen = this.contentOfScreen();
         // A field this version does not know cannot have changed in the draft, so this screen is right about it.
         const theirs = withNewerKeysOf(contentOf(draft.document), screen);
-        const merge = mergeProject(contentOf(draft.base), screen, theirs, this.documents.getState().heldNodeIds());
-        if (merge.ok) {
-            this.showMerge(merge, mergedSet(draft.base.shared, this.documents.getState().shared, draft.document.shared));
+        const base = contentOf(draft.base);
+        const merge = mergeProject(base, screen, theirs, this.documents.getState().heldNodeIds());
+        // This screen has the file's version of what is new to the draft, and the draft may hold the later one.
+        if (merge.ok && !addedApart(base, screen, theirs)) {
+            const file = { views: this.base.views, shared: this.documents.getState().shared };
+            this.showMerge(merge, mergedSharing(draft.base, file, draft.document.shared ?? []));
             this.markEdited();
             this.scheduleSave();
             return true;
@@ -856,15 +859,14 @@ export class ProjectClient {
         if (dirty || !current) {
             return false;
         }
-        // From here on it is what opening the project with this draft does.
+        // What opening the project with this draft does, but always asked about: a merge would take the draft's side.
         const file: ProjectDocument = { version: PROJECT_VERSION, ...this.base, rev: this.baseRev, shared: this.baseShared };
         this.setBase(draft.base);
         this.documents.getState().reload(draft.document, this.localOfScreen());
         this.sink.setChosenIcon(draft.document.icon ?? null);
         this.sink.setSummary({ ...current, name: draft.document.name, color: draft.document.color });
         this.markEdited();
-        this.onChanged(projectId, file);
-        this.scheduleSave();
+        this.sink.setConflict(file);
         return true;
     }
 
@@ -1307,9 +1309,9 @@ export class ProjectClient {
             return false;
         }
         /* Which file a view is in is the folder's answer, as when a colleague's pull shares one, except for a
-           view this person shared or made private since the last save. */
+           view this person made private since the last save, or shared while nobody else changed it. */
         const chosen = this.documents.getState().shared.filter((id) => merge.content.views.some((view) => view.id === id));
-        const shared = mergedSet(this.baseShared, document.shared ?? [], chosen);
+        const shared = mergedSharing({ views: this.base.views, shared: this.baseShared }, document, chosen);
         this.setBase(document);
         this.sink.setRev(document.rev);
         this.showMerge(merge, shared);
