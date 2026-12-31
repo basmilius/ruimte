@@ -38,7 +38,7 @@ const MessageSchema = z.discriminatedUnion('type', [
     z.object({ type: z.literal('give'), items: z.array(ItemSchema).min(1) }),
     /* The sender has these now, out of a drag or a `give`, so the receiver lets go of them. */
     z.object({ type: z.literal('took'), ids: z.array(z.string().min(1)).min(1) }),
-    z.object({ type: z.literal('show'), viewId: z.string().min(1) }),
+    z.object({ type: z.literal('show'), viewId: z.string().min(1), nodeId: z.string().min(1).optional() }),
     /* A command an auxiliary window leaves to the window that has the project. It may arrive twice, and the id says it is the same one. */
     z.object({ type: z.literal('run'), id: z.string().min(1), command: z.string().min(1) }),
     /* The answer to `run`. */

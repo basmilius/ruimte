@@ -162,6 +162,14 @@ export interface DelegatedWork {
     chats: ChatStatuses;
 }
 
+interface SidebarWait {
+    id: string;
+    title: string;
+    kind: 'chat' | 'terminal';
+    /* The view the node stands in, or is. */
+    viewId: string;
+}
+
 /* Compact rows only know the project machine's statuses. Remote nodes stay out rather than opening a link for a badge. */
 export function sidebarWaitingNodes(
     views: readonly ProjectSidebarView[],
@@ -169,8 +177,8 @@ export function sidebarWaitingNodes(
     { tasks, sessions, chats }: DelegatedWork,
     endpointId: string,
     snoozes: Snoozes
-): { id: string; title: string; kind: 'chat' | 'terminal' }[] {
-    const waiting = new Map<string, { id: string; title: string; kind: 'chat' | 'terminal' }>();
+): SidebarWait[] {
+    const waiting = new Map<string, SidebarWait>();
     const counted = new Set(views.flatMap(nodesOfRow).flatMap((node) => [node.id, ...(node.chats ?? [])]));
 
     for (const row of views) {
@@ -187,7 +195,7 @@ export function sidebarWaitingNodes(
                 }
 
                 if (statuses[`${node.kind}:${id}`] === 'needs-you' || waitsThroughChild(id, tasks[endpointId], sessions, chats, endpointId, counted)) {
-                    waiting.set(id, { id, title: node.title, kind: node.kind });
+                    waiting.set(id, { id, title: node.title, kind: node.kind, viewId: row.id });
                 }
             }
         }

@@ -17,8 +17,9 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { hasLogoMenu } from '@/desktop/bridge';
 import { columnsFor, HOME_COLUMNS, OWN_WIDTH_PX, panelPlace } from '@/home/columns';
-import { HomeMachineScope } from '@/home/HomeMachineScope';
+import { HomeRoutinesButton } from '@/home/HomeRoutinesButton';
 import { HomeScreen } from '@/home/HomeScreen';
+import { useSomeMachineAnswers } from '@/home/machine-lists';
 import { useHomeOutput } from '@/home/output-panel';
 import { createOwnHost } from '@/home/own-host';
 import { OwnPlace } from '@/home/OwnPlace';
@@ -26,7 +27,6 @@ import { usePager } from '@/home/pager-state';
 import { PagerBars } from '@/home/PagerBars';
 import { OUTPUT_PANEL } from '@/output/panel';
 import { ProjectMenu } from '@/project/ProjectMenu';
-import { RoutinesButton } from '@/routines/RoutinesButton';
 import { useGlow } from '@/shell/glow';
 import { HomeOutput, HomeOutputButton } from '@/shell/HomeOutput';
 import { StationMenu } from '@/shell/menu/StationMenu';
@@ -74,6 +74,10 @@ function HomeRail() {
     // These draw nothing while they have nothing to say, and their separator goes with them.
     const updates = useUpdatesShown();
     const connectionDot = useConnectionDotShown();
+    const outputOpen = useHomeOutput((state) => state.open);
+    const routines = useSomeMachineAnswers('routine.list');
+    // Stays while Output is open, also with every machine away, since nothing else closes it.
+    const output = useSomeMachineAnswers('artifact.list') || outputOpen;
 
     return (
         <WorkspaceRail aria-label={t('rail.label')}>
@@ -85,13 +89,9 @@ function HomeRail() {
                 active={paletteOpen}
                 onClick={() => useUi.getState().setPaletteOpen(true)}
             />
-            <HomeMachineScope>
-                <WorkspaceRailSeparator />
-            </HomeMachineScope>
-            <HomeOutputButton />
-            <HomeMachineScope>
-                <RoutinesButton bound={false} />
-            </HomeMachineScope>
+            {(output || routines) && <WorkspaceRailSeparator />}
+            {output && <HomeOutputButton />}
+            {routines && <HomeRoutinesButton />}
             <WorkspaceRailSpacer />
             <UpdateButtons />
             <ConnectionDot />

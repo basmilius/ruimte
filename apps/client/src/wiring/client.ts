@@ -30,6 +30,7 @@ import { startTunnelProposalWatch } from '@/proposals/tunnel-watch';
 import { startProposalWatch } from '@/proposals/watch';
 import { startPulsarAccount } from '@/pulsar/account';
 import { startLinkRequest } from '@/pulsar/link-request';
+import { startRoutineWatch } from '@/routines/routine-list';
 import { startSecretWatch } from '@/secrets/watch';
 import { startSharedStorage } from '@/shared-storage';
 import { watchDesktopUsage } from '@/shell/command-usage';
@@ -156,6 +157,7 @@ const STEPS: readonly (() => unknown)[] = [
     watchDesktopUsage,
     startProcessWarnings,
     startTaskWatch,
+    startRoutineWatch,
     startRemoteStatusWatch,
     startComputerWatch,
     startBrowserRunWatch,

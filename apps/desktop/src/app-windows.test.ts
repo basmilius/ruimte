@@ -26,7 +26,7 @@ describe('windowUrl', () => {
 describe('what a page hands the shell', () => {
     test.each([
         ['isWindowState', isWindowState, '[]', 8193],
-        ['isWindowView', isWindowView, 'chat-1', 257],
+        ['isWindowView', isWindowView, `link:${'x'.repeat(16_000)}`, 16_385],
         ['isWindowKey', isWindowKey, 'local:p1', 513],
         ['isWindowMessage', isWindowMessage, '{"type":"ready"}', 262_145]
     ] as const)('%s takes text up to its limit and nothing else', (_name, check, valid, tooLong) => {

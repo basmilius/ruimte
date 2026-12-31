@@ -246,7 +246,7 @@ export function startMainWindow(): () => void {
 
     provideViewHomes({
         elsewhere: (viewId) => awayWindowOf(viewId) !== null,
-        reach: (viewId) => {
+        reach: (viewId, nodeId) => {
             const aux = awayWindowOf(viewId);
 
             if (aux === null || state.project === null) {
@@ -255,7 +255,7 @@ export function startMainWindow(): () => void {
 
             const key = auxWindowKey(state.project, aux);
             shell?.openWindow?.(key);
-            tellWindow(key, { type: 'show', viewId });
+            tellWindow(key, { type: 'show', viewId, nodeId });
         }
     });
 

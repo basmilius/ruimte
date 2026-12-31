@@ -43,6 +43,13 @@ describe('a folded chip in words', () => {
         );
     });
 
+    test('ends at the last time of the day where the schedule is on another clock', () => {
+        const last = { ...block('next'), at: Date.UTC(2026, 9, 26, 21, 0) };
+        expect(foldWords({ kind: 'coming', key: 'c', at: 0, blocks: [block('next'), last], every: 60, to: null }, 'UTC')).toBe(
+            `every hour until ${at('21:00')}`
+        );
+    });
+
     test('counts the rest of the day of a cron and says until when', () => {
         const last = { ...block('next'), at: Date.UTC(2026, 9, 26, 17, 0) };
         expect(foldWords({ kind: 'coming', key: 'c', at: 0, blocks: [block('next'), block('next'), last], every: null }, 'UTC')).toBe(

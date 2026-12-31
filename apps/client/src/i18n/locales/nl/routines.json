@@ -127,7 +127,8 @@
         "every": "Elke {{day}} om {{time}}",
         "some": "{{days}} om {{time}}",
         "interval": "{{days}}, {{every}} van {{from}} tot {{to}}",
-        "cron": "Cron {{expression}}"
+        "cron": "Cron {{expression}}",
+        "machineTime": "{{schedule}} (tijd van {{machine}})"
     },
     "repeatDays": {
         "daily": "Dagelijks",
@@ -190,6 +191,7 @@
     "form": {
         "newTitle": "Nieuwe routine",
         "editTitle": "Routine bewerken",
+        "machine": "Machine",
         "project": "Project",
         "kind": "Wat hij uitvoert",
         "title": "Naam",
@@ -239,6 +241,7 @@
         "save": "Opslaan",
         "failed": "Kon de routine niet opslaan.",
         "changedMeanwhile": "De routines zijn intussen veranderd. Probeer het opnieuw.",
+        "machineAway": "{{machine}} is niet verbonden, dus je kunt nog niet opslaan.",
         "changedElsewhere": "Deze lijst is elders gewijzigd. Opslaan overschrijft wijzigingen aan deze routine.",
         "saveAnyway": "Toch opslaan",
         "outputAgent": "Resultaten gaan naar Output, niet in het project.",

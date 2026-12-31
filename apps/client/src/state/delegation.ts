@@ -2,7 +2,7 @@ import type { ChatStatuses } from '@adecore/agents-react/state';
 import { chatActivity, sessionStatus, type Task } from '@ruimte/contracts';
 import { endpointKey, endpointOfNode } from '@/state/keys';
 import type { SessionsByKey } from '@/state/sessions';
-import { tasksGivenBy, type TasksById } from '@/state/tasks';
+import { agentsOpenedBy, tasksGivenBy, type TasksById, type useTasks } from '@/state/tasks';
 import { waitDate } from '@/state/waiting-date';
 
 /* Why a child an agent delegated to holds still: it waits on a person, or its last turn stopped on a limit. */
@@ -52,6 +52,45 @@ export function delegatesOf(chatId: string, byEndpoint: Readonly<Record<string, 
     visit(chatId, endpointId);
 
     return found;
+}
+
+export interface HiddenChild {
+    endpointId: string;
+    id: string;
+}
+
+/*
+ * The agents in no view below this node, at any depth and whether or not they were given a task. It stops at one among
+ * `placed`, which has the agents below it to itself.
+ */
+export function hiddenAgentsBelow(
+    nodeId: string,
+    { byEndpoint, agentsByEndpoint }: Pick<ReturnType<typeof useTasks.getState>, 'byEndpoint' | 'agentsByEndpoint'>,
+    endpointId: string,
+    placed: ReadonlySet<string>
+): HiddenChild[] {
+    const found = new Map<string, HiddenChild>();
+
+    const visit = (parentId: string, machine: string): void => {
+        const children = [
+            ...tasksGivenBy(byEndpoint[machine], parentId).map((task) => ({ endpointId: endpointOfNode(task, machine), id: task.childId })),
+            // An agent on another machine always has a task, so one without is on its parent's.
+            ...agentsOpenedBy(agentsByEndpoint[machine], parentId).map((agent) => ({ endpointId: machine, id: agent.nodeId }))
+        ];
+
+        for (const child of children) {
+            const key = endpointKey(child.endpointId, child.id);
+
+            if (!placed.has(child.id) && !found.has(key)) {
+                found.set(key, child);
+                visit(child.id, child.endpointId);
+            }
+        }
+    };
+
+    visit(nodeId, endpointId);
+
+    return [...found.values()];
 }
 
 /* Why the child of this task holds still, or null while it goes on. `endpointId` is the machine that keeps the task. */

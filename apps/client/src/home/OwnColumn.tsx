@@ -14,7 +14,7 @@ import { listedEndpoints } from '@/state/local-machine';
 import { useProjectList } from '@/state/project-list';
 import { useTurnEnds } from '@/state/push-attention';
 import { useConnections } from '@/transport/status';
-import { onFirstTry } from './first-try';
+import { isAway, onFirstTry } from './first-try';
 import { FoldingSection } from './FoldingSection';
 import { useHomeMachine, type HomeMachine } from './home-machine';
 import { NeedsYou } from './NeedsYou';
@@ -46,9 +46,7 @@ function useAwayMachines(incomplete: readonly IncompleteSource[]): IncompleteSou
     const endpoints = listedEndpoints(useEndpoints((state) => state.endpoints));
     const connections = useConnections();
     const named = new Set(incomplete.map((source) => source.endpointId));
-    const failed = endpoints.filter(
-        ({ id }) => !named.has(id) && connections[id]?.status === 'closed' && (connections[id].attempts > 1 || typeof connections[id].failure === 'string')
-    );
+    const failed = endpoints.filter(({ id }) => !named.has(id) && isAway(connections[id]));
 
     return [
         ...incomplete.filter((source) => source.state !== 'loading' && (source.endpointId === undefined || !onFirstTry(connections[source.endpointId]))),
