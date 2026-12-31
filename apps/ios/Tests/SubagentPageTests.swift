@@ -120,6 +120,45 @@ import XCTest
         machine.release(.chatSubagent)
     }
 
+    func testAConversationThatIsReadAgainKeepsItsMessagesFreeOfTheLoadingRow() async {
+        let machine = ScriptedMachine()
+        var reads = 0
+        machine.answers = [
+            .chatAttach: { [unowned self] _ in
+                .object([
+                    "info": ChatWire.info(["chatId": .string("chat")]), "items": .array([runningAgent()]),
+                ])
+            },
+            .chatSubagent: { [unowned self] _ in
+                reads += 1
+                if reads == 1 { return page([reply("one", "What it found")]) }
+                // The read after the refusal waits, so the page stays in between.
+                machine.hold(.chatSubagent)
+                throw MachineClientError.server(code: "busy", message: "The machine is busy")
+            },
+        ]
+        let model = ChatModel(client: machine, chatID: "chat")
+        model.start()
+        defer { model.stop() }
+        let window = await show(
+            NavigationStack { SubagentConversationPage(model: model, crumb: crumb, session: nil) })
+        let read = await labels(window)
+        XCTAssertTrue(read.contains("What it found"), "\(read)")
+
+        machine.emit(
+            .chatSubagentChanged, .object(["chatId": .string("chat"), "toolUseId": .string("use")]))
+        await machine.waitForRequest(.chatSubagent, count: 2)
+        machine.hold(.chatAttach)
+        model.attach()
+        await displayFrames(10)
+        machine.release(.chatAttach)
+        await machine.waitForRequest(.chatSubagent, count: 3)
+        let again = await labels(window)
+        XCTAssertTrue(again.contains("What it found"), "\(again)")
+        XCTAssertFalse(again.contains { $0.contains("Loading conversation") }, "\(again)")
+        machine.release(.chatSubagent)
+    }
+
     func testAnAgentOpenedWhileItsChatLoadsAgainIsReadOnceTheChatIsThere() async {
         let runtime = AppRuntime(connections: MachineConnections(monitorPaths: false))
         defer { runtime.connections.disconnectAll() }

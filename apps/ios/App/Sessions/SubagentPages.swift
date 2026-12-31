@@ -311,7 +311,7 @@ struct SubagentConversationPage: View {
         }
         .overlay {
             switch conversation.status {
-            case .loading:
+            case .loading where conversation.items.isEmpty:
                 MobileLoadingRow(String(localized: "Loading conversation…")).allowsHitTesting(false)
             case .failed where conversation.items.isEmpty && model.loading:
                 MobileLoadingRow(String(localized: "Loading conversation…")).allowsHitTesting(false)
