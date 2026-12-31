@@ -12,6 +12,8 @@ struct UiHost {
     /// Whether a link to a node opens in whichever project it stands.
     var nodesAnywhere = false
     var connected = false
+    /// Whether a block may ask the machine at all. Where it may not, its readings stay those of the reply.
+    var asks = true
     /// Whether the machine answers `ui.diff`; without it an open Diff stays the chip it is.
     var readsDiffs = false
     /// Opens a file, diff, commit or node the daemon resolved again at the tap.

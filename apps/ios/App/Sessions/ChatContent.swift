@@ -301,8 +301,10 @@ struct ChatLinkRouting: ViewModifier {
         var host = UiHost(
             projectID: context.workspace?.projectID ?? context.home?.projectID(), nodesAnywhere: context.home != nil,
             connected: context.connected && context.blocksReady)
-        host.readsDiffs = context.client.machineAnswers(.uiDiff)
-        if context.workspace != nil || context.home != nil {
+        host.asks = context.blocksReady
+        host.readsDiffs = context.blocksReady && context.client.machineAnswers(.uiDiff)
+        // The machine resolves a link again at the tap, so without an answer from it none opens.
+        if context.blocksReady, context.workspace != nil || context.home != nil {
             host.open = { destination in
                 if let home = context.home, case .node(let projectID, let viewID, let nodeID) = destination {
                     home.openNode(projectID, viewID, nodeID)

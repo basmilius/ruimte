@@ -28,7 +28,7 @@ struct UiBlockFooter: View {
             if framed { UiHairline() }
             VStack(alignment: .leading, spacing: 4) {
                 UiFlowLayout(spacing: 12) {
-                    if let live { UiLivePart(live: live, hint: $hint) }
+                    if let live { UiLivePart(live: live, readsAgain: context.host.asks, hint: $hint) }
                     if let answered {
                         HStack(spacing: 6) {
                             Text("Answered with \"\(answered)\"")
@@ -117,6 +117,8 @@ struct UiBlockFooter: View {
 /// The one sign of a live block: that it reads by itself, and when it last did. A reading spins only after a second.
 private struct UiLivePart: View {
     let live: UiLiveStatus
+    /// Without it the value is the one of that moment and never called live.
+    let readsAgain: Bool
     @Binding var hint: String?
     @State private var slow = false
 
@@ -164,7 +166,9 @@ private struct UiLivePart: View {
             let failed = String(localized: "Could not read \(source).")
             return time.map { failed + " " + String(localized: "Last read at \($0).") } ?? failed
         case .refused: return String(localized: "Not allowed to read \(source)")
-        default: return time.map { String(localized: "Live, read at \($0)") } ?? String(localized: "Not read")
+        default:
+            guard let time else { return String(localized: "Not read") }
+            return readsAgain ? String(localized: "Live, read at \(time)") : String(localized: "Read at \(time)")
         }
     }
 }

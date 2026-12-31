@@ -203,6 +203,63 @@ import XCTest
             Set(machine.requests), [.chatSubagent], "The machine answers a block only for a chat it attached")
     }
 
+    /// The machine keeps with a reply what its blocks read and linked to, which is all there is to show here.
+    func testABlockOfADelegatedAgentOffersNothingThatHasToAskTheMachine() async throws {
+        let source = "<Card>"
+        let words = { (text: String) in UiWire.node("said-\(text)", "$text", ["text": .string(text)]) }
+        let block = JSONValue.object([
+            "id": .string("card"), "catalogVersion": .number(1), "complete": .bool(true), "revision": .string("asks"),
+            "nodes": .array([
+                UiWire.node("diff", "Diff", ["path": .string("src/a.ts"), "open": .bool(true)]),
+                UiWire.node("file", "File", ["path": .string("src/b.ts")], [words("The file")]),
+                UiWire.node("site", "Ref", ["url": .string("https://ruimte.app/docs")], [words("The site")]),
+            ]),
+            "defaults": .object([:]),
+            "queries": .object(["$git": .object(["source": .string("git.status"), "args": .object([:])])]),
+            "diagnostics": .array([]), "fallback": .string(""), "start": .number(0),
+            "end": .number(Double(source.utf16.count)),
+        ])
+        let chip = JSONValue.object(["state": .string("chip")])
+        let kept = JSONValue.object([
+            "authorChatId": .string("child"),
+            "blocks": .object([
+                "card": .object([
+                    "revision": .string("asks"), "fallback": .string(""),
+                    "links": .object(["diff": chip, "file": chip]),
+                    "readings": .object([
+                        "$git": .object([
+                            "state": .string("fresh"), "readAt": .number(1_000), "value": .object([:]),
+                        ])
+                    ]),
+                ])
+            ]),
+        ])
+        let machine = ScriptedMachine([
+            .chatSubagent: { [unowned self] _ in
+                page([reply("one", source, extra: ["ui": .array([block]), "uiQueries": kept])], chat: "child")
+            }
+        ])
+        machine.features = [.uiDiff]
+        let lone = LoneMachine()
+        let workspace = lone.workspace()
+        let model = ChatModel(client: machine, chatID: "chat")
+        model.connected = true
+        model.presentation.agentSources = ChatAgentSources(workspace: workspace)
+        let window = await show(
+            NavigationStack { SubagentConversationPage(model: model, crumb: crumb, session: nil) })
+
+        let shown = await labels(window)
+        XCTAssertFalse(shown.contains("Loading diff"), "\(shown)")
+        XCTAssertTrue(shown.contains { $0.hasPrefix("Read at ") }, "\(shown)")
+        XCTAssertFalse(shown.contains { $0.contains("Live") }, "\(shown)")
+        let elements = NativePresentationProbe.elements(in: window)
+        let closed = { (label: String) in
+            elements.first { $0.accessibilityLabel == label }?.accessibilityTraits.contains(.notEnabled)
+        }
+        XCTAssertEqual(closed("src/b.ts"), true, "\(shown)")
+        XCTAssertEqual(closed("https://ruimte.app/docs"), false, "\(shown)")
+    }
+
     /// Both lead to a place in the thread, which only the chat's own screen looks up.
     func testAMessageOfADelegatedConversationOffersNoWayBackToAQuoteOrChoice() async {
         let message = ChatWire.item([
