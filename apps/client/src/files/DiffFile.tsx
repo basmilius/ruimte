@@ -65,12 +65,14 @@ function useGitDiff(
     tabKey: string,
     ask: ActionInput<'git.diff'>,
     watched: string | null,
+    /* The one file the diff is of, or undefined for a diff that any change to the checkout can alter. */
+    file: string | undefined,
     failure: 'readFailed' | 'commitFailed'
 ): { state: DiffState; reread(): void } {
     // As a string, so the diff is not read again for every new object that asks the same.
     const asked = JSON.stringify(ask);
     const [nonce, setNonce] = useState(0);
-    const signal = useGitSignal(watched);
+    const signal = useGitSignal(watched, file);
     const [held, setHeld] = useState<{ asked: string; state: DiffState } | null>(null);
     // The same path on another machine is another diff, so a switch reads it again.
     const transport = useTransport();
@@ -138,6 +140,7 @@ function FileDiffView({ tabKey, path, name, view }: { tabKey: string; path: stri
             base: view.base ?? null
         },
         view.cwd,
+        path,
         'readFailed'
     );
     const review = reviewKeyOf(useEndpointId(), view.cwd, undefined);
@@ -290,6 +293,7 @@ function CommitDiff({ tabKey, cwd, commit, base }: { tabKey: string; cwd: string
             : { repository: cwd, path: null, scope: 'commit', commit, staged: null, ignoreWhitespace: null, base: null },
         // A commit never changes, so only the changes of a checkout follow the tree.
         commit === undefined ? cwd : null,
+        undefined,
         'commitFailed'
     );
 

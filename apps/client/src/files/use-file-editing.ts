@@ -3,6 +3,7 @@ import { absoluteOf, type FsReadText } from '@ruimte/contracts';
 import { useEffect, useMemo, useState } from 'react';
 import { useWorktrees } from '@/controllers/worktrees';
 import { DEFAULT_INDENTATION, editorConfigDirs, type EditorStyle, editorStyleFor } from '@/files/editor-config';
+import { holdEditorConfigReads } from '@/files/editor-config-reads';
 import { pathAffected } from '@/state/changed-paths';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useProject } from '@/state/project';
@@ -80,8 +81,9 @@ export function useFileEditing(path: string, read: FsReadText, plain: boolean, l
             return;
         }
         let cancelled = false;
+        const configs = holdEditorConfigReads(transport);
         const read = (): void => {
-            void editorStyleFor(path, roots, (target) => transport.request('fs.read', { path: target })).then((value) => {
+            void editorStyleFor(path, roots, configs.read).then((value) => {
                 if (!cancelled) {
                     setIndent({ endpointId, path, value });
                 }
@@ -99,6 +101,7 @@ export function useFileEditing(path: string, read: FsReadText, plain: boolean, l
         return () => {
             cancelled = true;
             off();
+            configs.release();
         };
     }, [viewer, transport, endpointId, path, roots]);
 

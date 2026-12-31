@@ -181,7 +181,7 @@ export function HtmlFile({ path, name, read, sourceWithoutRead }: HtmlFileProps)
         }, PREVIEW_RELOAD_MS);
 
         const off = transport.on('fs.changed', (payload) => {
-            if (payload.paths.some((changed) => changeTouchesPage(path, changed))) {
+            if ((payload.changedPaths ?? payload.paths).some((changed) => changeTouchesPage(path, changed))) {
                 reload.request();
             }
         });
