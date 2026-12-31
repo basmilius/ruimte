@@ -4,7 +4,11 @@ import { join } from 'node:path';
 import { bestEffort } from '../best-effort.ts';
 import { StepProblem } from './page-driver.ts';
 
-const START_LIMIT_MS = 20_000;
+/*
+ * The first start after a boot reads all of a browser from disk, which took Firefox over 20 seconds on a slow machine.
+ * Under `CALL_BUDGET_MS`, so the call that started it still says why it failed.
+ */
+const START_LIMIT_MS = 40_000;
 
 /* How a browser is told its profile, which is also how one that was left behind is found. */
 const PROFILE_ARGS = ['--user-data-dir=', '--profile '];

@@ -2,7 +2,7 @@ import type { ChatCore } from '@adecore/agents/chat';
 import type { AgentInfo, ChatDelivery, ChatInfo, ChatItem } from '@ruimte/contracts';
 import { voiceActions } from '../actions/voice-actions.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
-import { loadStoredChat } from '../launches/stored-chat.ts';
+import { loadStoredChat } from '../chat/stored-chat.ts';
 import type { SessionManager } from '../sessions/manager.ts';
 import { defineAgentFeature } from './feature.ts';
 
