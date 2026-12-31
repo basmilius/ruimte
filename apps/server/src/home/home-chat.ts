@@ -42,6 +42,11 @@ export type HomeRole = 'chat' | 'routine';
 /* How a new chat starts; whatever is left out is what a new chat of its CLI starts with. */
 type Opening = Pick<ChatCreatePayload, 'provider' | 'account' | 'selection' | 'runtimeMode'>;
 
+/* The default account by its name, since a start without one takes the account a person put first. */
+function openingFrom({ provider, account = provider, selection, runtimeMode }: ChatInfo): Opening {
+    return { provider, account, selection, runtimeMode };
+}
+
 /*
  * The chats of Home, hidden chat views of the Chats project with a folder each. A device has the one it last asked
  * something in (`chat`) and an empty one that waits for its next question (`next`). A question makes that one the
@@ -164,8 +169,10 @@ export class HomeChats {
     async askApart<Answer>(deviceId: string, send: (chatId: string) => Promise<Answer>): Promise<Answer> {
         const { chatId } = await this.alone(async () => {
             const { chat, next } = this.of(deviceId);
+            const like = next ?? chat;
 
-            return await this.make(deviceId, null, await this.openingOf(next ?? chat));
+            // Loaded, since an empty chat has no record while the machine never closed it, and one that cannot be read refuses the choice.
+            return await this.make(deviceId, null, like === null ? {} : openingFrom(await this.load(like)));
         });
 
         try {
@@ -287,18 +294,25 @@ export class HomeChats {
     /* Out of memory after a while without a window on it, and a message goes only to a chat that is in it. */
     private async load(chat: HomeChat): Promise<ChatInfo> {
         await this.reopen(chat.projectId);
+        const { chats } = this.deps;
         const node = this.viewOf(chat)?.node;
+        // Only for one without a record, which would start in Full access otherwise.
+        const start = node?.provider === undefined ? undefined : chats.startingPoint(node.provider);
 
-        return await this.deps.chats.create({ chatId: chat.chatId, cwd: this.folderOf(chat), provider: node?.provider, account: node?.account });
+        return await chats.create({
+            chatId: chat.chatId,
+            cwd: this.folderOf(chat),
+            provider: node?.provider,
+            account: node?.account,
+            selection: start?.selection,
+            runtimeMode: start?.runtimeMode
+        });
     }
 
     private async openingOf(chat: HomeChat | null): Promise<Opening> {
         const info = chat === null ? null : await this.deps.chats.readChatInfo(chat.chatId).catch(() => null);
 
-        // The default account by its name, since a start without one takes the account a person put first.
-        return info === null
-            ? {}
-            : { provider: info.provider, account: info.account ?? info.provider, selection: info.selection, runtimeMode: info.runtimeMode };
+        return info === null ? {} : openingFrom(info);
     }
 
     /* Makes a chat that starts as another one did, or with only its mode where that cannot start anymore. */

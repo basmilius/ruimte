@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { readdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { ManualClock } from '@adecore/agents/testing';
 import type { ChatSendResult, ChatUiLinkReading, ChatUiQueryReading, HomeCard, HomeChat } from '@ruimte/contracts';
 import { z } from 'zod';
@@ -371,6 +373,37 @@ describe('what a person does on a card', () => {
         await accounts.save({ ...accounts.snapshot().accounts, claude: { kind: 'claude', enabled: false } });
         expect(refusalOf(await choose(plan))).toBe('account-unavailable');
         expect(await asked()).toEqual(pressed);
+    });
+
+    test('asks a choice the way of an empty chat the machine never wrote down, and refuses it while that one does not read', async () => {
+        await machine.withSecondAccount();
+        mac = machine.client();
+        await mac.watch(MAC);
+        resultOf(await mac.ask('home.prepare', {}));
+        resultOf(await mac.ask('chat.configure', { chatId: chat.chatId, account: 'personal' }));
+        await machine.say(mac, chat, 'What is new?');
+        const next = resultOf(await mac.ask<HomeChat>('home.prepare', {}));
+        const plan = await put('plan', '<Choices><Choice>Start now</Choice></Choices>');
+        const folder = join(machine.home, 'chats');
+        const record = join(folder, `${next.chatId}.json`);
+
+        await machine.restart(async () => {
+            for (const name of (await readdir(folder)).filter((entry) => entry.startsWith(next.chatId))) {
+                await rm(join(folder, name), { recursive: true });
+            }
+
+            await writeFile(record, 'cut off');
+        });
+        mac = machine.client();
+        expect((await mac.watch(MAC)).next).toEqual(next);
+        expect(refusalOf(await choose(plan))).toBe('chat-unreadable');
+        expect(await asked()).toEqual(chat);
+
+        await rm(record);
+        resultOf(await choose(plan));
+        const pressed = await asked();
+        expect(pressed).not.toEqual(chat);
+        expect((await machine.daemon.chats.readChatInfo(pressed.chatId))?.account).toBe('personal');
     });
 
     test('never sends what a card read to an agent that may not reach other projects', async () => {
