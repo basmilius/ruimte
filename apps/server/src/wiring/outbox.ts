@@ -408,22 +408,27 @@ export function wireOutbox(deps: OutboxWiringDeps): OutboxWiring {
     );
 
     // A node deleted before anyone ran it takes its prompt with it, and a node that is gone frees the count its opener is held to.
-    lifecycle.on('placed', (projectId, ids) => {
+    lifecycle.on('placed', async (projectId, ids) => {
         // A hidden agent some project still has is not gone, also while a chat move takes it from one project to another.
         const present = new Set([...ids, ...projects.hiddenAgents.all().map((agent) => agent.node.id)]);
-        void prompts.pruneLeftNodes(projectId, present).catch((e) => failed('Pruning pending prompts failed', e));
+        const pruning = [prompts.pruneLeftNodes(projectId, present).catch((e) => failed('Pruning pending prompts failed', e))];
         for (const forkId of lineage.forksLeaving(projectId, ids)) {
-            observers.dropped(chatManager.dropUnspokenFork(forkId));
+            const drop = chatManager.dropUnspokenFork(forkId);
+            observers.dropped(drop);
+            pruning.push(drop.catch(() => undefined));
         }
-        void lineage.prune(projectId, present).catch((e) => failed('Pruning agent lineage failed', e));
-        void notices.prune(projectId, present).catch((e) => failed('Pruning waiting messages failed', e));
+        pruning.push(lineage.prune(projectId, present).catch((e) => failed('Pruning agent lineage failed', e)));
+        pruning.push(notices.prune(projectId, present).catch((e) => failed('Pruning waiting messages failed', e)));
         // A parent in another project, which gave its task here with `project`, is not gone from this one.
         const kept = new Set([...present, ...parentsElsewhere(projectId)]);
-        void outbox.prune(projectId, kept).catch((e) => failed('Pruning the outbox failed', e));
-        void taskWiring
-            .prune(projectId, new Set([...kept, ...deps.peerParents(projectId)]))
-            .then(() => pruneMoved(projectId, present))
-            .catch((e) => failed('Pruning tasks failed', e));
+        pruning.push(outbox.prune(projectId, kept).catch((e) => failed('Pruning the outbox failed', e)));
+        pruning.push(
+            taskWiring
+                .prune(projectId, new Set([...kept, ...deps.peerParents(projectId)]))
+                .then(() => pruneMoved(projectId, present))
+                .catch((e) => failed('Pruning tasks failed', e))
+        );
+        await Promise.all(pruning);
     });
 
     // What was held back for a closed project runs once it opens again.
