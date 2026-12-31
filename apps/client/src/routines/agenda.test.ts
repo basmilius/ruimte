@@ -50,6 +50,15 @@ describe('the week', () => {
         ]);
     });
 
+    test('the week the clocks go back holds every quarter hour of a schedule', () => {
+        const week = weekOf(NOW, AMS, 0);
+        const quarters = { ...entry(), routine: { ...entry().routine, schedule: { kind: 'cron' as const, expression: '*/15 * * * *' } } };
+        const blocks = blocksOf(quarters, week, week.start - 1, 'UTC');
+
+        expect(blocks).toHaveLength(169 * 4);
+        expect(blocks.at(-1)!.at).toBe(week.end - 15 * 60 * 1000);
+    });
+
     test('a paused routine hatches its coming times, and one waiting for approval shows none', () => {
         const week = weekOf(NOW, AMS, 1);
         expect(blocksOf(entry({ local: { pausedAt: NOW } }), week, NOW, AMS).map((block) => block.look)).toEqual(Array(6).fill('paused'));
@@ -98,6 +107,20 @@ describe('a day of a repeat within a day', () => {
             [15, 16, 17].map(sunday),
             60,
             '17:00'
+        ]);
+    });
+
+    test('two series that meet in one day of another clock stay two', () => {
+        // From nine to five in Los Angeles is from six in the evening to two at night in Amsterdam.
+        const week = weekOf(NOW, AMS, 1);
+        const daily = { ...hourly, days: [1, 2, 3, 4, 5, 6, 7] };
+        const subject = { ...entry(), routine: { ...entry().routine, schedule: daily } };
+        const blocks = blocksOf(subject, week, NOW, 'America/Los_Angeles').filter((block) => block.day === 2);
+        const items = cellItems(blocks, daily, false);
+
+        expect(items.map((item) => item.kind === 'coming' && [item.blocks[0]!.at, item.blocks.at(-1)!.at])).toEqual([
+            [zonedTime(2026, 10, 28, 0, 0, AMS), zonedTime(2026, 10, 28, 1, 0, AMS)],
+            [zonedTime(2026, 10, 28, 17, 0, AMS), zonedTime(2026, 10, 28, 23, 0, AMS)]
         ]);
     });
 

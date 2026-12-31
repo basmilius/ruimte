@@ -122,10 +122,14 @@ export function RoutineForm({
 
     const endpoints = listedEndpoints(useEndpoints((s) => s.endpoints));
     const connections = useConnections();
-    // One without an open project has nowhere to put a routine.
+    // One that is away cannot save a routine, and one without an open project has nowhere to put it.
     const machines = endpoints.filter(
-        ({ id }) => id === endpointId || (machineAnswers(connections[id], 'routine.list') && lastOpenedProject(allProjects, endpoints, [id]) !== null)
+        ({ id }) =>
+            id === endpointId ||
+            (connections[id]?.status === 'open' && machineAnswers(connections[id], 'routine.list') && lastOpenedProject(allProjects, endpoints, [id]) !== null)
     );
+    // Also with nothing to choose, since saving approves what the routine runs there.
+    const namesMachine = request.pickMachine === true && endpoints.length > 1;
     const launches = useLaunches((s) => s.documents[endpointKey(endpointId, projectId)]?.launches ?? null);
     const { pickable, provider, selection } = useAgentPick(pick);
     const providerInfo = pickable.find((entry) => entry.kind === provider);
@@ -278,17 +282,21 @@ export function RoutineForm({
             <Field label={t('form.title')}>
                 <Input value={title} placeholder={shownTitle === '' ? t('form.titlePlaceholder') : shownTitle} onChange={(e) => setTitle(e.target.value)} />
             </Field>
-            {request.pickMachine === true && machines.length > 1 && (
+            {namesMachine && (
                 <Field label={t('form.machine')} group>
-                    <Select
-                        label={t('form.machine')}
-                        value={endpointId}
-                        onValueChange={changeMachine}
-                        items={machines.map(({ id, label }) => ({ value: id, label }))}
-                    />
+                    {machines.length > 1 ? (
+                        <Select
+                            label={t('form.machine')}
+                            value={endpointId}
+                            onValueChange={changeMachine}
+                            items={machines.map(({ id, label }) => ({ value: id, label }))}
+                        />
+                    ) : (
+                        <span className="text-sm break-words text-text">{machines[0]?.label}</span>
+                    )}
                 </Field>
             )}
-            {request.pickProject === true && (projects.length > 1 || (request.pickMachine === true && machines.length > 1)) && (
+            {request.pickProject === true && (projects.length > 1 || namesMachine) && (
                 <Field label={t('form.project')} group>
                     <Select
                         label={t('form.project')}

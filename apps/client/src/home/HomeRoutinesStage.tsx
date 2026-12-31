@@ -7,7 +7,8 @@ import { useHomeRoutines } from './home-routines';
 /* The week of every connected machine, on the clock of the device it is looked at on. */
 export function HomeRoutinesStage() {
     const open = useRoutinesStage((state) => state.open);
-    const { ready, loading, missing } = useHomeRoutines();
+    const { ready, waiting, missing } = useHomeRoutines();
+    const loading = waiting && ready.every(({ result }) => result.routines.length === 0);
 
     return (
         <RoutinesSheet

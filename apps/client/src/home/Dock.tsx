@@ -158,8 +158,9 @@ function ChatBox({ endpointId, focusWithin, onFocusWithin, last, next, usable, p
 
     // A send that timed out or lost its link may have arrived, so the composer does not offer it again.
     const send = async (text: string, extras: ChatSendExtras): Promise<ChatSendAnswer> => {
-        // Of what a composer sends only Continue leaves out how to deliver it, and it is about the turn that was stopped there.
-        const continues = extras.delivery === undefined && chatId === last;
+        // A composer leaves out how to deliver only Continue and a command of the CLI. Continue is about the turn that was
+        // stopped in this chat, so the machine hears of that one and refuses it once another question took its place.
+        const continues = extras.delivery === undefined && !text.startsWith('/');
 
         try {
             setQuestion(endpointId, { failure: null });

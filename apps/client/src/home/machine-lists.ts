@@ -17,8 +17,8 @@ interface MachineLists<Row extends ListRow> {
     /* The lists that are in, of a machine whose link only blinked as well. */
     ready: (Row & { status: 'ready'; endpointId: string })[];
 
-    /* Nothing is in yet, and something may still come. */
-    loading: boolean;
+    /* The list of a machine may still come. */
+    waiting: boolean;
 
     /* The machines whose list is not among these, with why. */
     missing: IncompleteSource[];
@@ -28,8 +28,7 @@ interface MachineLists<Row extends ListRow> {
 export function useMachineLists<Row extends ListRow>(feature: RequestType, rowOf: (endpointId: string) => Row | undefined): MachineLists<Row> {
     const endpoints = listedEndpoints(useEndpoints((state) => state.endpoints));
     const connections = useConnections();
-    const lists: MachineLists<Row> = { answering: [], ready: [], loading: false, missing: [] };
-    let waiting = false;
+    const lists: MachineLists<Row> = { answering: [], ready: [], waiting: false, missing: [] };
 
     for (const { id, label } of endpoints) {
         const link = connections[id];
@@ -54,11 +53,11 @@ export function useMachineLists<Row extends ListRow>(feature: RequestType, rowOf
         } else if (row?.status === 'failed') {
             lists.missing.push({ label, endpointId: id, state: 'failed' });
         } else {
-            waiting = true;
+            lists.waiting = true;
         }
     }
 
-    return { ...lists, loading: waiting && lists.ready.length === 0 };
+    return lists;
 }
 
 /* Whether any machine of this client answers a request, also while its link is down. */
