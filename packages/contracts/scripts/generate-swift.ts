@@ -1,7 +1,8 @@
-import { createCipheriv, createPrivateKey, createPublicKey, diffieHellman, hkdfSync, sign } from 'node:crypto';
+import { createCipheriv, createHash, createPrivateKey, createPublicKey, diffieHellman, hkdfSync, sign } from 'node:crypto';
 import { resolve } from 'node:path';
 import * as chat from '@adecore/agent-contracts/chat';
 import * as envelope from '@adecore/agent-contracts/envelope';
+import { appendToolOutput, TOOL_OUTPUT_TAIL } from '@adecore/agent-contracts/text';
 import { wireStampOf } from '@adecore/agent-contracts/tolerance';
 import { PLAN_STATE_MARKERS } from '@adecore/plan';
 import * as plan from '@adecore/plan/protocol';
@@ -366,7 +367,8 @@ const INT_CONSTANTS = new Set([
     'chatModelMaxBytes',
     'chatRequestsPerChat',
     'chatAttachmentsMaxCount',
-    'chatAttachmentsMaxBytes'
+    'chatAttachmentsMaxBytes',
+    'toolOutputTail'
 ]);
 const constants = {
     protocolVersion: PROTOCOL_VERSION,
@@ -379,6 +381,7 @@ const constants = {
     chatRequestsPerChat: chat.CHAT_REQUEST_LIMITS.perChat,
     chatAttachmentsMaxCount: chat.CHAT_ATTACHMENTS_MAX_COUNT,
     chatAttachmentsMaxBytes: chat.CHAT_ATTACHMENTS_MAX_BYTES,
+    toolOutputTail: TOOL_OUTPUT_TAIL,
     bytesReplyKind: BYTES_REPLY_KIND,
     bytesReplyMaxBytes: BYTES_REPLY_MAX_BYTES,
     liveFrameKind: LIVE_FRAME_KIND,
@@ -1618,6 +1621,40 @@ const pushActivity: push.PushActivityContent = {
         { nodeId: 'build-2', target: 'terminal', title: 'Build app', phase: 'running' }
     ]
 };
+/*
+ * What a running tool call keeps of its output, each text as a word and how often it repeats. The answer is a length and a
+ * hash, since the text itself is as long as the limit.
+ */
+type RepeatedText = [word: string, times: number][];
+const repeated = (text: RepeatedText): string => text.map(([word, times]) => word.repeat(times)).join('');
+const toolOutputCases: { output: RepeatedText | null; text: RepeatedText }[] = [
+    { output: null, text: [['first line\n', 1]] },
+    { output: [['a', TOOL_OUTPUT_TAIL - 1]], text: [['b', 1]] },
+    { output: [['a', TOOL_OUTPUT_TAIL]], text: [['b', 1]] },
+    { output: [['a', 10]], text: [['line\r\n', TOOL_OUTPUT_TAIL]] },
+    // The cut falls between the halves of the rabbit, then right before it.
+    {
+        output: [
+            ['🐇', 1],
+            ['a', TOOL_OUTPUT_TAIL - 2]
+        ],
+        text: [['b', 1]]
+    },
+    {
+        output: [
+            ['a', 1],
+            ['🐇', 1],
+            ['a', TOOL_OUTPUT_TAIL - 3]
+        ],
+        text: [['b', 1]]
+    },
+    { output: [['🚀é終', 20_000]], text: [['👩🏽‍💻', 9_001]] }
+];
+const toolOutputFixtures = toolOutputCases.map(({ output, text }) => {
+    const kept = appendToolOutput(output && repeated(output), repeated(text));
+
+    return { output, text, length: kept.length, sha256: createHash('sha256').update(kept).digest('hex') };
+});
 outputs.set(
     'Tests/RuimtePulsarTests/Fixtures/wire.json',
     JSON.stringify(
@@ -1631,6 +1668,7 @@ outputs.set(
             signatures: signatureFixtures,
             purposes: signing.SIGNING_PURPOSES,
             framing: framingFixtures,
+            toolOutput: toolOutputFixtures,
             validations,
             tolerated,
             binding: {
