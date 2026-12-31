@@ -5,7 +5,7 @@ import { HOME_MAX_CARDS, type ChatInfo, type HomeChat, type HomeState, type Proj
 import { catalog } from '../mcp/catalog-test-helpers.ts';
 import { visibleTools } from '../mcp/mcp-route.ts';
 import { canvasContent, chatNode } from '../testing/canvas-content.ts';
-import { itemsOf } from '../testing/test-daemon.ts';
+import { itemsOf, turnsOf } from '../testing/test-daemon.ts';
 import { HomeChats } from './home-chat.ts';
 import { card, HomeMachine, MAC, PHONE, refusalOf, resultOf, type HomeClient, type Reply } from './home-test-helpers.ts';
 
@@ -415,11 +415,51 @@ describe('a chat of Home', () => {
         }
     });
 
-    test('stays where it is when it got a message while the fork under another account was made', async () => {
+    /* A chat of Home that stopped on a limit while two messages waited behind that turn. */
+    async function limitedWithQueue(): Promise<HomeChat> {
+        await mac.watch(MAC);
+        const chat = resultOf(await mac.ask<HomeChat>('home.prepare', {}));
+        const { chatId } = chat;
+        resultOf(await mac.ask('chat.send', { chatId, text: 'ask: Which color?' }));
+        await machine.daemon.until(() => machine.daemon.chats.get(chatId)?.info.status === 'needs-you');
+        const [request] = machine.daemon.chats.get(chatId)!.info.requests!;
+
+        for (const text of ['limit:1600', 'ask: Which size?', 'Tag the release']) {
+            resultOf(await mac.ask('chat.send', { chatId, text, delivery: 'queue' }));
+        }
+
+        resultOf(await mac.ask('chat.answer', { chatId, requestId: request!.requestId, answers: { 'Which color?': 'Blue' } }));
+        await machine.daemon.until(() => turnsOf(machine.daemon, chatId).at(-1)?.limit !== undefined);
+        await machine.settled(chatId);
+        expect(machine.daemon.chats.get(chatId)!.info.queue).toHaveLength(2);
+
+        return chat;
+    }
+
+    test.each<[string, () => Promise<HomeChat>, (chatId: string) => Promise<void>]>([
+        ['got a message', () => ask('limit:1600'), async (chatId) => void (await machine.say(mac, { projectId: 'chats', chatId }, 'And my reviews?'))],
+        [
+            'sent the first of its queue',
+            limitedWithQueue,
+            async (chatId) => {
+                const [waiting] = machine.daemon.chats.get(chatId)!.info.queue!;
+                resultOf(await mac.ask('chat.sendNow', { chatId, messageId: waiting!.id }));
+                await machine.daemon.until(() => machine.daemon.chats.get(chatId)?.info.status === 'needs-you');
+            }
+        ],
+        [
+            'was woken',
+            () => ask('limit:1600'),
+            async (chatId) => {
+                machine.daemon.chats.get(chatId)!.wake({ text: 'A task is done.', label: 'Task', taskIds: [] });
+                await machine.settled(chatId);
+            }
+        ]
+    ])('stays where it is when it %s while the fork under another account was made', async (_, stopOnLimit, goOn) => {
         await machine.withSecondAccount();
         mac = machine.client();
         const { core } = machine.daemon.bundles.agents.chatManager;
-        const first = await ask('limit:1600');
+        const first = await stopOnLimit();
         await machine.daemon.bundles.home.chats.settled();
         const before = chatIds();
         const forking = Promise.withResolvers<void>();
@@ -434,14 +474,13 @@ describe('a chat of Home', () => {
         try {
             const continuing = mac.ask('chat.continueOn', { chatId: first.chatId, account: 'personal' });
             await forking.promise;
-            await machine.say(mac, first, 'And my reviews?');
+            await goOn(first.chatId);
             told.resolve();
 
             expect(refusalOf(await continuing)).toBe('chat-busy');
             await machine.daemon.bundles.home.chats.settled();
             expect((await mac.watch(MAC)).chat).toEqual(first);
             expect(chatIds()).toEqual(before);
-            expect(machine.lastAnswer(first.chatId)).toContain('And my reviews?');
         } finally {
             copy.mockRestore();
         }

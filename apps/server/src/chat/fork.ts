@@ -547,9 +547,9 @@ export async function forkChat(deps: ChatForkDeps, payload: ChatForkPayload, ope
             undo.push(() => dropForkView(deps, place.projectId, forkId));
             const current = await deps.source(payload.chatId);
 
-            // The original goes once the fork has its place, and what was sent to it since with it.
-            if (current === null || lastMessageOf(current) !== lastMessageOf(source)) {
-                throw new ChatError('chat-busy', 'The chat got another message while it was handed over. Try again when it is done');
+            // The original goes once the fork has its place, and whatever it does since with it.
+            if (current === null || current.info.activeTurnId !== null || progressOf(current) !== progressOf(source)) {
+                throw new ChatError('chat-busy', 'The chat went on while it was handed over. Try again when it is done');
             }
 
             takesOver.onHome({ projectId: place.projectId, chatId: forkId });
@@ -559,9 +559,11 @@ export async function forkChat(deps: ChatForkDeps, payload: ChatForkPayload, ope
     });
 }
 
-/* The last message a person or a task sent to a chat, one that still waits in its queue included. */
-function lastMessageOf({ info, items }: { info: ChatInfo; items: ChatItem[] }): string | undefined {
-    return info.queue?.at(-1)?.id ?? items.findLast((item) => item.kind === 'user')?.id;
+/* How far a chat is, as text to compare. A wake opens a turn without a message, and a queue can move without a new one. */
+function progressOf({ info, items }: { info: ChatInfo; items: ChatItem[] }): string {
+    const lastOf = (kind: ChatItem['kind']): string | undefined => items.findLast((item) => item.kind === kind)?.id;
+
+    return JSON.stringify([lastOf('user'), lastOf('turn'), info.queue ?? []]);
 }
 
 async function dropForkView(deps: ChatForkDeps, projectId: string, forkId: string): Promise<void> {
