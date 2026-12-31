@@ -13,6 +13,7 @@ import { seenNodeIds } from '@/state/in-sight';
 import { endpointKey, splitKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { clientQuietState } from '@/state/quiet-hours';
+import { useRoutineLists } from '@/state/routine-lists';
 import { useSessions } from '@/state/sessions';
 import { useSettings } from '@/state/settings';
 import { useSnoozes } from '@/state/snooze';
@@ -47,10 +48,14 @@ function openHomeOf(endpointId: string): void {
 }
 
 function notifyOfNode(node: AnnouncedNode, body: string): Notification {
-    const { id, key, project } = node.parent ?? node;
+    const { id, key, project, run } = node.parent ?? node;
 
     if (node.ofHome) {
         return notify(node.title, body, () => openHomeOf(splitKey(key).endpointId));
+    }
+
+    if (run !== undefined && project !== null) {
+        return notify(node.title, body, () => void openSidebarTarget({ ...project, viewId: '', run }));
     }
 
     const viewId = node.viewId ?? viewOfNode(useDocument.getState().views, nodesOfView, id)?.id;
@@ -381,6 +386,7 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
     const offSnoozes = useSnoozes.subscribe(check);
     const offHome = useHome.subscribe(check);
     const offTasks = useTasks.subscribe(check);
+    const offRoutines = useRoutineLists.subscribe(check);
     const offProjects = holdWindowProjects();
     const offMachines = watchPool((_link, endpointId) => {
         const endpoint = auxWindowId() === null ? endpointById(endpointId) : null;
@@ -393,6 +399,7 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
         window.removeEventListener('pointerdown', askOnce);
         offHome();
         offTasks();
+        offRoutines();
         offProjects();
         offMachines();
         offPush();

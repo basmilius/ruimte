@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import { projectSidebarViews, type AgentInfo, type ChatInfo, type ProjectView } from '@ruimte/contracts';
 import { useWindowTabs } from '@/project/window-tabs';
+import { startRoutineWatch } from '@/routines/routine-list';
 import { useDocument } from '@/state/document';
 import { HOME_CHATS_STORAGE_KEY, HOME_MACHINE_STORAGE_KEY, keepHomeChats, useHome } from '@/state/home';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
+import { useRoutineLists } from '@/state/routine-lists';
+import { useRoutinesStage } from '@/state/routines-stage';
 import { useSettings } from '@/state/settings';
 import { useSnoozes } from '@/state/snooze';
 import { useTasks } from '@/state/tasks';
@@ -21,6 +24,7 @@ import { FakeMachine } from '../../testing/fake-machine';
 import { fakeNotifications, type RaisedNotification } from '../../testing/fake-notification';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas, projectSummary } from '../../testing/project-fixtures';
+import { AMS, routineEntry, routineRun } from '../../testing/routine-fixtures';
 import { recordPlayed, soundsSettled } from '../../testing/sounds';
 import { taskOf } from '../../testing/task';
 import { startAgentNotifications } from './notifications';
@@ -457,6 +461,46 @@ describe('a sub-agent in no view that was given no task', () => {
 
         await waits(2, 'tasked');
         expect(bodies()).toEqual(['Wants to run: bun test']);
+    });
+});
+
+describe('a hidden agent that the run of a routine opened', () => {
+    const RUN_CHAT = 'run-chat';
+    const HELPER = 'helper';
+
+    async function startWithRun(projectId: string): Promise<void> {
+        const run = routineRun('run-1', 26, { state: 'running', projectId, chatId: RUN_CHAT });
+        machine.answer('routine.list', () => ({ routines: [routineEntry('morning', 'Morning check', { projectId, runs: [run] })], revs: {}, timeZone: AMS }));
+        machine.answer('task.list', ({ projectId: asked }) => ({
+            tasks: [],
+            agents: asked === projectId ? [{ projectId, nodeId: HELPER, openedBy: RUN_CHAT }] : []
+        }));
+        stops.push(startTaskWatch(), () => useTasks.getState().forget(ENDPOINT));
+        stops.push(startRoutineWatch(), () => useRoutineLists.setState({ lists: {} }));
+        await start();
+    }
+
+    test.each([HERE, THERE])('announces its question under the routine, and a click opens the run ($name)', async ({ projectId }) => {
+        stops.push(() => useRoutinesStage.setState({ open: false, routine: null, runId: null }));
+        await startWithRun(projectId);
+        await status({ status: 'running' }, HELPER);
+        await waits(1, HELPER);
+        expect(shown.map(({ title, options }) => [title, options.body])).toEqual([['Morning check', 'Wants to run: bun test']]);
+
+        shown[0]!.onclick?.();
+        jest.useRealTimers();
+        await until(() => useRoutinesStage.getState().open);
+        expect(useProject.getState().current?.projectId).toBe(projectId);
+        expect(useRoutinesStage.getState()).toMatchObject({ routine: { projectId, routineId: 'morning' }, runId: 'run-1' });
+    });
+
+    test('says nothing of the run itself', async () => {
+        await startWithRun(THERE.projectId);
+        await status({ status: 'running' }, RUN_CHAT);
+        await waits(1, RUN_CHAT);
+        await status({ status: 'idle' }, RUN_CHAT);
+
+        expect(shown).toEqual([]);
     });
 });
 

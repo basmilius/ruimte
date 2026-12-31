@@ -1,9 +1,9 @@
 import { accountsOfKind } from '@adecore/agents-react/providers';
 import { useProviderAccounts } from '@adecore/agents-react/state';
 import type { AgentKind, AgentRoutine, ModelSelection, ProjectAccounts, RuntimeMode } from '@ruimte/contracts';
-import { useRoutineLists } from '@/routines/routine-list';
 import { useDocument } from '@/state/document';
 import { useProject } from '@/state/project';
+import { useRoutineLists } from '@/state/routine-lists';
 
 /* What a person picks in the pill of a routine; only what they touched. A null account is the default one. */
 export interface RunChange {
