@@ -1,19 +1,23 @@
+import { localTimeZone } from '@adecore/ui/format';
 import type { RoutineListResult } from '@ruimte/contracts';
 import { useEffect } from 'react';
-import { create } from 'zustand';
 import { startRoutineFailures } from '@/state/routine-failures';
+import { useRoutineLists, type RoutineListRow } from '@/state/routine-lists';
 import { machineTransport, pool } from '@/transport';
 import { machineAnswers, useMachineAnswers } from '@/transport/features';
 import { startMachineWatch } from '@/transport/machine-watch';
+import { watchPool } from '@/transport/pool-watch';
 
 /*
  * Every routine on a machine, over all its projects. One `routine.watch` per machine serves every surface
- * that shows one, held while any is on screen; a `routine.changed` reads the list again whole.
+ * that shows one and the notifications; a `routine.changed` reads the list again whole.
  */
 
-type RoutineListRow = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; result: RoutineListResult };
-
-export const useRoutineLists = create<{ lists: Readonly<Record<string, RoutineListRow>> }>(() => ({ lists: {} }));
+/* The routines of one machine, for what shows those of several. */
+export interface MachineRoutines {
+    endpointId: string;
+    result: RoutineListResult;
+}
 
 interface MachineHold {
     users: number;
@@ -80,6 +84,33 @@ function holdRoutines(endpointId: string): () => void {
             holds.delete(endpointId);
         }
     };
+}
+
+/* Reads the routines of every connected machine, since a notification names the run a hidden agent works for. */
+export function startRoutineWatch(): () => void {
+    return watchPool((link, endpointId) => {
+        let release: (() => void) | null = null;
+
+        return {
+            onOpen: () => {
+                if (machineAnswers(link.connection, 'routine.list')) {
+                    release ??= holdRoutines(endpointId);
+                }
+            },
+            subscriptions: [() => release?.()]
+        };
+    });
+}
+
+/* The time zone the schedules of a machine are written in, this device's own while its list is not in. */
+export function useMachineTimeZone(endpointId: string): string {
+    const timeZone = useRoutineLists((state) => {
+        const row = state.lists[endpointId];
+
+        return row?.status === 'ready' ? row.result.timeZone : null;
+    });
+
+    return timeZone ?? localTimeZone() ?? 'UTC';
 }
 
 /* The machine's routines while the caller is on screen; null on a machine that has none to give. */

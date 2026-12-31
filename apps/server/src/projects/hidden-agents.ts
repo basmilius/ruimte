@@ -1,7 +1,8 @@
 import { join } from 'node:path';
 import { RecordDirectory } from '@adecore/agents';
-import { ProjectNodeSchema } from '@ruimte/contracts';
+import { ProjectNodeSchema, type OpenedAgent } from '@ruimte/contracts';
 import { z } from 'zod';
+import { ClientSinks } from '../client-sinks.ts';
 import { openerOf } from '../opener.ts';
 
 export const HiddenAgentSchema = z.object({
@@ -14,9 +15,15 @@ export const HiddenAgentSchema = z.object({
 
 export type HiddenAgent = z.infer<typeof HiddenAgentSchema>;
 
+/* What clients hear of an agent, or null for one no node opened, such as the run of a routine. */
+function openedAgentOf({ projectId, openedBy, node }: HiddenAgent): OpenedAgent | null {
+    return openerOf(openedBy).kind === 'node' ? { projectId, nodeId: node.id, openedBy } : null;
+}
+
 // Hidden sessions belong to their parent chat, so they never enter a project's views or shared file.
 export class HiddenAgentStore {
     private readonly records: RecordDirectory<HiddenAgent>;
+    private readonly sinks = new ClientSinks();
     private loading: Promise<void> | null = null;
     onChange: ((projectId: string) => void) | null = null;
 
@@ -29,6 +36,10 @@ export class HiddenAgentStore {
         return this.loading;
     }
 
+    subscribe(clientId: string, sink: Parameters<ClientSinks['subscribe']>[1]): () => void {
+        return this.sinks.subscribe(clientId, sink);
+    }
+
     get(id: string): HiddenAgent | undefined {
         return this.records.get(id);
     }
@@ -39,6 +50,11 @@ export class HiddenAgentStore {
 
     inProject(projectId: string): HiddenAgent[] {
         return this.records.all().filter((agent) => agent.projectId === projectId);
+    }
+
+    /* The agents of a project as clients hear of them. */
+    openedIn(projectId: string): OpenedAgent[] {
+        return this.inProject(projectId).flatMap((agent) => openedAgentOf(agent) ?? []);
     }
 
     /* The agents of a project that `openerId` opened and the ones those opened in turn, nearest first. */
@@ -68,6 +84,13 @@ export class HiddenAgentStore {
     async put(agent: HiddenAgent): Promise<void> {
         await this.records.write(agent);
         this.onChange?.(agent.projectId);
+        this.tell([agent]);
+    }
+
+    private tell(agents: readonly HiddenAgent[]): void {
+        for (const agent of agents.flatMap((entry) => openedAgentOf(entry) ?? [])) {
+            this.sinks.emit({ event: 'agent.opened', payload: { agent } });
+        }
     }
 
     /*
@@ -80,6 +103,8 @@ export class HiddenAgentStore {
         for (const projectId of projectIds) {
             this.onChange?.(projectId);
         }
+
+        this.tell(agents);
     }
 
     /* Forgets these agents, and tells each project they were in that it places them no more. */

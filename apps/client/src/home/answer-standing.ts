@@ -4,7 +4,8 @@ import { storedJson } from '@/state/stored-json';
 
 export const HOME_CLOSED_STORAGE_KEY = 'ruimte.home.closed';
 
-const storedClosed = storedJson<string>(HOME_CLOSED_STORAGE_KEY, z.string().min(1));
+/* By machine, since each keeps a last question of its own. */
+const storedClosed = storedJson<Record<string, string>>(HOME_CLOSED_STORAGE_KEY, z.record(z.string(), z.string()));
 
 export type AnswerPut = 'open' | 'folded' | 'closed';
 
@@ -16,9 +17,9 @@ interface Standings {
 }
 
 function kept(): Standings {
-    const closed = storedClosed.read();
+    const closed = Object.values(storedClosed.read() ?? {});
 
-    return { put: closed === null ? {} : { [closed]: 'closed' }, followed: {} };
+    return { put: Object.fromEntries(closed.map((id) => [id, 'closed'])), followed: {} };
 }
 
 /* Outside the panel, which goes while a project or the whole conversation is open. */
@@ -31,10 +32,10 @@ export function useAnswerStanding(id: string | null): { put: AnswerPut | undefin
     return { put, followed };
 }
 
-export function putAnswer(id: string, put: AnswerPut): void {
-    // Only the last question has an answer here, so one id is all a restart has to know.
+export function putAnswer(endpointId: string, id: string, put: AnswerPut): void {
+    // Only the last question of a machine has an answer here, so one id for each is all a restart has to know.
     if (put === 'closed') {
-        storedClosed.write(id);
+        storedClosed.write({ ...storedClosed.read(), [endpointId]: id });
     }
 
     useStandings.setState((all) => ({ put: { ...all.put, [id]: put } }));

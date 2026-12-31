@@ -475,6 +475,7 @@ public enum WireRequest: String, CaseIterable, Sendable {
 public enum WireEvent: String, CaseIterable, Sendable {
     case `accountsChanged` = "accounts.changed"
     case `activityChanged` = "activity.changed"
+    case `agentOpened` = "agent.opened"
     case `artifactChanged` = "artifact.changed"
     case `browserDrive` = "browser.drive"
     case `browserFrame` = "browser.frame"

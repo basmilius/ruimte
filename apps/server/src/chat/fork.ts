@@ -22,6 +22,7 @@ import {
     type ChatInfo,
     type ChatItem,
     type ChatTurnItem,
+    type HomeChat,
     type ModelSelection,
     type RuntimeMode,
     type ProjectCanvasView,
@@ -63,6 +64,12 @@ export interface ForkOpener {
     depth: number;
     ceiling: RuntimeMode;
     recount(): void;
+}
+
+/* A fork that goes on with the original's work (Continue on after a limit). */
+interface TakeOver {
+    /* Puts the fork in the place of a chat of Home, where it stays out of sight as well and keeps the name; null for any other chat. */
+    onHome: ((fork: HomeChat) => void) | null;
 }
 
 /* What an agent may ask of a fork: the person's choices of CLI, account, model, view and files stay theirs. */
@@ -419,7 +426,7 @@ async function copyConversation(
  * `takesOver` makes a fork that goes on with the original's work (Continue on after a limit): it stands in
  * the original's group, growing it when it has no room, and gets the lines that point into the original.
  */
-export async function forkChat(deps: ChatForkDeps, payload: ChatForkPayload, opener?: ForkOpener, takesOver = false): Promise<ChatForkResult> {
+export async function forkChat(deps: ChatForkDeps, payload: ChatForkPayload, opener?: ForkOpener, takesOver?: TakeOver): Promise<ChatForkResult> {
     if (deps.relocating?.(payload.chatId) === true) {
         throw new ChatError('chat-busy', 'The chat is moving to a project. Fork it when that is done');
     }
@@ -465,7 +472,7 @@ export async function forkChat(deps: ChatForkDeps, payload: ChatForkPayload, ope
     const native = deps.provider(info.provider).threads !== undefined ? turn.native?.turnId : turn.native?.lastUuid;
     const cut: Cut = { turn, number: index + 1, total: turns.length, last: index === turns.length - 1, exact: native !== undefined };
     const originalTitle = deps.titleFor(payload.chatId) ?? nameOf(deps, info.provider);
-    const title = clipText(payload.title ?? `${originalTitle} (fork)`, MAX_TITLE);
+    const title = clipText(payload.title ?? (takesOver?.onHome != null ? originalTitle : `${originalTitle} (fork)`), MAX_TITLE);
     const forkId = newId('chat', await deps.read(place.projectId));
 
     const undo = new UndoSteps();
@@ -531,11 +538,36 @@ export async function forkChat(deps: ChatForkDeps, payload: ChatForkPayload, ope
         const copiedIds = new Set(copied.map((item) => item.id));
         await deps.copySidecars(payload.chatId, forkId, { item: (itemId) => copiedIds.has(itemId), visual: visualKept(copied, turn) });
     });
-    return undo.guard(() =>
-        deps.mutate(place.projectId, (content) =>
+    return undo.guard(async () => {
+        const made = await deps.mutate(place.projectId, (content) =>
             landFork(content, { deps, payload, place, forkId, forkInfo, title, provider, account, cwd, worktree: folder.worktree, opener, takesOver })
-        )
-    );
+        );
+
+        if (takesOver?.onHome != null) {
+            undo.push(() => dropForkView(deps, place.projectId, forkId));
+            const current = await deps.source(payload.chatId);
+
+            // The original goes once the fork has its place, and whatever it does since with it.
+            if (current === null || current.info.activeTurnId !== null || progressOf(current) !== progressOf(source)) {
+                throw new ChatError('chat-busy', 'The chat went on while it was handed over. Try again when it is done');
+            }
+
+            takesOver.onHome({ projectId: place.projectId, chatId: forkId });
+        }
+
+        return made;
+    });
+}
+
+/* How far a chat is, as text to compare. A wake opens a turn without a message, and a queue can move without a new one. */
+function progressOf({ info, items }: { info: ChatInfo; items: ChatItem[] }): string {
+    const lastOf = (kind: ChatItem['kind']): string | undefined => items.findLast((item) => item.kind === kind)?.id;
+
+    return JSON.stringify([lastOf('user'), lastOf('turn'), info.queue ?? []]);
+}
+
+async function dropForkView(deps: ChatForkDeps, projectId: string, forkId: string): Promise<void> {
+    await deps.mutate(projectId, (content) => ({ content: { ...content, views: content.views.filter(({ id }) => id !== forkId) }, result: undefined }));
 }
 
 export async function forkForAgent(deps: ChatForkDeps, input: AgentForkInput, opener: ForkOpener): Promise<ChatForkResult & { title: string }> {
@@ -672,7 +704,7 @@ async function landFork(
         cwd: string;
         worktree: Worktree | undefined;
         opener: ForkOpener | undefined;
-        takesOver: boolean;
+        takesOver: TakeOver | undefined;
     }
 ): Promise<ProjectMutation<ChatForkResult>> {
     const { deps, payload, place, forkId, forkInfo, title, provider, account, opener } = fork;
@@ -712,7 +744,14 @@ async function landFork(
     };
     // A view forks into a view unless a canvas is named; a node forks into a node unless a view is asked for.
     if (payload.asView === true || (place.canvasId === null && payload.viewId === undefined)) {
-        const chat: ProjectChatView = { kind: 'chat', id: forkId, name: title, titleSource: 'user', node: chatNode };
+        const chat: ProjectChatView = {
+            kind: 'chat',
+            id: forkId,
+            name: title,
+            titleSource: 'user',
+            node: chatNode,
+            ...(fork.takesOver?.onHome != null ? { hidden: true } : {})
+        };
         // A chat of a design forks into a further chat of that design, which goes on with the files it knows.
         const design = place.canvasId === null ? chatHostOf(content.views, payload.chatId)?.view : undefined;
         if (design !== undefined && isDesignView(design)) {
@@ -743,7 +782,7 @@ async function landFork(
     }
     const anchor = place.canvasId === null ? null : (canvas.nodes.find((node) => node.id === payload.chatId) ?? null);
     const size = deps.nodeSize('chat');
-    const group = fork.takesOver && anchor !== null ? (containersOf(canvas.nodes).get(anchor.id) ?? null) : null;
+    const group = fork.takesOver !== undefined && anchor !== null ? (containersOf(canvas.nodes).get(anchor.id) ?? null) : null;
     const inGroup = group === null ? null : placeInGroup(group, groupMembers(group, canvas.nodes), size);
     const rect = inGroup?.rect ?? placeFree(canvas.nodes, size, anchor);
     const node = agentNode({ id: forkId, chat: true, kind: provider, kindName: nameOf(deps, provider), title, rect, cwd: nodeCwd, account });
@@ -752,7 +791,7 @@ async function landFork(
         edges.push({ id: newId('edge', content, [forkId]), from: anchor.id, to: forkId, label: 'context' });
     }
     // The fork does what the original did, so whatever reached the original reaches the fork too.
-    for (const into of fork.takesOver && anchor ? canvas.edges.filter((edge) => edge.to === anchor.id && edge.from !== forkId) : []) {
+    for (const into of fork.takesOver !== undefined && anchor ? canvas.edges.filter((edge) => edge.to === anchor.id && edge.from !== forkId) : []) {
         edges.push({ ...into, id: newId('edge', content, [forkId, ...edges.map((edge) => edge.id)]), to: forkId });
     }
     const nodes = [...canvas.nodes.map((candidate) => (candidate.id === group?.id ? grownGroup(candidate, inGroup, forkId) : candidate)), node];

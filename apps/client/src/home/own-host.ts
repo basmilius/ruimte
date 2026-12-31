@@ -8,3 +8,19 @@ export function createOwnHost(): HTMLElement {
 
     return host;
 }
+
+/* What had the focus in a host that is on its way to its other place, since an element that moves loses it. */
+const focused = new WeakMap<HTMLElement, HTMLElement>();
+
+export function keepFocus(host: HTMLElement): void {
+    const active = document.activeElement;
+
+    if (active instanceof HTMLElement && host.contains(active)) {
+        focused.set(host, active);
+    }
+}
+
+export function returnFocus(host: HTMLElement): void {
+    focused.get(host)?.focus();
+    focused.delete(host);
+}

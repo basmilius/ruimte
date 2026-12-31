@@ -1,8 +1,8 @@
 import { Tooltip } from '@adecore/ui';
-import { MachineGlyph } from '@/machines/MachineGlyph';
 import { useEndpoints } from '@/state/endpoints';
 import { isThisMachine, listedEndpoints } from '@/state/local-machine';
 import { useServers } from '@/state/server';
+import { MachineGlyph } from './MachineGlyph';
 
 /* The machine a row is on, by its icon. Nothing for this machine, or while there is only one. */
 export function OtherMachine({ endpointId }: { endpointId: string }) {

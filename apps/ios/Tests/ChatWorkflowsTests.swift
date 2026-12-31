@@ -57,6 +57,17 @@ final class ChatWorkflowsTests: XCTestCase {
         XCTAssertEqual(ChatWorkflows.pill([call(tool("w", .error, agents: [agent(0, .failed)]))]).word, .failed)
     }
 
+    func testAnInterruptedWorkflowIsNoFailedOne() {
+        let interrupted = ChatToolItem(
+            id: "w", createdAt: 0, turnId: nil, toolUseId: "w", name: "Workflow", input: .null, output: nil,
+            state: .error, stopped: true, parentToolUseId: nil,
+            workflow: ChatToolItemWorkflow(name: "Flow w", phases: [], agents: []))
+        XCTAssertNotEqual(ChatWorkflows.pill([call(interrupted)]).word, .failed)
+        XCTAssertNotEqual(ChatWorkflows.pill([call(interrupted)]).word, .done)
+        XCTAssertEqual(ChatWorkflows.stateWord(interrupted), "Canceled")
+        XCTAssertEqual(ChatWorkflows.pill([call(interrupted), call(tool("b", .error))]).word, .failed)
+    }
+
     func testPillCountsSeveralByTheOnesStillAtWork() {
         let busy = ChatWorkflows.pill([
             call(tool("a", .done)), call(tool("b", .running)), call(tool("c", .running, stalledAt: 9)),

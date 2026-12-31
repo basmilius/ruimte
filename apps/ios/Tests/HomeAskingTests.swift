@@ -355,6 +355,22 @@ enum HomeAskingWire {
         #expect(!box.continues, "The next message is a question again")
     }
 
+    /// Typed over a card, the command already stands in the chat it is about.
+    @Test(arguments: [true, false]) func aCommandAboutTheThreadIsInItsComposerWhenItOpens(held: Bool) throws {
+        defer { stop() }
+        let box = HomeBoxChats(session: session)
+        defer { box.letGo() }
+        box.follow(chat: chat("last"), next: chat("next"), held: held)
+        let boxed = try #require(box.boxed)
+        let last = try #require(box.last?.model)
+        #expect((boxed === last) == held)
+        boxed.draft = "/clear"
+        box.passOn("/clear", from: boxed)
+        #expect(last.draft == "/clear")
+        #expect(held || boxed.draft.isEmpty)
+        last.draft = ""
+    }
+
     @Test func whatStandsInAReplacedChatJoinsTheQuestionTheBoxTurnsTo() throws {
         defer { stop() }
         let box = HomeBoxChats(session: session)

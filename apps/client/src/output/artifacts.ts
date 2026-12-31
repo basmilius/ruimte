@@ -131,6 +131,11 @@ export function holdArtifacts(endpointId: string, payload: ArtifactListPayload |
     };
 }
 
+/* Everything a machine keeps in Output, out of lists the caller subscribed to; undefined while nothing read it. */
+export function wholeListOf(lists: ArtifactsStore['lists'], endpointId: string): ArtifactListRow | undefined {
+    return lists[endpointKey(endpointId, queryKeyOf({}))];
+}
+
 export function useArtifactList(endpointId: string, payload: ArtifactListPayload, answers: boolean): ArtifactListRow | null {
     const queryKey = queryKeyOf(payload);
     const key = endpointKey(endpointId, queryKey);

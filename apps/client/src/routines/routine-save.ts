@@ -1,7 +1,8 @@
 import { messageOf } from '@adecore/ui';
 import type { Routine } from '@ruimte/contracts';
 import i18next from 'i18next';
-import { refreshRoutines, useRoutineLists } from '@/routines/routine-list';
+import { refreshRoutines } from '@/routines/routine-list';
+import { useRoutineLists } from '@/state/routine-lists';
 import { machineTransport } from '@/transport';
 import { TransportError } from '@/transport-api/transport';
 

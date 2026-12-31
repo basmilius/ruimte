@@ -5,8 +5,8 @@
 interface ViewHomes {
     elsewhere(viewId: string): boolean;
 
-    /* A person asked here for a view another window has, so that window comes to the front with it. */
-    reach(viewId: string): void;
+    /* A person asked here for a view another window has, so that window comes to the front with it. `nodeId` may be a chat of a design in the view, which then shows that chat. */
+    reach(viewId: string, nodeId?: string): void;
 
     /* A person deletes a view here. True when another window does it, since this one goes with the view. */
     handDeletion?(viewId: string): boolean;
@@ -28,8 +28,8 @@ export function isElsewhere(viewId: string): boolean {
     return homes.elsewhere(viewId);
 }
 
-export function reachElsewhere(viewId: string): void {
-    homes.reach(viewId);
+export function reachElsewhere(viewId: string, nodeId?: string): void {
+    homes.reach(viewId, nodeId);
 }
 
 export function closeLastHere(viewIds: readonly string[], close: () => Promise<boolean>): Promise<boolean> {

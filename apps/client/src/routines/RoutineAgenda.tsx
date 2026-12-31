@@ -5,15 +5,19 @@ import clsx from 'clsx';
 import { Bot, Pause, Rocket, SquareTerminal, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { OtherMachine } from '@/machines/OtherMachine';
 import { OutputProjectGlyph } from '@/output/look';
 import { blocksOf, cellItems, LEGEND, NOON_MS, pausedBand, skippedWhilePaused, type AgendaBlock, type AgendaWeek, type CellItem } from '@/routines/agenda';
 import { LookIcon } from '@/routines/look';
 import { blockClass, HATCH } from '@/routines/look-class';
 import { setRoutinePaused } from '@/routines/routine-commands';
 import { useRoutineWhat } from '@/routines/routine-what';
+import { RoutineMachineScope } from '@/routines/RoutineMachineScope';
 import { RemoveRoutineDialog, RoutineMenuItems } from '@/routines/RoutineMenu';
 import { RoutineRunPopover, type PickedRun } from '@/routines/RoutineRunPopover';
-import { blockWords, dayWords, foldWords, rowStatus, scheduleWords } from '@/routines/words';
+import { useScheduleWords } from '@/routines/schedule-words';
+import { blockWords, dayWords, foldWords, rowStatus } from '@/routines/words';
+import { endpointKey } from '@/state/keys';
 import { useUnseenFailures } from '@/state/routine-failures';
 import { showRoutine } from '@/state/routines-stage';
 
@@ -29,20 +33,31 @@ const KIND_ICONS: Record<RoutineKind, LucideIcon> = {
 
 const STATUS_TEXT = { needs: 'text-status-needs-you', failed: 'text-status-error', muted: 'text-text-muted' };
 
+/* The routines of one project on one machine. */
 export interface AgendaGroup {
+    endpointId: string;
     projectId: string;
     projectName: string;
     entries: RoutineEntry[];
+
+    /* The revision of the project, which removing one of its routines is written against. */
+    rev: number;
+
+    /* The time zone of the machine, which its schedules are written in. */
+    timeZone: string;
 }
 
 interface AgendaProps {
-    endpointId: string;
     groups: AgendaGroup[];
     week: AgendaWeek;
     now: number;
+
+    /* The one the week is drawn in. */
     timeZone: string;
-    /* The revision of each project, which removing one of its routines is written against. */
-    revs: Readonly<Record<string, number>>;
+
+    /* Marks the groups that are on another machine than this one. */
+    showMachine: boolean;
+
     /* No routine to show: the empty state over the week has the attention, so nothing here asks for it. */
     empty?: boolean;
 }
@@ -51,7 +66,7 @@ function todayIndex(week: AgendaWeek, now: number): number {
     return week.days.findIndex((day) => now >= day.start && now < day.end);
 }
 
-export function RoutineAgenda({ endpointId, groups, week, now, timeZone, revs, empty = false }: AgendaProps) {
+export function RoutineAgenda({ groups, week, now, timeZone, showMachine, empty = false }: AgendaProps) {
     const { t } = useTranslation('routines');
     const [picked, setPicked] = useState<PickedRun | null>(null);
     const today = todayIndex(week, now);
@@ -88,26 +103,28 @@ export function RoutineAgenda({ endpointId, groups, week, now, timeZone, revs, e
                     ))}
                 </div>
                 {groups.map((group) => (
-                    <div key={group.projectId} role="rowgroup" aria-label={group.projectName}>
+                    <div key={endpointKey(group.endpointId, group.projectId)} role="rowgroup" aria-label={group.projectName}>
                         <div className="flex h-8 items-end gap-2 px-3 pb-1.5" role="row">
                             <span role="rowheader" className="flex min-w-0 items-center gap-2 text-2xs font-medium tracking-wide text-text-faint uppercase">
-                                <OutputProjectGlyph endpointId={endpointId} projectId={group.projectId} size={12} />
+                                <OutputProjectGlyph endpointId={group.endpointId} projectId={group.projectId} size={12} />
                                 <span className="truncate">{group.projectName}</span>
+                                {showMachine && <OtherMachine endpointId={group.endpointId} />}
                             </span>
                         </div>
-                        {group.entries.map((entry) => (
-                            <AgendaRow
-                                key={entry.routine.id}
-                                endpointId={endpointId}
-                                entry={entry}
-                                rev={revs[entry.projectId] ?? 0}
-                                week={week}
-                                now={now}
-                                timeZone={timeZone}
-                                pickedRunId={picked?.run.runId ?? null}
-                                onPick={setPicked}
-                            />
-                        ))}
+                        <RoutineMachineScope endpointId={group.endpointId}>
+                            {group.entries.map((entry) => (
+                                <AgendaRow
+                                    key={entry.routine.id}
+                                    group={group}
+                                    entry={entry}
+                                    week={week}
+                                    now={now}
+                                    timeZone={timeZone}
+                                    pickedRunId={picked?.endpointId === group.endpointId ? picked.run.runId : null}
+                                    onPick={(run) => setPicked({ ...run, endpointId: group.endpointId })}
+                                />
+                            ))}
+                        </RoutineMachineScope>
                     </div>
                 ))}
                 {nowAt !== null && (
@@ -128,16 +145,18 @@ export function RoutineAgenda({ endpointId, groups, week, now, timeZone, revs, e
                     </div>
                 )}
             </div>
-            <RoutineRunPopover endpointId={endpointId} picked={picked} timeZone={timeZone} onClose={() => setPicked(null)} />
+            <RoutineRunPopover picked={picked} timeZone={timeZone} onClose={() => setPicked(null)} />
         </ScrollArea>
     );
 }
 
-export function RoutineWeekList({ endpointId, groups, week, now, timeZone }: Omit<AgendaProps, 'empty' | 'revs'>) {
+export function RoutineWeekList({ groups, week, now, timeZone, showMachine }: Omit<AgendaProps, 'empty'>) {
     const { t } = useTranslation('routines');
     const [picked, setPicked] = useState<PickedRun | null>(null);
     const today = todayIndex(week, now);
-    const items = groups.flatMap((group) => group.entries.flatMap((entry) => blocksOf(entry, week, now, timeZone).map((block) => ({ entry, block }))));
+    const items = groups.flatMap((group) =>
+        group.entries.flatMap((entry) => blocksOf(entry, week, now, group.timeZone).map((block) => ({ endpointId: group.endpointId, entry, block })))
+    );
     const days = week.days.map((day, index) => ({
         day,
         index,
@@ -161,9 +180,9 @@ export function RoutineWeekList({ endpointId, groups, week, now, timeZone }: Omi
                                     {name}
                                 </span>
                             </h3>
-                            {dayItems.map(({ entry, block }) => (
+                            {dayItems.map(({ endpointId, entry, block }) => (
                                 <div
-                                    key={`${entry.projectId}:${entry.routine.id}:${block.key}`}
+                                    key={`${endpointKey(endpointId, entry.projectId)}:${entry.routine.id}:${block.key}`}
                                     className="flex min-w-0 items-center gap-3 rounded-md px-1 py-1 hover:bg-surface-hover"
                                     data-routine={entry.routine.id}
                                 >
@@ -172,20 +191,21 @@ export function RoutineWeekList({ endpointId, groups, week, now, timeZone }: Omi
                                             block={block}
                                             entry={entry}
                                             timeZone={timeZone}
-                                            picked={picked?.run.runId === block.run?.runId && block.run !== null}
-                                            onPick={setPicked}
+                                            picked={block.run !== null && picked?.endpointId === endpointId && picked.run.runId === block.run.runId}
+                                            onPick={(run) => setPicked({ ...run, endpointId })}
                                         />
                                     </span>
                                     <button
                                         type="button"
                                         className="flex min-w-0 grow items-center gap-2 text-left"
-                                        onClick={() => showRoutine({ projectId: entry.projectId, routineId: entry.routine.id })}
+                                        onClick={() => showRoutine({ endpointId, projectId: entry.projectId, routineId: entry.routine.id })}
                                     >
                                         <Icon icon={KIND_ICONS[entry.routine.kind]} size={14} className="shrink-0 text-text-muted" />
                                         <span className="truncate text-sm text-text">{entry.routine.title}</span>
                                         <span className="flex min-w-0 shrink-0 items-center gap-1.5 text-xs text-text-faint">
                                             <OutputProjectGlyph endpointId={endpointId} projectId={entry.projectId} size={12} />
                                             {entry.projectName}
+                                            {showMachine && <OtherMachine endpointId={endpointId} />}
                                         </span>
                                     </button>
                                 </div>
@@ -194,7 +214,7 @@ export function RoutineWeekList({ endpointId, groups, week, now, timeZone }: Omi
                     ))}
                 </div>
             )}
-            <RoutineRunPopover endpointId={endpointId} picked={picked} timeZone={timeZone} onClose={() => setPicked(null)} />
+            <RoutineRunPopover picked={picked} timeZone={timeZone} onClose={() => setPicked(null)} />
         </ScrollArea>
     );
 }
@@ -213,38 +233,38 @@ export function AgendaLegend() {
     );
 }
 
+/* A run a person clicked in a row, which knows nothing of its machine. */
+type RowRun = Omit<PickedRun, 'endpointId'>;
+
 function AgendaRow({
-    endpointId,
+    group: { endpointId, rev, timeZone: ownTimeZone },
     entry,
-    rev,
     week,
     now,
     timeZone,
     pickedRunId,
     onPick
 }: {
-    endpointId: string;
+    group: AgendaGroup;
     entry: RoutineEntry;
-    rev: number;
     week: AgendaWeek;
     now: number;
     timeZone: string;
     pickedRunId: string | null;
-    onPick(picked: PickedRun): void;
+    onPick(picked: RowRun): void;
 }) {
     const { t } = useTranslation('routines');
     const what = useRoutineWhat(entry, false);
-    const blocks = blocksOf(entry, week, now, timeZone);
+    const schedule = useScheduleWords(endpointId, entry.routine.schedule, timeZone);
+    const blocks = blocksOf(entry, week, now, ownTimeZone);
     const band = pausedBand(entry, blocks, week, now);
     const failure = useUnseenFailures(endpointId, [entry])[0]?.run ?? null;
     const status = rowStatus(entry, timeZone, failure);
     const paused = entry.local.pausedAt !== undefined;
     const declined = isDeclined(entry);
-    const target = { projectId: entry.projectId, routineId: entry.routine.id };
+    const target = { endpointId, projectId: entry.projectId, routineId: entry.routine.id };
     const subtitle =
-        status.tone !== 'muted' || declined
-            ? status.text
-            : [scheduleWords(entry.routine.schedule), what, paused ? t('row.paused') : null].filter((part) => part !== null).join(' · ');
+        status.tone !== 'muted' || declined ? status.text : [schedule, what, paused ? t('row.paused') : null].filter((part) => part !== null).join(' · ');
     const cells = band === null ? week.days : week.days.slice(0, band.from);
     const [removing, setRemoving] = useState(false);
 
@@ -269,7 +289,8 @@ function AgendaRow({
                     <div key={day.date} role="gridcell" className="flex min-w-0 flex-col gap-1 p-1">
                         {cellItems(
                             blocks.filter((block) => block.day === index),
-                            entry.routine.schedule
+                            entry.routine.schedule,
+                            ownTimeZone === timeZone ? null : ownTimeZone
                         ).map((item) =>
                             item.kind === 'block' ? (
                                 <Block
@@ -336,7 +357,7 @@ function Block({
     entry: RoutineEntry;
     timeZone: string;
     picked: boolean;
-    onPick(picked: PickedRun): void;
+    onPick(picked: RowRun): void;
 }) {
     const { t } = useTranslation('routines');
     const time = formatClock(block.at, timeZone);
@@ -386,7 +407,7 @@ function FoldedRuns({
     entry: RoutineEntry;
     timeZone: string;
     pickedRunId: string | null;
-    onPick(picked: PickedRun): void;
+    onPick(picked: RowRun): void;
 }) {
     const { t } = useTranslation('routines');
     const [open, setOpen] = useState(false);

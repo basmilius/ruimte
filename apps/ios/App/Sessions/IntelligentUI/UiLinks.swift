@@ -12,7 +12,10 @@ enum UiLinkState: Equatable {
 
     @MainActor static func of(_ node: UiNode, context: UiRenderContext) -> Self {
         // An address is all there is to know of a Ref, and nothing is asked anywhere.
-        if node.type == "Ref" { return .chip(label: nil) }
+        if node.type == "Ref" {
+            return node.string("url").flatMap(UiLinkDestination.externalURL) == nil
+                ? .plain(reason: nil) : .chip(label: nil)
+        }
         guard context.model.complete, let reading = context.model.resolvedLinks[node.id] else {
             return .plain(reason: nil)
         }

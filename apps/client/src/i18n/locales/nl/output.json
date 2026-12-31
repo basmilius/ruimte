@@ -25,6 +25,8 @@
         "shown_one": "{{count}} getoond, {{size}}",
         "shown_other": "{{count}} getoond, {{size}}",
         "storage": "Opslag",
+        "storageOf": "Opslag van {{machine}}",
+        "machineLine": "{{machine}}: {{what}}",
         "versions_one": "{{count}} versie",
         "versions_other": "{{count}} versies",
         "groups": {
@@ -184,6 +186,7 @@
         "removed": "Verwijderd",
         "freed": "{{size}} vrijgemaakt",
         "failed": "Kon dit niet verwijderen",
-        "failedMany": "Kon deze niet verwijderen"
+        "failedMany": "Kon deze niet verwijderen",
+        "outdated": "Werk deze machine bij om er meer tegelijk te verwijderen."
     }
 }

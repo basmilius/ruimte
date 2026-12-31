@@ -1,63 +1,88 @@
 import { Button, ButtonGroup, Dialog, EmptyState, ErrorBoundary, Icon, IconButton, Menu, Segmented, Select, Separator, useNow } from '@adecore/ui';
 import { formatDateTime } from '@adecore/ui/format';
-import type { RoutineEntry, RoutineListResult } from '@ruimte/contracts';
+import type { RoutineEntry } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { ChevronLeft, ChevronRight, CircleAlert, Clock, Info, MoreHorizontal, Play, Plus, X } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { menuProjects, openableRows } from '@/clients/project/list';
 import { NOON_MS, weekOf, type AgendaWeek } from '@/routines/agenda';
 import { openRoutineForm } from '@/routines/form-state';
+import { lastOpenedProject, takesRoutines } from '@/routines/new-routine';
 import { runRoutineAndShow } from '@/routines/routine-commands';
-import { useRoutineList } from '@/routines/routine-list';
+import { useRoutineList, type MachineRoutines } from '@/routines/routine-list';
 import { AgendaLegend, RoutineAgenda, RoutineWeekList, type AgendaGroup } from '@/routines/RoutineAgenda';
 import { RoutineDetail } from '@/routines/RoutineDetail';
+import { RoutineMachineScope } from '@/routines/RoutineMachineScope';
 import { RemoveRoutineDialog, RoutineMenuItems } from '@/routines/RoutineMenu';
 import { RoutineSide } from '@/routines/RoutineSide';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useEndpointLabel, useEndpoints } from '@/state/endpoints';
+import { endpointKey } from '@/state/keys';
 import { isThisMachine } from '@/state/local-machine';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
-import { leaveRoutines, setRoutinesFilter, setRoutinesLayout, showRoutine, stepWeek, useRoutinesStage } from '@/state/routines-stage';
+import { leaveRoutines, setRoutinesFilter, setRoutinesLayout, showRoutine, stepWeek, useRoutinesStage, type RoutineRef } from '@/state/routines-stage';
 import { failed } from '@/surface/surface-failure';
+import { useConnections } from '@/transport/status';
 import { RoutinesScene } from '@/ui/EmptyScenes';
 
 const MINUTE_MS = 60_000;
 
+/* The routines of the open project's machine, on the clock of that machine. */
 export function RoutinesStage() {
-    const { t } = useTranslation('routines');
     const open = useRoutinesStage((s) => s.open);
     const endpointId = useEndpointId();
-    const answers = useRoutineList(endpointId) !== null;
+    const list = useRoutineList(endpointId);
+    const result = list?.status === 'ready' ? list.result : null;
 
     return (
-        <Dialog.Root open={open && answers} onOpenChange={(next) => !next && leaveRoutines()}>
+        <RoutinesSheet
+            open={open && list !== null}
+            status={list?.status ?? 'loading'}
+            machines={result === null ? [] : [{ endpointId, result }]}
+            timeZone={result?.timeZone ?? 'UTC'}
+        />
+    );
+}
+
+interface StageBodyProps {
+    status: 'loading' | 'ready' | 'failed';
+    machines: readonly MachineRoutines[];
+
+    /* The one every time is written in, except that of a schedule. */
+    timeZone: string;
+
+    /* Over the week, what is missing from it. */
+    notice?: ReactNode;
+}
+
+export function RoutinesSheet({ open, ...body }: StageBodyProps & { open: boolean }) {
+    const { t } = useTranslation('routines');
+
+    return (
+        <Dialog.Root open={open} onOpenChange={(next) => !next && leaveRoutines()}>
             <Dialog.Popup aria-label={t('stage.title')} className="flex h-[calc(100dvh-80px)] w-[calc(100vw-112px)] flex-col overflow-hidden">
                 <ErrorBoundary label={failed('routines')} className="grow">
-                    <StageBody endpointId={endpointId} />
+                    <StageBody {...body} />
                 </ErrorBoundary>
             </Dialog.Popup>
         </Dialog.Root>
     );
 }
 
-function StageBody({ endpointId }: { endpointId: string }) {
+function StageBody({ status, machines, timeZone, notice }: StageBodyProps) {
     const { t } = useTranslation('routines');
-    const list = useRoutineList(endpointId);
     const projectId = useProject((s) => s.current?.projectId ?? null);
     const projectName = useProject((s) => s.current?.name ?? '');
     const stage = useRoutinesStage();
 
-    if (list === null) {
-        return null;
-    }
-    if (list.status !== 'ready') {
+    if (status !== 'ready') {
         return (
             <>
                 <StageHeader />
+                {notice}
                 <div className="grid grow place-items-center">
-                    {list.status === 'loading' ? (
+                    {status === 'loading' ? (
                         <EmptyState busy>{t('stage.loading')}</EmptyState>
                     ) : (
                         <EmptyState icon={CircleAlert}>{t('stage.failed')}</EmptyState>
@@ -66,28 +91,37 @@ function StageBody({ endpointId }: { endpointId: string }) {
             </>
         );
     }
-    const { result } = list;
-    if (stage.routine !== null) {
-        const entry = result.routines.find((candidate) => candidate.projectId === stage.routine?.projectId && candidate.routine.id === stage.routine.routineId);
-        if (entry !== undefined) {
-            return (
-                <>
-                    <DetailHeader endpointId={endpointId} entry={entry} rev={result.revs[entry.projectId] ?? 0} />
-                    <RoutineDetail
-                        endpointId={endpointId}
-                        entry={entry}
-                        rev={result.revs[entry.projectId] ?? 0}
-                        runId={stage.runId}
-                        timeZone={result.timeZone}
-                    />
-                </>
-            );
-        }
+    const shown = stage.routine === null ? null : routineIn(machines, stage.routine);
+    if (shown !== null) {
+        const { endpointId, entry, rev } = shown;
+
+        return (
+            <RoutineMachineScope endpointId={endpointId}>
+                <DetailHeader endpointId={endpointId} entry={entry} rev={rev} />
+                <RoutineDetail endpointId={endpointId} entry={entry} rev={rev} runId={stage.runId} timeZone={timeZone} />
+            </RoutineMachineScope>
+        );
     }
-    return <WeekStage endpointId={endpointId} result={result} projectId={projectId} projectName={projectName} />;
+    return <WeekStage machines={machines} timeZone={timeZone} notice={notice} projectId={projectId} projectName={projectName} />;
 }
 
-function StageHeader({ crumbs, children }: { crumbs?: React.ReactNode; children?: React.ReactNode }) {
+/* The routine the stage was asked for, on the machine it named, or on the first that has it. */
+function routineIn(
+    machines: readonly MachineRoutines[],
+    { endpointId: asked, projectId, routineId }: RoutineRef
+): { endpointId: string; entry: RoutineEntry; rev: number } | null {
+    for (const { endpointId, result } of machines) {
+        const entry = result.routines.find((candidate) => candidate.projectId === projectId && candidate.routine.id === routineId);
+
+        if (entry !== undefined && (asked === undefined || asked === endpointId)) {
+            return { endpointId, entry, rev: result.revs[projectId] ?? 0 };
+        }
+    }
+
+    return null;
+}
+
+function StageHeader({ crumbs, children }: { crumbs?: ReactNode; children?: ReactNode }) {
     const { t } = useTranslation('routines');
     return (
         <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-2 text-sm">
@@ -103,38 +137,43 @@ function StageHeader({ crumbs, children }: { crumbs?: React.ReactNode; children?
     );
 }
 
-/* The week of the open project or of every project. On Home there is no open one, so it is always every project. */
-function WeekStage({
-    endpointId,
-    result,
-    projectId,
-    projectName
-}: {
-    endpointId: string;
-    result: RoutineListResult;
+interface WeekStageProps extends Omit<StageBodyProps, 'status'> {
     projectId: string | null;
     projectName: string;
-}) {
+}
+
+/* The week of the open project or of every project. On Home there is no open one, so it is always every project. */
+function WeekStage({ machines, timeZone, notice, projectId, projectName }: WeekStageProps) {
     const { t } = useTranslation('routines');
     const offset = useRoutinesStage((s) => s.week);
     const filter = useRoutinesStage((s) => s.filter);
     const layout = useRoutinesStage((s) => s.layout);
     const now = useNow(MINUTE_MS);
-    const week = weekOf(now, result.timeZone, offset);
+    const week = weekOf(now, timeZone, offset);
     const grouped = projectId === null || filter === 'all';
-    const lastOpened = useLastOpenedProject(endpointId);
-    const newIn = projectId ?? lastOpened;
-    const shown = grouped ? result.routines : result.routines.filter((entry) => entry.projectId === projectId);
-    const groups = groupsOf(shown, projectId, projectName);
-    const machine = useEndpointLabel(endpointId) ?? '';
+    const projects = useProjectList((s) => s.projects);
+    const endpoints = useEndpoints((s) => s.endpoints);
+    const connections = useConnections();
+    const windowEndpointId = useEndpointId();
+    const last = lastOpenedProject(
+        projects,
+        endpoints,
+        machines.map(({ endpointId }) => endpointId).filter((endpointId) => takesRoutines(connections[endpointId]))
+    );
+    const start = last === null ? null : { endpointId: last.endpointId, projectId: last.summary.projectId, pickProject: true, pickMachine: true };
+    const newIn = projectId === null ? start : { projectId, pickProject: grouped };
+    const all = groupsOf(machines, projectId, projectName);
+    const groups = grouped ? all : all.filter((group) => group.projectId === projectId);
+    const machine = useEndpointLabel(windowEndpointId) ?? '';
     // As the project switcher does: only another machine is named.
-    const filterLabel = (projects: string): string => (isThisMachine(endpointId) ? projects : t('filter.on', { projects, machine }));
+    const filterLabel = (which: string): string => (isThisMachine(windowEndpointId) ? which : t('filter.on', { projects: which, machine }));
+    const agenda = { groups, week, now, timeZone, showMachine: projectId === null };
 
     return (
         <>
             <StageHeader>
                 <Separator />
-                <span className="truncate font-medium text-text">{rangeWords(week, result.timeZone)}</span>
+                <span className="truncate font-medium text-text">{rangeWords(week, timeZone)}</span>
                 <span className="shrink-0 text-xs text-text-faint">{t('stage.week', { number: week.number })}</span>
                 <IconButton icon={Info} size="sm" label={t('side.legend')} tooltip={<AgendaLegend />} />
                 <span className="grow" />
@@ -169,18 +208,19 @@ function WeekStage({
                     />
                 )}
                 {newIn !== null && (
-                    <Button size="sm" variant="primary" onClick={() => openRoutineForm({ projectId: newIn, pickProject: grouped })}>
+                    <Button size="sm" variant="primary" onClick={() => openRoutineForm(newIn)}>
                         <Icon icon={Plus} size={14} />
                         {t('actions.new')}
                     </Button>
                 )}
             </StageHeader>
+            {notice}
             <div className="flex min-h-0 grow">
                 {layout === 'list' ? (
-                    <RoutineWeekList endpointId={endpointId} groups={groups} week={week} now={now} timeZone={result.timeZone} />
-                ) : shown.length === 0 && projectId !== null && !grouped ? (
+                    <RoutineWeekList {...agenda} />
+                ) : groups.length === 0 && projectId !== null && !grouped ? (
                     <div className="relative flex min-w-0 grow flex-col">
-                        <RoutineAgenda endpointId={endpointId} groups={[]} revs={result.revs} empty week={week} now={now} timeZone={result.timeZone} />
+                        <RoutineAgenda {...agenda} empty />
                         {/* Over the empty week, which shows through. */}
                         <div className="pointer-events-none absolute inset-x-0 top-14 bottom-0 grid place-items-center bg-surface/50 p-6">
                             <EmptyState
@@ -203,10 +243,10 @@ function WeekStage({
                         </div>
                     </div>
                 ) : (
-                    <RoutineAgenda endpointId={endpointId} groups={groups} revs={result.revs} week={week} now={now} timeZone={result.timeZone} />
+                    <RoutineAgenda {...agenda} />
                 )}
                 {/* Every project's, whatever the filter: the clock's dot counts them all, so this is where it is explained. */}
-                <RoutineSide endpointId={endpointId} entries={result.routines} projectId={grouped ? null : projectId} timeZone={result.timeZone} />
+                <RoutineSide machines={machines} projectId={grouped ? null : projectId} timeZone={timeZone} showMachine={projectId === null} />
             </div>
         </>
     );
@@ -231,37 +271,29 @@ function rangeWords(week: AgendaWeek, timeZone: string): string {
     });
 }
 
-/* The project a new routine starts from where no project is open; the form offers the others. */
-function useLastOpenedProject(endpointId: string): string | null {
-    const projects = useProjectList((s) => s.projects);
-    const { open } = menuProjects(
-        projects,
-        useEndpoints((s) => s.endpoints),
-        [endpointId]
-    );
-
-    return openableRows(open).find((row) => row.endpointId === endpointId)?.summary.projectId ?? null;
-}
-
 /* The open project first, then the others by name, each with its routines in the order the machine keeps them. */
-function groupsOf(entries: readonly RoutineEntry[], projectId: string | null, projectName: string): AgendaGroup[] {
+function groupsOf(machines: readonly MachineRoutines[], projectId: string | null, projectName: string): AgendaGroup[] {
     const groups = new Map<string, AgendaGroup>();
 
-    if (projectId !== null) {
-        groups.set(projectId, { projectId, projectName, entries: [] });
+    for (const { endpointId, result } of machines) {
+        for (const entry of result.routines) {
+            const key = endpointKey(endpointId, entry.projectId);
+            const group = groups.get(key) ?? {
+                endpointId,
+                projectId: entry.projectId,
+                projectName: entry.projectId === projectId ? projectName : entry.projectName,
+                entries: [],
+                rev: result.revs[entry.projectId] ?? 0,
+                timeZone: result.timeZone
+            };
+            group.entries.push(entry);
+            groups.set(key, group);
+        }
     }
 
-    for (const entry of entries) {
-        const group = groups.get(entry.projectId) ?? { projectId: entry.projectId, projectName: entry.projectName, entries: [] };
-        group.entries.push(entry);
-        groups.set(entry.projectId, group);
-    }
-
-    return [...groups.values()]
-        .sort(
-            (left, right) => Number(right.projectId === projectId) - Number(left.projectId === projectId) || left.projectName.localeCompare(right.projectName)
-        )
-        .filter((group) => group.entries.length > 0);
+    return [...groups.values()].sort(
+        (left, right) => Number(right.projectId === projectId) - Number(left.projectId === projectId) || left.projectName.localeCompare(right.projectName)
+    );
 }
 
 function DetailHeader({ endpointId, entry, rev }: { endpointId: string; entry: RoutineEntry; rev: number }) {

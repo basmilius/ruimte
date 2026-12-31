@@ -111,11 +111,15 @@ export async function isNodeLeftToAnotherWindow(nodeId: string, { endpointId, pr
     return held.some(({ name }) => name === mainLock(endpointKey(endpointId, projectId)));
 }
 
-/* Whether another window speaks for a project that is not on screen here: the one that shows it, else any that has it as a tab. */
-export async function isLeftToAnotherWindow({ endpointId, projectId }: ProjectPlace): Promise<boolean> {
+/*
+ * Whether another window speaks for a project that is not on screen here: the one that shows it, else any that has it as a tab.
+ * `ofRun` is for what the run of a routine started, which an auxiliary window never speaks for.
+ */
+export async function isLeftToAnotherWindow({ endpointId, projectId }: ProjectPlace, ofRun: boolean): Promise<boolean> {
     const key = endpointKey(endpointId, projectId);
     const { held = [] } = (await lockManager()?.query()) ?? {};
     const isTabHere = windowLocks().has(tabLock(key));
+    const speaker = ofRun ? mainLock(key) : shownLock(key);
 
-    return held.some(({ name }) => name === shownLock(key) || (name === tabLock(key) && !isTabHere));
+    return held.some(({ name }) => name === speaker || (name === tabLock(key) && !isTabHere));
 }

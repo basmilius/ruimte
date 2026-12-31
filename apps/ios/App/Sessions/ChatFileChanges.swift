@@ -127,21 +127,31 @@ enum ChatFileChanges {
         if !patches.isEmpty {
             return patches.map { patchCounts($0.diff) }.reduce((0, 0)) { ($0.0 + $1.added, $0.1 + $1.removed) }
         }
-        let changes = replacements(name: tool.name, input: tool.input).map {
-            (before: textLines($0.before), after: textLines($0.after))
+        let counts = replacements(name: tool.name, input: tool.input).map {
+            lineCounts(textLines($0.before), textLines($0.after))
         }
-        guard !changes.isEmpty,
-            !changes.contains(where: { !$0.before.isEmpty && max($0.before.count, $0.after.count) > countedLines })
-        else { return nil }
-        return changes.reduce((0, 0)) { sum, change in
-            let common = commonLines(change.before, change.after)
-            return (sum.0 + change.after.count - common, sum.1 + change.before.count - common)
-        }
+        guard !counts.isEmpty, !counts.contains(where: { $0 == nil }) else { return nil }
+        return counts.compactMap { $0 }.reduce((0, 0)) { ($0.0 + $1.added, $0.1 + $1.removed) }
+    }
+
+    /// Nil for a replacement too long to count.
+    private static func lineCounts(_ old: [String], _ new: [String]) -> (added: Int, removed: Int)? {
+        guard old.isEmpty || max(old.count, new.count) <= countedLines else { return nil }
+        let common = commonLines(old, new)
+        return (new.count - common, old.count - common)
     }
 
     private static func textLines(_ text: String) -> [String] {
         guard !text.isEmpty else { return [] }
-        return (text.hasSuffix("\n") ? String(text.dropLast()) : text).components(separatedBy: "\n")
+        return (endsLine(text) ? String(text.unicodeScalars.dropLast()) : text).components(separatedBy: "\n")
+    }
+
+    /// By the byte, since Swift reads the end of a Windows line as one character.
+    private static func endsLine(_ text: String) -> Bool { text.utf8.last == UInt8(ascii: "\n") }
+
+    /// By the bytes, since Swift calls two ways to store the same letter equal and an edit may change only that.
+    private static func sameLine(_ first: String, _ second: String) -> Bool {
+        first.utf8.count == second.utf8.count && first.utf8.elementsEqual(second.utf8)
     }
 
     /// How many lines the two texts have in common, in order.
@@ -152,7 +162,7 @@ enum ChatFileChanges {
             var diagonal = 0
             for index in after.indices {
                 let above = row[index + 1]
-                row[index + 1] = line == after[index] ? diagonal + 1 : max(above, row[index])
+                row[index + 1] = sameLine(line, after[index]) ? diagonal + 1 : max(above, row[index])
                 diagonal = above
             }
         }
@@ -177,14 +187,53 @@ enum ChatFileChanges {
     }
 
     private static func replacement(path: String, before: String, after: String) -> ChatFileChange {
-        // The end of the last line stays in sight, since it may be all that changes.
-        let old = before.isEmpty ? [] : before.components(separatedBy: "\n")
-        let new = after.isEmpty ? [] : after.components(separatedBy: "\n")
+        let old = textLines(before)
+        let new = textLines(after)
+        let counts = lineCounts(old, new)
+        var lines = counts == nil ? old.map { "-" + $0 } + new.map { "+" + $0 } : diffLines(old, new)
+        // The end of the last line is no line of its own, and it may be all that changes. Nearly every new
+        // file ends with one, so there it goes without saying.
+        if !before.isEmpty, endsLine(before) != endsLine(after) {
+            let comment: StaticString = "Under a diff of a replaced fragment"
+            lines.append(
+                "\\ "
+                    + (endsLine(before)
+                        ? String(localized: "Final newline removed", comment: comment)
+                        : String(localized: "Final newline added", comment: comment)))
+        }
         // Provider edits describe a replacement fragment, not the complete file or its line numbers.
         let diff =
             String(localized: "Replacement", comment: "Header of a diff that shows a replaced fragment") + "\n"
-            + (old.map { "-" + $0 } + new.map { "+" + $0 }).joined(separator: "\n")
-        return ChatFileChange(path: path, diff: diff, added: new.count, deleted: old.count)
+            + lines.joined(separator: "\n")
+        return ChatFileChange(
+            path: path, diff: diff, added: counts?.added ?? new.count, deleted: counts?.removed ?? old.count)
+    }
+
+    /// The lines of a diff without hunks: what stays, and of each change what went before what came.
+    private static func diffLines(_ old: [String], _ new: [String]) -> [String] {
+        var removed = Set<Int>()
+        var added = Set<Int>()
+        for change in new.difference(from: old, by: sameLine) {
+            switch change {
+            case .remove(let offset, _, _): removed.insert(offset)
+            case .insert(let offset, _, _): added.insert(offset)
+            }
+        }
+        var lines: [String] = []
+        var position = 0
+        for (offset, line) in old.enumerated() {
+            guard !removed.contains(offset) else {
+                lines.append("-" + line)
+                continue
+            }
+            while added.contains(position) {
+                lines.append("+" + new[position])
+                position += 1
+            }
+            lines.append(" " + line)
+            position += 1
+        }
+        return lines + new[position...].map { "+" + $0 }
     }
 }
 
