@@ -558,7 +558,6 @@ enum ChatInlineMarks {
             pills.append((span, .code, codeFont, nil, ""))
         }
         let plain = String(value.characters)
-        let code = pills.map(\.range)
         // A link already leads somewhere of its own, so a reply's `#Name` inside one stays text.
         let links = value.runs[\.link].filter { $0.0 != nil }.map { offsets($0.1, in: value) }
         let lookup = references.lookup
@@ -568,19 +567,21 @@ enum ChatInlineMarks {
                 pills.append(reference(id, at: offsets(range, in: value), font: chipFont, lookup: lookup))
             }
         }
-        var tokens = ChatDraftSyntax.allTokens(
-            in: plain,
-            picked: ChatDraftSyntax.tokens(
-                in: plain, mentions: mentions, skills: skills, references: references.picked, skillsByName: true))
-        if references.named {
-            tokens += ChatReferables.namedRanges(
-                in: plain, items: lookup.items, referenced: lookup.referenced.map(\.id))
-        }
+        // Before the models, since the name of a view may spell one.
+        let named =
+            references.named
+            ? ChatReferables.namedRanges(in: plain, items: lookup.items, referenced: lookup.referenced.map(\.id)) : []
+        let tokens =
+            named
+            + ChatDraftSyntax.allTokens(
+                in: plain,
+                picked: ChatDraftSyntax.tokens(
+                    in: plain, mentions: mentions, skills: skills, references: references.picked, skillsByName: true))
         for token in tokens {
             guard let range = Range(token.range, in: plain) else { continue }
             let lower = plain.distance(from: plain.startIndex, to: range.lowerBound)
             let span = lower..<(lower + plain[range].count)
-            guard !code.contains(where: { $0.overlaps(span) }) else { continue }
+            guard !pills.contains(where: { $0.range.overlaps(span) }) else { continue }
             switch token.kind {
             case "#":
                 guard !references.named || !links.contains(where: { $0.overlaps(span) }) else { continue }
