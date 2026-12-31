@@ -16,8 +16,7 @@ import { useServers, type ServerInfo } from '@/state/server';
 import { useSettings } from '@/state/settings';
 import { previewUpdate, type UpdatePreview } from '@/state/update-preview';
 import { describeUpdate, setAutoDownload, setUpdateTrack, updateTrackOf, useUpdates } from '@/state/updates';
-import { BrandSymbol, Wordmark } from '@/ui/Brand';
-import { Eclipse, type EclipseOrbit } from '@/ui/Eclipse';
+import { Wordmark } from '@/ui/Brand';
 import { useFocusedMachine } from '@/workspace/connections';
 
 /* The links, each with its words under `about.links.<id>`. */
@@ -29,14 +28,6 @@ const LINKS = [
 ];
 
 const AUTHOR_PAGE = 'https://bas.dev';
-
-const ABOUT_ORBITS: readonly EclipseOrbit[] = [
-    { size: 230, alpha: 0.1 },
-    { size: 350, alpha: 0.07, spin: 140 },
-    { size: 520, alpha: 0.05 },
-    { size: 720, alpha: 0.04, spin: -200 },
-    { size: 980, alpha: 0.03 }
-];
 
 interface Detail {
     label: string;
@@ -103,36 +94,22 @@ export function AboutHero() {
     const { t } = useTranslation('settings');
     const version = useShownVersion();
     return (
-        <header className="relative z-0">
-            <Eclipse
-                sky="fade"
-                center={132}
-                glows={[360, 170]}
-                rings={[112, 144]}
-                orbits={ABOUT_ORBITS}
-                stars={{ density: 1, seed: 132 }}
-                className="h-[400px]"
-            />
-            {/* The icon sits on the eclipse, whose point is 132px down. */}
-            <div className="relative flex flex-col items-center px-8 pt-[96px] pb-1.5 text-center">
-                <div className="flex flex-col items-center gap-1.5">
-                    <BrandSymbol size={72} className="mb-2 rounded-[17px] shadow-float" />
-                    <h3 className="mb-1 text-text">
-                        <Wordmark width={118} />
-                    </h3>
-                    <p className="text-xs text-text-muted">{t('about.tagline')}</p>
-                    <p className="mt-2.5 text-xs text-text-muted tabular-nums">{t('about.version', { version: version ?? t('about.unknownVersion') })}</p>
-                    <p className="-mt-1 text-2xs text-text-faint">
-                        <Trans
-                            t={t}
-                            i18nKey="about.byline"
-                            components={{
-                                author: <a href={AUTHOR_PAGE} target="_blank" rel="noreferrer" className="hover:text-text-muted hover:underline" />
-                            }}
-                        />
-                    </p>
-                </div>
-            </div>
+        // The sky behind it (`AboutSky`) is night in both themes, and its core stands free above the word.
+        <header data-theme="dark" className="about-hero flex flex-col items-center px-8 pt-58 pb-1.5 text-center">
+            <h3 className="text-text">
+                <Wordmark width={200} />
+            </h3>
+            <p className="mt-3 text-xs text-text-muted">{t('about.tagline')}</p>
+            <p className="mt-3 text-xs text-text-muted tabular-nums">{t('about.version', { version: version ?? t('about.unknownVersion') })}</p>
+            <p className="mt-0.5 text-2xs text-text-faint">
+                <Trans
+                    t={t}
+                    i18nKey="about.byline"
+                    components={{
+                        author: <a href={AUTHOR_PAGE} target="_blank" rel="noreferrer" className="hover:text-text-muted hover:underline" />
+                    }}
+                />
+            </p>
         </header>
     );
 }
@@ -180,7 +157,7 @@ export function AboutPane() {
     };
 
     return (
-        <div className="relative z-0 flex flex-col gap-7">
+        <div className="about-sheet relative z-0 -mx-8 -mb-10 flex grow flex-col gap-7 px-8 pb-10 max-[960px]:-mx-4 max-[960px]:px-4">
             {updates.supported && (
                 <SettingsSection title={t('about.updates.title')}>
                     <UpdateStatusRow releases={releases} notesVersion={notesVersion} />
