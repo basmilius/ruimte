@@ -100,6 +100,20 @@ final class ChatProposalTests: XCTestCase {
         XCTAssertFalse(store.unread.contains(.chatProposals))
     }
 
+    func testACardShowsWhileTheListsBeforeItAreStillOnTheirWay() async {
+        let machine = ProposalMachine(answering: [.chatProposals, .tunnelProposals])
+        machine.lists[.tunnelProposals] = .object(["proposals": .array([tunnel("t1")])])
+        machine.suspended = [.chatProposals]
+        let store = ProposalStore(client: machine)
+        store.start()
+        defer {
+            machine.resume(.chatProposals)
+            store.stop()
+        }
+        let shown = await waitUntil(timeout: .seconds(1)) { !store.tunnels.isEmpty }
+        XCTAssertTrue(shown, "The tunnel card waited on the list of projects")
+    }
+
     func testAListAnEventBringsIsNoLongerUnread() async {
         let machine = ProposalMachine(answering: [.chatProposals])
         machine.failing = [.chatProposals]

@@ -36,6 +36,31 @@ struct VoiceSheetSurface: ViewModifier {
     }
 }
 
+/// The sheet's band. It measures 31 times a second, so it reads the levels itself and the timeline under it stands still.
+private struct VoiceBand: View {
+    let voice: VoiceCoordinator
+    let running: Bool
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        let listening = running && voice.phase == .active
+        let bands = voice.bands
+        VoiceWaveform(
+            listening: listening, live: bands, inputSpeaks: VoiceWaveformBands.inputSpeaks(bands.input),
+            outputSpeaks: VoiceWaveformBands.outputSpeaks(bands.output), muted: running && voice.muted,
+            labeled: !running
+        )
+        // A conversation goes on behind a locked screen, where nobody sees the band.
+        .task(id: listening && scenePhase != .background) {
+            guard listening, scenePhase != .background else { return }
+            while !Task.isCancelled {
+                voice.measureBands()
+                try? await Task.sleep(for: .milliseconds(32))
+            }
+        }
+    }
+}
+
 /// What the sheet shows: Voice's band, the timeline of the conversation, and Start or Mute and Stop. While no session
 /// runs it explains Voice.
 struct VoiceSheet: View {
@@ -70,7 +95,7 @@ struct VoiceSheet: View {
 
     private func content(_ items: [VoiceTimelineItem]) -> some View {
         VStack(spacing: 0) {
-            band.padding(.horizontal, 20).padding(.top, 12)
+            VoiceBand(voice: voice, running: running).padding(.horizontal, 20).padding(.top, 12)
             if running {
                 status.padding(.top, 20)
             }
@@ -83,23 +108,6 @@ struct VoiceSheet: View {
             }
             .frame(maxHeight: .infinity)
             footer.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 12)
-        }
-    }
-
-    private var band: some View {
-        let listening = running && voice.phase == .active
-        let bands = voice.bands
-        return VoiceWaveform(
-            listening: listening, live: bands, inputSpeaks: VoiceWaveformBands.inputSpeaks(bands.input),
-            outputSpeaks: VoiceWaveformBands.outputSpeaks(bands.output), muted: running && voice.muted,
-            labeled: !running
-        )
-        .task(id: listening) {
-            guard listening else { return }
-            while !Task.isCancelled {
-                voice.measureBands()
-                try? await Task.sleep(for: .milliseconds(32))
-            }
         }
     }
 
