@@ -72,8 +72,9 @@ function FilesSurface({ tabKey }: { tabKey: string }) {
 export function ViewSurface({ view }: { view: CellView }) {
     const { t } = useTranslation('shell');
     const rev = useProject((s) => s.rev);
-    const drawing = useDrawing((s) => s.elements);
-    const diagram = useDiagram((s) => s.content);
+    // Only the view that draws one follows it, or every cell would draw again with each stroke in another.
+    const drawing = useDrawing((s) => (view.kind === 'drawing' ? s.elements : null));
+    const diagram = useDiagram((s) => (view.kind === 'diagram' ? s.content : null));
     return (
         <ErrorBoundary key={view.id} label={t('viewHost.failed')} resetKeys={[view.id, rev, drawing, diagram]}>
             {isLooseView(view) ? <FilesSurface tabKey={view.id} /> : isCanvasView(view) ? <Canvas /> : <StandaloneView view={view} />}

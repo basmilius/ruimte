@@ -11,7 +11,15 @@ import { useRoutineLists } from '@/state/routine-lists';
 import { nodeProvider } from '@/state/sessions';
 import { useSettings } from '@/state/settings';
 import { machineTransport } from '@/transport/index';
-import { placeSeparators, sidebarProjectKey, useSidebarMachines, useSidebarProjects, withNewProjects, type SeparatorPlaces } from '../project/sidebar-projects';
+import {
+    placeSeparators,
+    sidebarProjectKey,
+    useSidebarMachines,
+    useSidebarMachineWatch,
+    useSidebarProjects,
+    withNewProjects,
+    type SeparatorPlaces
+} from '../project/sidebar-projects';
 import { withChats, type SidebarGroup, type SidebarNode, type SidebarProject } from '../surface/sidebar-rows';
 import { agentNode, type AgentStores } from './agent-node';
 import type { IncompleteSource } from './IncompleteSources';
@@ -21,18 +29,39 @@ import { subagentsUnder } from './subagents';
 
 type ListedNode = ProjectSidebarView['nodes'][number];
 
+/* The projects the list shows, on every machine it names. */
+function useSelectedProjects() {
+    const endpoints = useEndpoints((state) => state.endpoints);
+    const current = useProject((state) => state.current);
+    const currentEndpointId = useProject((state) => state.currentEndpointId);
+    const cached = useProjectList((state) => state.projects);
+
+    // Kept by hand: an effect depends on it, through the groups.
+    return useMemo(
+        () => sidebarSelection(cached, listedEndpoints(endpoints), current && currentEndpointId ? { endpointId: currentEndpointId, summary: current } : null),
+        [cached, endpoints, current, currentEndpointId]
+    );
+}
+
+function endpointIdsOf(selected: ReturnType<typeof useSelectedProjects>): string[] {
+    return [...new Set(selected.map((row) => row.endpointId))];
+}
+
+/*
+ * Keeps the machines of the list linked and observed while it is not on screen: the badges on the project tabs read them,
+ * and the list is complete when it comes back.
+ */
+export function useHeldSidebarMachines(enabled: boolean): void {
+    useSidebarMachineWatch(enabled, endpointIdsOf(useSelectedProjects()));
+}
+
 /* `active` is the project on screen as it stands here, or null for a list outside any project. */
 export function useSidebarGroups(enabled: boolean, active: SidebarProject | null, expandedIds: ReadonlySet<string>, stores: AgentStores) {
     const endpoints = useEndpoints((state) => state.endpoints);
     const current = useProject((state) => state.current);
     const currentEndpointId = useProject((state) => state.currentEndpointId);
-    const cached = useProjectList((state) => state.projects);
-    // Kept by hand: an effect depends on it, through `result`.
-    const selected = useMemo(
-        () => sidebarSelection(cached, listedEndpoints(endpoints), current && currentEndpointId ? { endpointId: currentEndpointId, summary: current } : null),
-        [cached, endpoints, current, currentEndpointId]
-    );
-    const machines = useSidebarMachines(enabled, [...new Set(selected.map((row) => row.endpointId))]);
+    const selected = useSelectedProjects();
+    const machines = useSidebarMachines(enabled, endpointIdsOf(selected));
     const collapsed = useSidebarProjects((state) => state.collapsed);
     const expandedViews = useSidebarProjects((state) => state.expandedViews);
     const listsSubagents = useSettings((state) => state.sidebarSubagents);

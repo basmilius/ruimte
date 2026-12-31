@@ -2,7 +2,7 @@ import { expect } from 'bun:test';
 import { ChatHostProvider } from '@adecore/agents-react';
 import { isApplePlatform, UIProvider } from '@adecore/ui';
 import i18next from 'i18next';
-import { act, type ReactNode } from 'react';
+import { act, Profiler, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { App } from '@/App';
 import { CHAT_HOST } from '@/chat/host';
@@ -71,8 +71,8 @@ export interface Mounted {
     host: HTMLElement;
     /* `element` with the providers the app puts around everything. */
     render(element: ReactNode): Promise<void>;
-    /* The whole window, the way `main.tsx` draws it, with `beside` next to it. */
-    renderApp(beside?: ReactNode): Promise<void>;
+    /* The whole window, the way `main.tsx` draws it, with `beside` next to it and `onCommit` after everything React draws of the app. */
+    renderApp(beside?: ReactNode, onCommit?: () => void): Promise<void>;
     unmount(): Promise<void>;
 }
 
@@ -98,11 +98,17 @@ export function mount(): Mounted {
                 );
             });
         },
-        renderApp: async (beside) => {
+        renderApp: async (beside, onCommit) => {
             await act(async () => {
                 root.render(
                     <ChatHostProvider host={CHAT_HOST}>
-                        <App />
+                        {onCommit === undefined ? (
+                            <App />
+                        ) : (
+                            <Profiler id="app" onRender={onCommit}>
+                                <App />
+                            </Profiler>
+                        )}
                         {beside !== undefined && <UIProvider i18n={i18next}>{beside}</UIProvider>}
                     </ChatHostProvider>
                 );

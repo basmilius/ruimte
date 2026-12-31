@@ -12,8 +12,8 @@ export interface VisitClock {
     random(): number;
 }
 
-/* A canvas that can take a visitor. It answers whether it showed one, so a canvas that is busy or out of sight passes. */
-type VisitHost = () => boolean;
+/* A canvas that can take a visitor. It may look around first; one that is busy, out of sight or without room calls `pass`. */
+type VisitHost = (pass: () => void) => void;
 
 function visitDelay(random: () => number): number {
     return Math.round(VISIT_GAP_MS.min + random() * (VISIT_GAP_MS.max - VISIT_GAP_MS.min));
@@ -32,13 +32,26 @@ export function createVisitor(clock: VisitClock) {
         timer = clock.setTimeout(fire, visitDelay(clock.random));
     };
 
+    /* The canvas that came last of these, then the ones before it. One that went while another looked is skipped. */
+    const ask = (among: readonly VisitHost[]): void => {
+        const host = among.at(-1);
+
+        if (host === undefined) {
+            return;
+        }
+
+        const before = among.slice(0, -1);
+
+        if (hosts.includes(host)) {
+            host(() => ask(before));
+        } else {
+            ask(before);
+        }
+    };
+
     function fire(): void {
         timer = null;
-        for (let i = hosts.length - 1; i >= 0; i--) {
-            if (hosts[i]()) {
-                break;
-            }
-        }
+        ask([...hosts]);
         if (hosts.length > 0) {
             schedule();
         }
