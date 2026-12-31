@@ -1028,6 +1028,127 @@
       ]
     }
   ],
+  "toolOutput": [
+    {
+      "output": null,
+      "text": [
+        [
+          "first line\n",
+          1
+        ]
+      ],
+      "length": 11,
+      "sha256": "812702a1550d251abb2b813409daf5960269f1b9d62fa1c027c319e7baca3ae8"
+    },
+    {
+      "output": [
+        [
+          "a",
+          65535
+        ]
+      ],
+      "text": [
+        [
+          "b",
+          1
+        ]
+      ],
+      "length": 65536,
+      "sha256": "daa52f7cd7cfb42355ad9e6ee312f197f96fbabf15ebf96317122156282be694"
+    },
+    {
+      "output": [
+        [
+          "a",
+          65536
+        ]
+      ],
+      "text": [
+        [
+          "b",
+          1
+        ]
+      ],
+      "length": 65536,
+      "sha256": "daa52f7cd7cfb42355ad9e6ee312f197f96fbabf15ebf96317122156282be694"
+    },
+    {
+      "output": [
+        [
+          "a",
+          10
+        ]
+      ],
+      "text": [
+        [
+          "line\r\n",
+          65536
+        ]
+      ],
+      "length": 65536,
+      "sha256": "eee5a944b9567a5bf37b2d265222fa17e473a1ceeb2a199c3fc0609fd7f9dd6f"
+    },
+    {
+      "output": [
+        [
+          "🐇",
+          1
+        ],
+        [
+          "a",
+          65534
+        ]
+      ],
+      "text": [
+        [
+          "b",
+          1
+        ]
+      ],
+      "length": 65535,
+      "sha256": "40afa2e74f110e33ac0da1145f0feec397d472e476916881e9cb37ce5a393749"
+    },
+    {
+      "output": [
+        [
+          "a",
+          1
+        ],
+        [
+          "🐇",
+          1
+        ],
+        [
+          "a",
+          65533
+        ]
+      ],
+      "text": [
+        [
+          "b",
+          1
+        ]
+      ],
+      "length": 65536,
+      "sha256": "6898ea854dbc907a88992a75f9377bea1cca40df16d3586b6d0984b4ca433b9c"
+    },
+    {
+      "output": [
+        [
+          "🚀é終",
+          20000
+        ]
+      ],
+      "text": [
+        [
+          "👩🏽‍💻",
+          9001
+        ]
+      ],
+      "length": 65536,
+      "sha256": "3991a88b1cab1661dc9e1d17cef8565971279c41c6c6c70d77b96ca40ba67b59"
+    }
+  ],
   "validations": [
     {
       "schema": "request.endpoint.info.result",

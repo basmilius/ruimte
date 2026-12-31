@@ -12,6 +12,7 @@ public enum WireConstants {
     public static let chatRequestsPerChat: Int = 8
     public static let chatAttachmentsMaxCount: Int = 8
     public static let chatAttachmentsMaxBytes: Int = 10485760
+    public static let toolOutputTail: Int = 65536
     public static let bytesReplyKind: Int = 1
     public static let bytesReplyMaxBytes: Int = 278528
     public static let liveFrameKind: Int = 2
