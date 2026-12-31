@@ -1548,7 +1548,7 @@ struct ChatEntryView: View {
             case .selectionSwitch:
                 if let from = entry.switchedFrom, let to = entry.items.first?.item.turnItem?.selection {
                     ChatSelectionSwitchRow(
-                        from: from, to: to, models: presentation.chatModels(), provider: presentation.info?.provider)
+                        from: from, to: to, models: presentation.chatModels(), provider: presentation.provider)
                 }
             case .changedFiles:
                 if let turn = entry.items.first {
@@ -1580,6 +1580,9 @@ struct ChatEntryView: View {
                 if let list = entry.todos { ChatTodosRow(list: list, presentation: presentation) }
             case .computer:
                 ChatComputerCard(
+                    entry: entry, presentation: presentation, client: client, chatID: chatID, workspace: workspace)
+            case .browser:
+                ChatBrowserCard(
                     entry: entry, presentation: presentation, client: client, chatID: chatID, workspace: workspace)
             case .limit:
                 if let run = entry.limit {
@@ -1687,9 +1690,10 @@ private struct ChatTimelineRow: View {
     }
 
     private var imageSave: (@MainActor (JSONValue) async throws -> String?)? {
-        guard let uiModels, uiModels.chatID == chatID, context?.workspace != nil, context?.connected == true else {
-            return nil
-        }
+        // The sheet that saves stands over the chat's own screen.
+        guard !presentation.isReadBack, let uiModels, uiModels.chatID == chatID, context?.workspace != nil,
+            context?.connected == true
+        else { return nil }
         return { attachment in
             try await uiModels.imageSave.open(attachmentID: attachment.text("id"))
         }

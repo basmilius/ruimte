@@ -11,7 +11,8 @@
         "resume": "Hervatten",
         "stop": "Stoppen",
         "failed": "Kon de sessie niet aanpassen",
-        "missing": "Installeer Chrome op {{machine}} om agents een browser te laten gebruiken.",
+        "missing": "Installeer {{browsers}} op {{machine}} zodat agents die kunnen gebruiken.",
+        "missingWebkit": "WebKit-pagina's hebben een Mac nodig.",
         "off": "Live pagina's staan uit op {{machine}}.",
         "older": "Werk Ruimte op {{machine}} bij om de pagina's hier te zien.",
         "earlier_one": "{{count}} eerdere stap",
@@ -24,8 +25,7 @@
         "failedCount_other": "{{count}} mislukt",
         "page": {
             "starting": "start",
-            "missing": "niet geïnstalleerd",
-            "unsupported": "niet in deze versie"
+            "missing": "niet beschikbaar"
         }
     },
     "steps": {
@@ -129,7 +129,8 @@
             "now": "Sluit de browser",
             "done": "Sloot de browser",
             "failed": "Kon de browser niet sluiten"
-        }
+        },
+        "kept": "Liet de browser open, want niet elke stap lukte"
     },
     "reasons": {
         "not-found": "Het staat niet op de pagina.",
@@ -141,6 +142,7 @@
         "covered": "Er ligt iets overheen.",
         "timeout": "Het duurde te lang.",
         "load-failed": "De pagina laadde niet.",
+        "no-page": "Er is geen pagina op dat adres.",
         "declined": "Je stond openbare adressen niet toe.",
         "ruimte-port": "Ruimte gebruikt die poort zelf.",
         "crashed": "De browser is gestopt.",

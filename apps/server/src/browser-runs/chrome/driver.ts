@@ -3,10 +3,9 @@ import { bestEffort } from '../../best-effort.ts';
 import { keyEventOf } from '../../browser/key-event.ts';
 import { browserLine, consoleLine, thrownLine, type BrowserLogEntry, type ThrownException } from '../../browser/page-console.ts';
 import { errorText as wordsOf } from '../../error-text.ts';
-import { reservedPorts } from '../../ports/reserved-ports.ts';
-import { serveSocks, SOCKS_REPLY } from '../../visuals/socks-proxy.ts';
 import type { AddressRefusal, NetworkGate } from '../address-gate.ts';
 import {
+    noPage,
     ScriptError,
     StepProblem,
     type BrowserEngine,
@@ -18,6 +17,7 @@ import {
     type PageInput,
     type PageSize
 } from '../page-driver.ts';
+import { openProxies, refusedLoad, type SessionProxies } from '../session-proxies.ts';
 import type { CdpConnection, CdpParams } from './cdp.ts';
 import { startChrome, type ChromeProcess } from './process.ts';
 
@@ -33,11 +33,8 @@ const CAMERA_TRIES = 40;
 /* The longest page one picture takes; past this Chrome runs out of texture. */
 const FULL_MAX_HEIGHT = 16_000;
 
-const REFUSED_LOAD = {
-    ruimte: ['ruimte-port', 'Ruimte listens on that port, and an agent browser never opens it'],
-    declined: ['declined', 'The person said no to public addresses for this session'],
-    unanswered: ['declined', 'The person did not let this session reach public addresses']
-} as const satisfies Record<AddressRefusal, readonly [string, string]>;
+/* How long the page that replaced a load may take to come. */
+const REPLACED_LIMIT_MS = 5_000;
 
 interface Evaluated {
     result: { value?: unknown };
@@ -101,6 +98,8 @@ class ChromePage implements PageDriver {
     private holding = false;
     /* Why the document of the navigation on its way was refused, wherever its redirects led. */
     private refused: AddressRefusal | null = null;
+    /* How many documents came. */
+    private arrivals = 0;
 
     constructor(connection: CdpConnection, network: NetworkGate, ids: { targetId: string; contextId: string; session: string }, events: PageEvents) {
         this.connection = connection;
@@ -137,6 +136,18 @@ class ChromePage implements PageDriver {
             this.events.dialog(type, message);
         });
         hear<{ url: string }>('Page.windowOpen', ({ url }) => void bestEffort('window', this.cdp('Page.navigate', { url })));
+        hear<{ frame: { parentId?: string; url: string } }>('Page.frameNavigated', ({ frame }) => {
+            if (frame.parentId === undefined) {
+                this.arrivals += 1;
+                this.events.moved(frame.url);
+            }
+        });
+        hear<{ frameId: string; url: string }>('Page.navigatedWithinDocument', ({ frameId, url }) => {
+            // A page's own frame has the id of its target.
+            if (frameId === this.targetId) {
+                this.events.moved(url);
+            }
+        });
         hear<Paused>('Fetch.requestPaused', (paused) => void this.answer(paused));
         hear('Inspector.targetCrashed', () => this.events.gone('The page crashed'));
         await Promise.all([
@@ -155,12 +166,18 @@ class ChromePage implements PageDriver {
     async navigate(url: string): Promise<void> {
         await this.hold();
         this.refused = null;
-        const { errorText } = await this.cdp<{ errorText?: string }>('Page.navigate', { url });
-        if (errorText === undefined || errorText === 'net::ERR_ABORTED') {
-            // Aborted is a load that answered with nothing to show, or one the page itself replaced.
+        const before = this.arrivals;
+        const { errorText, isDownload } = await this.cdp<{ errorText?: string; isDownload?: boolean }>('Page.navigate', { url });
+        if (errorText === undefined) {
             return;
         }
-        throw this.loadProblem(url, errorText);
+        if (errorText !== 'net::ERR_ABORTED') {
+            throw this.loadProblem(url, errorText);
+        }
+        // Aborted is an answer with nothing to show, or a load the page itself replaced, which still brings a page.
+        if (isDownload === true || !(await this.arrivesAfter(before))) {
+            throw noPage();
+        }
     }
 
     async evaluate<T>(expression: string): Promise<T> {
@@ -183,15 +200,12 @@ class ChromePage implements PageDriver {
             case 'move':
                 await this.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: input.x, y: input.y });
                 return;
-            case 'press':
-            case 'release':
-                await this.cdp('Input.dispatchMouseEvent', {
-                    type: input.kind === 'press' ? 'mousePressed' : 'mouseReleased',
-                    x: input.x,
-                    y: input.y,
-                    button: input.button,
-                    clickCount: input.count
-                });
+            case 'click':
+                for (let clickCount = 1; clickCount <= input.count; clickCount++) {
+                    const at = { x: input.x, y: input.y, button: input.button, clickCount };
+                    await this.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', ...at });
+                    await this.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at });
+                }
                 return;
             case 'wheel':
                 await this.cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: input.x, y: input.y, deltaX: 0, deltaY: input.deltaY });
@@ -251,6 +265,14 @@ class ChromePage implements PageDriver {
         await bestEffort('page', this.connection.send('Target.disposeBrowserContext', { browserContextId: this.contextId }));
     }
 
+    private async arrivesAfter(arrivals: number): Promise<boolean> {
+        const until = performance.now() + REPLACED_LIMIT_MS;
+        while (this.arrivals === arrivals && performance.now() < until) {
+            await Bun.sleep(50);
+        }
+        return this.arrivals !== arrivals;
+    }
+
     private async startCamera(film: string, width: number): Promise<void> {
         for (let i = 1; ; i++) {
             try {
@@ -297,7 +319,6 @@ class ChromePage implements PageDriver {
 
     private async answer({ requestId, request, resourceType, frameId }: Paused): Promise<void> {
         const refusal = await this.network.request(request.url);
-        // A page's own frame has the id of its target.
         if (refusal !== null && resourceType === 'Document' && frameId === this.targetId) {
             this.refused = refusal;
         }
@@ -316,22 +337,19 @@ class ChromePage implements PageDriver {
         if (refused === null || (this.refused === null && refused !== 'ruimte')) {
             return new StepProblem('load-failed', loadError(text));
         }
-        const [code, message] = REFUSED_LOAD[refused];
-        return new StepProblem(code, message);
+        return refusedLoad(refused);
     }
 }
 
 class ChromeBrowser implements BrowserProcess {
     private readonly process: ChromeProcess;
     private readonly network: NetworkGate;
-    private readonly proxyPort: number;
-    private readonly release: () => void;
+    private readonly proxies: SessionProxies;
 
-    constructor(process: ChromeProcess, network: NetworkGate, proxyPort: number, release: () => void) {
+    constructor(process: ChromeProcess, network: NetworkGate, proxies: SessionProxies) {
         this.process = process;
         this.network = network;
-        this.proxyPort = proxyPort;
-        this.release = release;
+        this.proxies = proxies;
     }
 
     /* Every page gets a context of its own, so two pages share no cookies and no storage. */
@@ -339,7 +357,7 @@ class ChromeBrowser implements BrowserProcess {
         const { connection } = this.process;
         const { browserContextId: contextId } = await connection.send<{ browserContextId: string }>('Target.createBrowserContext', {
             disposeOnDetach: true,
-            proxyServer: `socks5://127.0.0.1:${this.proxyPort}`,
+            proxyServer: `socks5://127.0.0.1:${this.proxies.pages}`,
             // Chrome goes to loopback past any proxy unless this takes that rule away.
             proxyBypassList: '<-loopback>'
         });
@@ -357,7 +375,7 @@ class ChromeBrowser implements BrowserProcess {
 
     async close(): Promise<void> {
         await this.process.stop();
-        this.release();
+        this.proxies.release();
     }
 }
 
@@ -374,29 +392,21 @@ export class ChromeEngine implements BrowserEngine {
         if (path === null) {
             return null;
         }
-        const nothing = (): void => undefined;
-        const pages = await serveSocks((request) => network.connect(request), nothing);
-        // Chrome looks for updates and more by itself, which no agent asked for and no person should be asked about.
-        const own = await serveSocks(async () => ({ reply: SOCKS_REPLY.notAllowed }), nothing);
-        const unreserve = [pages, own].map(({ port }) => reservedPorts.reserve(port));
-        const release = (): void => {
-            [pages, own].forEach((proxy) => proxy.close());
-            unreserve.forEach((free) => free());
-        };
+        const proxies = await openProxies(network);
         try {
             const process = await startChrome({
                 path,
                 profile,
-                proxyPort: own.port,
+                proxyPort: proxies.own,
                 signal,
                 crashed: () => {
-                    release();
+                    proxies.release();
                     crashed();
                 }
             });
-            return new ChromeBrowser(process, network, pages.port, release);
+            return new ChromeBrowser(process, network, proxies);
         } catch (e) {
-            release();
+            proxies.release();
             throw e;
         }
     }

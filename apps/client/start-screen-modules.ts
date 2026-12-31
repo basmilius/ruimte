@@ -144,6 +144,8 @@ export const START_SCREEN_MODULES: readonly string[] = [
     'commands/window-command-table.ts',
     'compiler-runtime.ts',
     'computer/computer.ts',
+    'computer/dialogs.ts',
+    'computer/picture-dialog.ts',
     'computer/tools.ts',
     'computer/watch.ts',
     'conflicts/leave-dialog.ts',

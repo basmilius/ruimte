@@ -64,7 +64,7 @@ enum ChatVisuals {
     @MainActor static func rowTime(_ entry: ChatTimelineEntry) -> Double? {
         switch entry.kind {
         case .activity: return entry.startedAt
-        case .turnFold, .turnStart, .subagent, .call, .tools, .todos, .computer:
+        case .turnFold, .turnStart, .subagent, .call, .tools, .todos, .computer, .browser:
             return entry.items.first?.item.createdAt
         case .changedFiles, .forks, .visual, .output, .selectionSwitch, .limit: return nil
         case .message:

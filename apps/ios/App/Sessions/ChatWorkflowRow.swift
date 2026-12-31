@@ -246,7 +246,7 @@ struct ChatWorkflowRow: View {
             ChatLine(tone: failed ? .failed : nil, open: expanded, press: .folds { expanded.toggle() }) {
                 if running {
                     Spinner(size: ChatLineMetrics.icon).foregroundStyle(MobileStyle.statusRunning)
-                } else if !failed, let provider = presentation?.info?.provider {
+                } else if !failed, let provider = presentation?.provider {
                     ChatAgentMark(provider: provider)
                 } else {
                     Image(lucide: "workflow", size: ChatLineMetrics.icon)
@@ -329,7 +329,7 @@ struct ChatWorkflowRow: View {
     private func agentLines(_ phase: WorkflowPhaseView) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(phase.agents) { view in
-                WorkflowAgentLine(view: view, provider: presentation?.info?.provider, press: press(view.agent))
+                WorkflowAgentLine(view: view, provider: presentation?.provider, press: press(view.agent))
             }
         }
     }

@@ -1146,6 +1146,7 @@
     transition: min-width 200ms cubic-bezier(0, 0, 0.2, 1);
 }
 
-.workspace:has(> .ade-workspace-sidebar > .sliding-column:is([data-resizing], [data-instant])) .title-bar-lead {
+/* `:has` stands on the bar and not on the workspace: Chromium then restyled every element of the window on each change in the sidebar or the panel. */
+.ade-workspace-edge:has(~ .ade-workspace-sidebar > .sliding-column:is([data-resizing], [data-instant])) .title-bar-lead {
     transition: none;
 }

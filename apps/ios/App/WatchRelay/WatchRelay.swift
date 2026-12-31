@@ -167,7 +167,7 @@ import os
             let read = await desk.read(chat, for: command.id)
             return WatchReply(commandID: command.id, outcome: read.outcome, chat: read.chat)
         case .show(let show):
-            await self.show(show)
+            await self.show(show, at: command.tapped(heardAt: .now))
             return WatchReply(commandID: command.id, outcome: .done)
         case .approve(let approve):
             return await write(command, answering: approve.request)
@@ -223,12 +223,13 @@ import os
     }
 
     /// Opens it in an app that is on screen. Otherwise a notification leads there, or without permission for one the
-    /// next time the app opens.
-    private func show(_ show: WatchShow) async {
+    /// next time the app opens. `moment` is when the person asked, so a request that comes late does not win from what
+    /// they did here since.
+    private func show(_ show: WatchShow, at moment: Date) async {
         let destination = NotificationDestination(
             machineID: show.machineID, nodeID: show.nodeID, target: show.terminal ? "terminal" : "chat")
         guard UIApplication.shared.applicationState != .active else {
-            runtime.notifications.ask(for: destination, tap: runtime.notifications.tap())
+            runtime.notifications.ask(for: destination, tap: runtime.notifications.tap(at: moment))
             return
         }
         let center = UNUserNotificationCenter.current()
@@ -241,7 +242,7 @@ import os
         let request = UNNotificationRequest(
             identifier: "ruimte.watch.show.\(show.machineID).\(show.nodeID)", content: content, trigger: nil)
         guard status == .authorized || status == .provisional, (try? await center.add(request)) != nil else {
-            pendingShow = (destination, .now)
+            pendingShow = (destination, moment)
             return
         }
     }
@@ -352,4 +353,12 @@ private final class WatchSessionBridge: NSObject, WCSessionDelegate, Sendable {
 
     /// Another watch took over; the session starts again for it.
     func sessionDidDeactivate(_ session: WCSession) { session.activate() }
+}
+
+extension WatchCommand {
+    /// When the person tapped, by the clock here. That is what the watch says, unless it lies ahead or further back than
+    /// the watch waits for a reply. The two clocks differ then, so it counts from when it is heard.
+    func tapped(heardAt now: Date) -> Date {
+        (0...WatchLink.replyTimeout).contains(now.timeIntervalSince(issuedAt)) ? issuedAt : now
+    }
 }

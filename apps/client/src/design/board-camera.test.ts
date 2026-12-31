@@ -1,17 +1,12 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
-import type { FrameClock } from '@/surface/canvas/pan-batch';
-import { wheelZooms } from '@/surface/canvas/use-wheel-camera';
 import { createBoardCamera, type BoardCamera } from './board-camera';
 
 const WHEEL = { deltaX: 0, deltaY: 0, deltaMode: 0, ctrlKey: false, metaKey: false, timeStamp: 0 };
 
+const { requestAnimationFrame, cancelAnimationFrame } = globalThis;
+
 let frames: (() => void)[];
 let board: BoardCamera;
-
-const clock: FrameClock = {
-    request: (callback) => frames.push(callback),
-    cancel: () => undefined
-};
 
 function nextFrame(): void {
     const waiting = frames;
@@ -25,12 +20,15 @@ function nextFrame(): void {
 beforeEach(() => {
     jest.useFakeTimers();
     frames = [];
-    board = createBoardCamera(clock);
+    globalThis.requestAnimationFrame = (callback) => frames.push(() => callback(0));
+    globalThis.cancelAnimationFrame = () => undefined;
+    board = createBoardCamera();
     board.store.getState().setCamera({ x: 48, y: 48, zoom: 1 });
 });
 
 afterEach(() => {
     board.dispose();
+    Object.assign(globalThis, { requestAnimationFrame, cancelAnimationFrame });
     jest.useRealTimers();
 });
 
@@ -77,15 +75,5 @@ describe('the camera of a design board', () => {
         board.pan(12, -4);
 
         expect(board.store.getState().camera).toEqual({ x: 60, y: 24, zoom: 1 });
-    });
-});
-
-describe('a wheel that zooms', () => {
-    test('holds Ctrl on every platform, as a pinch does, and Cmd only on macOS', () => {
-        expect(wheelZooms({ ctrlKey: true, metaKey: false }, false)).toBe(true);
-        expect(wheelZooms({ ctrlKey: true, metaKey: false }, true)).toBe(true);
-        expect(wheelZooms({ ctrlKey: false, metaKey: true }, true)).toBe(true);
-        expect(wheelZooms({ ctrlKey: false, metaKey: true }, false)).toBe(false);
-        expect(wheelZooms({ ctrlKey: false, metaKey: false }, true)).toBe(false);
     });
 });

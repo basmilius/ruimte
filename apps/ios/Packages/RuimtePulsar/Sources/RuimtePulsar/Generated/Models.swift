@@ -20469,6 +20469,209 @@ public struct ComputerFramePictureCursor: Codable, Sendable, Equatable {
     }
 }
 
+public struct BrowserRunStatus: Codable, Sendable, Equatable {
+    public let `sessions`: JSONValue
+    public let `approvals`: JSONValue
+
+    public init(`sessions`: JSONValue, `approvals`: JSONValue) {
+        self.`sessions` = `sessions`
+        self.`approvals` = `approvals`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `sessions` = try container.decode(JSONValue.self, forKey: .`sessions`)
+        `approvals` = try container.decode(JSONValue.self, forKey: .`approvals`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`sessions`, forKey: .`sessions`)
+        try container.encode(`approvals`, forKey: .`approvals`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `sessions` = "sessions"
+        case `approvals` = "approvals"
+    }
+}
+
+public struct BrowserRunSession: Codable, Sendable, Equatable {
+    public let `sessionId`: String
+    public let `nodeId`: String
+    public let `address`: String?
+    public let `paused`: Bool
+    public let `busy`: Bool
+    public let `startedAt`: Double
+    public let `pages`: JSONValue
+
+    public init(`sessionId`: String, `nodeId`: String, `address`: String?, `paused`: Bool, `busy`: Bool, `startedAt`: Double, `pages`: JSONValue) {
+        self.`sessionId` = `sessionId`
+        self.`nodeId` = `nodeId`
+        self.`address` = `address`
+        self.`paused` = `paused`
+        self.`busy` = `busy`
+        self.`startedAt` = `startedAt`
+        self.`pages` = `pages`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `sessionId` = try container.decode(String.self, forKey: .`sessionId`)
+        `nodeId` = try container.decode(String.self, forKey: .`nodeId`)
+        `address` = try container.decode(String?.self, forKey: .`address`)
+        `paused` = try container.decode(Bool.self, forKey: .`paused`)
+        `busy` = try container.decode(Bool.self, forKey: .`busy`)
+        `startedAt` = try container.decode(Double.self, forKey: .`startedAt`)
+        `pages` = try container.decode(JSONValue.self, forKey: .`pages`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`sessionId`, forKey: .`sessionId`)
+        try container.encode(`nodeId`, forKey: .`nodeId`)
+        try container.encode(`address`, forKey: .`address`)
+        try container.encode(`paused`, forKey: .`paused`)
+        try container.encode(`busy`, forKey: .`busy`)
+        try container.encode(`startedAt`, forKey: .`startedAt`)
+        try container.encode(`pages`, forKey: .`pages`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `sessionId` = "sessionId"
+        case `nodeId` = "nodeId"
+        case `address` = "address"
+        case `paused` = "paused"
+        case `busy` = "busy"
+        case `startedAt` = "startedAt"
+        case `pages` = "pages"
+    }
+}
+
+public struct BrowserRunPage: Codable, Sendable, Equatable {
+    public let `id`: String
+    public let `browser`: String
+    public let `width`: Int64
+    public let `height`: Int64
+    public let `state`: JSONValue
+    public let `loading`: Bool?
+    public let `done`: Int64
+    public let `total`: Int64
+    public let `code`: String?
+
+    public init(`id`: String, `browser`: String, `width`: Int64, `height`: Int64, `state`: JSONValue, `loading`: Bool? = nil, `done`: Int64, `total`: Int64, `code`: String? = nil) {
+        self.`id` = `id`
+        self.`browser` = `browser`
+        self.`width` = `width`
+        self.`height` = `height`
+        self.`state` = `state`
+        self.`loading` = `loading`
+        self.`done` = `done`
+        self.`total` = `total`
+        self.`code` = `code`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `id` = try container.decode(String.self, forKey: .`id`)
+        `browser` = try container.decode(String.self, forKey: .`browser`)
+        `width` = try container.decode(Int64.self, forKey: .`width`)
+        `height` = try container.decode(Int64.self, forKey: .`height`)
+        `state` = try container.decode(JSONValue.self, forKey: .`state`)
+        `loading` = try container.decodeIfPresent(Bool.self, forKey: .`loading`)
+        `done` = try container.decode(Int64.self, forKey: .`done`)
+        `total` = try container.decode(Int64.self, forKey: .`total`)
+        `code` = try container.decodeIfPresent(String.self, forKey: .`code`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`id`, forKey: .`id`)
+        try container.encode(`browser`, forKey: .`browser`)
+        try container.encode(`width`, forKey: .`width`)
+        try container.encode(`height`, forKey: .`height`)
+        try container.encode(`state`, forKey: .`state`)
+        try container.encodeIfPresent(`loading`, forKey: .`loading`)
+        try container.encode(`done`, forKey: .`done`)
+        try container.encode(`total`, forKey: .`total`)
+        try container.encodeIfPresent(`code`, forKey: .`code`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `id` = "id"
+        case `browser` = "browser"
+        case `width` = "width"
+        case `height` = "height"
+        case `state` = "state"
+        case `loading` = "loading"
+        case `done` = "done"
+        case `total` = "total"
+        case `code` = "code"
+    }
+}
+
+public struct BrowserRunApproval: Codable, Sendable, Equatable {
+    public let `requestId`: String
+    public let `sessionId`: String
+    public let `nodeId`: String
+    public let `nodeTitle`: String?
+    public let `projectId`: String?
+    public let `projectName`: String?
+    public let `host`: String
+    public let `createdAt`: Double
+    public let `expiresAt`: Double
+
+    public init(`requestId`: String, `sessionId`: String, `nodeId`: String, `nodeTitle`: String?, `projectId`: String?, `projectName`: String?, `host`: String, `createdAt`: Double, `expiresAt`: Double) {
+        self.`requestId` = `requestId`
+        self.`sessionId` = `sessionId`
+        self.`nodeId` = `nodeId`
+        self.`nodeTitle` = `nodeTitle`
+        self.`projectId` = `projectId`
+        self.`projectName` = `projectName`
+        self.`host` = `host`
+        self.`createdAt` = `createdAt`
+        self.`expiresAt` = `expiresAt`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `requestId` = try container.decode(String.self, forKey: .`requestId`)
+        `sessionId` = try container.decode(String.self, forKey: .`sessionId`)
+        `nodeId` = try container.decode(String.self, forKey: .`nodeId`)
+        `nodeTitle` = try container.decode(String?.self, forKey: .`nodeTitle`)
+        `projectId` = try container.decode(String?.self, forKey: .`projectId`)
+        `projectName` = try container.decode(String?.self, forKey: .`projectName`)
+        `host` = try container.decode(String.self, forKey: .`host`)
+        `createdAt` = try container.decode(Double.self, forKey: .`createdAt`)
+        `expiresAt` = try container.decode(Double.self, forKey: .`expiresAt`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`requestId`, forKey: .`requestId`)
+        try container.encode(`sessionId`, forKey: .`sessionId`)
+        try container.encode(`nodeId`, forKey: .`nodeId`)
+        try container.encode(`nodeTitle`, forKey: .`nodeTitle`)
+        try container.encode(`projectId`, forKey: .`projectId`)
+        try container.encode(`projectName`, forKey: .`projectName`)
+        try container.encode(`host`, forKey: .`host`)
+        try container.encode(`createdAt`, forKey: .`createdAt`)
+        try container.encode(`expiresAt`, forKey: .`expiresAt`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `requestId` = "requestId"
+        case `sessionId` = "sessionId"
+        case `nodeId` = "nodeId"
+        case `nodeTitle` = "nodeTitle"
+        case `projectId` = "projectId"
+        case `projectName` = "projectName"
+        case `host` = "host"
+        case `createdAt` = "createdAt"
+        case `expiresAt` = "expiresAt"
+    }
+}
+
 public struct StoredDocument: Codable, Sendable, Equatable {
     public let `name`: String
     public let `color`: String

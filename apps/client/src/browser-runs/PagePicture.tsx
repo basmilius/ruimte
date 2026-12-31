@@ -17,13 +17,15 @@ interface PagePictureProps {
     /* How wide the machine makes the picture, at most. */
     width: number;
     watching: boolean;
+    /* The large picture is open over this one, which catches up with it afterwards. */
+    covered?: boolean;
     /* The picture may grow to its own size and no further, for a dialog; a tile fits it to its height. */
     large?: boolean;
     className: string;
 }
 
 /* One page of an agent's browser: live while it is watched, then as it last looked, and an icon where no picture ever came. */
-export function PagePicture({ endpointId, run, sessionId, page, width, watching, large = false, className }: PagePictureProps) {
+export function PagePicture({ endpointId, run, sessionId, page, width, watching, covered = false, large = false, className }: PagePictureProps) {
     const canvas = useRef<HTMLCanvasElement>(null);
     const [drawn, setDrawn] = useState(false);
 
@@ -37,7 +39,7 @@ export function PagePicture({ endpointId, run, sessionId, page, width, watching,
         const key = pageKey({ sessionId, id: page });
         const last = lastFrame(run, key);
 
-        if (last !== null) {
+        if (last !== null && !covered) {
             painter.push(last);
         }
 
@@ -62,7 +64,7 @@ export function PagePicture({ endpointId, run, sessionId, page, width, watching,
             leaving.abort();
             painter.close();
         };
-    }, [endpointId, run, sessionId, page, width, watching]);
+    }, [endpointId, run, sessionId, page, width, watching, covered]);
 
     return (
         <span className={clsx('relative grid min-h-0 min-w-0 place-items-center overflow-hidden bg-surface-sunken', className)}>

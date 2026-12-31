@@ -35,8 +35,8 @@ final class ChatModel {
     var items: [ChatItem] = []
     private(set) var messageCount = 0
     private(set) var pending: [ChatItem] = []
-    /// Whether the thread holds a subagent row; kept apart from `items` so the screen does not observe every
-    /// streamed delta.
+    /// Whether the thread holds a subagent row, or may before the loaded messages; kept apart from `items` so the
+    /// screen does not observe every streamed delta.
     private(set) var hasSubagentRows = false
     /// Moves only when a subagent row or the work under one changes, unlike `revision`, which moves on every streamed
     /// word.
@@ -217,19 +217,9 @@ final class ChatModel {
     init(client: any MachineRequesting, chatID: String, machineID: String = "local", draftRoot: URL? = nil) {
         self.client = client
         self.chatID = chatID
-        uiModels = ChatUiModels(
-            scopeID: machineID,
-            chatID: chatID,
-            cache: UiBlockModelCache { [presentation] itemID, block in
-                UiBlockModel(chatID: chatID, itemID: itemID, block: block) { type, payload in
-                    let answer = try await client.request(type, payload: payload)
-                    if type == .chatUiChoice { presentation.sent(answer) }
-                    return answer
-                }
-            },
-            imageSave: ImageSaveCoordinator(chatID: chatID) { type, payload in
-                try await client.request(type, payload: payload)
-            })
+        uiModels = ChatUiModels(scopeID: machineID, chatID: chatID, client: client) { [presentation] in
+            presentation.sent($0)
+        }
         self.machineID = machineID
         composition = ChatDraftInbox.shared(machineID: machineID, chatID: chatID, root: draftRoot)
         if composition.deliveryUncertain { sendProblem = Self.uncertainSendMessage }
@@ -298,14 +288,18 @@ final class ChatModel {
     private func refreshPending() {
         refreshResume()
         messageCount = items.count
-        let next = items.contains { $0.subagentItem.map { !$0.toolUseId.isEmpty } ?? false }
+        // Of the messages not loaded the machine names only the agents at work; the list looks further back for the rest.
+        let next =
+            history.cursor != nil
+            || (history.subagents + items).contains { $0.subagentItem.map { !$0.toolUseId.isEmpty } ?? false }
         if next != hasSubagentRows { hasSubagentRows = next }
         let visibleIDs = Set(items.map(\.id))
-        let requests =
-            // `isPending` holds only what this app can answer; a request it cannot read stays a row in the thread.
-            history.pending.values.filter { !visibleIDs.contains($0.id) && $0.isPending }.sorted { $0.id < $1.id }
-            + items.filter(\.isPending)
+        // `isPending` holds only what this app can answer; a request it cannot read stays a row in the thread.
+        let before = history.pending.values.filter { !visibleIDs.contains($0.id) && $0.isPending }
+            .sorted { $0.id < $1.id }
+        let requests = before + items.filter(\.isPending)
         if requests != pending { pending = requests }
+        presentation.setRequestsBefore(before)
     }
 
     /// The machine's entry for the chat's CLI in `provider.list`.
@@ -336,6 +330,7 @@ final class ChatModel {
         }
         presentation.agentSources?.workspace = workspace
         presentation.computer = session?.computer
+        presentation.browsers = session?.browsers
         presentation.chatModels = { [weak self] in self?.models ?? [] }
     }
 

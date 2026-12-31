@@ -43,7 +43,8 @@ runs:
         path: |
           apps/computer-use/.build
           apps/speech-bridge/.build
-        key: swift-release-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('apps/computer-use/Package.swift', 'apps/computer-use/Package.resolved', 'apps/computer-use/Sources/**', 'apps/computer-use/scripts/build.ts', 'apps/speech-bridge/Package.swift', 'apps/speech-bridge/Sources/**') }}
+          apps/webkit-pages/.build
+        key: swift-release-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('apps/computer-use/Package.swift', 'apps/computer-use/Package.resolved', 'apps/computer-use/Sources/**', 'apps/computer-use/scripts/build.ts', 'apps/speech-bridge/Package.swift', 'apps/speech-bridge/Sources/**', 'apps/webkit-pages/Package.swift', 'apps/webkit-pages/Sources/**', 'apps/webkit-pages/scripts/build.ts') }}
     - name: Use matching Swift and Rust release products
       shell: bash
       env:

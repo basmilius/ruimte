@@ -102,7 +102,7 @@ struct ChatTimelineEntry: Identifiable, Equatable {
         /// call and `tools` the line of a run of them.
         case message, call, tools, activity, turnFold, turnStart, selectionSwitch, changedFiles, subagent, forks,
             visual,
-            output, todos, computer, limit
+            output, todos, computer, browser, limit
     }
     let id: String
     let kind: Kind
@@ -112,9 +112,9 @@ struct ChatTimelineEntry: Identifiable, Equatable {
     var output: ChatOutputCard?
     var todos: ChatTodoList?
     var limit: ChatLimitRun?
-    /// What a card of Computer Use went on over between two of its steps, which are its `items`.
-    var asides: [ChatComputerAside] = []
-    /// The step a card of Computer Use is open from, while a command a person opened after it is all that keeps it open;
+    /// What a card that gathers went on over between two of its steps, which are its `items`.
+    var asides: [ChatRunAside] = []
+    /// The step a card that gathers is open from, while a command a person opened after it is all that keeps it open;
     /// what came before stays folded. Nil while the card is wholly open or closed.
     var openAfter: String?
     /// What the agent typed before a card of Computer Use.
@@ -218,7 +218,7 @@ extension ChatTimelineEntry {
     @MainActor var isWorkLine: Bool {
         switch kind {
         case .call, .tools, .turnFold, .turnStart, .subagent, .activity, .forks, .limit: return true
-        case .selectionSwitch, .changedFiles, .visual, .output, .todos, .computer: return false
+        case .selectionSwitch, .changedFiles, .visual, .output, .todos, .computer, .browser: return false
         case .message:
             switch items.first?.item {
             case .approval?, .question?, .note?, .secret?, .thinking?: return true
@@ -362,6 +362,9 @@ final class ChatPresentation {
     @ObservationIgnored var agentSources: ChatAgentSources?
     /// Whether this is a sub-agent's conversation rather than the chat's own thread.
     @ObservationIgnored var isReadBack = false
+    /// The CLI of a conversation read back, which has no info here.
+    var readBackProvider: String?
+    var provider: String? { info?.provider ?? readBackProvider }
     /// When the chat of a conversation read back was forked, which has no info here.
     var readBackForkedAt: Double?
     /// When the chat of these rows was forked, and with that which of them it copied.
@@ -386,6 +389,12 @@ final class ChatPresentation {
     @ObservationIgnored weak var computer: ComputerStore?
     /// The last run of Computer Use in the thread, the only one that can still be at work, by the id of its row.
     private(set) var latestComputerRun: String?
+    /// The headless browsers of the chat's machine, for the card of a run in them.
+    @ObservationIgnored weak var browsers: BrowserRunStore?
+    /// The last run in browsers, whose sessions stay with it while the agent is at something else.
+    private(set) var latestBrowserRun: String?
+    /// The last card that gathers, of either kind.
+    private(set) var latestRun: String?
     /// A design agent's card asked to open its design; the screen pushes it.
     var designRequest: ChatDesignOpen?
     @ObservationIgnored let visualPages = ChatVisualPages()
@@ -412,6 +421,8 @@ final class ChatPresentation {
     private(set) var awaitingApproval: Set<String> = []
     /// The items that show the chat as waiting on a person, by item id; each needs a card in the composer.
     private(set) var holdingTurn: Set<String> = []
+    /// The requests from before the loaded messages that still wait, which have no row here.
+    @ObservationIgnored private var requestsBefore: [ChatItem] = []
     @ObservationIgnored private var activeID: String?
     /// Set while `batch` runs; a rebuild asked for meanwhile happens once at its end.
     @ObservationIgnored private var batching = false
@@ -440,12 +451,12 @@ final class ChatPresentation {
         // By the items of a turn, since a page may start inside one and leave out the turn's own item.
         expandedTurns.formIntersection(values.compactMap(\.turnId))
         let toggles = order.flatMap {
-            [ChatTimelineRows.groupID($0), "todos-\($0)", ChatComputerRun.rowID($0), ChatLimitRun.rowID($0)]
+            [ChatTimelineRows.groupID($0), "todos-\($0)", ChatLimitRun.rowID($0)] + Self.runIDs($0)
         }
         let kept = Set(toggles + toggles.map(ChatTimelineRows.openByItself))
         // A card also has keys that name a call in it.
         expandedGroups = expandedGroups.filter { id in
-            kept.contains(id) || order.contains { id.hasPrefix("\(ChatComputerRun.rowID($0)):") }
+            kept.contains(id) || order.contains { Self.runIDs($0).contains { id.hasPrefix("\($0):") } }
         }
         openCalls.formIntersection(order)
         expandedSubagents.formIntersection(order)
@@ -461,7 +472,14 @@ final class ChatPresentation {
             older.append(record.id)
         }
         order = older + order
+        refreshActivity()
         rebuild()
+    }
+
+    func setRequestsBefore(_ requests: [ChatItem]) {
+        guard requests != requestsBefore else { return }
+        requestsBefore = requests
+        refreshActivity()
     }
 
     func setInfo(_ info: ChatInfo?) {
@@ -515,15 +533,13 @@ final class ChatPresentation {
         {
             startedAt = turn.createdAt
         }
-        let holding = Set(records.values.filter(\.item.holdsTurn).map(\.id))
+        let waiting = (records.values.map(\.item) + requestsBefore).filter(\.holdsTurn)
+        let holding = Set(waiting.map(\.id))
         if holding != holdingTurn { holdingTurn = holding }
-        let since = holding.compactMap { records[$0]?.item.createdAt }.min()
+        let since = waiting.map(\.createdAt).min()
         if since != waitingSince { waitingSince = since }
         let awaiting = Set(
-            records.values.compactMap { record -> String? in
-                guard case .approval(let approval) = record.item, approval.decision == .pending else { return nil }
-                return approval.toolUseId
-            })
+            waiting.compactMap { if case .approval(let approval) = $0 { approval.toolUseId } else { nil } })
         if awaiting != awaitingApproval { awaitingApproval = awaiting }
         isAnimating = connected && holding.isEmpty && nextID != nil
     }
@@ -578,7 +594,7 @@ final class ChatPresentation {
             reveal(entryID: landing(id) ?? id, flashing: flashing)
             return true
         }
-        if !card.expanded || card.openAfter != nil { toggleComputer(card, open: true) }
+        if !card.expanded || card.openAfter != nil { toggleRun(card, open: true) }
         reveal(entryID: card.id, staying: true)
         revealedInside = ChatRowFlash(entryID: id)
         if flashing { flash = ChatRowFlash(entryID: id) }
@@ -635,8 +651,19 @@ final class ChatPresentation {
         rebuild()
     }
 
-    /// Opens a card of Computer Use wholly, or closes it over the commands in it that are open.
-    func toggleComputer(_ card: ChatTimelineEntry, open: Bool) {
+    /// The rows a card would have that begins at this call.
+    private static func runIDs(_ firstCall: String) -> [String] {
+        ChatRunKind.allCases.map { $0.rowID(firstCall) }
+    }
+
+    /// Whether the turn a card stands in is the one the agent is at.
+    func isAtWork(turnOf card: ChatTimelineEntry) -> Bool {
+        guard let active = info?.activeTurnId else { return false }
+        return card.items.last?.item.turnId == active
+    }
+
+    /// Opens a card that gathers wholly, or closes it over the commands in it that are open.
+    func toggleRun(_ card: ChatTimelineEntry, open: Bool) {
         if open {
             expandedGroups.insert(card.id)
             expandedGroups.subtract(
@@ -735,8 +762,12 @@ final class ChatPresentation {
         let cards = groups.map(ChatOutputCard.init(saved:))
         rows = ChatVisuals.placed(rows, visuals: visuals, cards: cards, heldFrom: heldFrom)
         ChatComputerRun.rememberTyped(&rows, of: all)
-        let latestRun = rows.last { $0.kind == .computer }?.id
-        if latestRun != latestComputerRun { latestComputerRun = latestRun }
+        let latestComputer = rows.last { $0.kind == .computer }?.id
+        if latestComputer != latestComputerRun { latestComputerRun = latestComputer }
+        let latestBrowser = rows.last { $0.kind == .browser }?.id
+        if latestBrowser != latestBrowserRun { latestBrowserRun = latestBrowser }
+        let latest = rows.last { $0.kind == .computer || $0.kind == .browser }?.id
+        if latest != latestRun { latestRun = latest }
         let marks = ChatForking.marks(entries: rows)
         if marks != self.marks { self.marks = marks }
         guard rows != entries else { return }

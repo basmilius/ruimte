@@ -36,6 +36,7 @@
         "zod": "^4.6.7"
     },
     "devDependencies": {
+        "@adecore/dev": "catalog:",
         "@sentry/electron": "8.6.0",
         "@types/bun": "^1.5.0",
         "@types/node": "^26.6.12",
