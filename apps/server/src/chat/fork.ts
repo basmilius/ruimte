@@ -13,6 +13,7 @@ import {
     nodeChats,
     withView,
     type AgentKind,
+    type ChatAttachment,
     type ChatForkInfoPayload,
     type ChatHandoffPayload,
     type ChatHandoffResult,
@@ -131,6 +132,8 @@ export interface ChatForkDeps {
     keepsOpenPlan(chatId: string): Promise<boolean>;
     /* Gives the fork what the original keeps beside its record (plans, bookmarks, visuals, the images its agent attached); `deleteRecord` takes it back. */
     copySidecars(fromChatId: string, toChatId: string, kept: ForkKept): Promise<void>;
+    /* A copy of an attachment that is the fork's own, for a message that waits in a queue; `writeRecord` copies those of the thread. */
+    copyAttachment(toChatId: string, attachment: ChatAttachment): Promise<ChatAttachment>;
     newSessionId(): string;
     now(): number;
     /* The accounts a fork may go on under. */
@@ -508,18 +511,22 @@ export async function forkChat(deps: ChatForkDeps, payload: ChatForkPayload, ope
             switching || sameAccount ? nameOf(deps, provider) : `${nameOf(deps, provider)} under the account '${deps.accounts.label(provider, account)}'`;
         notes = { note: switchNote(cut, original, files, { to, turns: text.turns, all: text.all }), preamble: text.text };
     }
-    const forkInfo = forkInfoOf(info, {
-        originalId: payload.chatId,
-        forkId,
-        provider,
-        account,
-        cwd,
-        agentSessionId,
-        switching,
-        start,
-        cut,
-        now
-    });
+    undo.push(() => deps.deleteRecord(forkId));
+    const forkInfo: ChatInfo = {
+        ...forkInfoOf(info, {
+            originalId: payload.chatId,
+            forkId,
+            provider,
+            account,
+            cwd,
+            agentSessionId,
+            switching,
+            start,
+            cut,
+            now
+        }),
+        ...(takesOver === undefined ? {} : await undo.guard(() => queueFor(deps, forkId, info)))
+    };
     // Said as a message from the original, so a client draws it under a chip that opens it.
     const note: ChatItem = {
         id: `note-fork-${now}`,
@@ -531,7 +538,6 @@ export async function forkChat(deps: ChatForkDeps, payload: ChatForkPayload, ope
         message: { from: payload.chatId, title: originalTitle, text: `Forked ${notes.note}` }
     };
     const items: ChatItem[] = [...copied, note];
-    undo.push(() => deps.deleteRecord(forkId));
     await undo.guard(async () => {
         // A handoff hands the new CLI the conversation as text, so the fork has nothing to compact until it went out.
         await deps.writeRecord(forkId, forkInfo, items, [notes.preamble], { historyOwed: handoff });
@@ -592,6 +598,33 @@ export async function forkForAgent(deps: ChatForkDeps, input: AgentForkInput, op
     return { ...result, title: deps.titleFor(result.nodeId) ?? result.nodeId };
 }
 
+/*
+ * What waits in the original's queue, for a fork that goes on with its work: the messages with files of the fork's
+ * own, the tasks that went out before them, and the pause a person put on them. The original keeps its copy until
+ * the fork runs (`ChatManager.continueInFork`).
+ */
+async function queueFor(
+    deps: Pick<ChatForkDeps, 'copyAttachment'>,
+    forkId: string,
+    { queue = [], queueStarted, queueStops }: ChatInfo
+): Promise<Pick<ChatInfo, 'queue' | 'queueStarted' | 'queueStops'>> {
+    if (queue.length === 0) {
+        return {};
+    }
+
+    const messages = queue.map(async (message) =>
+        message.attachments === undefined
+            ? message
+            : { ...message, attachments: await Promise.all(message.attachments.map((attachment) => deps.copyAttachment(forkId, attachment))) }
+    );
+
+    return {
+        queue: await Promise.all(messages),
+        ...(queueStarted === undefined ? {} : { queueStarted }),
+        ...(queueStops === undefined ? {} : { queueStops })
+    };
+}
+
 type ForkStart = { selection: ModelSelection; runtimeMode: RuntimeMode; contextWindow: number | null };
 
 /* The model and mode the fork starts with: the original's, or the new CLI's starting point no wider than the original, and never wider than the agent that forks it. */
@@ -636,6 +669,7 @@ function forkInfoOf(
     }
 ): ChatInfo {
     // What the original's CLI process holds stays with it. Copied, the fork would open as a chat whose work a restart ended.
+    // The queue does too, since the original goes on as well; a fork that takes its work over gets it from `queueFor`.
     const {
         queue: _queue,
         queuePaused: _queuePaused,
@@ -977,6 +1011,7 @@ export function chatForkDeps(wiring: {
         },
         keepsOpenPlan: (chatId) => wiring.chats.keepsOpenPlan(chatId),
         copySidecars: (fromChatId, toChatId, kept) => wiring.chats.core.copySidecars(fromChatId, toChatId, kept),
+        copyAttachment: (toChatId, attachment) => wiring.chats.copyAttachment(toChatId, attachment),
         newSessionId: () => randomUUID(),
         now: () => Date.now(),
         accounts: {

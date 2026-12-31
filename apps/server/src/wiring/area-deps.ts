@@ -24,6 +24,7 @@ import type { GitDeps } from '../handlers/git.ts';
 import type { ProjectDeps } from '../handlers/project.ts';
 import type { SessionDeps } from '../handlers/session.ts';
 import { projectTerminalPrepareHost, type TerminalPrepareDeps } from '../handlers/terminal-prepare.ts';
+import { wakeHandOver } from '../outbox/hand-over.ts';
 import type { RemoteDeps } from '../peer/giver/area.ts';
 import type { PeerLinksDeps } from '../peer/worker/area-links.ts';
 import { workEndedByInstall } from '../power/machine-update.ts';
@@ -115,6 +116,11 @@ export function chatDeps(input: AreaInput): ChatDeps {
         worktrees: git.worktrees,
         checkpoints: agents.checkpoints
     });
+    const wakes = wakeHandOver({
+        outbox: stores.outbox,
+        notices: stores.notices,
+        enqueue: (projectId, target, entryWork) => agents.outboxLink.enqueue(projectId, target, entryWork)
+    });
 
     return {
         manager: chats,
@@ -132,6 +138,7 @@ export function chatDeps(input: AreaInput): ChatDeps {
                         {
                             chats: chatManager,
                             tasks: work.tasks.coordinator,
+                            wakes,
                             lineage: stores.lineage,
                             fork: (fork, opener) => forkChat(forkDeps, fork, opener, { onHome })
                         },

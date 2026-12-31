@@ -4,9 +4,24 @@ import type { ChatManager } from './chat-manager.ts';
 import { ChatError } from './errors.ts';
 import type { ForkOpener } from './fork.ts';
 
+/*
+ * Passes on what waits to wake a chat whose work a fork takes over. A chat that is owed a resume turns every wake
+ * away until its reset, so once that resume lapses they would all open a turn on the account that hit its limit.
+ * The results of tasks the chat gave stay with it, since those tasks do.
+ */
+export interface WakeHandOver {
+    /* The notes in the chat's thread about work a restart took, which its agent has not heard yet. */
+    lostWork(chatId: string): string[];
+    /* Before the fork's first turn, which then hears them. */
+    passMessages(fromId: string, toId: string): Promise<void>;
+    /* Once the fork's first turn runs, which the answers wait for. */
+    passWakes(fromId: string, toId: string): Promise<void>;
+}
+
 interface ContinueOnDeps {
     chats: ChatManager;
     tasks: Pick<TaskCoordinator, 'handOver'>;
+    wakes: WakeHandOver;
     lineage: Pick<AgentLineageStore, 'startedBy' | 'peerOf' | 'depthOf' | 'ceilingOf'>;
     fork(payload: ChatForkPayload, opener: ForkOpener | undefined): Promise<ChatForkResult>;
 }
@@ -14,8 +29,8 @@ interface ContinueOnDeps {
 /*
  * Goes on after a turn that stopped on a limit under another account, only because a person asked.
  * An account that reads the chat's transcripts takes the chat over in place; any other gets a fork
- * cut after the limited turn, which takes over the chat's place, its opener and its open task. The
- * original's resume at the reset lapses either way.
+ * cut after the limited turn, which takes over the chat's place, its opener, its open task, its queue
+ * and what waits to wake it. The original's resume at the reset lapses either way.
  */
 export async function continueOn(deps: ContinueOnDeps, payload: ChatContinueOnPayload): Promise<ChatContinueOnResult> {
     if (deps.chats.core.isRelocating(payload.chatId)) {
@@ -28,10 +43,18 @@ export async function continueOn(deps: ContinueOnDeps, payload: ChatContinueOnPa
     }
     const opener = openerOf(deps.lineage, payload.chatId, deps.chats.core.require(payload.chatId).info.runtimeMode);
     const fork = await deps.fork({ chatId: payload.chatId, turnId, account: payload.account }, opener);
+    const forkId = fork.info.chatId;
+    await deps.wakes.passMessages(payload.chatId, forkId);
+    const task = await deps.tasks.handOver(payload.chatId, forkId);
+    await deps.chats.continueInFork(payload.chatId, forkId, {
+        limit,
+        taskIds: task === null ? [] : [task.id],
+        lostWork: deps.wakes.lostWork(payload.chatId)
+    });
+    await deps.wakes.passWakes(payload.chatId, forkId);
+    // Last, since the resume the original is owed is what keeps those wakes from opening a turn there.
     deps.chats.continuedInFork(payload.chatId, fork.info.account);
-    const task = await deps.tasks.handOver(payload.chatId, fork.info.chatId);
-    await deps.chats.continueInFork(fork.info.chatId, limit, task === null ? [] : [task.id]);
-    return { chatId: fork.info.chatId, fork };
+    return { chatId: forkId, fork };
 }
 
 /*

@@ -422,6 +422,7 @@ describe('forkChat', () => {
             copySidecars: async (from, to, kept) => {
                 asked.sidecars.push({ from, to, kept });
             },
+            copyAttachment: async (_chatId, attachment) => attachment,
             newSessionId: () => 'session-2',
             now: () => 5,
             accounts: {
