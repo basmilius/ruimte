@@ -155,7 +155,11 @@ describe('the sub-agents of a chat', () => {
         expect(row('Map the syncing')).toBeUndefined();
         expect(machine.requests('agent.usage')).toEqual([{ nodeId: LEAD.id }]);
 
-        await clickOn(named('Sub-agents of Write the queue')!);
+        // The count is the button that unfolds the branch, and goes once the rows below say it themselves.
+        const branch = named('Sub-agents of Write the queue')!;
+        expect(branch.textContent).toBe('+1');
+        await clickOn(branch);
+        expect(branch.textContent).toBe('');
         expect(row('Check the versions')).toBeDefined();
         expect(list()).not.toBeNull();
 
