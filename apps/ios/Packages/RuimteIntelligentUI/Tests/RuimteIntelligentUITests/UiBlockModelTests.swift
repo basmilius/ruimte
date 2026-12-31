@@ -431,6 +431,46 @@ private actor UiRequestRecorder {
         #expect(!model.chose("row:1", label: "Fix core"))
     }
 
+    /// The conversation of a delegated agent has only the readings of the reply, which an answer on another `$limit`
+    /// never saw.
+    @Test(arguments: [(1, true), (3, false)])
+    func aConversationThatReadsNothingKeepsTheAnswerOfItsChoice(answered: Int, hasRows: Bool) async throws {
+        guard case .object(var fields) = try list(of: "Choice", prop: "context", revision: "delegated") else { return }
+        fields["defaults"] = .object(["$limit": .number(1)])
+        fields["queries"] = .object([
+            "$status": .object([
+                "source": .string("git.status"), "args": .object([:]),
+                "expression": .object(["kind": .string("reference"), "name": .string("$limit")]),
+            ])
+        ])
+        let input: JSONValue = .object([
+            "id": .string("limit"), "type": .string("NumberField"), "props": .object([:]), "expressions": .object([:]),
+            "bindings": .object(["value": .string("$limit")]), "children": .array([]), "complete": .bool(true),
+            "fallback": .string(""), "start": .number(0), "end": .number(1),
+        ])
+        fields["nodes"] = .array([input] + (fields["nodes"]?.arrayValue ?? []))
+        let block = JSONValue.object(fields)
+        let model = UiBlockModel(
+            chatID: "delegated\(answered)", itemID: "item", block: block, pollInterval: nil, rereads: false
+        ) { _, _ in .null }
+        let frozen: JSONValue = .object([
+            "revision": .string("delegated"),
+            "readings": .object(["$status": fresh(status(files: 0, rows: [("core", ""), ("docs", "")]), at: 1_000)]),
+        ])
+        let answer: JSONValue = .object([
+            "revision": .string("delegated"), "choiceId": .string("row:0"), "queued": .bool(false),
+            "label": .string("Fix core"), "values": .object(["$limit": .number(Double(answered))]),
+        ])
+        // A page of the conversation that comes in later brings the same reply again.
+        for _ in 1...2 {
+            await model.update(block: block, frozen: frozen, answered: answer)
+            #expect((model.shown(choice: "row:0") != nil) == hasRows)
+            #expect(model.chose("row:0", label: "Fix core"))
+            #expect(!model.chose("row:0", label: "Fix docs"))
+            #expect(model.answer == answer && model.answerState == "sent" && !model.canChoose)
+        }
+    }
+
     /// The connection can drop after the machine took the choice, whose answer comes with the next one.
     @Test func aPressWhoseAnswerNeverCameStillTellsItsRow() async throws {
         let block = try list(of: "Choice", prop: "context", revision: "dropped")

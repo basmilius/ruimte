@@ -505,6 +505,14 @@ final class IntelligentUIPresentationTests: XCTestCase {
         }
         let text = { (value: String) in #"{"id":"t","type":"$text","props":{"text":"\#(value)"},"complete":true}"# }
         XCTAssertEqual(try choice(text(" Run   checks ")).choiceLabel, "Run checks")
+        // What `uiChoiceLabel` makes of the characters JavaScript and Foundation do not agree on.
+        for (written, sent) in [
+            ("\u{FEFF}Run\u{FEFF}checks", "Run checks"), ("\u{200B}Run checks\u{200B}", "\u{200B}Run checks\u{200B}"),
+            ("Run\u{85}checks", "Run\u{85}checks"),
+        ] {
+            let label = try choice(text(written)).choiceLabel
+            XCTAssertEqual(label.map { Array($0.unicodeScalars) }, Array(sent.unicodeScalars))
+        }
         XCTAssertNil(
             try choice(
                 text("Run ") + "," + #"{"id":"e","type":"$text","props":{},"complete":true,"error":"unknown_variable"}"#

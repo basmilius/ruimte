@@ -59,9 +59,10 @@ struct UiNode: Identifiable, Equatable {
         string("alt") ?? (label.isEmpty ? fallback : label)
     }
 
+    /// White space as JavaScript counts it, since a choice is told by its label as the machine wrote it.
     private static func oneLine(_ text: String) -> String {
-        text.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespaces)
+        text.replacingOccurrences(of: #"[[\s\uFEFF]--[\u0085]]+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: " "))
     }
 
     var hasError: Bool { error != nil || children.contains { $0.hasError } }
