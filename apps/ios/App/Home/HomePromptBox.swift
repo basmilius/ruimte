@@ -537,9 +537,10 @@ private struct HomeChatComposer<Bar: View>: View {
             let last = chats.last?.model
             Task { await last?.perform(.chatCancel) }
         case "/clear", "/compact":
-            guard let last = chats.last?.model, let openConversation else { break }
-            if !last.composition.hasContent { last.draft = command }
+            guard chats.last != nil, let openConversation else { break }
+            chats.passOn(command, from: model)
             openConversation()
+            return true
         default: return false
         }
         model.draft = ""

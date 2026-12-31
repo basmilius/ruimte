@@ -1,7 +1,6 @@
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
-import { writeAtomic } from '@adecore/utils/fs';
 import {
     PROJECT_VERSION,
     mergeFiles,
@@ -24,15 +23,6 @@ import { viewIconFileOf, viewIconsDirOf, type ViewIconSide } from './view-icons.
 
 /* A home the test made in the temp folder, which no checkout holds, without asking git. */
 export const OUTSIDE_CHECKOUT: ScratchChatOptions = { insideCheckout: async () => false };
-
-/*
- * Project writes in the same order, without a single fsync. Every write flushes several files, which the
- * Windows runner makes slow enough to time out a test that writes many times; durability has tests of its own.
- */
-export const UNSYNCED_WRITE_IO: ProjectWriteIO = {
-    write: (path, content, mode) => writeAtomic(path, content, mode),
-    remove: (path) => rm(path, { force: true })
-};
 
 /* An index of no project, with no hidden agent; nothing reads the home, which only names where they would be kept. */
 export function emptyIndex(): ProjectIndex {

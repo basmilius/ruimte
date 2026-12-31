@@ -139,7 +139,7 @@ struct PhoneHome: View {
     private var homeRests: Bool {
         guard router.tab == .home, router.path(of: .home).isEmpty else { return false }
         if home.asksMachine(runtime) { return true }
-        return home.session != nil && home.store?.tooOld == false && home.store?.resting == true
+        return home.takesQuestions && home.store?.resting == true
     }
 
     /// The bar comes back only after a page over Home is gone, and a line that is there before it lies across the tabs.
