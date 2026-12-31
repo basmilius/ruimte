@@ -121,6 +121,28 @@ public final class UiBlockModel {
         return related.contains { Self.stale(readings[$0]) } ? .stale : .live
     }
 
+    /// Whether changing this written input, or pressing this written Button, can change what a query asks for.
+    public func changesQuery(sourceID: String) -> Bool {
+        let asked = queries.values.reduce(into: Set<String>()) { Self.references(in: $1["expression"], into: &$0) }
+        guard !asked.isEmpty, let written = Self.node(sourceID, in: block["nodes"]?.arrayValue ?? []) else {
+            return false
+        }
+        let bound = (written["bindings"]?.objectValue ?? [:]).values.compactMap(\.stringValue)
+        if bound.contains(where: asked.contains) { return true }
+        guard let action = written["expressions"]?["action"] else { return false }
+        // `@Reset()` without a variable restores them all.
+        guard let target = action["args"]?.arrayValue?.first else { return true }
+        return target["name"]?.stringValue.map(asked.contains) == true
+    }
+
+    private static func references(in expression: JSONValue?, into names: inout Set<String>) {
+        if let fields = expression?.objectValue {
+            if fields["kind"] == .string("reference"), let name = fields["name"]?.stringValue { names.insert(name) }
+            for field in fields.values { references(in: field, into: &names) }
+        }
+        for part in expression?.arrayValue ?? [] { references(in: part, into: &names) }
+    }
+
     /// The key of a live value in `lit`: a node's own value, or one cell of a table by row and column.
     public static func litKey(nodeID: String, row: Int? = nil, column: String? = nil) -> String {
         guard let row, let column else { return nodeID }

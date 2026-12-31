@@ -99,22 +99,27 @@ struct UiRecentlyUsed<Value> {
     /// While the block streams or reads live data, a running step spins; in a still block it is a dot.
     var live: Bool {
         streaming
-            || UiLiveStatus.of(
-                block: model.block, order: model.queryNames, readings: model.readings, reading: model.reading,
-                lastReadAt: model.lastReadAt
-            )
-            .map { $0.state != .refused } == true
+            || host.asks
+                && UiLiveStatus.of(
+                    block: model.block, order: model.queryNames, readings: model.readings, reading: model.reading,
+                    lastReadAt: model.lastReadAt
+                )
+                .map { $0.state != .refused } == true
     }
+
+    /// Where nothing is read again, a new input of a query would stand over the data of the old one.
+    private func outdates(_ node: UiNode) -> Bool { !host.asks && model.changesQuery(sourceID: node.sourceID) }
 
     /// An input changes only through its binding, once its own node closed and nothing was chosen yet.
     func editable(_ node: UiNode) -> Bool {
         node.bindings["value"] != nil && node.complete && model.complete && model.answer == nil && !model.sending
+            && !outdates(node)
     }
 
     /// A Button runs its action under the same rules as an input, unless the agent disabled it.
     func runnable(_ node: UiNode) -> Bool {
         node.type == "Button" && node.bool("disabled") != true && node.complete && model.complete
-            && model.answer == nil && !model.sending
+            && model.answer == nil && !model.sending && !outdates(node)
     }
 
     func change(_ node: UiNode, to value: JSONValue) {
