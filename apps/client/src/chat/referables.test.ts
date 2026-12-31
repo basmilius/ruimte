@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Referable } from '@adecore/agents-react/chat';
 import { isCanvasView, type ProjectNode, type ProjectText, type ProjectView } from '@ruimte/contracts';
-import { projectReferables, withReachedProjects } from '@/chat/referables';
+import { ProjectReferables, withReachedProjects } from '@/chat/referables';
 import fixture from '../../../ios/Tests/Fixtures/view-references.json';
 
 function node(id: string, kind: ProjectNode['kind'], title: string, extra: Partial<ProjectNode> = {}): ProjectNode {
@@ -41,7 +41,11 @@ function textsOf(view: ProjectView): readonly ProjectText[] {
     return isCanvasView(view) ? view.texts : [];
 }
 
-describe('projectReferables', () => {
+function projectReferables(views: readonly ProjectView[], nodes: typeof nodesOf, texts: typeof textsOf, chatId: string): readonly Referable[] {
+    return new ProjectReferables(views, nodes, texts).of(chatId);
+}
+
+describe('ProjectReferables', () => {
     test('a chat on a canvas gets what stands there first, a drawing node standing for its view', () => {
         expect(projectReferables(VIEWS, nodesOf, textsOf, 'chat-here')).toEqual([
             { id: 'note-1', name: 'Research', kind: 'note', group: 'canvas' },

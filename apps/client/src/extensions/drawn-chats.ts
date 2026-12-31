@@ -1,6 +1,24 @@
 import type { InstalledClientExtension } from '@ruimte/desktop-bridge';
 import { useInstalledExtensions } from '@/extensions/installed';
 import { extensionsInSafeMode } from '@/extensions/safe-mode';
+import { memoByIdentity } from '@/state/identity-memo';
+
+function drawsAll(): boolean {
+    return true;
+}
+
+function drawsNone(): boolean {
+    return false;
+}
+
+/* One function per state of the list, so every chat that asks is told the same and can share what it makes of it. */
+const drawsRunning = memoByIdentity((installed: readonly InstalledClientExtension[], failures: Readonly<Record<string, string>>) => {
+    const running = new Set(
+        installed.filter((entry) => entry.enabled && entry.hasClient && !Object.hasOwn(failures, entry.manifest.id)).map((entry) => entry.manifest.id)
+    );
+
+    return (extensionId: string): boolean => running.has(extensionId);
+});
 
 /*
  * Which extensions draw their own chats in this window. A chat whose extension is gone, off, without a client part,
@@ -14,18 +32,14 @@ export function chatDrawers(
     failures: Readonly<Record<string, string>>
 ): (extensionId: string) => boolean {
     if (safeMode) {
-        return () => false;
+        return drawsNone;
     }
 
     if (!listed) {
-        return () => true;
+        return drawsAll;
     }
 
-    const running = new Set(
-        installed.filter((entry) => entry.enabled && entry.hasClient && !Object.hasOwn(failures, entry.manifest.id)).map((entry) => entry.manifest.id)
-    );
-
-    return (extensionId) => running.has(extensionId);
+    return drawsRunning(installed, failures);
 }
 
 export function useChatDrawers(): (extensionId: string) => boolean {
