@@ -61,6 +61,8 @@ interface ArtifactReading {
 interface ArtifactProjects {
     known(): Promise<Array<{ projectId: string; name: string; folder: string }>>;
     projectOf(id: string): string | null;
+    /* Every project that has the chat, since a copy of a canvas has the same one. */
+    placing(chatId: string): readonly string[];
 }
 
 interface ArtifactChats {
@@ -177,14 +179,11 @@ export class Artifacts {
 
     /* A chat came into its project from another one: its project's list now has what it made before, and nothing in the store changed to say so. */
     chatMoved(chatId: string): void {
-        const projectId = this.deps.projects.projectOf(chatId);
+        const [made] = this.deps.projects.placing(chatId).flatMap((projectId) => this.madeElsewhere(projectId));
 
-        if (projectId === null) {
-            return;
-        }
-
-        for (const artifact of this.madeElsewhere(projectId)) {
-            this.changed({ artifactId: artifact.artifactId, projectId: artifact.projectId });
+        // A client reads its whole lists again on each change, so one says it for all of them.
+        if (made !== undefined) {
+            this.changed({ artifactId: made.artifactId, projectId: made.projectId });
         }
     }
 
@@ -559,7 +558,7 @@ export class Artifacts {
     private madeElsewhere(projectId: string): ArtifactSummary[] {
         const placed = new Map<string, boolean>();
         const isHere = (chatId: string): boolean => {
-            const known = placed.get(chatId) ?? this.deps.projects.projectOf(chatId) === projectId;
+            const known = placed.get(chatId) ?? this.deps.projects.placing(chatId).includes(projectId);
             placed.set(chatId, known);
 
             return known;

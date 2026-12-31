@@ -1,7 +1,8 @@
 import type { ArtifactListPayload, ArtifactListResult, ArtifactSummary } from '@ruimte/contracts';
-import { useEffect } from 'react';
+import { useContext, useEffect } from 'react';
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
+import { OutputProjectContext } from '@/output/chat-scope';
 import { memoByIdentity } from '@/state/identity-memo';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
@@ -199,11 +200,13 @@ const madeByChat = memoByIdentity((row: ArtifactListRow): ReadonlyMap<string, Ar
 });
 
 /*
- * What a chat made, out of the one list of the open project. A machine whose list does not say which chats made an
- * item, and a chat that runs on another machine than its project, are asked about the chat alone.
+ * What a chat made, out of the one list of its project, which is the open one unless its surface says otherwise. A
+ * machine whose list does not say which chats made an item, and a chat that runs on another machine than its project,
+ * are asked about the chat alone.
  */
 export function useChatArtifacts(endpointId: string, chatId: string, answers: boolean): readonly ArtifactSummary[] {
-    const projectId = useProject((state) => (state.currentEndpointId === endpointId ? state.current?.projectId : undefined));
+    const open = useProject((state) => (state.currentEndpointId === endpointId ? state.current?.projectId : undefined));
+    const projectId = useContext(OutputProjectContext) ?? open;
     const projectKey = projectId === undefined ? null : endpointKey(endpointId, queryKeyOf({ projectId }));
     const chatKey = endpointKey(endpointId, queryKeyOf({ chatId }));
     const alone = useArtifacts((state) => {
