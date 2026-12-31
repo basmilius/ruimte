@@ -12,9 +12,9 @@ import { startMachineWatch } from '@/transport/machine-watch';
 
 /*
  * What a machine keeps in Output, as the surfaces on screen asked for it: the panel the whole list, the
- * chats of a project the list of that project. One `artifact.watch` per machine serves them all, held while any of them is on
- * screen, and every change it reports reads each list again and bumps the artifact's revision, which
- * an open artifact view reads again on.
+ * chats of a project the list of that project. One `artifact.watch` per machine serves them all, held
+ * while any of them is on screen, and every change it reports reads each list again and bumps the
+ * artifact's revision, which an open artifact view reads again on.
  */
 
 interface ArtifactListRow {

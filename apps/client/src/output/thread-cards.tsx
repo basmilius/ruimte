@@ -52,35 +52,42 @@ function useReadVersions(endpointId: string, artifacts: readonly ArtifactSummary
     const [read, setRead] = useState<Readonly<Record<string, Saved[]>>>({});
 
     useEffect(() => {
-        const transport = machineTransport(endpointId);
+        const known = asked.current;
+        const several = artifacts.filter((summary) => summary.versionCount > 1);
+        const wanted = several.filter((summary) => known.get(summary.artifactId) !== summary);
 
-        for (const summary of artifacts) {
-            const { artifactId } = summary;
+        // An item that went to one version and back is read again.
+        known.clear();
 
-            if (summary.versionCount === 1) {
-                asked.current.delete(artifactId);
-                continue;
-            }
-
-            if (asked.current.get(artifactId) === summary) {
-                continue;
-            }
-
-            asked.current.set(artifactId, summary);
-            void orNull('artifact.get', transport.request('artifact.get', { artifactId })).then((result) => {
-                if (asked.current.get(artifactId) !== summary) {
-                    return;
-                }
-
-                if (result === null) {
-                    asked.current.delete(artifactId);
-                    return;
-                }
-
-                const { artifact, versions } = result;
-                setRead((current) => ({ ...current, [artifactId]: versions.map((version, index) => ({ artifact, version, latest: index === 0 })) }));
-            });
+        for (const summary of several) {
+            known.set(summary.artifactId, summary);
         }
+
+        if (wanted.length === 0) {
+            return;
+        }
+
+        const transport = machineTransport(endpointId);
+        void Promise.all(
+            wanted.map(async (summary) => ({
+                summary,
+                result: await orNull('artifact.get', transport.request('artifact.get', { artifactId: summary.artifactId }))
+            }))
+        ).then((answers) => {
+            // Checked once all of them are in, since a newer read of one may have landed while this one waited for the rest.
+            const current = answers.filter(({ summary }) => known.get(summary.artifactId) === summary);
+            const landed: Record<string, Saved[]> = {};
+
+            for (const { summary, result } of current) {
+                if (result === null) {
+                    known.delete(summary.artifactId);
+                } else {
+                    landed[summary.artifactId] = result.versions.map((version, index) => ({ artifact: result.artifact, version, latest: index === 0 }));
+                }
+            }
+
+            setRead((held) => ({ ...held, ...landed }));
+        });
     }, [endpointId, artifacts]);
 
     return read;
