@@ -90,12 +90,21 @@ struct HomeReading: Equatable {
     let keepWaits: Bool
     /// The chat is read again as Home comes back, and what stood there stays until it was.
     let unread: Bool
+    /// The machine answered the attach on this link, so the turn and the queue are those of now.
+    let attached: Bool
 
     @MainActor init(_ model: ChatModel) {
         exchange = HomeExchange(items: model.items)
         working = model.working
         keepWaits = exchange?.keepWaits(in: model.info?.queue) == true
         unread = exchange == nil && model.info == nil
+        // Only `loading` is observed, and it changes along with every attach.
+        attached = !model.loading && model.isAttached
+    }
+
+    /// Whether `answer` is still the last one, with nothing on its way after it.
+    func keeps(_ answer: HomeExchange) -> Bool {
+        attached && !working && !keepWaits && exchange?.id == answer.id
     }
 }
 
@@ -113,6 +122,8 @@ final class HomeAnswer {
     private(set) var working = false
     /// The machine took the message that has this answer kept and did not start on it yet.
     private(set) var keepWaits = false
+    /// The chat was read on this link. What is shown may be from before, without the turn or the queue of now.
+    private(set) var attached = false
     private var put: (id: String, how: Put)?
     /// The question that ran while Home showed, so its end is news.
     private var followed: String?
@@ -150,6 +161,7 @@ final class HomeAnswer {
     }
 
     func see(_ reading: HomeReading) {
+        if attached != reading.attached { attached = reading.attached }
         if !reading.unread { see(reading.exchange, working: reading.working, keepWaits: reading.keepWaits) }
     }
 

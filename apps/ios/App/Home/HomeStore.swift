@@ -322,9 +322,9 @@ final class HomeStore {
         await ask()
     }
 
-    /// Goes on in the chat of the last question. Where another chat took its place the message goes, files and all, to
-    /// the composer that takes over from the one it was typed in: the one the box turns to, or that of the new chat.
-    /// Throws when it did not go out for that.
+    /// Goes on in the chat of the last question. Throws when another chat took its place. The message then goes,
+    /// files and all, to the composer that takes over from the one it was typed in: the one the box turns to, or that of
+    /// the new chat.
     func send(_ delivery: ChatDelivery?, in model: ChatModel, atBox: Bool = true) async throws {
         let replaced = DraftFailure(String(localized: "Your Home has a new conversation. Send your message again."))
         await model.send(delivery) {
@@ -334,36 +334,36 @@ final class HomeStore {
         }
         guard let chat = state?.chat, chat.chatID != model.chatID, !model.composition.isEmpty else { return }
         let uncertain = model.sendUncertain
+        // Whoever sent it shows what is thrown here.
         model.sendProblem = nil
         let successor = atBox ? state?.next ?? chat : chat
         await model.composition.move(to: ChatDraftInbox.draft(machineID: machineID, chatID: successor.chatID)).value
-        // One that may have arrived is held in the composer it moved to, which says so and has the buttons to go on.
-        if uncertain { return }
-        // Whoever sent it shows what is thrown here.
-        throw replaced
+        // The composer it moved to may say this too, but that one is not always in view.
+        throw uncertain ? DraftFailure(ChatModel.uncertainSendMessage) : replaced
     }
 
     /// Whether the last answer can go on the page. One that was asked for already waits its turn on the machine.
     var keepable: Bool {
-        connected && !keeping && !kept.answer.keepWaits && !kept.answer.working
+        connected && !keeping && kept.answer.attached && !kept.answer.keepWaits && !kept.answer.working
             && kept.answer.exchange?.answered == true
     }
 
     /// Asks the agent of the last question to make a card of its answer, and takes the thread on screen to its end.
     func keepAnswer(in model: ChatModel?) async throws {
-        guard !keeping, !kept.answer.keepWaits else { return }
-        // Read before the waits, in which another answer may take the place of the one the person kept.
-        let keepID = kept.answer.exchange?.newKeepID()
+        guard keepable, let exchange = kept.answer.exchange else { return }
         keeping = true
         defer { keeping = false }
-        guard let chat = try await wake() else { return }
-        var message: [String: JSONValue] = [
-            "chatId": .string(chat.chatID),
-            "text": .string(String(localized: "Keep this answer on Home as a card.")),
-        ]
-        if let keepID { message["requestId"] = .string(keepID) }
-        let answer = try await client.request(.chatSend, payload: .object(message))
-        if let model, model.chatID == chat.chatID { model.presentation.sent(answer) }
+        let chat = try await wake()
+        // The chat may have changed during the wait, and what Home shows of it is no proof that it was read again.
+        guard let model, model.chatID == chat?.chatID, HomeReading(model).keeps(exchange) else { return }
+        let answer = try await client.request(
+            .chatSend,
+            payload: .object([
+                "chatId": .string(model.chatID),
+                "text": .string(String(localized: "Keep this answer on Home as a card.")),
+                "requestId": .string(exchange.newKeepID()),
+            ]))
+        model.presentation.sent(answer)
         AppUsage.count(.messageSent)
     }
 
