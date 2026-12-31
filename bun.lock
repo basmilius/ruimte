@@ -64,6 +64,7 @@
         "@ruimte/contracts": "workspace:*",
         "@ruimte/csp": "workspace:*",
         "@ruimte/desktop-bridge": "workspace:*",
+        "@ruimte/galaxy": "workspace:*",
         "@ruimte/pulsar": "workspace:*",
         "@ruimte/service": "workspace:*",
         "@ruimte/telemetry": "workspace:*",
@@ -216,6 +217,7 @@
         "@mdx-js/loader": "^3.1.1",
         "@mdx-js/react": "^3.1.1",
         "@next/mdx": "^16.5.3",
+        "@ruimte/galaxy": "workspace:*",
         "clsx": "^2.1.1",
         "i18next": "^27.2.17",
         "lucide-react": "^1.96.0",
@@ -494,6 +496,14 @@
       "optionalPeers": [
         "@adecore/agents-react",
       ],
+    },
+    "packages/galaxy": {
+      "name": "@ruimte/galaxy",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@types/bun": "^1.5.0",
+        "typescript": "^7.1.2",
+      },
     },
     "packages/npm": {
       "name": "@ruimte/npm",
@@ -1282,6 +1292,8 @@
     "@ruimte/extension-poc-workspace": ["@ruimte/extension-poc-workspace@workspace:extensions/poc/workspace"],
 
     "@ruimte/extension-theme-umbra": ["@ruimte/extension-theme-umbra@workspace:extensions/theme-umbra"],
+
+    "@ruimte/galaxy": ["@ruimte/galaxy@workspace:packages/galaxy"],
 
     "@ruimte/npm": ["@ruimte/npm@workspace:packages/npm"],
 

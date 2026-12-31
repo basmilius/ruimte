@@ -1,4 +1,4 @@
-import { GALAXY, type Span } from './settings.ts';
+import { GALAXY } from './settings.ts';
 import {
     DISK_VERTEX,
     FLIGHT_VERTEX,
@@ -12,24 +12,42 @@ import {
 } from './shaders.ts';
 
 const MAP_SIZE = 2048;
-const PHONE_WIDTH = 390;
-const DESKTOP_WIDTH = 1440;
 
 /* Half the canvas's pixels are plenty for gas, which has no sharp edges; the stars over it are drawn at full size. */
 const GAS_SHARE = 0.5;
 const FLOATS_PER_STAR = 8;
 
+/* Where the galaxy stands on its canvas, in CSS pixels and degrees. */
+export interface GalaxyFraming {
+    /* Its center, from the top left corner. */
+    readonly center: readonly [x: number, y: number];
+
+    /* Pixels per unit of the galaxy, which is about 2.3 units from its center to its edge. */
+    readonly scale: number;
+
+    /* How far it turns on the screen. */
+    readonly roll: number;
+
+    /* The height of the sky, below which near stars dim behind the words. */
+    readonly sky: number;
+    readonly diskStars: number;
+    readonly flightStars: number;
+}
+
 export interface GalaxyFrame {
     /* Seconds the galaxy has been moving. */
     readonly time: number;
+
+    /* Seconds the camera has flown, where it flies faster than the galaxy turns; `time` by default. */
+    readonly travel?: number;
 
     /* From 0 (dark) to 1 (there). */
     readonly reveal: number;
 }
 
 export interface GalaxyRenderer {
-    /** Fits the canvas to its box in CSS pixels; `sky` is the height above the headline. */
-    resize(width: number, height: number, sky: number, ratio: number): void;
+    /** Fits the canvas to its box in CSS pixels. */
+    resize(width: number, height: number, framing: GalaxyFraming, ratio: number): void;
     draw(frame: GalaxyFrame): void;
     dispose(): void;
 }
@@ -49,12 +67,6 @@ interface Fields {
     readonly disk: Stars;
     readonly flight: Stars;
     readonly backdrop: Stars;
-}
-
-function between([phone, desktop]: Span, width: number): number {
-    const share = Math.min(1, Math.max(0, (width - PHONE_WIDTH) / (DESKTOP_WIDTH - PHONE_WIDTH)));
-
-    return phone + (desktop - phone) * share;
 }
 
 /* The same stars on every visit. */
@@ -229,7 +241,8 @@ export function createGalaxy(canvas: HTMLCanvasElement): GalaxyRenderer | null {
     drawMap();
     texture(light, gl.LINEAR);
 
-    let size = { width: 1, height: 1, sky: 1, ratio: 1 };
+    let size = { width: 1, height: 1, ratio: 1 };
+    let framing: GalaxyFraming = { center: [0, 0], scale: 1, roll: 0, sky: 1, diskStars: 0, flightStars: 0 };
     let gasSize = { width: 1, height: 1 };
     let fields: Fields | null = null;
 
@@ -244,7 +257,7 @@ export function createGalaxy(canvas: HTMLCanvasElement): GalaxyRenderer | null {
 
     const backdropStars = (width: number, height: number): Float32Array => {
         const random = createRandom(23);
-        const count = Math.round((GALAXY.backdrop * width * height) / (DESKTOP_WIDTH * 900));
+        const count = Math.round((GALAXY.backdrop * width * height) / (1440 * 900));
         const stars = new Float32Array(count * FLOATS_PER_STAR);
 
         for (let i = 0; i < count; i++) {
@@ -261,15 +274,16 @@ export function createGalaxy(canvas: HTMLCanvasElement): GalaxyRenderer | null {
         releaseFields();
 
         fields = {
-            disk: createStars(diskStars(Math.round(between(disk.count, width)), disk.thickness)),
-            flight: createStars(flightStars(Math.round(between(flight.count, width)))),
+            disk: createStars(diskStars(framing.diskStars, disk.thickness)),
+            flight: createStars(flightStars(framing.flightStars)),
             backdrop: createStars(backdropStars(width, height))
         };
     };
 
-    const resize = (width: number, height: number, sky: number, ratio: number) => {
+    const resize = (width: number, height: number, next: GalaxyFraming, ratio: number) => {
         const refill = width !== size.width || fields === null;
-        size = { width, height, sky, ratio };
+        size = { width, height, ratio };
+        framing = next;
         canvas.width = Math.round(width * ratio);
         canvas.height = Math.round(height * ratio);
         gasSize = { width: Math.ceil(canvas.width * GAS_SHARE), height: Math.ceil(canvas.height * GAS_SHARE) };
@@ -286,16 +300,15 @@ export function createGalaxy(canvas: HTMLCanvasElement): GalaxyRenderer | null {
         }
     };
 
-    const draw = ({ time, reveal }: GalaxyFrame) => {
+    const draw = ({ time, travel = time, reveal }: GalaxyFrame) => {
         if (fields === null) {
             return;
         }
 
-        const { width, height, sky, ratio } = size;
-        // Wider than the design the galaxy grows along, but never so far that its foot reaches the headline.
-        const scale = between(GALAXY.scale, width) * Math.min(1.25, Math.max(1, width / DESKTOP_WIDTH)) * (0.94 + 0.06 * reveal);
-        const center = [width / 2, height - sky * between(GALAXY.down, width)] as const;
-        const view = viewMatrix(GALAXY.tilt, between(GALAXY.roll, width));
+        const { width, height, ratio } = size;
+        const scale = framing.scale * (0.94 + 0.06 * reveal);
+        const center = [framing.center[0], height - framing.center[1]] as const;
+        const view = viewMatrix(GALAXY.tilt, framing.roll);
         // The arms trail behind the turn, as they do in a real spiral.
         const turn = GALAXY.spin * time;
 
@@ -366,9 +379,9 @@ export function createGalaxy(canvas: HTMLCanvasElement): GalaxyRenderer | null {
 
         place(flightProgram);
         // It arrives a little faster and slows down, which is the calm half of a jump.
-        gl.uniform1f(flightProgram.uniform('uTravel'), time * flight.speed + reveal * 0.09);
+        gl.uniform1f(flightProgram.uniform('uTravel'), travel * flight.speed + reveal * 0.09);
         gl.uniform1f(flightProgram.uniform('uTurn'), time * flight.turn);
-        gl.uniform1f(flightProgram.uniform('uSky'), sky);
+        gl.uniform1f(flightProgram.uniform('uSky'), framing.sky);
         gl.uniform1f(flightProgram.uniform('uSize'), flight.size);
         gl.uniform1f(flightProgram.uniform('uBrightness'), flight.brightness);
         points(fields.flight);
