@@ -14,10 +14,10 @@ import { ProjectClient, type ProjectSink } from '@/clients/project/project-clien
 import { RemoteMirror } from '@/clients/project/remote-mirror';
 import { claimWindow } from '@/clients/project/window-claim';
 import { SessionClient } from '@/clients/terminal/session-client';
+import { desktop } from '@/desktop/bridge';
 import { useChatTextSizes } from '@/state/chat-text-size';
 import { chatSinkFor } from '@/state/chats';
 import { activeEndpoint, endpointById, endpointIdOfMachine, useEndpoints, type Endpoint } from '@/state/endpoints';
-import { useFiles } from '@/state/files';
 import { isOfEndpoint } from '@/state/keys';
 import { isRealMachine } from '@/state/local-machine';
 import { forgetMachinePanels } from '@/state/panel-memory';
@@ -292,12 +292,8 @@ function connect(endpoint: Endpoint, onLoad: (connection: Connection, summary: P
         beforeLeave: async (): Promise<void> => {
             await Promise.all([drawings.flushOrKeep(), diagrams.flushOrKeep()]);
         },
-        // Text of a file outlives its view. Rows of a table that were not submitted go with it.
-        holdsOtherWork: () => {
-            const { unsubmitted } = useFiles.getState();
-
-            return drawings.holdsUnsaved() || diagrams.holdsUnsaved() || stores.document.getState().views.some((view) => unsubmitted[view.id] === true);
-        },
+        // Without a shell there are no such windows.
+        auxWindows: (project) => desktop()?.auxWindows?.(project) ?? Promise.resolve([]),
         forgetSessions: forgetProjectSessions,
         afterResume: async (): Promise<void> => {
             // Not waited for: a save the machine refuses waits for this resume itself.
