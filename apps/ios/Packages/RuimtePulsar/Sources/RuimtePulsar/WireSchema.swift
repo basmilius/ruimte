@@ -202,11 +202,23 @@ extension KeyedDecodingContainer {
 }
 
 public enum WireSchema {
-    private static let schemas: Result<JSONValue, Error> = Result {
-        guard let url = Bundle.module.url(forResource: "schemas", withExtension: "json") else {
-            throw WireValidationError.invalid("Missing generated schemas")
+    /// The schemas of a notification, apart from the rest: the notification extension reads only these, and reading all
+    /// of them would cost it most of the memory iOS gives it.
+    private static let pushSchemas = load("push-schemas")
+    private static let schemas = load("schemas")
+
+    private static func load(_ resource: String) -> Result<JSONValue, Error> {
+        Result {
+            guard let url = Bundle.module.url(forResource: resource, withExtension: "json") else {
+                throw WireValidationError.invalid("Missing generated \(resource)")
+            }
+            return try JSONValue.decode(Data(contentsOf: url))
         }
-        return try JSONValue.decode(Data(contentsOf: url))
+    }
+
+    private static func schema(_ name: String) throws -> JSONValue? {
+        if let schema = try pushSchemas.get()[name] { return schema }
+        return try schemas.get()[name]
     }
 
     /// Loads the schemas off the caller's thread at launch, so the first frame on the main actor finds them ready. A
@@ -216,11 +228,15 @@ public enum WireSchema {
     }
 
     /// Every generated schema by name, for tests that hold what the app implements to what the schemas stamp.
-    static var all: [String: JSONValue] { (try? schemas.get())?.objectValue ?? [:] }
+    static var all: [String: JSONValue] {
+        [pushSchemas, schemas].reduce(into: [:]) { all, file in
+            all.merge((try? file.get())?.objectValue ?? [:]) { first, _ in first }
+        }
+    }
 
     @discardableResult
     public static func validate(_ name: String, _ value: JSONValue) throws -> JSONValue {
-        guard let schema = try schemas.get()[name] else { throw WireValidationError.invalid("Unknown schema: \(name)") }
+        guard let schema = try schema(name) else { throw WireValidationError.invalid("Unknown schema: \(name)") }
         return try parse(value, schema: schema, path: name, definitions: schema["$defs"])
     }
 
