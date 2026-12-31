@@ -20,7 +20,8 @@ struct UiBlockView: View {
     @Environment(\.uiHost) private var host
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// A row of the timeline that scrolled away still hears of the scene and the connection.
+    @Environment(\.chatRowIsAway) private var rowIsAway
+    /// A view that disappeared, such as under a page, may still hear of the scene and the connection.
     @State private var onScreen = false
     @State private var floor: CGFloat = 0
     @State private var streamed: Bool
@@ -98,6 +99,7 @@ struct UiBlockView: View {
             model.stop()
         }
         .onChange(of: scenePhase) { activate() }
+        .onChange(of: rowIsAway) { activate() }
         .onChange(of: host.connected) { activate() }
         .onChange(of: model.complete) { _, complete in
             activate()
@@ -113,7 +115,7 @@ struct UiBlockView: View {
     }
 
     private func activate() {
-        model.setActive(visible: scenePhase == .active, connected: host.connected)
+        model.setActive(visible: onScreen && !rowIsAway && scenePhase == .active, connected: host.connected)
     }
 
     /// What stands under the head, or in its place for a block without one.

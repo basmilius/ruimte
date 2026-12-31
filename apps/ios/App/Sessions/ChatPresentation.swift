@@ -27,6 +27,9 @@ final class ChatItemState: Identifiable {
         }
     }
 
+    /// Whether the row left the screen, where its cell may keep the view.
+    private(set) var isAway = false
+
     init(_ item: ChatItem) {
         id = item.id
         self.item = item
@@ -58,6 +61,7 @@ final class ChatItemState: Identifiable {
 
     /// The row of the reply comes on screen, or goes off it.
     func rowShows(_ shows: Bool) {
+        if isAway == shows { isAway = !shows }
         if shows { keptPacer?.enter() } else { keptPacer?.leave() }
     }
 

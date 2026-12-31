@@ -114,6 +114,8 @@ struct ChatImageSaveRouting: ViewModifier {
 extension EnvironmentValues {
     @Entry var chatContent: ChatContentContext?
     @Entry var chatUiModels: ChatUiModels?
+    /// Set while the cell of a row that scrolled away keeps its view, which then never disappears.
+    @Entry var chatRowIsAway = false
     @Entry var chatMentions: [String] = []
     @Entry var chatSkills: [String] = []
     /// Set by a user message that carries files, whose labels `[Image #N]` and `[File #N]` become pills.

@@ -27,40 +27,64 @@ import XCTest
         UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: width, height: 10_000)).height
     }
 
-    func testABlockThatLeftTheScreenReadsNothingWhenTheConnectionComesBack() async throws {
+    func testABlockInARowThatScrolledAwayReadsNothingUntilItIsBack() async throws {
         let block = block([stat], live: true)
         let machine = ScriptedMachine()
         let model = UiBlockModel(
             chatID: "chat", itemID: "item", block: block, readInterval: .zero, pollInterval: nil,
             request: machine.request)
         await model.update(block: block)
-        func view(connected: Bool) -> some View {
-            UiBlockView(model: model, localKey: "off-screen").environment(\.uiHost, UiHost(connected: connected))
-                .environment(\.scenePhase, .active)
+        let place = BlockPlace()
+        let window = UIWindow.showing(
+            UIHostingController(rootView: PlacedBlock(model: model, place: place)),
+            size: CGSize(width: 390, height: 300))
+        defer {
+            window.close()
+            model.stop()
         }
-        let host = UIHostingController(rootView: view(connected: true))
-        let window = UIWindow.showing(host, size: CGSize(width: 390, height: 300))
         await displayFrames(4)
         await model.refresh()
         XCTAssertEqual(machine.requests, [.uiQuery])
 
-        window.rootViewController = UIViewController()
+        place.away = true
         await displayFrames(4)
-        host.rootView = view(connected: false)
-        host.view.layoutIfNeeded()
-        await displayFrames(4)
-        host.rootView = view(connected: true)
-        host.view.layoutIfNeeded()
-        await displayFrames(4)
+        await model.refresh()
+        for connected in [false, true] {
+            place.connected = connected
+            await displayFrames(4)
+        }
         await model.refresh()
         XCTAssertEqual(machine.requests, [.uiQuery])
 
-        window.rootViewController = host
+        place.away = false
         await displayFrames(4)
         await model.refresh()
         XCTAssertEqual(machine.requests, [.uiQuery, .uiQuery])
-        window.close()
-        model.stop()
+    }
+
+    /// The list keeps the cell of a row that scrolled away, so nothing in it disappears.
+    func testTheTimelineTellsAReplyThatItsRowScrolledAway() async throws {
+        let presentation = ChatPresentation()
+        let words = String(repeating: "The queue holds one entry per file. ", count: 12)
+        presentation.replace(
+            (0..<30).map {
+                ChatWire.item("reply-\($0)", "assistant", at: Double($0), ["text": .string(words)]).chatItem
+            }, info: nil)
+        let host = UIHostingController(
+            rootView: ChatTimeline(presentation: presentation, client: ScriptedMachine(), chatID: "chat"))
+        let window = UIWindow.showing(host, size: CGSize(width: 390, height: 700))
+        defer { window.close() }
+        await displayFrames(20)
+        let list = try XCTUnwrap(host.view.descendant(of: ChatTimelineCollection.self))
+        let last = try XCTUnwrap(presentation.entries.last?.items.first)
+        XCTAssertFalse(last.isAway)
+        for (offset, away) in [(0, true), (list.contentSize.height - 700, false)] {
+            list.beginUserScroll()
+            list.contentOffset.y = offset
+            list.finishUserScroll()
+            await displayFrames(10)
+            XCTAssertEqual(last.isAway, away)
+        }
     }
 
     /// A chat that opens on the model another screen kept starts on one of its own for a moment.
@@ -127,5 +151,23 @@ import XCTest
                 width: 100)
             XCTAssertEqual(header, max(line, ChatLineMetrics.height) + 8, accuracy: 1, "\(size)")
         }
+    }
+}
+
+/// Where a block stands: in a row on screen or one that scrolled away, and on which connection.
+@MainActor @Observable private final class BlockPlace {
+    var connected = true
+    var away = false
+}
+
+private struct PlacedBlock: View {
+    let model: UiBlockModel
+    let place: BlockPlace
+
+    var body: some View {
+        UiBlockView(model: model, localKey: "off-screen")
+            .environment(\.uiHost, UiHost(connected: place.connected))
+            .environment(\.chatRowIsAway, place.away)
+            .environment(\.scenePhase, .active)
     }
 }

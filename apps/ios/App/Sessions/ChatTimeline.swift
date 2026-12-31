@@ -1722,6 +1722,8 @@ private struct ChatTimelineRow: View {
                 }
                 .environment(\.markdownTableBleed, ChatTimeline.rowInset)
                 .environment(\.chatNamesReferences, true)
+                // Asked only for a reply with blocks, so scrolling draws no other row again.
+                .environment(\.chatRowIsAway, trees != nil && record.isAway)
                 // A message sent since changes no older reply.
                 .transformEnvironment(\.chatReferenceLookup) { lookup in
                     lookup.referenced.removeAll { $0.at > reply.createdAt }
