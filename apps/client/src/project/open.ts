@@ -19,6 +19,7 @@ import { useProjectList } from '@/state/project-list';
 import { browserStorage, type KeyValueStorage } from '@/state/stored-json';
 import { textDrafts } from '@/state/text-drafts';
 import { auxWindowId, pageWindowTarget, type WindowTarget } from '@/state/window-target';
+import { openingStep } from '@/telemetry/workspace-load';
 import { transportFor } from '@/transport';
 import { fireAndForget, orNull } from '@/transport-api/transport';
 import { enterWorkspace, leaveWorkspace, machineFor, showStart, workspaceIsLive, type OpenRequest } from '@/workspace/connections';
@@ -49,16 +50,16 @@ export interface SwitchDeps {
 }
 
 const REAL_DEPS: SwitchDeps = {
-    ensure: ensureMachine,
+    ensure: (endpointId, signal) => openingStep('connect', () => ensureMachine(endpointId, signal)),
     current: () => {
         const { current, currentEndpointId } = useProject.getState();
         return windowWorkspace() && current && currentEndpointId ? { endpointId: currentEndpointId, projectId: current.projectId } : null;
     },
     live: workspaceIsLive,
-    leave: leaveWorkspace,
+    leave: (leaving) => openingStep('leave', () => leaveWorkspace(leaving)),
     enter: enterWorkspace,
     toStart: showStart,
-    claim: (project) => claimWindow(project)
+    claim: (project) => openingStep('claim', () => claimWindow(project))
 };
 
 function requestOf(plan: SwitchPlan): OpenRequest {

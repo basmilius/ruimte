@@ -272,6 +272,23 @@ export function recordRequestDuration(type: string, ms: number): void {
     });
 }
 
+/* An open at least this long gets a line in the log, which a person can read back where the metric only counts. */
+const SLOW_OPEN_MS = 1000;
+
+/* How long opening a project waited for the opens before it and for its own project, and how long it then took. */
+export function recordProjectOpen(waitedMs: number, openedMs: number): void {
+    for (const [phase, value] of [
+        ['wait', waitedMs],
+        ['open', openedMs]
+    ] as const) {
+        meter?.record({ kind: 'distribution', name: 'daemon.project.open', value: Math.max(0, value), unit: 'millisecond', attributes: { phase } });
+    }
+
+    if (waitedMs + openedMs >= SLOW_OPEN_MS) {
+        console.warn(`Opening a project took ${Math.round(waitedMs + openedMs)} ms, ${Math.round(waitedMs)} ms of it waiting for its turn`);
+    }
+}
+
 /* The worst lag of one heartbeat. The caller leaves out a heartbeat with a sleep in it, which would count as lag. */
 export function recordLoopLag(ms: number): void {
     meter?.record({

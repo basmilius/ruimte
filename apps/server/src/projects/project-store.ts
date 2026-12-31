@@ -51,6 +51,7 @@ import { ClientSinks } from '../client-sinks.ts';
 import { isDirectory } from '../disk/is-directory.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
 import { errorText } from '../error-text.ts';
+import { recordProjectOpen } from '../telemetry/reporter.ts';
 import type { SessionEvent, SessionSink } from '../wire.ts';
 import { moveDesignFolders, settleDesignFolders, takenDesignFolders, type DesignAtWork } from './design-folders.ts';
 import { folderToOpen } from './folder-to-open.ts';
@@ -615,10 +616,12 @@ export class ProjectStore {
     }
 
     openProject(payload: ProjectOpenPayload): Promise<ProjectOpenResult> {
-        return this.opens.run(() => this.openUnlocked(payload));
+        const askedAt = performance.now();
+
+        return this.opens.run(() => this.openUnlocked(payload, askedAt));
     }
 
-    private async openUnlocked(payload: ProjectOpenPayload): Promise<ProjectOpenResult> {
+    private async openUnlocked(payload: ProjectOpenPayload, askedAt: number): Promise<ProjectOpenResult> {
         const entries = await this.registry.load();
         let entry: RegistryEntry | undefined;
         // Only a folder the daemon never saw before may take its name from `.idea/.name`.
@@ -656,7 +659,15 @@ export class ProjectStore {
             throw new ProjectError('project-invalid', 'A project id or folder is required');
         }
         const found = entry;
-        return this.locked(found.projectId, () => this.openEntry(found, firstOpen, payload));
+        return this.locked(found.projectId, async () => {
+            const startedAt = performance.now();
+
+            try {
+                return await this.openEntry(found, firstOpen, payload);
+            } finally {
+                recordProjectOpen(startedAt - askedAt, performance.now() - startedAt);
+            }
+        });
     }
 
     private async openEntry(found: RegistryEntry, firstOpen: boolean, payload: ProjectOpenPayload): Promise<ProjectOpenResult> {
