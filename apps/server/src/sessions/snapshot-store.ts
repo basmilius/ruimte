@@ -51,6 +51,7 @@ export interface SessionSnapshot {
 
 interface SnapshotSource {
     snapshotAll(final: boolean): Promise<SessionSnapshot[]>;
+    packAtRest(): Promise<void>;
 }
 
 export interface SnapshotSchedule {
@@ -63,6 +64,7 @@ export interface SnapshotSchedule {
  * A pass on the timer writes the screens that went quiet since the previous one, and a screen that
  * keeps changing only every so many passes (`Session.changedScreen`). One pass runs at a time: a flush
  * that finds a timer pass in flight runs after it, since that pass may have left a busy screen out.
+ * A timer pass ends by packing the terminals at rest (`Session.packAtRest`), which the final one has no use for.
  */
 export function scheduleSnapshots(source: SnapshotSource, store: SnapshotStore): SnapshotSchedule {
     let inFlight: { final: boolean; done: Promise<void> } | null = null;
@@ -84,6 +86,9 @@ export function scheduleSnapshots(source: SnapshotSource, store: SnapshotStore):
                 snapshot.unsaved();
                 failure ??= e;
             }
+        }
+        if (!final) {
+            await source.packAtRest();
         }
         if (failure !== null) {
             throw failure;
