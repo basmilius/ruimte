@@ -217,6 +217,9 @@ export interface WorktreeNode {
     offCanvas?: true;
 }
 
+const NO_NODES: readonly never[] = [];
+const NO_VIEWS: readonly ProjectView[] = [];
+
 function offCanvasNodes(views: readonly ProjectView[], hidden: readonly HiddenAgent[]): WorktreeNode[] {
     const listed = views.filter((view) => !isHiddenChatView(view));
     const chats = listed.flatMap(viewChats).map(({ id, name, node }): WorktreeNode => ({ id, kind: 'chat', title: name, cwd: node.cwd, offCanvas: true }));
@@ -227,12 +230,13 @@ function offCanvasNodes(views: readonly ProjectView[], hidden: readonly HiddenAg
 
 /*
  * The nodes of every canvas of the project, with every canvas on screen as it is now rather than as last saved, then
- * the chats in a view of their own and the agents a chat opened that stand in no view.
+ * the chats in a view of their own and the agents a chat opened that stand in no view. Not `enabled` it answers none and
+ * follows none, for a dialog that is closed.
  */
-export function useProjectNodes(): readonly WorktreeNode[] {
-    const nodes = useViewNodes((views, nodesOf) => views.flatMap(nodesOf), shallow);
-    const views = useDocument((state) => state.views);
-    const hidden = useHiddenAgents();
+export function useProjectNodes(enabled = true): readonly WorktreeNode[] {
+    const nodes = useViewNodes((views, nodesOf) => (enabled ? views.flatMap(nodesOf) : NO_NODES), shallow);
+    const views = useDocument((state) => (enabled ? state.views : NO_VIEWS));
+    const hidden = useHiddenAgents(enabled);
 
     return [...nodes, ...offCanvasNodes(views, hidden)];
 }

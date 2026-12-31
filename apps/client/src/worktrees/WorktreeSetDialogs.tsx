@@ -1,22 +1,21 @@
-import { useChats } from '@adecore/agents-react/state';
 import { Button, Checkbox, Dialog, Field, PromptDialog, messageOf } from '@adecore/ui';
 import type { WorktreeSet } from '@ruimte/contracts';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { chatOfWorktree } from '@/chat-offer/chat-chooser';
-import { useProjectNodes, worktreeLists } from '@/controllers/worktrees';
+import { worktreeLists } from '@/controllers/worktrees';
 import { nodeWorking } from '@/state/agent-work';
 import { useEndpointId } from '@/state/current-endpoint';
-import { useSessions } from '@/state/sessions';
 import { useSettings } from '@/state/settings';
 import { useToasts } from '@/state/toasts';
 import { WorktreeTestsLine } from '@/surface/WorktreeTests';
 import { TransportError, type Transport } from '@/transport-api/transport';
 import { useTransport } from '@/workspace/context';
-import { nodeNames, nodesInWorktree, worktreeSessionsOf } from '@/worktree-rules/worktree-rows';
+import { nodeNames, nodesInWorktree } from '@/worktree-rules/worktree-rows';
 import { memberWorktree, setAsWorktree, setWorkSentence } from '@/worktree-rules/worktree-sets';
 import { worktreeSetMergeDialog, worktreeSetRemovalDialog, type WorktreeSetRequest } from '@/worktrees/dialogs';
 import { mergeWithToasts, showRemoveFailure } from '@/worktrees/merge-toasts';
+import { useWorktreeAgents } from '@/worktrees/worktree-agents';
 import { defaultSubject, hasLooseWork, mergeContents, type MergeRun } from '@/worktrees/worktree-merge';
 import { CommitFirstRow, MergeConfirm, MergeStrategyField, StoppingNote, WorkedByLine } from '@/worktrees/WorktreeDialogParts';
 
@@ -81,9 +80,7 @@ export function MergeWorktreeSetDialog() {
     const endpointId = useEndpointId();
     const transport = useTransport();
     const strategy = useSettings((s) => s.worktreeMergeStrategy);
-    const nodes = worktreeSessionsOf(useProjectNodes());
-    const sessions = useSessions((s) => s.byKey);
-    const chats = useChats((s) => s.statusByKey);
+    const { nodes, sessions, chats } = useWorktreeAgents(request !== null);
     const shown = useSetReading(request);
     const [draft, setDraft] = useState<{ request: WorktreeSetRequest | null; left: readonly string[]; commitFirst: boolean }>({
         request: null,
@@ -201,9 +198,7 @@ export function RemoveWorktreeSetDialog() {
     const request = worktreeSetRemovalDialog.useRequest();
     const endpointId = useEndpointId();
     const transport = useTransport();
-    const nodes = worktreeSessionsOf(useProjectNodes());
-    const sessions = useSessions((s) => s.byKey);
-    const chats = useChats((s) => s.statusByKey);
+    const { nodes, sessions, chats } = useWorktreeAgents(request !== null);
     const [attempt, setAttempt] = useState(0);
     const [busy, setBusy] = useState(false);
     const [agentWorking, setAgentWorking] = useState(false);

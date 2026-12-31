@@ -1,6 +1,6 @@
 import { rectDropPreview, SplitView, tabDropPreview, tabGapAt, type SplitRect, type TabDrop } from '@adecore/ui';
 import { isCanvasView } from '@ruimte/contracts';
-import { useEffect, useState, type DragEvent as ReactDragEvent, type ReactElement } from 'react';
+import { memo, useEffect, useState, type DragEvent as ReactDragEvent, type ReactElement } from 'react';
 import { placeFilesAction, placeViewAction } from '@/action-port/person-actions';
 import { PromptStack } from '@/canvas/PromptStack';
 import { cellsMoved, registerCell } from '@/layout/cell-rects';
@@ -119,21 +119,27 @@ function watchCell(viewId: string, element: HTMLElement | null): void {
 /*
  * A view and its cell chrome share a stable host while the grid moves them. The context selects
  * its canvas, drawing and diagram stores independently of which pane currently has focus.
+ *
+ * `SplitView` calls `renderView` on every step of a divider or the window, out of the compiler's sight, so the memo is by
+ * hand and the place comes as two numbers: a cell draws again only when it moved or changed, not when it got wider.
  */
-function Cell({
-    at,
+const Cell = memo(function Cell({
+    column,
+    cell,
     viewId,
     focused,
     filling,
     hidden
 }: {
-    at: CellAt;
+    column: number;
+    cell: number;
     viewId: string;
     focused: boolean;
     filling: boolean;
     /* Behind a maximized cell. Still mounted, so its session and its page keep running. */
     hidden: boolean;
 }) {
+    const at: CellAt = { column, cell };
     const view = useCellView(viewId);
     const [dockHidden, setDockHidden] = useState(false);
     const tabs = useDocument((s) => (s.layout === null ? undefined : cellAt(s.layout, at)?.tabs));
@@ -383,7 +389,7 @@ function Cell({
             </div>
         </CellViewContext.Provider>
     );
-}
+});
 
 /*
  * The views of one project beside each other: columns of cells, at most three by three. The model
@@ -428,7 +434,8 @@ export function SplitGrid(): ReactElement | null {
                 }
                 return (
                     <Cell
-                        at={at}
+                        column={at.column}
+                        cell={at.cell}
                         viewId={viewId}
                         focused={value.focused === info.paneId && info.active}
                         filling={value.maximized === info.paneId}

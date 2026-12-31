@@ -1,4 +1,4 @@
-import { nodeColorValue, useCanvasView, useInView, useNodes, type CanvasArea, type NodeInfo } from '@ruimte/extension/client';
+import { nodeColorValue, useCanvasView, useInView, useNodes, type NodeInfo } from '@ruimte/extension/client';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { KidRow } from '../KidRow';
 import type { PetLook } from '../paint';
@@ -8,7 +8,7 @@ import { PetFigure } from '../PetFigure';
 import { useDeparting } from '../teleport';
 import { usePetLook } from '../use-pet-look';
 import { PetButton } from './PetButton';
-import { petBlocked, petCrowded, petNodeKey, petNodeOf, petPlace, type PetNode, type Standing } from './placement';
+import { petBlocked, petCrowded, petNodeKey, petNodeOf, petPlace, type Standing } from './placement';
 import { useNodePet } from './use-node-pet';
 import { createVisitor, VISIT_MS, visitSpot, type VisitSpot } from './visitor';
 import './pets.css';
@@ -156,43 +156,71 @@ function DepartedPets() {
     return [...gone].map((id) => <DepartedPet key={id} id={id} />);
 }
 
+/*
+ * Looks over the canvas once, for a place a visitor can stand. Mounted only for that look: whatever reads the nodes and the
+ * view draws again with every step of a pan, and a visit comes once in twenty minutes at most.
+ */
+function VisitLook({ onLooked }: { onLooked(spot: VisitSpot | null): void }) {
+    const boxes = useNodes().map(petNodeOf);
+    const { visible, gesture } = useCanvasView((each) => each);
+    const looked = useRef(false);
+
+    useEffect(() => {
+        if (looked.current) {
+            return;
+        }
+
+        looked.current = true;
+        onLooked(gesture === 'none' ? visitSpot(boxes, { x: visible.x, y: visible.y, w: visible.width, h: visible.height }, Math.random) : null);
+    });
+
+    return null;
+}
+
 /* Now and then, while Pets is off, a pet stands beside a node for a moment and goes again. It takes no press and asks nothing. */
 function PetVisitor() {
     const [visit, setVisit] = useState<VisitSpot | null>(null);
+    // Set while the clock waits for this canvas to say whether it has room.
+    const [asked, setAsked] = useState<{ pass(): void } | null>(null);
     // From the set the node it visits would have, so a visitor is one of the figures a person picked.
     const look = usePetLook(undefined, visit?.nodeId ?? '');
-    const boxes = useNodes().map(petNodeOf);
-    const view = useCanvasView((each) => each);
-    // What the canvas holds when the clock calls, which comes long after this drew.
-    const now = useRef<{ boxes: readonly PetNode[]; visible: CanvasArea; busy: boolean }>({ boxes, visible: view.visible, busy: false });
+
+    useEffect(
+        () =>
+            visitor.host((pass) => {
+                if (document.visibilityState === 'visible') {
+                    setAsked({ pass });
+                } else {
+                    pass();
+                }
+            }),
+        []
+    );
 
     useEffect(() => {
-        now.current = { boxes, visible: view.visible, busy: view.gesture !== 'none' };
-    });
+        if (visit === null) {
+            return;
+        }
 
-    useEffect(() => {
-        let leave: ReturnType<typeof setTimeout> | null = null;
-        const stop = visitor.host(() => {
-            const { boxes: nodes, visible, busy } = now.current;
-            if (document.visibilityState !== 'visible' || busy) {
-                return false;
-            }
-            const spot = visitSpot(nodes, { x: visible.x, y: visible.y, w: visible.width, h: visible.height }, Math.random);
-            if (spot === null) {
-                return false;
-            }
-            setVisit(spot);
-            leave = setTimeout(() => setVisit(null), VISIT_MS);
-            return true;
-        });
-        return () => {
-            stop();
-            if (leave !== null) {
-                clearTimeout(leave);
-            }
-        };
-    }, []);
+        const leave = setTimeout(() => setVisit(null), VISIT_MS);
 
+        return () => clearTimeout(leave);
+    }, [visit]);
+
+    if (asked !== null) {
+        return (
+            <VisitLook
+                onLooked={(spot) => {
+                    setAsked(null);
+                    setVisit(spot);
+
+                    if (spot === null) {
+                        asked.pass();
+                    }
+                }}
+            />
+        );
+    }
     if (visit === null) {
         return null;
     }

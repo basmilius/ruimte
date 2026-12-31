@@ -188,6 +188,20 @@ describe('a stretch of work', () => {
         await elapse(120);
         expect(toast()).toBeUndefined();
         expect(storage.values.get('ruimte.break-reminder')).toBeUndefined();
+        expect(jest.getTimerCount()).toBe(0);
+    });
+
+    test('starts with the setting, and takes the stretch and the toast away with it', async () => {
+        useSettings.setState({ breakReminderOn: false });
+        begin();
+        await elapse(10);
+        useSettings.setState({ breakReminderOn: true });
+        await elapse(51);
+        expect(toast()).toBeDefined();
+        useSettings.setState({ breakReminderOn: false });
+        expect(toast()).toBeUndefined();
+        expect(storage.values.get('ruimte.break-reminder')).toBeUndefined();
+        expect(jest.getTimerCount()).toBe(0);
     });
 
     test('follows a stretch that is changed meanwhile', async () => {
