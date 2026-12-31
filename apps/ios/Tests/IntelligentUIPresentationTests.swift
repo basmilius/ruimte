@@ -102,6 +102,7 @@ final class IntelligentUIPresentationTests: XCTestCase {
         XCTAssertEqual(try state("https://ruimte.app/docs"), .chip(label: nil))
         XCTAssertEqual(try state("javascript:alert(1)"), .plain(reason: nil))
         XCTAssertEqual(try state(""), .plain(reason: nil))
+        XCTAssertEqual(try state("https://:8888/docs"), .plain(reason: nil))
     }
 
     func testKeyCapsPrintAsThePlatformDoes() {
