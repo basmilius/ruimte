@@ -55,7 +55,7 @@ const { app, BrowserWindow, dialog, ipcMain, nativeTheme, powerMonitor, protocol
 const defaultPort = app.isPackaged ? DEFAULT_PORT : DEV_PORT;
 if (!app.isPackaged) {
     app.setName('Ruimte Dev');
-    app.setPath('userData', join(app.getPath('appData'), 'Ruimte Dev'));
+    app.setPath('userData', process.env.RUIMTE_DEV_PROFILE ?? join(app.getPath('appData'), 'Ruimte Dev'));
 }
 // Before the app is ready, so the crash handler watches every process from the first one on.
 startTelemetry();
