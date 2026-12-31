@@ -3,6 +3,8 @@ import { projectSidebarViews, type AgentInfo, type ChatInfo, type ProjectSummary
 import { act } from 'react';
 import { projectSwitch } from '@/project/open';
 import { startWindowTabs, useWindowTabs } from '@/project/window-tabs';
+import { useDesignChat } from '@/state/design-chat';
+import { useDocument } from '@/state/document';
 import { useEndpoints } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
@@ -12,9 +14,11 @@ import { useSettings } from '@/state/settings';
 import { useSnoozes } from '@/state/snooze';
 import { startWaitingSinceWatch, useWaitingSince } from '@/state/waiting';
 import { usePromptFront } from '@/surface/canvas/prompt-stack';
+import { startHandedView } from '@/view-windows/handed-view';
 import { dropMachine } from '@/workspace/connections';
 import { chatInfoOf } from '../../testing/chat-info';
 import { mount, pressNextNeedsYou, until, type Mounted } from '../../testing/dom';
+import { installDesktop, removeDesktop } from '../../testing/dom-helpers';
 import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -28,6 +32,8 @@ const REMOTE = 'wait-remote-machine';
 const NOW = Date.UTC(2026, 9, 30, 10);
 const HERE = projectSummary('project-atlas', 'Atlas', '/work/atlas');
 const THERE = projectSummary('wait-borealis', 'Borealis', '/work/borealis');
+const HERE_KEY = endpointKey(ENDPOINT, HERE.projectId);
+const THERE_KEY = endpointKey(ENDPOINT, THERE.projectId);
 const MAIN = emptyCanvas();
 const OTHER = emptyCanvas('other-main', 'Other canvas');
 const previousNavigation = useSettings.getState().projectNavigation;
@@ -43,6 +49,8 @@ let infos: Record<string, ChatInfo>;
 let run = 0;
 let disconnectRemote: (() => void) | null;
 let stopWaiting: () => void;
+let stopHanded: (() => void) | null;
+let showView: ((view: string, project?: string) => void) | null;
 
 function response(summary: ProjectSummary, views: ProjectView[]) {
     return {
@@ -71,12 +79,48 @@ function terminalSession(sessionId: string, createdAt: number, agent: AgentInfo)
     return { sessionId, cwd: '/work/borealis', pid: 1, cols: 80, rows: 24, createdAt, attached: 0, exited: false, agent };
 }
 
+/*
+ * A shell where another window has Borealis as its tab, which this one asks for as well and is refused. `become` makes
+ * this page that other window, which hears what it was handed first.
+ */
+async function giveToOtherWindow(): Promise<{ handed: (string | undefined)[][]; become(): Promise<void> }> {
+    const handed: (string | undefined)[][] = [];
+    let owned = HERE_KEY;
+    stopTabs();
+    installDesktop({
+        holdTabs: async (keys) => keys.filter((key) => key === owned),
+        claimWindow: async (key) => key === null || key === owned,
+        openWindow: (key, view) => void handed.push([key ?? undefined, view]),
+        onShowView: (listener) => {
+            showView = listener;
+
+            return () => undefined;
+        }
+    });
+    await act(async () => {
+        stopTabs = startWindowTabs();
+    });
+
+    return {
+        handed,
+        become: async () => {
+            owned = THERE_KEY;
+            await act(async () => {
+                stopHanded = startHandedView();
+                showView!(handed[0]![1]!, THERE_KEY);
+            });
+        }
+    };
+}
+
 function showing(projectId: string, nodeId: string): boolean {
     return useProject.getState().current?.projectId === projectId && usePromptFront.getState().request?.nodeId === nodeId;
 }
 
 beforeEach(async () => {
     disconnectRemote = null;
+    stopHanded = null;
+    showView = null;
     localStorage.clear();
     setSystemTime(NOW);
     stopWaiting = startWaitingSinceWatch();
@@ -108,6 +152,9 @@ beforeEach(async () => {
 
 afterEach(async () => {
     await page.unmount();
+    stopHanded?.();
+    useDesignChat.setState({ picked: {}, listing: {} });
+    removeDesktop();
     stopTabs();
     workspace.close();
     stopWaiting();
@@ -133,6 +180,45 @@ describe("next wait across this window's project tabs", () => {
         await until(() => showing(THERE.projectId, older.id));
         expect(machine.requests('project.sidebar')).toHaveLength(reads);
         expect(machine.requests('chat.send')).toEqual([]);
+    });
+
+    test('opens the view of a wait in the other window that has its project, and both windows go on from there', async () => {
+        const { handed, become } = await giveToOtherWindow();
+        const onCanvas = { ...OTHER, nodes: [{ id: older.id, kind: 'chat' as const, title: 'Background review', x: 0, y: 0, w: 1, h: 1 }] };
+        machine.answer('project.open', ({ projectId }) => (projectId === HERE.projectId ? opened(projectId) : response(THERE, [MAIN, onCanvas])));
+        await act(async () => machine.emit('project.summary', { summary: THERE, views: projectSidebarViews([MAIN, onCanvas], []) }));
+        expect(useWindowTabs.getState().tabs.keys).toEqual([HERE_KEY]);
+        await pressNextNeedsYou();
+        await until(() => handed.length > 0 && !projectSwitch.busy);
+
+        expect(handed.map(([key]) => key)).toEqual([THERE_KEY]);
+        expect(useProject.getState().current?.projectId).toBe(HERE.projectId);
+        await pressNextNeedsYou();
+        await until(() => showing(HERE.projectId, newer.id));
+
+        await become();
+        await until(() => useProject.getState().current?.projectId === THERE.projectId && useDocument.getState().activeViewId === OTHER.id);
+        await pressNextNeedsYou();
+        await until(() => handed.length > 1);
+        expect(handed[1]![0]).toBe(HERE_KEY);
+    });
+
+    test.each(['a design of its own', 'a design on a canvas'])('a waiting chat of %s comes up in the other window over the chat it showed', async (place) => {
+        const { handed, become } = await giveToOtherWindow();
+        const later = { id: `later-${run}`, name: 'Newest', node: {} };
+        const design = { id: `design-${run}`, path: 'landing', chats: [{ id: older.id, name: 'Waiting', node: {} }, later] };
+        const view: ProjectView =
+            place === 'a design of its own'
+                ? { ...design, kind: 'design', name: 'Landing', node: {} }
+                : { ...OTHER, nodes: [{ ...design, kind: 'design', title: 'Landing', x: 0, y: 0, w: 480, h: 640 }] };
+        machine.answer('project.open', ({ projectId }) => (projectId === HERE.projectId ? opened(projectId) : response(THERE, [MAIN, view])));
+        await act(async () => machine.emit('project.summary', { summary: THERE, views: projectSidebarViews([MAIN, view], []) }));
+        await pressNextNeedsYou();
+        await until(() => handed.length > 0 && !projectSwitch.busy);
+        await become();
+        await until(() => useProject.getState().current?.projectId === THERE.projectId && useDocument.getState().activeViewId === view.id);
+
+        expect(useDesignChat.getState().picked[design.id]).toBe(older.id);
     });
 
     test('the Go menu offers a wait that only a background tab holds', async () => {

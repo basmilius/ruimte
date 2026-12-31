@@ -1,6 +1,5 @@
 import type { AgentStatus, ProjectSidebarView } from '@ruimte/contracts';
 import { useEffect, useMemo } from 'react';
-import { useRoutineLists } from '@/routines/routine-list';
 import { nodeWork } from '@/state/agent-work';
 import { sidebarWaitingCount, useWaitingCount } from '@/state/attention';
 import { useEndpoints } from '@/state/endpoints';
@@ -8,6 +7,7 @@ import { listedEndpoints } from '@/state/local-machine';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { useRoutineFailures } from '@/state/routine-failures';
+import { useRoutineLists } from '@/state/routine-lists';
 import { nodeProvider } from '@/state/sessions';
 import { useSettings } from '@/state/settings';
 import { machineTransport } from '@/transport/index';

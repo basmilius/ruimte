@@ -335,7 +335,8 @@ export interface DesktopBridge {
     /* Opens a window on a project, or raises the window that has it; null opens the start screen.
        A shell from before views ignores the view, and one from before points opens it where it likes. */
     openWindow?(key: string | null, view?: string, at?: WindowPoint): void;
-    /* Another window asked this one to show a view of its project, or an artifact by the key of its tab (`openWindow` with a view).
+    /* Another window asked this one to show a view of its project, an artifact by the key of its tab, or a link to a file, diff
+       or commit (`openWindow` with a view).
        `project` is the key it is in, which a shell from before it left out. */
     onShowView?(listener: (view: string, project?: string) => void): () => void;
     /* Hands this window's project to a new window, which has it before this one lets go. True once it

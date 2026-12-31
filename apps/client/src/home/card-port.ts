@@ -2,7 +2,9 @@ import type { ChatUiLinkReading, HomeCard } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { openUiLink } from '@/chat/ui-links';
 import { openInSystemBrowser } from '@/desktop/bridge';
-import { openSidebarTarget, showSidebarProject } from '@/project/sidebar-navigation';
+import { openSidebarTarget, placeProject } from '@/project/sidebar-navigation';
+import { openInNewWindow } from '@/project/windows';
+import { uiLinkKey } from '@/state/handed-view';
 import { homeDeviceId } from '@/state/home';
 import { useToasts } from '@/state/toasts';
 import { machineTransport } from '@/transport';
@@ -24,8 +26,16 @@ export async function openHomeLink(endpointId: string, link: ChatUiLinkReading, 
     if (target.type === 'Node') {
         const place = link.viewId === undefined ? { viewId: target.id } : { viewId: link.viewId, nodeId: target.id };
         await openSidebarTarget({ endpointId, projectId, ...place });
-    } else if (await showSidebarProject(endpointId, projectId)) {
+
+        return;
+    }
+
+    const place = await placeProject(endpointId, projectId);
+
+    if (place === 'here') {
         openUiLink(endpointId, { ...link, projectId });
+    } else if (place === 'elsewhere' && link.state === 'chip') {
+        openInNewWindow(endpointId, projectId, { viewId: uiLinkKey(link) });
     }
 }
 

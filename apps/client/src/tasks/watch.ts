@@ -29,7 +29,8 @@ export function startTaskWatch(): () => void {
                         useTasks.getState().setProjectTasks(
                             endpointId,
                             projectId,
-                            result.tasks.flatMap((task) => readableTask(task) ?? [])
+                            result.tasks.flatMap((task) => readableTask(task) ?? []),
+                            result.agents
                         )
                     )
                 );
@@ -50,6 +51,7 @@ export function startTaskWatch(): () => void {
                         useTasks.getState().putTask(endpointId, task);
                     }
                 }),
+                link.on('agent.opened', ({ agent }) => useTasks.getState().putAgent(endpointId, agent)),
                 useProjectList.subscribe(ask)
             ]
         };

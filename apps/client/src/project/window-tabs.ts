@@ -8,6 +8,7 @@ import { isRealMachine } from '@/state/local-machine';
 import { isScratchProject, useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { useSettings } from '@/state/settings';
+import { auxWindowId } from '@/state/window-target';
 import { fireAndForget } from '@/transport-api/transport';
 import { useWindow } from '@/workspace/window';
 
@@ -388,8 +389,13 @@ function dragOver(key: string, x: number): void {
  * into a project (the switcher, the palette, a notification, the start screen) ends in the project
  * store, so following that store catches them all. Turned off, the window keeps no tabs with the
  * shell, and leaves them in its address, so turning tabs on again in this window brings them back.
+ * An auxiliary window has no tabs: with its project as one, the shell and the other windows would take it for the window that has it.
  */
 export function startWindowTabs(deps: WindowTabsDeps = REAL_DEPS): () => void {
+    if (auxWindowId() !== null) {
+        return () => undefined;
+    }
+
     let offs: (() => void)[] | null = null;
 
     const on = (): void => {
