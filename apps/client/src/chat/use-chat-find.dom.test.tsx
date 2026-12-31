@@ -42,6 +42,7 @@ afterEach(async () => {
 describe('useTimelineFind', () => {
     test('skips indexRows, project source subscriptions and FindBar allocation while closed, and populates immediately when opened', async () => {
         const indexSpy = spyOn(searchModule, 'indexRows');
+        const textSpy = spyOn(searchModule, 'chatText');
         const results: TimelineFind[] = [];
         let renderCount = 0;
         let frameElement: HTMLDivElement | null = null;
@@ -52,8 +53,8 @@ describe('useTimelineFind', () => {
             const frame = useRef<HTMLDivElement | null>(null);
             const thread = useRef<HTMLDivElement | null>(null);
             const scroller = useRef<HTMLDivElement | null>(null);
-            const { structure, order } = makeItems(text);
-            const rows = makeRows(structure, order);
+            const { structure, order } = useMemo(() => makeItems(text), [text]);
+            const rows = useMemo(() => makeRows(structure, order), [structure, order]);
             const options: TimelineFindOptions = {
                 chatId: 'chat-find-test',
                 frame,
@@ -133,10 +134,24 @@ describe('useTimelineFind', () => {
 
             expect(input).not.toBeNull();
 
+            expect(textSpy).toHaveBeenCalledTimes(0);
+
             await typeInto(input!, 'target');
 
             expect(results.at(-1)?.hitRows).toEqual([0]);
             expect(results.at(-1)?.currentRow).toBe(0);
+
+            // The next letters search the text the first one prepared, and a thread that grew prepares it once more.
+            await typeInto(input!, 'targets');
+            await typeInto(input!, 'three');
+
+            expect(results.at(-1)?.hitRows).toEqual([0]);
+            expect(textSpy).toHaveBeenCalledTimes(1);
+
+            await page.render(<Harness text="Streaming delta three with target, and three more" />);
+
+            expect(results.at(-1)?.hitRows).toEqual([0, 0]);
+            expect(textSpy).toHaveBeenCalledTimes(2);
 
             // Closing Find returns bar to null and stops scanning rows again.
             const closeButton = page.host.querySelector<HTMLButtonElement>('[data-find-bar] button[aria-label="Close"]');
@@ -155,8 +170,10 @@ describe('useTimelineFind', () => {
             await page.render(<Harness text="Streaming delta four after close" />);
 
             expect(indexSpy).toHaveBeenCalledTimes(callsAfterClose);
+            expect(textSpy).toHaveBeenCalledTimes(2);
         } finally {
             indexSpy.mockRestore();
+            textSpy.mockRestore();
         }
     });
 
