@@ -7,7 +7,10 @@ import { useMachineLists } from './machine-lists';
 /* The Output of every connected machine, over all their projects. */
 export function HomeOutputList() {
     const lists = useArtifacts((state) => state.lists);
-    const { answering, ready, loading, missing } = useMachineLists('artifact.list', (endpointId) => wholeListOf(lists, endpointId));
+    const { answering, ready, waiting, missing } = useMachineLists('artifact.list', (endpointId) => wholeListOf(lists, endpointId));
+
+    // Nothing is saved only once every machine said so.
+    const loading = waiting && ready.every(({ artifacts }) => artifacts.length === 0);
 
     return (
         <>

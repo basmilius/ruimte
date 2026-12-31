@@ -1,8 +1,22 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
+import { PROMPT_SAMPLES } from '@adecore/agents-react/testing';
+import { compileUiBlock } from '@adecore/intelligent-ui';
 import { formatClock } from '@adecore/ui/format';
-import { REQUEST_SCHEMAS, zonedTime, type ArtifactSummary, type RequestType, type RoutineEntry, type RoutineRun } from '@ruimte/contracts';
+import {
+    REQUEST_SCHEMAS,
+    zonedTime,
+    type ArtifactSummary,
+    type ChatInfo,
+    type ChatItem,
+    type RequestType,
+    type RoutineEntry,
+    type RoutineRun
+} from '@ruimte/contracts';
 import { act } from 'react';
+import { z } from 'zod';
+import { useArtifacts } from '@/output/artifacts';
 import { closeRoutineForm } from '@/routines/form-state';
+import { useRoutineLists } from '@/routines/routine-list';
 import { useEndpoints } from '@/state/endpoints';
 import { useHome } from '@/state/home';
 import { useProject } from '@/state/project';
@@ -12,7 +26,8 @@ import { useUi } from '@/state/ui';
 import { TransportError } from '@/transport-api/transport';
 import { dropMachine, showStart } from '@/workspace/connections';
 import { useWindow } from '@/workspace/window';
-import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { chatInfoOf } from '../../testing/chat-info';
+import { clickOn, layOutChat, mount, until, type Mounted } from '../../testing/dom';
 import { button, buttonWithText, installDesktop, removeDesktop, typeInto } from '../../testing/dom-helpers';
 import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
@@ -26,6 +41,8 @@ const ATTIC = 'both-attic';
 const ATLAS = projectSummary('project-atlas', 'Atlas', '/work/atlas');
 const BOREALIS = projectSummary('project-borealis', 'Borealis', '/work/borealis');
 const NEW_YORK = 'America/New_York';
+// Ahead of both machines, so late in the evening on Attic is the next day here.
+const HERE = 'Asia/Tokyo';
 const HOUR = 60 * 60 * 1000;
 const ALL_REQUESTS = Object.keys(REQUEST_SCHEMAS) as RequestType[];
 
@@ -35,6 +52,7 @@ let attic: FakeMachine;
 let release: Array<() => void>;
 let studioRoutines: RoutineEntry[];
 let atticRoutines: RoutineEntry[];
+let timeZone: string | undefined;
 
 function text(): string {
     return document.body.textContent ?? '';
@@ -111,6 +129,10 @@ async function openOutput(): Promise<void> {
     await until(() => rows().length === 3);
 }
 
+function outputPanel(): string {
+    return page.host.querySelector('[data-surface="panel"]')?.textContent ?? '';
+}
+
 async function openRoutines(): Promise<void> {
     await until(() => document.querySelector('button[aria-label^="Routines"]') !== null);
     await clickOn(document.querySelector('button[aria-label^="Routines"]'));
@@ -119,6 +141,8 @@ async function openRoutines(): Promise<void> {
 
 beforeEach(async () => {
     setSystemTime(NOW);
+    timeZone = process.env.TZ;
+    process.env.TZ = HERE;
     release = [];
     studioRoutines = [];
     atticRoutines = [];
@@ -150,10 +174,18 @@ afterEach(async () => {
     }
 
     useHomeOutput.setState({ open: false });
+    useArtifacts.setState({ lists: {} });
+    useRoutineLists.setState({ lists: {} });
     useRoutinesStage.setState({ open: false, week: 0, routine: null, runId: null });
     useHome.setState({ machine: null, folded: {}, chats: {} });
     removeDesktop();
     setSystemTime();
+
+    if (timeZone === undefined) {
+        delete process.env.TZ;
+    } else {
+        process.env.TZ = timeZone;
+    }
 });
 
 describe('Output of every machine', () => {
@@ -169,24 +201,23 @@ describe('Output of every machine', () => {
     test('names a machine that is away and leaves its rows out, and brings them back with it', async () => {
         await page.renderApp();
         await openOutput();
-        const panel = (): string => page.host.querySelector('[data-surface="panel"]')?.textContent ?? '';
-        expect(panel()).not.toContain('Not connected');
+        expect(outputPanel()).not.toContain('Not connected');
 
         await act(async () => attic.blink());
         expect(rows()).toHaveLength(3);
 
         await act(async () => attic.lose());
-        await until(() => panel().includes('Attic: Not connected'));
-        expect(panel()).not.toContain('Attic report');
-        expect(panel()).toContain('New plan');
+        await until(() => outputPanel().includes('Attic: Not connected'));
+        expect(outputPanel()).not.toContain('Attic report');
+        expect(outputPanel()).toContain('New plan');
 
         await act(async () => studio.lose());
-        await until(() => panel().includes('Studio: Not connected'));
-        expect(panel()).not.toContain('Nothing saved yet');
+        await until(() => outputPanel().includes('Studio: Not connected'));
+        expect(outputPanel()).not.toContain('Nothing saved yet');
 
         await act(async () => attic.reopen());
-        await until(() => panel().includes('Attic report'));
-        expect(panel()).not.toContain('Attic: Not connected');
+        await until(() => outputPanel().includes('Attic report'));
+        expect(outputPanel()).not.toContain('Attic: Not connected');
     });
 
     test('names a machine that needs an update for it', async () => {
@@ -215,7 +246,38 @@ describe('Output of every machine', () => {
         expect(text()).toContain('Attic: 1 shown, 10 B');
 
         await clickOn(button('Storage of Attic'));
-        expect(useUi.getState().settings.target).toBe(`machines.machine.storage.output:${ATTIC}`);
+        const settingsRow = (): HTMLElement | null => document.querySelector('[data-settings-row="machines.machine.storage.output"]');
+        await until(() => settingsRow() !== null);
+
+        expect(settingsRow()!.textContent).toContain('Attic');
+        // The row takes the target, which clears it once it was lit.
+        expect(useUi.getState().settings.target).toBe('machines.machine.storage.output');
+        expect(settingsRow()!.className).toContain('bg-accent-soft');
+    });
+
+    test('nothing is called empty while a machine may still answer', async () => {
+        studio.answer('artifact.list', () => ({ artifacts: [] }));
+        attic.answer('artifact.list', () => new Promise(() => undefined));
+        await page.renderApp();
+        await until(() => button('Output') !== null);
+        await clickOn(button('Output'));
+        await until(() => outputPanel().includes('Loading'));
+
+        expect(outputPanel()).not.toContain('Nothing saved yet');
+    });
+
+    test('selecting can be left after the last machine that removes several went away', async () => {
+        studio.answersOnly(ALL_REQUESTS.filter((type) => type !== 'artifact.removeMany'));
+        await page.renderApp();
+        await openOutput();
+        await clickOn(button('Select'));
+        await clickOn(row('New plan'));
+        await act(async () => attic.lose());
+        await until(() => rows().length === 2);
+        await clickOn(button('Select'));
+
+        expect(text()).not.toContain('1 selected');
+        expect(row('New plan').getAttribute('aria-pressed')).toBeNull();
     });
 
     test('Remove goes to each machine, and what one refuses stays selected with the reason', async () => {
@@ -238,6 +300,112 @@ describe('Output of every machine', () => {
         expect(text()).toContain('Attic: The disk is read-only');
         expect(text()).toContain('1 selected');
         expect(row('Attic report').getAttribute('aria-pressed')).toBe('true');
+
+        await clickOn(row('Attic report'));
+        expect(text()).not.toContain('Attic: The disk is read-only');
+    });
+});
+
+describe('the run of a routine on another machine than the one that keeps Home', () => {
+    const layoutObserver = globalThis.IntersectionObserver;
+    let restoreLayout: () => void;
+
+    beforeEach(() => {
+        restoreLayout = layOutChat();
+        // Nothing is laid out here, so no block ever scrolls into view; without an observer each counts as in view.
+        Reflect.deleteProperty(globalThis, 'IntersectionObserver');
+        useEndpoints.getState().setActive(STUDIO);
+    });
+
+    afterEach(() => {
+        restoreLayout();
+        globalThis.IntersectionObserver = layoutObserver;
+    });
+
+    async function openRun(items: ChatItem[], info: Partial<ChatInfo> = {}): Promise<HTMLElement> {
+        const run = routineRun('fri', 23, { state: 'running', routineId: 'backup', projectId: BOREALIS.projectId, chatId: 'chat-run' });
+        atticRoutines = [routineEntry('backup', 'Nightly backup', { projectId: BOREALIS.projectId, projectName: BOREALIS.name, runs: [run] })];
+        attic.answer('chat.attach', ({ chatId }) => ({ info: chatInfoOf(chatId, info), items }));
+        await page.renderApp();
+        await openRoutines();
+        await act(async () => showRoutine({ endpointId: ATTIC, projectId: BOREALIS.projectId, routineId: 'backup' }, 'fri'));
+        await until(() => document.querySelector('[role="dialog"] .chat-column .cm-content, [role="dialog"] .chat-column [role="group"]') !== null);
+
+        return document.querySelector<HTMLElement>('[role="dialog"] .chat-column')!;
+    }
+
+    function sample(label: string): ChatItem {
+        return { ...(PROMPT_SAMPLES.find((entry) => entry.label === label)!.items[0] as ChatItem), createdAt: 1 };
+    }
+
+    function replyWith(source: string): ChatItem {
+        const words = `\`\`\`ruimte-ui\n${source}\n\`\`\``;
+        const block = compileUiBlock(source, { id: 'block', final: true, querySchemas: { 'git.status': z.object({}) } });
+
+        return {
+            kind: 'assistant',
+            id: 'said',
+            turnId: 'turn',
+            createdAt: 1,
+            text: words,
+            streaming: false,
+            ui: [{ ...block, revision: '1', start: 0, end: words.length }]
+        } as unknown as ChatItem;
+    }
+
+    async function lands(type: RequestType, payload: Record<string, unknown>): Promise<void> {
+        await until(() => attic.requests(type).length === 1);
+        expect(attic.requests(type)[0]).toMatchObject({ chatId: 'chat-run', ...payload });
+        expect(studio.requests(type)).toEqual([]);
+    }
+
+    test('has its permission answered there', async () => {
+        const chat = await openRun([sample('Permission · Command')], { status: 'needs-you' });
+        await until(() => buttonWithText('Allow', chat) !== null);
+        await clickOn(buttonWithText('Allow', chat));
+        await lands('chat.approve', { decision: 'allow' });
+    });
+
+    test('has its question answered there', async () => {
+        const chat = await openRun([sample('Question · Single choice')], { status: 'needs-you' });
+        await until(() => chat.querySelector('[role="radio"]') !== null);
+        await clickOn(chat.querySelector('[role="radio"]'));
+        await clickOn(buttonWithText('Answer', chat));
+        await lands('chat.answer', {});
+    });
+
+    test('is stopped there', async () => {
+        const chat = await openRun([], { status: 'running', running: true, activeTurnId: 'turn' });
+        await until(() => chat.querySelector('button[aria-label^="Stop"]') !== null);
+        await clickOn(chat.querySelector('button[aria-label^="Stop"]'));
+        await lands('chat.cancel', {});
+    });
+
+    test('has a choice in a reply sent there', async () => {
+        attic.answer('chat.uiChoice', () => ({ queued: false, turnId: 'next' }));
+        const chat = await openRun([replyWith('<Choices><Choice>Ship it</Choice><Choice>Hold it</Choice></Choices>')]);
+        await until(() => buttonWithText('Ship it', chat) !== null);
+        await clickOn(buttonWithText('Ship it', chat));
+        await lands('chat.uiChoice', { blockId: 'block' });
+    });
+
+    test('says in the words of its machine why a block cannot be read', async () => {
+        attic.answer('ui.query', () => ({ state: 'refused' as const, readAt: 1, code: 'refused-query', reason: 'Open this project first.' }));
+        const chat = await openRun([replyWith('$git = @Query("git.status", {})\n<Summary>{$git.branch}</Summary>')]);
+        await until(() => chat.textContent!.includes('Open this project first.'));
+        expect(studio.requests('ui.query')).toEqual([]);
+    });
+
+    test('keeps its composer while the machine that keeps Home is away', async () => {
+        const chat = await openRun([]);
+        const editable = (): string | null | undefined => chat.querySelector('.cm-content')?.getAttribute('contenteditable');
+        await until(() => editable() === 'true');
+        await act(async () => studio.lose());
+        expect(editable()).toBe('true');
+        expect(chat.textContent).not.toContain('Not connected');
+
+        await act(async () => attic.lose());
+        await until(() => editable() !== 'true');
     });
 });
 
@@ -247,7 +415,6 @@ describe('Routines of every machine', () => {
         routineEntry('backup', 'Nightly backup', { projectId: BOREALIS.projectId, projectName: BOREALIS.name, ...patch });
 
     test('the week is drawn on the clock of this device, whatever the clock of a machine says', async () => {
-        const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
         const night = zonedTime(2026, 10, 22, 23, 0, NEW_YORK);
         studioRoutines = [morning([routineRun('fri', 23, { state: 'done' })])];
         atticRoutines = [away({ runs: [routineRun('late', 22, { state: 'done', routineId: 'backup', due: night, at: night, endedAt: night + 180_000 })] })];
@@ -257,9 +424,9 @@ describe('Routines of every machine', () => {
             document.querySelectorAll(`[data-routine="${routine}"] [role="gridcell"]`)[day]?.textContent ?? '';
         await until(() => document.querySelector('[data-routine="backup"]') !== null);
 
-        expect(cell('morning', 4)).toContain(formatClock(zonedTime(2026, 10, 23, 9, 0, AMS), here));
+        expect(cell('morning', 4)).toContain(formatClock(zonedTime(2026, 10, 23, 9, 0, AMS), HERE));
         expect(cell('backup', 3)).toBe('');
-        expect(cell('backup', 4)).toContain(formatClock(night, here));
+        expect(cell('backup', 4)).toContain(formatClock(night, HERE));
         expect(document.querySelector('[data-routine="backup"]')!.textContent).toContain('(Attic time)');
     });
 
@@ -271,7 +438,7 @@ describe('Routines of every machine', () => {
         await until(() => document.querySelector('[data-routine="backup"] [data-look="next"]') !== null);
 
         const monday = document.querySelector('[data-routine="backup"] [role="gridcell"]')!;
-        expect(monday.textContent).toContain(formatClock(zonedTime(2026, 10, 26, 9, 0, NEW_YORK), Intl.DateTimeFormat().resolvedOptions().timeZone));
+        expect(monday.textContent).toContain(formatClock(zonedTime(2026, 10, 26, 9, 0, NEW_YORK), HERE));
     });
 
     test('the dot counts every machine, and a machine that is away is named', async () => {
@@ -313,6 +480,39 @@ describe('Routines of every machine', () => {
         await until(() => text().includes('Morning in the attic'));
         await act(async () => showRoutine({ endpointId: ATTIC, projectId: ATLAS.projectId, routineId: 'morning' }));
         await until(() => dialog('Runs on')?.querySelector('h2')?.textContent === 'Morning in the attic');
+    });
+
+    test('an empty week waits for the machine that may still answer', async () => {
+        attic.answer('routine.list', () => new Promise(() => undefined));
+        await page.renderApp();
+        await until(() => document.querySelector('button[aria-label^="Routines"]') !== null);
+        await clickOn(document.querySelector('button[aria-label^="Routines"]'));
+        await until(() => dialog('Loading') !== null);
+
+        expect(document.querySelector('[role="grid"]')).toBeNull();
+    });
+
+    test('a new routine leaves out a machine that is away, and says where it goes with nothing to choose', async () => {
+        await page.renderApp();
+        await act(async () => attic.lose());
+        await openRoutines();
+        await clickOn(buttonWithText('New routine'));
+        const form = (): HTMLElement | null => document.querySelector('form[aria-label="New routine"]');
+        await until(() => form() !== null);
+
+        expect(choice('Machine')).toBeNull();
+        expect(form()!.textContent).toContain('MachineStudio');
+        expect(choice('Project')!.textContent).toContain('Atlas');
+    });
+
+    test('a new routine does not name the only machine there is', async () => {
+        useEndpoints.getState().remove(ATTIC);
+        await page.renderApp();
+        await openRoutines();
+        await clickOn(buttonWithText('New routine'));
+        await until(() => document.querySelector('form[aria-label="New routine"]') !== null);
+
+        expect(document.querySelector('form[aria-label="New routine"]')!.textContent).not.toContain('Machine');
     });
 
     test('a new routine asks for a machine and a project, and is saved there', async () => {

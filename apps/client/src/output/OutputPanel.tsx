@@ -151,8 +151,9 @@ export function OutputList({ projectId, status, machines, notice }: OutputListPr
     const linked = useLinkedMachines();
     const [copying, setCopying] = useState<{ artifact: ListedArtifact; request: CopyToProjectRequest } | null>(null);
     const [removing, setRemoving] = useState<(RemoveArtifactRequest & { endpointId: string }) | null>(null);
-    const canSelect = machines.some(({ endpointId }) => machineAnswers(connections[endpointId], 'artifact.removeMany'));
     const [selecting, setSelecting] = useState(false);
+    // What is selected stays in hand when the last machine that can remove several goes away.
+    const canSelect = selecting || machines.some(({ endpointId }) => machineAnswers(connections[endpointId], 'artifact.removeMany'));
     const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
     const [anchor, setAnchor] = useState<string | null>(null);
     const [removingMany, setRemovingMany] = useState<RemoveArtifactsRequest | null>(null);
@@ -163,6 +164,12 @@ export function OutputList({ projectId, status, machines, notice }: OutputListPr
         setSelected(new Set());
         setAnchor(null);
         setRefusals([]);
+    };
+
+    /* A reason goes with the last of the rows it is about. */
+    const select = (next: ReadonlySet<string>): void => {
+        setSelected(next);
+        setRefusals(refusals.filter(({ artifacts: kept }) => kept.some((artifact) => next.has(keyOf(artifact)))));
     };
 
     const removedMany = (refused: readonly RemoveRefusal[]): void => {
@@ -189,7 +196,7 @@ export function OutputList({ projectId, status, machines, notice }: OutputListPr
         const toggle = canSelect && (selecting || event.metaKey || event.ctrlKey);
 
         if (range) {
-            setSelected(new Set([...selected, ...rangeBetween(ordered, anchor, key)]));
+            select(new Set([...selected, ...rangeBetween(ordered, anchor, key)]));
             setSelecting(true);
 
             return;
@@ -207,7 +214,7 @@ export function OutputList({ projectId, status, machines, notice }: OutputListPr
             next.add(key);
         }
 
-        setSelected(next);
+        select(next);
         setAnchor(key);
         setSelecting(true);
     };
@@ -331,7 +338,7 @@ export function OutputList({ projectId, status, machines, notice }: OutputListPr
                     <span className="grow truncate tabular-nums">
                         {t('panel.selected', { count: picked.length, size: formatBytes(picked.reduce((sum, artifact) => sum + artifact.totalBytes, 0)) })}
                     </span>
-                    <Button size="xs" variant="ghost" onClick={() => setSelected(allPicked ? new Set() : new Set(ordered))}>
+                    <Button size="xs" variant="ghost" onClick={() => select(new Set(allPicked ? [] : ordered))}>
                         {allPicked ? t('panel.selectNone') : t('panel.selectAll')}
                     </Button>
                     <Button size="xs" variant="danger" disabled={picked.length === 0} onClick={() => setRemovingMany({ artifacts: picked, open: true })}>
