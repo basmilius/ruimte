@@ -81,9 +81,9 @@ function terminalSession(sessionId: string, createdAt: number, agent: AgentInfo)
 
 /*
  * A shell where another window has Borealis as its tab, which this one asks for as well and is refused. `become` makes
- * this page that other window.
+ * this page that other window, which hears what it was handed first.
  */
-async function giveToOtherWindow(): Promise<{ handed: (string | undefined)[][]; become(prepare: () => void): Promise<void> }> {
+async function giveToOtherWindow(): Promise<{ handed: (string | undefined)[][]; become(): Promise<void> }> {
     const handed: (string | undefined)[][] = [];
     let owned = HERE_KEY;
     stopTabs();
@@ -103,11 +103,11 @@ async function giveToOtherWindow(): Promise<{ handed: (string | undefined)[][]; 
 
     return {
         handed,
-        become: async (prepare) => {
+        become: async () => {
             owned = THERE_KEY;
             await act(async () => {
-                prepare();
                 stopHanded = startHandedView();
+                showView!(handed[0]![1]!, THERE_KEY);
             });
         }
     };
@@ -182,33 +182,41 @@ describe("next wait across this window's project tabs", () => {
         expect(machine.requests('chat.send')).toEqual([]);
     });
 
-    test('opens the view of a wait in the other window that has its project, and goes on from there', async () => {
-        const { handed } = await giveToOtherWindow();
+    test('opens the view of a wait in the other window that has its project, and both windows go on from there', async () => {
+        const { handed, become } = await giveToOtherWindow();
         const onCanvas = { ...OTHER, nodes: [{ id: older.id, kind: 'chat' as const, title: 'Background review', x: 0, y: 0, w: 1, h: 1 }] };
-        await act(async () => machine.emit('project.summary', { summary: THERE, views: projectSidebarViews([onCanvas], []) }));
+        machine.answer('project.open', ({ projectId }) => (projectId === HERE.projectId ? opened(projectId) : response(THERE, [MAIN, onCanvas])));
+        await act(async () => machine.emit('project.summary', { summary: THERE, views: projectSidebarViews([MAIN, onCanvas], []) }));
         expect(useWindowTabs.getState().tabs.keys).toEqual([HERE_KEY]);
         await pressNextNeedsYou();
         await until(() => handed.length > 0 && !projectSwitch.busy);
 
-        expect(handed).toEqual([[THERE_KEY, OTHER.id]]);
+        expect(handed.map(([key]) => key)).toEqual([THERE_KEY]);
         expect(useProject.getState().current?.projectId).toBe(HERE.projectId);
         await pressNextNeedsYou();
         await until(() => showing(HERE.projectId, newer.id));
+
+        await become();
+        await until(() => useProject.getState().current?.projectId === THERE.projectId && useDocument.getState().activeViewId === OTHER.id);
+        await pressNextNeedsYou();
+        await until(() => handed.length > 1);
+        expect(handed[1]![0]).toBe(HERE_KEY);
     });
 
-    test('a waiting chat of a design comes up in the other window over the chat it showed', async () => {
+    test.each(['a design of its own', 'a design on a canvas'])('a waiting chat of %s comes up in the other window over the chat it showed', async (place) => {
         const { handed, become } = await giveToOtherWindow();
         const later = { id: `later-${run}`, name: 'Newest', node: {} };
-        const design: ProjectView = { kind: 'design', id: older.id, name: 'Landing', path: 'landing', node: {}, chats: [later] };
-        machine.answer('project.open', ({ projectId }) => (projectId === HERE.projectId ? opened(projectId) : response(THERE, [OTHER, design])));
-        await act(async () => machine.emit('project.summary', { summary: THERE, views: projectSidebarViews([OTHER, design], []) }));
+        const design = { id: `design-${run}`, path: 'landing', chats: [{ id: older.id, name: 'Waiting', node: {} }, later] };
+        const view: ProjectView =
+            place === 'a design of its own'
+                ? { ...design, kind: 'design', name: 'Landing', node: {} }
+                : { ...OTHER, nodes: [{ ...design, kind: 'design', title: 'Landing', x: 0, y: 0, w: 480, h: 640 }] };
+        machine.answer('project.open', ({ projectId }) => (projectId === HERE.projectId ? opened(projectId) : response(THERE, [MAIN, view])));
+        await act(async () => machine.emit('project.summary', { summary: THERE, views: projectSidebarViews([MAIN, view], []) }));
         await pressNextNeedsYou();
         await until(() => handed.length > 0 && !projectSwitch.busy);
-
-        const [key, view] = handed[0]!;
-        await become(() => useDesignChat.getState().pick(design.id, later.id));
-        await act(async () => showView!(view!, key!));
-        await until(() => useProject.getState().current?.projectId === THERE.projectId && useDocument.getState().activeViewId === design.id);
+        await become();
+        await until(() => useProject.getState().current?.projectId === THERE.projectId && useDocument.getState().activeViewId === view.id);
 
         expect(useDesignChat.getState().picked[design.id]).toBe(older.id);
     });

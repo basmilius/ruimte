@@ -6,7 +6,7 @@ import { openInNewWindow } from '@/project/windows';
 import { sidebarWaitingNodes } from '@/state/attention';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
-import { designChatKey } from '@/state/handed-view';
+import { waitKey, type HandedWait } from '@/state/handed-view';
 import { endpointKey, splitKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
@@ -24,12 +24,21 @@ interface ProjectWait extends Waiting {
     projectId: string;
     nodeId: string;
     title: string;
-    /* What another window opens to show the node, known for a project that is not on screen. */
-    handed?: string;
+    /* The view the node is in, known for a project that is not on screen. */
+    viewId?: string;
 }
 
 let visited: Waiting | null = null;
 let navigating = false;
+
+function waitId(endpointId: string, projectId: string, nodeId: string): string {
+    return JSON.stringify([endpointId, projectId, nodeId]);
+}
+
+/* Another window went to this wait and showed it here, so the next press here goes on from it. */
+export function visitWait(endpointId: string, projectId: string, { nodeId, since }: HandedWait): void {
+    visited = { id: waitId(endpointId, projectId, nodeId), since };
+}
 
 function openProjectWaits(): ProjectWait[] {
     const current = useProject.getState().current;
@@ -58,7 +67,7 @@ function openProjectWaits(): ProjectWait[] {
         if (key === currentKey) {
             for (const entry of live) {
                 waits.push({
-                    id: JSON.stringify([endpointId, current.projectId, entry.id]),
+                    id: waitId(endpointId, current.projectId, entry.id),
                     endpointId,
                     projectId: current.projectId,
                     nodeId: entry.id,
@@ -82,11 +91,11 @@ function openProjectWaits(): ProjectWait[] {
             const seen = node.kind === 'terminal' ? useWaitingSince.getState().byKey.get(nodeKey) : undefined;
 
             waits.push({
-                id: JSON.stringify([project.endpointId, project.id, node.id]),
+                id: waitId(project.endpointId, project.id, node.id),
                 endpointId: project.endpointId,
                 projectId: project.id,
                 nodeId: node.id,
-                handed: node.design === true ? designChatKey(node.viewId, node.id) : node.viewId,
+                viewId: node.viewId,
                 since: Math.min(seen ?? snapshot.waitingSince[`${node.kind}:${node.id}`] ?? Infinity, cardWaits.get(nodeKey) ?? Infinity),
                 title: `${background.summary.name} / ${node.title}`
             });
@@ -124,7 +133,9 @@ export function revealNextWaiting(): boolean {
     void placeProject(target.endpointId, target.projectId)
         .then((place) => {
             if (place === 'elsewhere') {
-                openInNewWindow(target.endpointId, target.projectId, { viewId: target.handed });
+                openInNewWindow(target.endpointId, target.projectId, {
+                    viewId: target.viewId === undefined ? undefined : waitKey({ viewId: target.viewId, nodeId: target.nodeId, since: target.since })
+                });
             }
 
             if (place === 'here' && projectWaiting(currentCardWaits()).some((entry) => entry.id === target.nodeId)) {

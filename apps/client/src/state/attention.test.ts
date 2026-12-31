@@ -252,7 +252,7 @@ test('a background design counts later chats under their own status and snooze i
     expect(sidebarWaitingCount(views, statuses, NOTHING_DELEGATED, 'local', {})).toBe(2);
     expect(sidebarWaitingCount(views, statuses, NOTHING_DELEGATED, 'local', { 'local:review': 2_000 })).toBe(1);
     expect(sidebarWaitingNodes([...views, ...views], statuses, NOTHING_DELEGATED, 'local', { 'local:review': 2_000 })).toEqual([
-        { id: 'copy', kind: 'chat', title: 'Onboarding', viewId: 'design', design: true }
+        { id: 'copy', kind: 'chat', title: 'Onboarding', viewId: 'design' }
     ]);
     expect(sidebarWaitingCount(views, { 'chat:design': 'needs-you' }, NOTHING_DELEGATED, 'local', {})).toBe(1);
 });

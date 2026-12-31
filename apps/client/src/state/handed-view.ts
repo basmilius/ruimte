@@ -5,7 +5,7 @@ import { create } from 'zustand';
 export interface HandedView {
     /* `endpointKey` of the project the view is in. */
     project: string;
-    /* The id of a view, the key of an artifact's tab, a chat of a design (`designChatKey`), or a link to a file, diff or commit (`uiLinkKey`). */
+    /* The id of a view, the key of an artifact's tab, a node that waits (`waitKey`), or a link to a file, diff or commit (`uiLinkKey`). */
     viewId: string;
 }
 
@@ -29,21 +29,32 @@ export function uiLinkOfKey(key: string): ChatUiLinkReading | null {
     }
 }
 
-const DESIGN_CHAT_PREFIX = 'design-chat:';
-const DesignChatSchema = z.object({ viewId: z.string(), chatId: z.string() });
+const WAIT_PREFIX = 'wait:';
 
-/* A design with the chat it opens on, as the text another window opens it by. */
-export function designChatKey(viewId: string, chatId: string): string {
-    return `${DESIGN_CHAT_PREFIX}${JSON.stringify({ viewId, chatId })}`;
+const HandedWaitSchema = z.object({
+    viewId: z.string(),
+    nodeId: z.string(),
+    // JSON has no Infinity, which stands for a wait without a date.
+    since: z
+        .number()
+        .nullable()
+        .transform((since) => since ?? Infinity)
+});
+
+/* A node that waits on a person, with the view it stands in and when its wait began. */
+export type HandedWait = z.infer<typeof HandedWaitSchema>;
+
+export function waitKey({ viewId, nodeId, since }: HandedWait): string {
+    return `${WAIT_PREFIX}${JSON.stringify({ viewId, nodeId, since })}`;
 }
 
-export function designChatOfKey(key: string): z.infer<typeof DesignChatSchema> | null {
-    if (!key.startsWith(DESIGN_CHAT_PREFIX)) {
+export function waitOfKey(key: string): HandedWait | null {
+    if (!key.startsWith(WAIT_PREFIX)) {
         return null;
     }
 
     try {
-        return DesignChatSchema.safeParse(JSON.parse(key.slice(DESIGN_CHAT_PREFIX.length))).data ?? null;
+        return HandedWaitSchema.safeParse(JSON.parse(key.slice(WAIT_PREFIX.length))).data ?? null;
     } catch {
         return null;
     }

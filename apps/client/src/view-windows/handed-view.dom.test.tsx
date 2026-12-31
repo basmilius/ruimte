@@ -1,20 +1,24 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { useSubagentView } from '@adecore/agents-react/chat';
+import type { ProjectView } from '@ruimte/contracts';
 import { auxWindowKey } from '@ruimte/desktop-bridge';
 import { act } from 'react';
 import { openHomeLink } from '@/home/card-port';
 import { selectArtifactVersion, useArtifactSelection } from '@/output/open';
 import { bootWindow, openProject, projectSwitch } from '@/project/open';
 import { openSidebarTarget } from '@/project/sidebar-navigation';
-import { showView } from '@/project/views';
+import { revealNode, showView } from '@/project/views';
 import { useDocument } from '@/state/document';
 import { useFiles } from '@/state/files';
+import { waitKey } from '@/state/handed-view';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { showRoutine, useRoutinesStage } from '@/state/routines-stage';
+import { isElsewhere } from '@/state/view-homes';
 import { setAuxWindowId } from '@/state/window-target';
 import { startHandedView } from '@/view-windows/handed-view';
+import type { WindowMessage } from '@/view-windows/messages';
 import { writeAuxViews } from '@/view-windows/registry';
 import { mount, until, type Mounted } from '../../testing/dom';
 import { installDesktop, removeDesktop } from '../../testing/dom-helpers';
@@ -45,18 +49,24 @@ let page: Mounted;
 let stopWatch: () => void;
 let hand: (viewId: string, project: string) => void;
 let handed: unknown[][];
+let posted: { to: string; message: WindowMessage }[];
 let isFree: boolean;
 let auxWindows: () => Promise<string[]>;
 
 beforeEach(async () => {
     localStorage.clear();
     handed = [];
+    posted = [];
     isFree = true;
     auxWindows = async () => [];
     installDesktop({
         claimWindow: async () => isFree,
         openWindow: (...args) => void handed.push(args.slice(0, 2)),
-        postToWindow: async () => false,
+        postToWindow: async (to, text) => {
+            posted.push({ to, message: JSON.parse(text) as WindowMessage });
+
+            return false;
+        },
         auxWindows: () => auxWindows(),
         onShowView: (listener) => {
             hand = listener;
@@ -160,6 +170,30 @@ describe('a view another window hands to this one', () => {
         await act(async () => hand('link:board', ATLAS_KEY));
 
         expect(inFront()).toBe('link:board');
+    });
+
+    test.each([
+        ['another window handed it', () => hand(waitKey({ viewId: 'landing', nodeId: 'draft', since: 1 }), BEACON_KEY)],
+        ['a person goes to it here', () => revealNode('draft')]
+    ])('sends the chat of a design along to the auxiliary window it stands in, when %s', async (_name, go) => {
+        const later = { id: 'newest', name: 'Newest', node: {} };
+        const design: ProjectView = { kind: 'design', id: 'landing', name: 'Landing', path: 'landing', node: {}, chats: [{ ...later, id: 'draft' }, later] };
+        auxWindows = async () => ['w1'];
+        writeAuxViews(auxWindowKey(BEACON_KEY, 'w1'), ['landing']);
+        machine.answer('project.open', () => ({
+            summary: BEACON,
+            document: { version: 3 as const, rev: 1, name: BEACON.name, color: BEACON.color, views: [...VIEWS, design] },
+            local: { activeViewId: 'main', views: {} }
+        }));
+        await act(async () => void (await openProject(ENDPOINT, BEACON.projectId)));
+        await until(() => isElsewhere('landing'));
+        await act(async () => go());
+        await until(() => posted.some(({ message }) => message.type === 'show'));
+
+        expect(posted.find(({ message }) => message.type === 'show')).toEqual({
+            to: auxWindowKey(BEACON_KEY, 'w1'),
+            message: { type: 'show', viewId: 'landing', nodeId: 'draft' }
+        });
     });
 
     test('waits for a view that lands a moment later', async () => {

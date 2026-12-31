@@ -1,15 +1,17 @@
 import type { ChatUiLinkReading } from '@ruimte/contracts';
+import { visitWait } from '@/attention/next-waiting';
 import { desktop } from '@/desktop/bridge';
 import { openArtifact } from '@/output/open';
 import { isOpenHere, openProject, projectSwitch } from '@/project/open';
 import { revealSidebarTarget, showInChat } from '@/project/sidebar-navigation';
-import { useDesignChat } from '@/state/design-chat';
+import { designChatInFront, showView } from '@/project/views';
 import { useDocument } from '@/state/document';
 import { artifactIdOfKey } from '@/state/files';
-import { designChatOfKey, dropHandedView, holdHandedView, isUiLinkKey, uiLinkOfKey, useHandedView, type HandedView } from '@/state/handed-view';
+import { dropHandedView, holdHandedView, isUiLinkKey, uiLinkOfKey, useHandedView, waitOfKey, type HandedView } from '@/state/handed-view';
 import { splitKey } from '@/state/keys';
 import { currentProjectKey, useProject } from '@/state/project';
 import { leaveRoutines, useRoutinesStage } from '@/state/routines-stage';
+import { isElsewhere } from '@/state/view-homes';
 import { machineTransport } from '@/transport';
 import { fireAndForget, orNull } from '@/transport-api/transport';
 import { canMoveViews } from './messages';
@@ -61,32 +63,38 @@ function showHeld(): void {
         return;
     }
 
-    const { project, viewId } = held;
+    const { project, viewId: key } = held;
     const { endpointId, id: projectId } = splitKey(project);
     const isView = (id: string): boolean => views.some((view) => view.id === id);
-    const artifactId = artifactIdOfKey(viewId);
-    const designChat = designChatOfKey(viewId);
+    // An exact id goes first, since a project file written by hand may name a view like one of the keys.
+    const wait = isView(key) ? null : waitOfKey(key);
+    const viewId = wait?.viewId ?? key;
+    const artifactId = artifactIdOfKey(key);
 
-    // First, since a project file written by hand may name a view like one of the keys below.
     if (isView(viewId)) {
         dropHandedView();
-        showInChat(endpointId, viewId, []);
-        revealSidebarTarget({ endpointId, projectId, viewId });
+        showInChat(endpointId, wait?.nodeId ?? viewId, []);
+
+        if (wait !== null) {
+            designChatInFront(wait.nodeId);
+            visitWait(endpointId, projectId, wait);
+        }
+
+        if (wait !== null && isElsewhere(viewId)) {
+            showView(viewId, { nodeId: wait.nodeId });
+        } else {
+            revealSidebarTarget({ endpointId, projectId, viewId });
+        }
     } else if (artifactId !== null) {
         void showArtifact(held, artifactId);
-    } else if (isUiLinkKey(viewId)) {
-        const link = uiLinkOfKey(viewId);
+    } else if (isUiLinkKey(key)) {
+        const link = uiLinkOfKey(key);
         dropHandedView();
 
         if (link !== null) {
             leaveRoutines();
             void fireAndForget('ui-links', showLink(endpointId, { ...link, projectId }));
         }
-    } else if (designChat !== null && isView(designChat.viewId)) {
-        dropHandedView();
-        useDesignChat.getState().pick(designChat.viewId, designChat.chatId);
-        showInChat(endpointId, designChat.chatId, []);
-        revealSidebarTarget({ endpointId, projectId, viewId: designChat.viewId });
     }
 }
 

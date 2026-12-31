@@ -47,13 +47,13 @@ import { isElsewhere, reachElsewhere } from '@/state/view-homes';
 import { nodesOfView } from '@/state/view-nodes';
 import { transportFor } from '@/transport';
 
-export function showView(id: string, options: { newTab?: boolean } = {}): void {
+export function showView(id: string, options: { newTab?: boolean; nodeId?: string } = {}): void {
     // Picking a view is how a person leaves Routines, so it goes before the view shows.
     leaveRoutines();
     dropHandedView();
     // Another window has the view, so that window comes to the front with it.
     if (!canStandInCell(useDocument.getState(), id) && isElsewhere(id)) {
-        reachElsewhere(id);
+        reachElsewhere(id, options.nodeId);
         return;
     }
     if (options.newTab) {
@@ -104,7 +104,7 @@ export function revealNode(id: string): void {
         return;
     }
     if (view && view.id !== activeViewId) {
-        showView(view.id);
+        showView(view.id, { nodeId: id });
     }
     const viewId = view?.id ?? activeViewId;
     if (viewId !== null) {
