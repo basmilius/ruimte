@@ -514,6 +514,7 @@ The chat lifecycle and backends live in `@adecore/agents/chat`; `src/chat/chat-m
 | `zig`                 | zls from the Zig installation, never installed by Ruimte                                | Zig and `.zon` files, in any project                                                                |
 | `lua`                 | lua-language-server, a pinned release (`lua-native-release.json`)                       | Lua, in any project; it runs the plugins a `.luarc.json` names, so not on work from another machine |
 | `toml`                | taplo, a pinned release (`toml-native-release.json`)                                    | TOML, in any project, with no schema catalog                                                        |
+| `wgsl`                | wgsl-analyzer, a pinned release (`wgsl-native-release.json`)                            | WGSL, in any project, reporting syntax errors only                                                  |
 | `markdown`            | marksman, a pinned release (`markdown-native-release.json`)                             | Markdown, in any project: links, headings and references across files                               |
 
 Intelephense (kind `php`) was removed, and nothing removes a `language-servers/php` install left on disk.
@@ -539,6 +540,8 @@ The `swift` kind runs the `sourcekit-lsp` on `PATH`, in Xcode's or the command l
 The `zig` kind runs the `zls` on `PATH`, in Homebrew's folder, `~/.local/bin` or `~/.zvm/bin`, that answers `--version`, with those folders on its `PATH` so it finds `zig`. Ruimte pins no zls, since it has to match the Zig a project builds with. zls runs `build.zig` to learn the build, so, like Swift, the kind builds code and does not start in the worktree of an agent.
 
 A kind whose server is someone else's program installs from a descriptor of ours (`<kind>-native-release.json`, same shape as the PHP one) with a checksum per platform, and has no development build. The TOML server is taplo's release binary run as `taplo lsp stdio`, because `@taplo/cli` on npm is the WebAssembly build and has no `lsp` command. A release that is one file has `format: "raw"`, or `"gz"` when gzipped; `checksumOnly: true` marks a release whose program is not run at install, since the checksum already names its bytes.
+
+The `wgsl` kind runs wgsl-analyzer with its semantic checks, naga checks and type hints off. It reads each file as a whole program, so shaders that a build joins would report every name from another file as an error and hint its type as `[error]`. Its version is the date of its release. `.wesl` files get WGSL's colors and no server, because this release reports their imports as errors.
 
 A kind with `runsBuildCode` builds the code it reads. In a worktree the register made for an agent's node it runs without that (rust-analyzer gets build scripts, proc macros and `checkOnSave` off) or, like Swift and Zig, does not start, until a person calls `language.worktreeBuild` for the repository (local secret only). `language-servers/worktree-build.json` holds the main checkouts they allowed. The status carries `buildHeld`, and an agent reads the same sentence as the `message` of that server. Once building is allowed for a repository that has such worktrees, the status carries `buildAllowed` instead, and `language.worktreeBuild` with `on: false` takes the choice back.
 

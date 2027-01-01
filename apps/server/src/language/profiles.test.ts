@@ -117,6 +117,14 @@ describe('server profiles', () => {
         expect(KIND_PROFILES.vue.components[0]!.initializationOptions(context)).toMatchObject({ disableAutomaticTypingAcquisition: true });
     });
 
+    it('has wgsl-analyzer check only the syntax, since shaders of one program often span files', () => {
+        expect(kindForLanguage('wgsl')).toBe('wgsl');
+        expect(KIND_PROFILES.wgsl.components[0]!.initializationOptions(context)).toEqual({
+            diagnostics: { semanticErrors: false, external: { naga: { parsing: false, validation: { errors: false } } } },
+            inlayHints: { typeHints: false }
+        });
+    });
+
     it('turns the building of code off in the initialization options only for a project held back', () => {
         const rust = KIND_PROFILES.rust;
         const [component] = rust.components;
