@@ -247,7 +247,8 @@
             "openInRuimte": "{{modifier}}+click to open in Ruimte",
             "remoteLoopback": "This address only works on {{machine}}.",
             "unavailable": "Cannot open this link here",
-            "thisMachine": "the terminal's machine"
+            "thisMachine": "the terminal's machine",
+            "copy": "Copy link"
         },
         "startFailed": "Could not start the session",
         "sessionEnded": "[session ended]",

@@ -58,6 +58,7 @@ import { artifactTabKey } from '@/state/files';
 import { useGit } from '@/state/git';
 import { endpointKey } from '@/state/keys';
 import { showRoutine } from '@/state/routines-stage';
+import { ImageMenu } from '@/surface/CopyImage';
 import { useFileToolbarSlot } from '@/surface/panels/file-toolbar-slot';
 import { useMachineAnswers } from '@/transport/features';
 import { useMachineUrl } from '@/transport/machine-url';
@@ -628,7 +629,11 @@ function ImagesBody({ endpointId, artifact, version }: { endpointId: string; art
 
 function ArtifactImage({ endpointId, reference, name }: { endpointId: string; reference: ArtifactFileRef; name: string }) {
     const bytes = useMachineUrl({ kind: 'artifact', ...reference }, endpointId);
-    return bytes.url === null ? null : <img src={bytes.url} alt={name} className="max-w-full object-contain" />;
+    return bytes.url === null ? null : (
+        <ImageMenu url={bytes.url}>
+            <img src={bytes.url} alt={name} className="max-w-full object-contain" />
+        </ImageMenu>
+    );
 }
 
 function OriginPopover({
