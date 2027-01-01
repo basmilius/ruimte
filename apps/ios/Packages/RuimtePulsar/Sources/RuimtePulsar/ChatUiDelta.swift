@@ -29,10 +29,21 @@ public enum ChatUiDelta {
                     state: tool.state, parentToolUseId: tool.parentToolUseId,
                     progress: ChatToolItemProgress(
                         startedAt: progress?.startedAt, description: progress?.description,
-                        output: (progress?.output ?? "") + delta.text),
+                        output: appendToolOutput(delta.text, to: progress?.output)),
                     changes: tool.changes, workflow: tool.workflow))
         default:
             return item
         }
+    }
+
+    /// `output` with `text` after it, cut to its last `WireConstants.toolOutputTail` UTF-16 units and never inside a
+    /// surrogate pair, as `appendToolOutput` in ADE CORE cuts it on the machine and the desktop.
+    static func appendToolOutput(_ text: String, to output: String?) -> String {
+        let whole = (output ?? "") + text
+        let surplus = whole.utf16.count - WireConstants.toolOutputTail
+        guard surplus > 0 else { return whole }
+        let start = whole.utf16.index(whole.startIndex, offsetBy: surplus)
+        guard start.samePosition(in: whole.unicodeScalars) == nil else { return String(whole[start...]) }
+        return String(whole[whole.utf16.index(after: start)...])
     }
 }

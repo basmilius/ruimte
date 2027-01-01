@@ -1,6 +1,6 @@
 import { Markdown } from '@adecore/agents-react/chat/ui';
 import { planToMarkdown } from '@adecore/plan';
-import { Button, CloseButton, Dialog, ErrorBoundary, ScrollArea } from '@adecore/ui';
+import { Button, CloseButton, Dialog, ErrorBoundary, ScrollArea, Spinner } from '@adecore/ui';
 import { formatMoment } from '@adecore/ui/format';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,12 +8,16 @@ import { useChatsById } from '@/chat-offer/chat-chooser';
 import { focusChat } from '@/plan/plan-actions';
 import { usePlans } from '@/plan/plans';
 import { endpointKey } from '@/state/keys';
-import { useTasks } from '@/state/tasks';
+import { readableTask, useTasks } from '@/state/tasks';
 import { foundTextDialog, type FoundText } from '@/surface/found-text';
+import { machineTransport } from '@/transport';
+import { orNull } from '@/transport-api/transport';
+import { useMachineAnswers } from '@/transport/features';
 
 interface Shown {
     title: string;
-    text: string;
+    /* Null for a result the task list left out. */
+    text: string | null;
     at: number;
     /* The chat the text belongs to: the one that gave the task, or the one with the plan. */
     chatId: string;
@@ -31,6 +35,7 @@ export function FoundTextDialog() {
     }
 
     const shown = useFoundText(last);
+    const unreadable = useResultRead(last, shown !== null && shown.text === null);
     const chat = useChatsById().get(shown?.chatId ?? '');
 
     // What one project found is none of the next one's.
@@ -66,7 +71,12 @@ export function FoundTextDialog() {
                     )}
                     <CloseButton label={t('common:action.close')} onClick={close} />
                 </header>
-                {shown !== null && (
+                {shown !== null && shown.text === null && (
+                    <div className="flex justify-center px-4 py-6 text-sm text-text-muted">
+                        {unreadable ? t('palette.project.textFailed') : <Spinner size={14} />}
+                    </div>
+                )}
+                {shown !== null && shown.text !== null && (
                     <ErrorBoundary label={t('palette.project.textFailed')} resetKeys={[shown.text]}>
                         <ScrollArea className="min-h-0 px-4 py-3">
                             <Markdown text={shown.text} fileLinks={false} />
@@ -78,12 +88,46 @@ export function FoundTextDialog() {
     );
 }
 
+/* Asks the machine for a result the task list left out. True once it could not be had. */
+function useResultRead(found: FoundText | null, missing: boolean): boolean {
+    const answers = useMachineAnswers(found?.endpointId ?? '', 'task.read');
+    const [failed, setFailed] = useState<FoundText | null>(null);
+
+    useEffect(() => {
+        if (found?.kind !== 'result' || !missing || !answers) {
+            return;
+        }
+
+        const { endpointId, taskId } = found;
+        let left = false;
+        void orNull('task.read', machineTransport(endpointId).request('task.read', { taskId })).then((answer) => {
+            const task = answer?.task ? readableTask(answer.task) : null;
+
+            if (left) {
+                return;
+            }
+
+            if (task?.result) {
+                useTasks.getState().putTask(endpointId, task);
+            } else {
+                setFailed(found);
+            }
+        });
+
+        return () => {
+            left = true;
+        };
+    }, [found, missing, answers]);
+
+    return missing && (failed === found || !answers);
+}
+
 function useFoundText(found: FoundText | null): Shown | null {
     const task = useTasks((s) => (found?.kind === 'result' ? s.byEndpoint[found.endpointId]?.[found.taskId] : undefined));
     const plans = usePlans((s) => (found?.kind === 'plan' ? s.byChat[endpointKey(found.endpointId, found.chatId)] : undefined));
 
-    if (task?.result) {
-        return { title: task.title, text: task.result.text, at: task.settledAt ?? task.result.at, chatId: task.parentId };
+    if (task !== undefined && (task.result !== null || task.status === 'done')) {
+        return { title: task.title, text: task.result?.text ?? null, at: task.settledAt ?? task.createdAt, chatId: task.parentId };
     }
 
     const plan = found?.kind === 'plan' ? plans?.find((candidate) => candidate.id === found.planId) : undefined;

@@ -19,6 +19,7 @@ pathIgnorePatterns = [
     "apps/server/src/chat/account.test.ts",
     "apps/server/src/chat/agent-chat-search.test.ts",
     "apps/server/src/chat/agent-images.test.ts",
+    "apps/server/src/chat/continue-on.test.ts",
     "apps/server/src/chat/fork.test.ts",
     "apps/server/src/chat/move-chat.test.ts",
     "apps/server/src/chat/move-repair.test.ts",

@@ -20,6 +20,8 @@ type MachineTerminalProps = Omit<TerminalViewProps, 'onOpenLink' | 'onLinkHover'
     endpointId: string;
     sourceId?: string;
     onFileLinkHover?: (link: TerminalFileLink | null) => void;
+    /* The address under the pointer, for a menu that opens on it. */
+    onUrlHover?: (url: string | null) => void;
 };
 
 type HoveredLink = { endpointId: string; sourceId?: string; bounds: TerminalLinkBounds } & ({ kind: 'url'; uri: string } | { kind: 'file'; text: string });
@@ -37,7 +39,7 @@ function sameFileHover(current: HoveredLink, next: HoveredLink & { kind: 'file' 
     );
 }
 
-export function MachineTerminal({ endpointId, sourceId, onFileLinkHover, className, ref, ...props }: MachineTerminalProps) {
+export function MachineTerminal({ endpointId, sourceId, onFileLinkHover, onUrlHover, className, ref, ...props }: MachineTerminalProps) {
     const { t } = useTranslation('canvas');
     const viewRef = useRef<TerminalViewHandle>(null);
     const [hovered, setHovered] = useState<HoveredLink | null>(null);
@@ -126,6 +128,8 @@ export function MachineTerminal({ endpointId, sourceId, onFileLinkHover, classNa
                 ref={viewRef}
                 className="absolute inset-0"
                 onLinkHover={(uri, bounds) => {
+                    onUrlHover?.(uri);
+
                     if (uri === null || bounds === null) {
                         if (mayShow.current) {
                             setHovered((current) => (current?.kind === 'url' ? null : current));

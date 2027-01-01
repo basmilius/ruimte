@@ -93,6 +93,7 @@ export * from './context.ts';
 export * from './direct.ts';
 export * from './direct-handshake.ts';
 export * from './direct-liveness.ts';
+export { PieceWindow } from './piece-window.ts';
 export * from './device.ts';
 export * from './design.ts';
 export { freeDesignFolder } from './design-folder.ts';
@@ -207,7 +208,7 @@ export * from './voice-languages.ts';
 export * from './wait-ask.ts';
 export { FileLocationSchema, type FileLocation } from './file-location.ts';
 export { trackTerminalCwd, terminalCwdScreenSize, windowsPathOfMsys, type TerminalCwd } from './terminal-cwd.ts';
-export { keepTerminalRows } from './terminal-grid.ts';
+export { SENT_SCROLLBACK_LINES, keepTerminalRows } from './terminal-grid.ts';
 
 // Every request the wire knows, with the schema of what goes in and what comes back.
 // Both apps derive their types from this table, so a shape can only change here.

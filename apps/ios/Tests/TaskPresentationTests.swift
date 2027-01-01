@@ -77,6 +77,31 @@ final class TaskPresentationTests: XCTestCase {
         XCTAssertEqual(store.childTask("c")?.status, .cancelled)
     }
 
+    @MainActor func testAResultTheListLeftOutIsReadOnceTheMachineAnswersIt() async {
+        let machine = ScriptedMachine([
+            .taskRead: { _ in
+                .object([
+                    "task": .object([
+                        "id": .string("t1"), "projectId": .string("p"), "parentId": .string("parent"),
+                        "childId": .string("c"), "title": .string("Task"), "prompt": .string("Do it."),
+                        "status": .string("done"), "createdAt": .number(0), "settledAt": .number(1),
+                        "wake": .string("none"),
+                        "result": .object([
+                            "text": .string("The report"), "source": .string("done"), "at": .number(1),
+                        ]),
+                    ])
+                ])
+            }
+        ])
+        let store = TaskStore(client: machine)
+        store.put(TaskWire.task("t1", status: "done", settled: 1))
+        await store.readResult("t1")
+        XCTAssertTrue(machine.requests.isEmpty, "An older machine lists the result itself")
+        machine.features = [.taskRead]
+        await store.readResult("t1")
+        XCTAssertEqual(store.task("t1")?.result?.text, "The report")
+    }
+
     /// The task may have gone to another agent while the link was down, and only a project somebody watches is read again.
     @MainActor func testATaskFromBeforeTheConnectionDoesNotOverrideARow() async {
         let machine = ScriptedMachine()

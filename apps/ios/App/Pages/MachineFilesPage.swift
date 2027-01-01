@@ -920,7 +920,8 @@ extension FsReadResult {
     }
 }
 
-private let largeTextMaxBytes: Double = 8 * 1024 * 1024
+/// The largest text a phone draws.
+let largeTextMaxBytes: Double = 8 * 1024 * 1024
 
 /// A file's tools floating at the bottom of its page, with the last thing they did above them.
 private struct FileBar<Bar: View>: ViewModifier {
@@ -988,7 +989,7 @@ func fsWatch(path: String) -> LiveWatch {
 }
 
 /// AVKit's own player, with full screen, AirPlay and the playback speed that SwiftUI's `VideoPlayer` leaves out.
-private struct FilePlayerView: UIViewControllerRepresentable {
+struct FilePlayerView: UIViewControllerRepresentable {
     let player: AVPlayer
     @Binding var fullScreen: Bool
 
@@ -1078,7 +1079,7 @@ private struct HTMLFilePreview: UIViewRepresentable {
     }
 }
 
-private struct SafeSVGPreview: UIViewRepresentable {
+struct SafeSVGPreview: UIViewRepresentable {
     let data: Data
 
     func makeCoordinator() -> Coordinator { Coordinator() }

@@ -1,27 +1,50 @@
 import SwiftUI
 
-/// The desktop's About: the app icon in its eclipse, the version, the links of the desktop's about section, the
+/// The desktop's About: the word Ruimte under the galaxy, the version, the links of the desktop's about section, the
 /// licenses of what the app is built with.
 struct AboutPage: View {
-    @State private var eclipseAnchor: CGFloat?
-    @State private var eclipseInteraction = EclipseInteraction()
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var skyInteraction = EclipseInteraction()
     @State private var licenses = false
+    @State private var scroll = Scroll()
+    @State private var heroHeight: CGFloat = 0
+
+    private struct Scroll: Equatable {
+        var offset: CGFloat = 0
+        var inset: CGFloat = 0
+    }
+
+    /// The title stands on the night sky until the rows have come up to it.
+    private var titleOnSky: Bool { scroll.offset < heroHeight - 20 }
 
     var body: some View {
         List {
             Group {
-                VStack(spacing: 2) {
-                    AppIconImage(size: 80).eclipseAnchor($eclipseAnchor)
-                    Image("RuimteWordmark").resizable().scaledToFit().frame(width: 118)
-                        .accessibilityLabel(Text(verbatim: "Ruimte")).padding(.top, 14).padding(.bottom, 4)
+                VStack(spacing: 10) {
+                    Image("RuimteWordmark").resizable().scaledToFit().frame(width: 190)
+                        .accessibilityLabel(Text(verbatim: "Ruimte"))
                     Text(verbatim: "\(AppVersion.marketing) (\(AppVersion.build))")
                         .font(.subheadline).monospacedDigit().foregroundStyle(MobileStyle.muted)
                 }
+                .foregroundStyle(MobileStyle.text)
                 .frame(maxWidth: .infinity)
-                .padding(.top, 30)
-                .padding(.bottom, 20)
+                .padding(.top, 154)
+                .padding(.bottom, 32)
+                // The words go out before they reach the title.
+                .opacity(1 - min(1, max(0, (scroll.offset - 60) / 70)))
+                // The sky behind them is night in light too.
+                .environment(\.colorScheme, .dark)
                 .accessibilityElement(children: .combine)
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.height
+                } action: {
+                    heroHeight = $0
+                }
                 .pageListLoose()
+                if colorScheme == .light {
+                    // The rounded top of the sheet the rows lie on.
+                    Color.clear.frame(height: 12).pageListLoose()
+                }
                 PageGroup {
                     link(
                         String(localized: "Send feedback"), icon: "message-circle",
@@ -50,18 +73,21 @@ struct AboutPage: View {
         .listStyle(.plain)
         .environment(\.defaultMinListRowHeight, 0)
         .scrollContentBackground(.hidden)
-        .background {
-            // Behind the form rather than in its first row, so the sky runs under the bar to the top of the screen.
-            ZStack {
-                MobileStyle.canvas
-                Eclipse(scene: .about, anchor: eclipseAnchor, interaction: eclipseInteraction)
-            }
-            .ignoresSafeArea()
+        .onScrollGeometryChange(for: Scroll.self) {
+            Scroll(offset: $0.contentOffset.y + $0.contentInsets.top, inset: $0.contentInsets.top)
+        } action: { _, now in
+            scroll = now
         }
-        .eclipseTouch(eclipseInteraction)
+        .background {
+            // Behind the list rather than in its first row, so the sky runs under the bar to the top of the screen.
+            AboutSky(scrolled: scroll.offset, inset: scroll.inset, rows: heroHeight, interaction: skyInteraction)
+                .ignoresSafeArea()
+        }
+        .eclipseTouch(skyInteraction)
         .foregroundStyle(MobileStyle.text)
         .navigationTitle("About")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarColorScheme(titleOnSky ? .dark : nil, for: .navigationBar)
         .navigationDestination(isPresented: $licenses) { LicensesPage() }
     }
 

@@ -1,3 +1,6 @@
+/* The lines above the screen a client gets, as many as the terminals on the desktop hold. The machine keeps more. */
+export const SENT_SCROLLBACK_LINES = 5_000;
+
 interface GridBuffer {
     readonly lines: { readonly length: number; push(line: unknown): void };
     ybase: number;

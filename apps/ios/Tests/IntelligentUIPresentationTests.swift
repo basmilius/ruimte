@@ -447,6 +447,13 @@ final class IntelligentUIPresentationTests: XCTestCase {
         XCTAssertEqual(derived.map(\.kind), [.text, .number])
     }
 
+    func testAMarkReadsAnExplanationOfMoreThanOneLine() {
+        let mark = UiTableMark.of(.string("Partly: on the phone\nnot on the desktop\n"))
+        XCTAssertEqual(mark?.mark, .partly)
+        XCTAssertEqual(mark?.text, "on the phone\nnot on the desktop")
+        XCTAssertNil(UiTableMark.of(.string("Partly\nnot on the desktop")))
+    }
+
     func testChartsKeepSixSeriesAndSixtyRows() throws {
         let rows = (0..<70).map { #"{"label":"r\#($0)","a":1,"b":2,"c":3,"d":4,"e":5,"f":6,"g":7}"# }
         let chart = try XCTUnwrap(
@@ -498,6 +505,14 @@ final class IntelligentUIPresentationTests: XCTestCase {
         }
         let text = { (value: String) in #"{"id":"t","type":"$text","props":{"text":"\#(value)"},"complete":true}"# }
         XCTAssertEqual(try choice(text(" Run   checks ")).choiceLabel, "Run checks")
+        // What `uiChoiceLabel` makes of the characters JavaScript and Foundation do not agree on.
+        for (written, sent) in [
+            ("\u{FEFF}Run\u{FEFF}checks", "Run checks"), ("\u{200B}Run checks\u{200B}", "\u{200B}Run checks\u{200B}"),
+            ("Run\u{85}checks", "Run\u{85}checks"),
+        ] {
+            let label = try choice(text(written)).choiceLabel
+            XCTAssertEqual(label.map { Array($0.unicodeScalars) }, Array(sent.unicodeScalars))
+        }
         XCTAssertNil(
             try choice(
                 text("Run ") + "," + #"{"id":"e","type":"$text","props":{},"complete":true,"error":"unknown_variable"}"#

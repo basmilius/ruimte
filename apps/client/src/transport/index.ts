@@ -12,11 +12,11 @@ import { recordPageMetric, reportConnectionProblem } from '@/telemetry/report';
 import { rememberTicket } from '@/transport-api/credentials';
 import type { Transport } from '../transport-api/transport';
 import { ActiveTransport } from './active-transport';
-import { brokerSignaling } from './broker-signaling';
+import { brokerSignaling, brokerSockets } from './broker-signaling';
 import { directProof } from './direct-auth';
 import { DormantTransport } from './dormant-transport';
 import { lanSignaling } from './lan-signaling';
-import { LinkTransport, type LinkOpener } from './link-transport';
+import { LinkTransport, RECONNECT_AWAY_MAX_MS, RECONNECT_QUICK_MAX_MS, type LinkOpener } from './link-transport';
 import { bothMeters, linkUsage, localUsage } from './local-usage';
 import { MachineTransports } from './machine-transport';
 import { TransportPool } from './pool';
@@ -94,6 +94,12 @@ function linkFor(endpointId: string): LinkOpener {
     };
 }
 
+/* What the ways to a machine remember of the network they were tried on, which says nothing about the next one. */
+export function forgetNetwork(): void {
+    lanSkips.clear();
+    brokerSockets.networkChanged();
+}
+
 /* What a crash report says of the link to a machine: never its name or address. */
 function linkKindOf(endpointId: string): { machine: MachineKind; link: LinkKind } {
     const endpoint = endpointById(endpointId);
@@ -123,6 +129,7 @@ export const pool = new TransportPool({
         !hasLocalMachine() && id === LOCAL_ENDPOINT_ID
             ? new DormantTransport()
             : new LinkTransport(() => connectionAddressFor(id), linkFor(id), {
+                  maxPauseMs: id === LOCAL_ENDPOINT_ID ? RECONNECT_QUICK_MAX_MS : RECONNECT_AWAY_MAX_MS,
                   report: (problem) => reportConnectionProblem({ ...problem, ...linkKindOf(id) }),
                   meter: bothMeters(
                       linkMetrics(recordPageMetric, () => linkKindOf(id).link === 'socket'),

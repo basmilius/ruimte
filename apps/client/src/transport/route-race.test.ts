@@ -235,6 +235,30 @@ describe('routedLink', () => {
         expect(door.opened).toBe(3);
     });
 
+    test('a skipped door is tried again once an attempt over the broker fails, whether the broker or the machine is away', () => {
+        for (const ready of [true, false]) {
+            const skips = new LanSkips(() => 0);
+            skips.note('studio');
+            const [door, broker] = [fakeRoute(), fakeRoute()];
+            const { clock } = fakeClock();
+            const attempt = () => {
+                const link = fakeLink();
+                routedLink({ machineId: 'studio', lan: [door.opener], broker: broker.opener, skips, link: link.opener, clock })('wss://b', linkEvents().events);
+                return link;
+            };
+            const first = attempt();
+
+            if (ready) {
+                broker.ready([]);
+            }
+
+            expect(door.opened).toBe(0);
+            first.events!.close('The machine is not connected', undefined, true);
+            attempt();
+            expect(door.opened).toBe(1);
+        }
+    });
+
     test('a link that opened over a door, or one closed by a person, skips nothing', () => {
         const skips = new LanSkips(() => 0);
         const [door, broker] = [fakeRoute(), fakeRoute()];

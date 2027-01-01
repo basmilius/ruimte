@@ -66,10 +66,26 @@ export function setOfPath(sets: readonly WorktreeSet[], path: string | null | un
     return sets.find((set) => isInFolder(path, set.path)) ?? null;
 }
 
-/* "api holds 2 uncommitted files; web holds 1 commit that the base branch lacks", for the members that hold work; empty when none does. */
+/*
+ * What removing a set would lose, as "api holds 2 uncommitted files; 3 files outside every repository": the members
+ * that hold work, the files beside them and what the machine could not read. Empty when nothing would be lost.
+ */
 export function setWorkSentence(set: WorktreeSet): string {
-    return set.members
-        .filter((member) => hasWork(member.work))
-        .map((member) => i18next.t('panels:worktree.set.memberWork', { repo: member.label, work: workSentence(memberWorktree(set, member), member.work!) }))
-        .join('; ');
+    const members = set.members.flatMap((member) => {
+        if (member.work === undefined) {
+            return member.missing === true ? [] : [i18next.t('panels:worktree.set.unreadable', { name: member.label })];
+        }
+
+        return hasWork(member.work)
+            ? [i18next.t('panels:worktree.set.memberWork', { repo: member.label, work: workSentence(memberWorktree(set, member), member.work) })]
+            : [];
+    });
+    const files = set.loose?.files ?? 0;
+    const unreadable = set.loose?.unreadable ?? [];
+
+    return [
+        ...members,
+        ...(files > 0 ? [i18next.t('panels:worktree.set.looseFiles', { count: files })] : []),
+        ...unreadable.map((name) => i18next.t('panels:worktree.set.unreadable', { name }))
+    ].join('; ');
 }

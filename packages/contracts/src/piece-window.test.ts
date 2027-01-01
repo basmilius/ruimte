@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { PieceWindow } from './piece-window';
+import { PieceWindow } from './piece-window.ts';
 
 const PIECE = 256 * 1024;
 

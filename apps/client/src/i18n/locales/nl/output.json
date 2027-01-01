@@ -89,6 +89,8 @@
         "noChange": "Geen wijzigingen.",
         "info": "Herkomst",
         "download": "Downloaden",
+        "downloadNamed": "{{name}} downloaden",
+        "downloadAll": "Alles als zip downloaden",
         "downloadTooLarge": "Te groot om te downloaden. Kopieer het naar het project.",
         "pinToCanvas": "Op canvas vastzetten",
         "downloadFailed": "Kon het bestand niet downloaden",
@@ -96,7 +98,7 @@
         "downloadProgress": "{{done}} van {{total}}",
         "downloaded": "{{name}} gedownload",
         "readFailed": "Kon dit bestand niet lezen",
-        "noPreview": "Geen voorbeeld.",
+        "noPreviewSize": "Geen voorbeeld, {{size}}",
         "files": "Bestanden"
     },
     "copyHere": {
@@ -126,6 +128,7 @@
         "removedDetail": "Staat niet meer in Output."
     },
     "info": {
+        "file": "Bestand",
         "maker": "Gemaakt door",
         "makers": {
             "agent": "Agent",

@@ -67,13 +67,35 @@ function contextCallLine(item: Extract<ChatThreadItem, { kind: 'tool' }>, nameOf
     return line + run.detail.slice(at);
 }
 
-interface SearchOptions {
+interface TextOptions {
     nameOf?: CallNames;
     /* Set for a thread that draws no tool lines. */
     hideTools?: boolean;
     /* The lines a card draws for its calls, by item id. */
     cardLines?: ReadonlyMap<string, string>;
     refusals?: Refusals;
+}
+
+interface FindableField {
+    field: ChatFindField;
+    text: string;
+}
+
+/* What a reader can find in a thread, item by item in its order. It depends on no query, so a caller keeps it between two letters. */
+export type ChatText = readonly { itemId: string; fields: readonly FindableField[] }[];
+
+/* The output of each tool call without its color codes. An item is replaced when it changes, so a thread that grew reads only what is new. */
+export type PlainOutputs = WeakMap<ChatThreadItem, string>;
+
+function plainOutput(item: Extract<ChatThreadItem, { kind: 'tool' }>, plain: PlainOutputs): string {
+    let text = plain.get(item);
+
+    if (text === undefined) {
+        text = stripAnsi(item.output ?? '');
+        plain.set(item, text);
+    }
+
+    return text;
 }
 
 const NO_LINES: ReadonlyMap<string, string> = new Map();
@@ -111,8 +133,9 @@ function todoTexts(items: readonly ChatThreadItem[]): ReadonlyMap<string, readon
 function findableFields(
     item: ChatThreadItem,
     todos: ReadonlyMap<string, readonly string[]>,
-    { nameOf, hideTools = false, cardLines = NO_LINES }: SearchOptions
-): { field: ChatFindField; text: string }[] {
+    { nameOf, hideTools = false, cardLines = NO_LINES }: TextOptions,
+    plain: PlainOutputs
+): FindableField[] {
     if (isChild(item)) {
         return [];
     }
@@ -147,7 +170,7 @@ function findableFields(
 
             return [
                 { field: 'summary', text: contextCallLine(item, nameOf) ?? toolLine(item.name, item.input) },
-                { field: 'output', text: stripAnsi(item.output ?? '') }
+                { field: 'output', text: plainOutput(item, plain) }
             ];
         }
         case 'note': {
@@ -211,50 +234,59 @@ export function refusalsOf(items: readonly ChatThreadItem[]): Refusals {
     return refusals;
 }
 
-export function searchChat(items: readonly ChatThreadItem[], query: FindQuery, options: SearchOptions = {}): ChatSearch {
-    const compiled = compileFind(query);
-    if (compiled.kind === 'empty') {
-        return NOTHING;
-    }
-    if (compiled.kind === 'invalid') {
-        return { hits: [], invalid: true };
-    }
-    const hits: ChatHit[] = [];
+/* `plain` is what earlier calls for the same thread already stripped, kept by the caller for as long as it searches. */
+export function chatText(items: readonly ChatThreadItem[], options: TextOptions = {}, plain: PlainOutputs = new WeakMap()): ChatText {
     const asking = questionCallsOf(items);
     const delegated = taskCallsOf(items, RUIMTE_TOOL_LOOKS);
     const todos = todoTexts(items);
     const refusals = options.refusals ?? refusalsOf(items);
 
-    for (const item of items) {
-        // The question itself stands in the thread, and so do the tasks a call opened, without a line for the call.
-        if (asking.has(item.id) || delegated.has(item.id)) {
-            continue;
-        }
-
+    return items.flatMap((item) => {
         const refusal = refusals.get(item.id);
 
-        if (refusal === null) {
-            continue;
+        // The question itself stands in the thread, and so do the tasks a call opened, without a line for the call.
+        if (asking.has(item.id) || delegated.has(item.id) || refusal === null) {
+            return [];
         }
 
-        const fields = refusal === undefined ? findableFields(item, todos, options) : [{ field: 'output' as const, text: refusal.text }];
+        const fields = refusal === undefined ? findableFields(item, todos, options, plain) : [{ field: 'output' as const, text: refusal.text }];
+
+        return [{ itemId: item.id, fields: fields.filter(({ text }) => text !== '') }];
+    });
+}
+
+export function searchChat(text: ChatText, query: FindQuery): ChatSearch {
+    const compiled = compileFind(query);
+
+    if (compiled.kind === 'empty') {
+        return NOTHING;
+    }
+
+    if (compiled.kind === 'invalid') {
+        return { hits: [], invalid: true };
+    }
+
+    const hits: ChatHit[] = [];
+
+    for (const { itemId, fields } of text) {
         const counts = new Map<ChatFindField, number>();
 
-        for (const { field, text } of fields) {
-            if (text === '') {
-                continue;
-            }
-            const matches = matchesIn(text, compiled.pattern, MATCH_LIMIT - hits.length);
+        for (const { field, text: part } of fields) {
+            const matches = matchesIn(part, compiled.pattern, MATCH_LIMIT - hits.length);
             const before = counts.get(field) ?? 0;
+
             for (let i = 0; i < matches.length; i++) {
-                hits.push({ itemId: item.id, field, occurrence: before + i });
+                hits.push({ itemId, field, occurrence: before + i });
             }
+
             counts.set(field, before + matches.length);
+
             if (hits.length >= MATCH_LIMIT) {
                 return { hits, invalid: false };
             }
         }
     }
+
     return { hits, invalid: false };
 }
 

@@ -75,6 +75,7 @@ export const APP_SETTINGS_ROWS: readonly SettingsSearchRow[] = [
     row('views.canvas.sidebarSort'),
     row('views.canvas.sidebarSortThen', () => sortHasGroups(useSettings.getState().sidebarNodeSort)),
     row('views.canvas.renderDistance'),
+    row('views.canvas.chatsOnSight'),
     row('views.drawing.snap'),
     row('views.browser.swipe', canSwipeBetweenPages),
     row('views.capture.opensOn', () => canRecord() && canTakeScreenshots()),

@@ -1,13 +1,10 @@
-import type { SessionAttachResult } from '@ruimte/contracts';
+import { SENT_SCROLLBACK_LINES, type SessionAttachResult } from '@ruimte/contracts';
 import { matchDaemonWidths } from '@/terminal/unicode';
-
-/* What the machine keeps of a screen (`SCROLLBACK_LINES` in `apps/server/src/sessions/session.ts`). */
-const SCROLLBACK = 10_000;
 
 /* The last lines of a serialized screen as plain text. A real terminal reads it, so cursor moves and colors are gone and a wrapped line is one again. */
 export async function lastLinesOfScreen({ screen, cols, rows }: Pick<SessionAttachResult, 'screen' | 'cols' | 'rows'>, count: number): Promise<string[]> {
     const { Terminal } = await import('@xterm/xterm');
-    const term = new Terminal({ cols, rows, scrollback: SCROLLBACK });
+    const term = new Terminal({ cols, rows, scrollback: SENT_SCROLLBACK_LINES });
 
     try {
         matchDaemonWidths(term);

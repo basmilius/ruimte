@@ -1,13 +1,6 @@
 import { isIPv6 } from 'node:net';
 import { wait } from '@adecore/utils/async';
-import {
-    channelBinding,
-    DIRECT_ATTEMPT_TIMEOUT_MS,
-    DIRECT_BULK_CHANNEL_LABEL,
-    DIRECT_CHANNEL_LABEL,
-    DIRECT_STREAM_COMPRESSION,
-    sdpFingerprints
-} from '@ruimte/contracts';
+import { channelBinding, DIRECT_ATTEMPT_TIMEOUT_MS, DIRECT_BULK_CHANNEL_LABEL, DIRECT_CHANNEL_LABEL, sdpFingerprints } from '@ruimte/contracts';
 import type { IceServer, SignalEnvelope } from '@ruimte/pulsar';
 import type { RTCDataChannel, RTCPeerConnection } from 'werift';
 import { bestEffort } from '../best-effort.ts';
@@ -18,6 +11,7 @@ import { readTheLine } from './congestion.ts';
 import { directChannel, fromWerift, type DirectChannel } from './data-channel.ts';
 import { preferDirect, routeSearch, type RouteChange } from './prefer-direct.ts';
 import { closePeer } from './relay-release.ts';
+import { checkWhenHeard } from './triggered-checks.ts';
 
 // Attempts that have not opened their channel yet, over every caller together.
 const MAX_OPEN_ATTEMPTS = 32;
@@ -230,6 +224,7 @@ export class DirectPeers {
         try {
             await peer.setRemoteDescription({ type: 'offer', sdp: offerSdp });
             readTheLine(peer);
+            checkWhenHeard(peer);
             const answerSdp = await describeRoutes(peer, current);
 
             if (answerSdp === null) {
@@ -371,7 +366,7 @@ export class DirectPeers {
         const answerMs = Math.round(attempt.answeredAt - attempt.startedAt);
         const channelMs = Math.round(channelAt - attempt.answeredAt);
         const handshakeMs = Math.round(performance.now() - channelAt);
-        const compressionLabel = channel.compression === DIRECT_STREAM_COMPRESSION ? ', deflate-stream' : channel.compression !== null ? ', deflate' : '';
+        const compressionLabel = channel.compression === null ? '' : `, ${channel.compression}`;
         const { ipv4, ipv6 } = attempt.offered;
         const routedLabel = attempt.routedAt === null ? '' : `, ICE ${Math.round(attempt.routedAt - attempt.answeredAt)} ms`;
         const route = `offered ${ipv4} IPv4 and ${ipv6} IPv6, ${selectedRoute(attempt.peer)}${routedLabel}`;

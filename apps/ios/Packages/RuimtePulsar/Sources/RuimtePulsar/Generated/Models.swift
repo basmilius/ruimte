@@ -3,6 +3,7 @@ import Foundation
 
 public enum WireConstants {
     public static let protocolVersion: Int64 = 1
+    public static let leanChatsFeature: String = "leanChats"
     public static let bytesChunkMax: Double = 262144
     public static let pushMaxAgeMs: Double = 120000
     public static let pushMaxClockSkewMs: Double = 30000
@@ -12,6 +13,7 @@ public enum WireConstants {
     public static let chatRequestsPerChat: Int = 8
     public static let chatAttachmentsMaxCount: Int = 8
     public static let chatAttachmentsMaxBytes: Int = 10485760
+    public static let toolOutputTail: Int = 65536
     public static let bytesReplyKind: Int = 1
     public static let bytesReplyMaxBytes: Int = 278528
     public static let liveFrameKind: Int = 2
@@ -22,6 +24,12 @@ public enum WireConstants {
     public static let directRestart: String = "reroute"
     public static let directPieceChars: Int = 16000
     public static let directCompression: String = "deflate-raw"
+    public static let directStreamCompression: String = "deflate-raw-stream"
+    public static let directWindowsCompression: String = "deflate-raw-windows"
+    public static let directWindows: Int = 8
+    public static let directStreamMaxBytes: Int = 65536
+    public static let directStreamPayloadMaxBytes: Int = 196608
+    public static let directClientDeflateMinBytes: Int = 256
     public static let directPingIdleMs: Double = 2000
     public static let directPingTimeoutMs: Double = 10000
     public static let directPingTickMs: Double = 1000
@@ -12658,23 +12666,28 @@ public enum RoutineRunNowResultOutcome: String, CaseIterable, Codable, Sendable,
 
 public struct ArtifactListResult: Codable, Sendable, Equatable {
     public let `artifacts`: [ArtifactSummary]
+    public let `elsewhere`: [ArtifactSummary]?
 
-    public init(`artifacts`: [ArtifactSummary]) {
+    public init(`artifacts`: [ArtifactSummary], `elsewhere`: [ArtifactSummary]? = nil) {
         self.`artifacts` = `artifacts`
+        self.`elsewhere` = `elsewhere`
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         `artifacts` = try container.decode([ArtifactSummary].self, forKey: .`artifacts`)
+        `elsewhere` = try container.decodeIfPresent([ArtifactSummary].self, forKey: .`elsewhere`)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(`artifacts`, forKey: .`artifacts`)
+        try container.encodeIfPresent(`elsewhere`, forKey: .`elsewhere`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `artifacts` = "artifacts"
+        case `elsewhere` = "elsewhere"
     }
 }
 
@@ -12689,8 +12702,9 @@ public struct ArtifactSummary: Codable, Sendable, Equatable {
     public let `latest`: ArtifactVersion
     public let `versionCount`: Int64
     public let `totalBytes`: Int64
+    public let `chatIds`: [String]?
 
-    public init(`artifactId`: String, `projectId`: String, `projectName`: String, `title`: String, `kind`: String, `key`: String? = nil, `createdAt`: Int64, `latest`: ArtifactVersion, `versionCount`: Int64, `totalBytes`: Int64) {
+    public init(`artifactId`: String, `projectId`: String, `projectName`: String, `title`: String, `kind`: String, `key`: String? = nil, `createdAt`: Int64, `latest`: ArtifactVersion, `versionCount`: Int64, `totalBytes`: Int64, `chatIds`: [String]? = nil) {
         self.`artifactId` = `artifactId`
         self.`projectId` = `projectId`
         self.`projectName` = `projectName`
@@ -12701,6 +12715,7 @@ public struct ArtifactSummary: Codable, Sendable, Equatable {
         self.`latest` = `latest`
         self.`versionCount` = `versionCount`
         self.`totalBytes` = `totalBytes`
+        self.`chatIds` = `chatIds`
     }
 
     public init(from decoder: Decoder) throws {
@@ -12715,6 +12730,7 @@ public struct ArtifactSummary: Codable, Sendable, Equatable {
         `latest` = try container.decode(ArtifactVersion.self, forKey: .`latest`)
         `versionCount` = try container.decode(Int64.self, forKey: .`versionCount`)
         `totalBytes` = try container.decode(Int64.self, forKey: .`totalBytes`)
+        `chatIds` = try container.decodeIfPresent([String].self, forKey: .`chatIds`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -12729,6 +12745,7 @@ public struct ArtifactSummary: Codable, Sendable, Equatable {
         try container.encode(`latest`, forKey: .`latest`)
         try container.encode(`versionCount`, forKey: .`versionCount`)
         try container.encode(`totalBytes`, forKey: .`totalBytes`)
+        try container.encodeIfPresent(`chatIds`, forKey: .`chatIds`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -12742,6 +12759,7 @@ public struct ArtifactSummary: Codable, Sendable, Equatable {
         case `latest` = "latest"
         case `versionCount` = "versionCount"
         case `totalBytes` = "totalBytes"
+        case `chatIds` = "chatIds"
     }
 }
 

@@ -93,7 +93,13 @@ export function useCanvasPrompts(): StackPrompts {
     useEffect(() => {
         const feeds = new Map<string, ChatPromptFeed>();
         const descendants = new Map<string, readonly PromptSubject[]>();
+        let reconciling = false;
         const update = (): void => {
+            // Every feed answers as it starts, and the reconcile that starts them ends with one update for all.
+            if (reconciling) {
+                return;
+            }
+
             const nodes = Object.values(canvasStore.getState().nodes);
             const tasks = useTasks.getState().byEndpoint;
             const placed = new Set(placedIds(useDocument.getState().views));
@@ -139,6 +145,7 @@ export function useCanvasPrompts(): StackPrompts {
             );
         };
         const reconcile = (): void => {
+            reconciling = true;
             const active = new Set<string>();
             for (const node of Object.values(canvasStore.getState().nodes)) {
                 const machine = endpointOfNode(node, endpointId);
@@ -163,6 +170,7 @@ export function useCanvasPrompts(): StackPrompts {
                     descendants.delete(key);
                 }
             }
+            reconciling = false;
             update();
         };
         reconcile();

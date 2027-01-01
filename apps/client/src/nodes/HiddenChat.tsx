@@ -5,7 +5,7 @@ import { ErrorBoundary, LazyBoundary, messageOf } from '@adecore/ui';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { perform } from '@/action-port/perform';
-import { OutputChatContext } from '@/output/chat-scope';
+import { OutputChatContext, OutputProjectContext } from '@/output/chat-scope';
 import { useEndpointId } from '@/state/current-endpoint';
 import { ConnectionNotice, NodeNotice } from '@/surface/nodes/NodeNotice';
 import { useEndpointConnection } from '@/transport/status';
@@ -25,12 +25,15 @@ function keepProvider(): Promise<void> {
  */
 export function HiddenChat({
     chatId,
+    projectId = null,
     revision,
     composer = true,
     onSend,
     onContentHeight
 }: {
     chatId: string;
+    /* The project of the chat, for one that may be of another project than the open one. */
+    projectId?: string | null;
     /* Changes with whatever may have started the chat, which is then asked for again. */
     revision: string;
     composer?: boolean;
@@ -89,36 +92,38 @@ export function HiddenChat({
                     {failure}
                 </NodeNotice>
             )}
-            <OutputChatContext value={chatId}>
-                <LazyBoundary fallback={<div className="grow" />}>
-                    <Timeline
-                        chatId={chatId}
-                        onContentHeight={onContentHeight}
-                        composer={
-                            composer &&
-                            info && (
-                                <Composer
-                                    chatId={chatId}
-                                    info={info}
-                                    focused={false}
-                                    disabled={status !== 'open'}
-                                    readOnly={!composerWrites(trail)}
-                                    providerFixed
-                                    onSend={send}
-                                    onRetarget={keepProvider}
-                                />
-                            )
-                        }
-                        overlay={
-                            subagent && (
-                                <ErrorBoundary key={subagent.toolUseId} label={t('chat.conversationFailed')} resetKeys={[subagent.toolUseId]}>
-                                    <SubagentTimeline chatId={chatId} toolUseId={subagent.toolUseId} />
-                                </ErrorBoundary>
-                            )
-                        }
-                    />
-                </LazyBoundary>
-            </OutputChatContext>
+            <OutputProjectContext value={projectId}>
+                <OutputChatContext value={chatId}>
+                    <LazyBoundary fallback={<div className="grow" />}>
+                        <Timeline
+                            chatId={chatId}
+                            onContentHeight={onContentHeight}
+                            composer={
+                                composer &&
+                                info && (
+                                    <Composer
+                                        chatId={chatId}
+                                        info={info}
+                                        focused={false}
+                                        disabled={status !== 'open'}
+                                        readOnly={!composerWrites(trail)}
+                                        providerFixed
+                                        onSend={send}
+                                        onRetarget={keepProvider}
+                                    />
+                                )
+                            }
+                            overlay={
+                                subagent && (
+                                    <ErrorBoundary key={subagent.toolUseId} label={t('chat.conversationFailed')} resetKeys={[subagent.toolUseId]}>
+                                        <SubagentTimeline chatId={chatId} toolUseId={subagent.toolUseId} />
+                                    </ErrorBoundary>
+                                )
+                            }
+                        />
+                    </LazyBoundary>
+                </OutputChatContext>
+            </OutputProjectContext>
         </div>
     );
 }

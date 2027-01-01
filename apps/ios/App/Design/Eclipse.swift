@@ -3,22 +3,11 @@ import SwiftUI
 /// What the desktop hands its `Eclipse` (`apps/client/src/ui/Eclipse.tsx`, with its colors and keyframes in
 /// `apps/client/src/styles.css`), in points for its pixels.
 struct EclipseScene {
-    enum Sky {
-        case full
-        /// A sky that runs out into the page under it, for a scene at the head of a page.
-        case fade
-    }
-
     struct Orbit {
         let size: CGFloat
         let alpha: Double
     }
 
-    let sky: Sky
-    /// Where the eclipse sits from the top of the scene.
-    let center: CGFloat
-    /// Nil for a scene as tall as the view.
-    let height: CGFloat?
     let glows: (warm: CGFloat, white: CGFloat)
     let rings: (warm: CGFloat, cool: CGFloat)
     let orbits: [Orbit]
@@ -26,25 +15,13 @@ struct EclipseScene {
 
     /// The onboarding's welcome (`OnboardingDialog.tsx`).
     static let welcome = EclipseScene(
-        sky: .full, center: 202, height: nil, glows: (380, 200), rings: (150, 190),
+        glows: (380, 200), rings: (150, 190),
         orbits: [
             Orbit(size: 300, alpha: 0.1),
             Orbit(size: 460, alpha: 0.07),
             Orbit(size: 680, alpha: 0.05),
         ],
         density: 0.9)
-
-    /// The extra 68 points carry the sky behind the phone's navigation bar.
-    static let about = EclipseScene(
-        sky: .fade, center: 200, height: 468, glows: (360, 170), rings: (112, 144),
-        orbits: [
-            Orbit(size: 230, alpha: 0.1),
-            Orbit(size: 350, alpha: 0.07),
-            Orbit(size: 520, alpha: 0.05),
-            Orbit(size: 720, alpha: 0.04),
-            Orbit(size: 980, alpha: 0.03),
-        ],
-        density: 1)
 }
 
 /// The sky follows the icon's global anchor as its page scrolls, behind the page's content.
@@ -95,7 +72,6 @@ struct Eclipse: View {
                         }
                     }
                 }
-                .mask { layout.mask }
             }
         }
         .allowsHitTesting(false)
@@ -121,8 +97,6 @@ extension View {
 private struct EclipsePalette {
     let core: Color
     let deep: Color
-    let fadeCore: Color
-    let fadeDeep: Color
     let glowWarm: Color
     let glowWhite: Color
     let ringWarm: Color
@@ -130,12 +104,12 @@ private struct EclipsePalette {
     let orbit: Color
 
     static let light = EclipsePalette(
-        core: rgb(0xebebeb), deep: rgb(0xf0f0f0), fadeCore: rgb(0xebebeb), fadeDeep: rgb(0xf7f7f7),
+        core: rgb(0xebebeb), deep: rgb(0xf0f0f0),
         glowWarm: rgb(0xffb864, 0.22), glowWhite: rgb(0xffb050, 0.18), ringWarm: rgb(0xe88c1e, 0.95),
         ringCool: rgb(0x155dfc, 0.8), orbit: rgb(0x000000))
 
     static let dark = EclipsePalette(
-        core: rgb(0x131316), deep: rgb(0x08080a), fadeCore: rgb(0x131316), fadeDeep: rgb(0x0b0b0d),
+        core: rgb(0x131316), deep: rgb(0x08080a),
         glowWarm: rgb(0xffd696, 0.22), glowWhite: rgb(0xffffff, 0.18), ringWarm: rgb(0xffeccd, 0.95),
         ringCool: rgb(0x79b8ff, 0.8), orbit: rgb(0xffffff))
 
@@ -146,8 +120,7 @@ private struct EclipsePalette {
     }
 }
 
-/// The scene placed in a view: the eclipse at `point`, and the desktop's scene box around it, which a scene as tall as
-/// the view fills and a scene of its own height hangs from the eclipse.
+/// The scene placed in a view: the eclipse at `point`, and the desktop's scene box around it, which fills the view.
 private struct EclipseLayout {
     let scene: EclipseScene
     let size: CGSize
@@ -158,44 +131,14 @@ private struct EclipseLayout {
         self.scene = scene
         self.size = size
         point = CGPoint(x: size.width / 2, y: center)
-        if let height = scene.height {
-            box = CGRect(x: 0, y: center - scene.center, width: size.width, height: height)
-        } else {
-            box = CGRect(origin: .zero, size: size)
-        }
-    }
-
-    /// A fading scene runs out from 52% of its box to its bottom; above that it stays whole.
-    @ViewBuilder var mask: some View {
-        if scene.sky == .fade, size.height > 0 {
-            LinearGradient(
-                colors: [.black, .black.opacity(0)],
-                startPoint: UnitPoint(x: 0.5, y: (box.minY + box.height * 0.52) / size.height),
-                endPoint: UnitPoint(x: 0.5, y: box.maxY / size.height))
-        } else {
-            Color.black
-        }
+        box = CGRect(origin: .zero, size: size)
     }
 
     func drawSky(in context: inout GraphicsContext, palette: EclipsePalette) {
-        let bounds = CGRect(origin: .zero, size: size)
-        switch scene.sky {
-        case .full:
-            fillEllipse(
-                in: &context, bounds: bounds,
-                center: CGPoint(x: box.midX, y: box.minY + box.height * 0.3),
-                radii: CGSize(width: box.width * 0.7, height: box.height * 0.8),
-                stops: [.init(color: palette.core, location: 0), .init(color: palette.deep, location: 0.72)])
-        case .fade:
-            fillEllipse(
-                in: &context, bounds: bounds, center: CGPoint(x: box.midX, y: point.y),
-                radii: CGSize(width: box.width * 0.7, height: box.height * 0.9),
-                stops: [
-                    .init(color: palette.fadeCore, location: 0), .init(color: palette.fadeDeep, location: 0.6),
-                    // The page's own ground, which the sky runs out into.
-                    .init(color: MobileStyle.canvas, location: 1),
-                ])
-        }
+        fillEllipse(
+            in: &context, bounds: box, center: CGPoint(x: box.midX, y: box.height * 0.3),
+            radii: CGSize(width: box.width * 0.7, height: box.height * 0.8),
+            stops: [.init(color: palette.core, location: 0), .init(color: palette.deep, location: 0.72)])
     }
 
     /// One frame at `time` seconds since the scene appeared, or the scene standing still for nil.

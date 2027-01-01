@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util';
 import { BUILD_FILE } from '@ruimte/service/runtime';
 import { downloadScrcpyServer } from '../src/devices/scrcpy-server.ts';
 import { placeDatabaseHelper } from './database-helper.ts';
+import { placeRipgrep } from './ripgrep.ts';
 
 /*
  * Compiles the daemon into one executable per platform, under `dist/<os>-<arch>/`. The folder names
@@ -184,6 +185,13 @@ try {
     await placeDatabaseHelper(root, nativeDir, nodePlatform[values.os]!, values.arch);
 } catch (e) {
     console.error(`The database helper could not be placed: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(1);
+}
+
+try {
+    await placeRipgrep(nativeDir, nodePlatform[values.os]!, values.arch);
+} catch (e) {
+    console.error(`ripgrep could not be placed: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
 }
 

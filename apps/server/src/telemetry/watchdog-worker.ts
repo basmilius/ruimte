@@ -1,15 +1,19 @@
 import type { Activity } from './activity.ts';
-import { blockedEvent } from './blocked-event.ts';
+import { blockCause, blockedEvent } from './blocked-event.ts';
 import type { DaemonState } from './daemon-state.ts';
 import { StallLog } from './loop-lag.ts';
 import { HEARTBEAT_MS, LoopWatch, STARTING_THRESHOLD_MS } from './loop-watch.ts';
 import { daemonBeforeSend, daemonClientOptions, nodeContext, type TelemetrySettings } from './reporter.ts';
+import { WorkBoard } from './work-board.ts';
 
 declare const self: Worker;
 
 /* The first message sets the worker up; every later one is a heartbeat of the main thread. */
 export interface WatchdogStart {
     readonly telemetry: TelemetrySettings | null;
+
+    /* The memory of the main thread's `WorkBoard`, which can be read while that thread is stuck. */
+    readonly work: SharedArrayBuffer;
 }
 
 export interface WatchdogBeat {
@@ -34,6 +38,8 @@ let sentry: Sentry | null = null;
 let activity: readonly Activity[] = [];
 let state: DaemonState | null = null;
 let lastBeatAt = 0;
+let work: WorkBoard | null = null;
+let cpuAtBeat = process.cpuUsage();
 
 self.onmessage = (event: MessageEvent<WatchdogStart | WatchdogBeat>) => {
     const now = Date.now();
@@ -44,6 +50,8 @@ self.onmessage = (event: MessageEvent<WatchdogStart | WatchdogBeat>) => {
 
         activity = event.data.activity;
         state = event.data.state;
+
+        cpuAtBeat = process.cpuUsage();
 
         const verdict = watch.beat(now);
         startWatch?.beat(now);
@@ -69,9 +77,15 @@ self.onmessage = (event: MessageEvent<WatchdogStart | WatchdogBeat>) => {
     startWatch = new LoopWatch(now, STARTING_THRESHOLD_MS);
     stalls = new StallLog(now);
     lastBeatAt = now;
-    if ('telemetry' in event.data && event.data.telemetry !== null) {
-        void startReporting(event.data.telemetry);
+
+    if ('telemetry' in event.data) {
+        work = new WorkBoard(event.data.work);
+
+        if (event.data.telemetry !== null) {
+            void startReporting(event.data.telemetry);
+        }
     }
+
     setInterval(check, HEARTBEAT_MS);
 };
 
@@ -90,9 +104,12 @@ function check(): void {
     const verdict = watch?.check(now);
     const startVerdict = startWatch?.check(now);
 
+    const open = verdict?.state === 'blocked' || startVerdict?.state === 'blocked' ? (work?.open() ?? []) : [];
+    const woke = watch?.justWoke() ?? false;
+
     if (verdict?.state === 'blocked') {
         // The main thread's console is stuck with it, and its log lines carry no time of their own here.
-        log(`The event loop has not answered for ${seconds(verdict.sinceMs)} s`);
+        log(`The event loop has not answered for ${seconds(verdict.sinceMs)} s, cause: ${blockCause(open, verdict.sinceMs, woke, now)}`);
     }
 
     // The daemon hands over its state once it is wired.
@@ -107,6 +124,9 @@ function check(): void {
             {
                 blockedMs: reported.sinceMs,
                 activity,
+                open,
+                woke,
+                cpuMs: cpuSinceBeat(),
                 state,
                 // Of the whole process, so the worker reads it while the main thread cannot.
                 memoryMb: Math.round(process.memoryUsage().rss / 1_048_576),
@@ -115,6 +135,13 @@ function check(): void {
             now
         )
     );
+}
+
+/* What the whole process computed since the last heartbeat: next to nothing says the main thread waits, on a disk or a computer that sleeps. */
+function cpuSinceBeat(): number {
+    const { user, system } = process.cpuUsage(cpuAtBeat);
+
+    return Math.round((user + system) / 1000);
 }
 
 /* Its own client: the main thread cannot send while it is the one that hangs. Without a stack, which Bun cannot take of another thread. */

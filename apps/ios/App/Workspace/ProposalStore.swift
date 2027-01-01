@@ -158,34 +158,36 @@ final class ProposalStore {
         await readLists { client.machineAnswers($0) }
     }
 
+    private static let requests: [WireRequest] = [
+        .chatProposals, .tunnelProposals, .gitMergeProposals, .launchApprovals, .computerApprovals, .browserRunStatus,
+        .secretRequests,
+    ]
+
+    /// Asks for every wanted list at once and shows each as it comes, so a card waits on no other list.
     private func readLists(where wanted: (WireRequest) -> Bool) async {
-        if wanted(.chatProposals), let result = await read(.chatProposals, as: ProjectProposals.self) {
-            setProjects(result.proposals)
+        let wanted = Set(Self.requests.filter(wanted))
+        async let projects: Void = read(.chatProposals, of: wanted, as: ProjectProposals.self) {
+            setProjects($0.proposals)
         }
-        if wanted(.tunnelProposals), let result = await read(.tunnelProposals, as: TunnelProposals.self) {
-            setTunnels(result)
-        }
-        if wanted(.gitMergeProposals), let result = await read(.gitMergeProposals, as: MergeProposals.self) {
-            setMerges(result)
-        }
-        if wanted(.launchApprovals), let result = await read(.launchApprovals, as: LaunchApprovals.self) {
-            setLaunches(result)
-        }
-        if wanted(.computerApprovals), let result = await read(.computerApprovals, as: ComputerApprovals.self) {
-            setApps(result)
-        }
-        if wanted(.browserRunStatus), let result = await read(.browserRunStatus, as: BrowserRunStatus.self) {
-            setBrowsers(result)
-        }
-        if wanted(.secretRequests), let result = await read(.secretRequests, as: SecretRequests.self) {
-            setSecrets(result)
-        }
+        async let tunnels: Void = read(.tunnelProposals, of: wanted, as: TunnelProposals.self) { setTunnels($0) }
+        async let merges: Void = read(.gitMergeProposals, of: wanted, as: MergeProposals.self) { setMerges($0) }
+        async let launches: Void = read(.launchApprovals, of: wanted, as: LaunchApprovals.self) { setLaunches($0) }
+        async let apps: Void = read(.computerApprovals, of: wanted, as: ComputerApprovals.self) { setApps($0) }
+        async let browsers: Void = read(.browserRunStatus, of: wanted, as: BrowserRunStatus.self) { setBrowsers($0) }
+        async let secrets: Void = read(.secretRequests, of: wanted, as: SecretRequests.self) { setSecrets($0) }
+        _ = await (projects, tunnels, merges, launches, apps, browsers, secrets)
     }
 
-    private func read<List: Decodable>(_ request: WireRequest, as type: List.Type) async -> List? {
+    private func read<List: Decodable>(
+        _ request: WireRequest, of wanted: Set<WireRequest>, as type: List.Type, show: @MainActor (List) -> Void
+    ) async {
+        guard wanted.contains(request) else { return }
         let result = try? await client.request(request).decoded(as: type)
-        guard live.isStarted else { return nil }
-        if result == nil { unread.insert(request) }
-        return result
+        guard live.isStarted else { return }
+        guard let result else {
+            unread.insert(request)
+            return
+        }
+        show(result)
     }
 }

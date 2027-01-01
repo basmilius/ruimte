@@ -38,19 +38,31 @@ struct FileImage: Sendable {
 }
 
 struct FileImageView: UIViewRepresentable {
-    let image: UIImage
+    /// Read as the view updates, so the view's value holds the photos of a lightbox by reference and not one of them.
+    let image: () -> UIImage?
     let name: String
     /// False for a page of a lightbox that swiped away, which falls back to the whole picture as Photos does.
-    var active = true
+    var active: Bool
     /// A single tap, once it is clear it was not the first of a double tap.
-    var onTap: (() -> Void)? = nil
+    var onTap: (() -> Void)?
     /// A vertical drag while the picture is at rest, for a lightbox that carries it away; zoomed in, the drag pans.
-    var onDrag: ((ChatLightboxDrag) -> Void)? = nil
+    var onDrag: ((ChatLightboxDrag) -> Void)?
+
+    init(
+        image: @autoclosure @escaping () -> UIImage?, name: String, active: Bool = true, onTap: (() -> Void)? = nil,
+        onDrag: ((ChatLightboxDrag) -> Void)? = nil
+    ) {
+        self.image = image
+        self.name = name
+        self.active = active
+        self.onTap = onTap
+        self.onDrag = onDrag
+    }
 
     func makeUIView(context: Context) -> ZoomingImageView { ZoomingImageView() }
 
     func updateUIView(_ view: ZoomingImageView, context: Context) {
-        view.show(image)
+        if let image = image() { view.show(image) }
         view.imageView.accessibilityLabel = name
         view.onTap = onTap
         view.onDrag = onDrag

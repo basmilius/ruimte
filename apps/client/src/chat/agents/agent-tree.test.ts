@@ -142,6 +142,17 @@ describe('the agents of a chat', () => {
         expect(agentTree('fork', [row('child')], stores([moved]), 'here')).toMatchObject([{ id: 'after', call: null }]);
     });
 
+    test('stands only under the fork that took it over once the chat went on there', () => {
+        const left = row('child', { status: 'failed', stopped: true, finishedAt: 20 });
+        const handed = task('fork', 'child', 1);
+
+        expect(agentTree('lead', [left], stores([handed]), 'here')).toEqual([]);
+        expect(agentTree('lead', [left], stores([{ ...handed, status: 'done', settledAt: 30 }]), 'here')).toEqual([]);
+        expect(agentTree('fork', [row('child')], stores([handed]), 'here')).toMatchObject([{ id: 'child' }]);
+        // A row an ordinary fork copied of an agent that was stopped stays.
+        expect(agentTree('copy', [left], stores([task('lead', 'child', 1, { status: 'cancelled', settledAt: 20 })]), 'here')).toMatchObject([{ id: 'child' }]);
+    });
+
     test('a settled agent that runs again on a task this client does not know yet reads as running', () => {
         const again = { id: 'task-task-new', toolUseId: 'spawn-new', title: 'Again', status: 'running', origin: 'ruimte', childId: 'deep' } as const;
         const tasks = [task('lead', 'child', 10), task('child', 'deep', 20, DONE)];

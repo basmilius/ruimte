@@ -29,6 +29,12 @@ enum ChatLineMetrics {
     static let gap: CGFloat = 8
     /// Where the words of a line start.
     static let indent = gutter + gap
+    /// Where the hairline of the lines listed under a line starts, so it is centered under the icon.
+    static let hairline = gutter / 2 - 0.5
+    /// From that hairline to the lines listed on it.
+    static let nesting: CGFloat = 14
+    /// From there to the words of the line they are listed under.
+    static let nestedIndent = indent - hairline - nesting
     static let height: CGFloat = 28
     static let cardPadding: CGFloat = 12
     static let cardRadius: CGFloat = 12
@@ -199,9 +205,9 @@ extension View {
     /// Hangs the lines listed under the line they belong to on one hairline, under the icon of that line.
     @ViewBuilder func chatLineChildren(_ nested: Bool = true) -> some View {
         if nested {
-            padding(.leading, 14)
+            padding(.leading, ChatLineMetrics.nesting)
                 .overlay(alignment: .leading) { Rectangle().fill(MobileStyle.border).frame(width: 1) }
-                .padding(.leading, ChatLineMetrics.gutter / 2 - 0.5)
+                .padding(.leading, ChatLineMetrics.hairline)
         } else {
             self
         }

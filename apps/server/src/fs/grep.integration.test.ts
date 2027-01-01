@@ -203,6 +203,16 @@ describe('grepFiles', () => {
     });
 });
 
+test('places a hit on a very long line, and one past where the line is cut at its end', async () => {
+    await writeFile(join(root, 'src', 'long.txt'), `🌱 needle ${'x'.repeat(200_000)}\n${'é'.repeat(200_000)} needle\n`);
+    const { matches } = await grepFiles(root, 'needle');
+
+    expect(matches.map(({ line, column, length, text }) => [line, column, length, text.length])).toEqual([
+        [1, 3, 6, 500],
+        [2, 500, 0, 500]
+    ]);
+});
+
 /* The same searches without ripgrep on PATH. Git goes with it, so the file list comes from the
    walk, which is exactly the machine this fallback exists for. */
 describe('grepFiles without ripgrep', () => {

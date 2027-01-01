@@ -243,6 +243,18 @@ describe('Output of every machine', () => {
         expect(outputPanel()).not.toContain('Attic: Not connected');
     });
 
+    test('tries a machine that is away when Home opens, and not again for a change of its row', async () => {
+        attic.lose();
+        await page.renderApp();
+        await until(() => attic.retries.length > 0);
+        expect(attic.retries).toEqual(['person']);
+
+        await act(async () => {
+            useEndpoints.setState(({ endpoints }) => ({ endpoints: endpoints.map((row) => (row.id === ATTIC ? { ...row, needsStatement: true } : row)) }));
+        });
+        expect(attic.retries).toEqual(['person']);
+    });
+
     test('names a machine that needs an update for it', async () => {
         attic.answersOnly(ALL_REQUESTS.filter((type) => type !== 'artifact.list'));
         await page.renderApp();

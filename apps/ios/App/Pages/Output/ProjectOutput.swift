@@ -23,6 +23,14 @@ typealias OutputVersion = ArtifactVersion
 extension ArtifactVersion: Identifiable {
     public var id: String { versionId }
 
+    /// What `bytes.read` knows one of its files by.
+    func resource(of artifactID: String, file: Int) -> JSONValue {
+        .object([
+            "kind": .string("artifact"), "artifactId": .string(artifactID), "versionId": .string(id),
+            "file": .number(Double(file)),
+        ])
+    }
+
     /// Epoch milliseconds, as the times of a thread are.
     var created: Double { Double(createdAt) }
     var date: Date { Date(timeIntervalSince1970: created / 1000) }
@@ -37,11 +45,9 @@ extension ArtifactVersion: Identifiable {
 @MainActor extension MachineRequesting {
     /// One file of a saved version, whole.
     func readArtifact(_ artifactID: String, version: ArtifactVersion, file: Int) async throws -> Data {
-        let resource: JSONValue = .object([
-            "kind": .string("artifact"), "artifactId": .string(artifactID), "versionId": .string(version.id),
-            "file": .number(Double(file)),
-        ])
-        return try await readResource(resource, maxBytes: max(Int(version.files[file].size), 1)).data
+        try await readResource(
+            version.resource(of: artifactID, file: file), maxBytes: max(Int(version.files[file].size), 1)
+        ).data
     }
 }
 
@@ -307,6 +313,12 @@ enum OutputMachine {
 
     func read(_ version: OutputVersion, file index: Int) async throws -> Data {
         try await client.readArtifact(artifactID, version: version, file: index)
+    }
+
+    /// One file of a version, of any size, written to `url` as it arrives.
+    func download(_ version: OutputVersion, file index: Int, to url: URL) async throws {
+        try await client.downloadResource(
+            version.resource(of: artifactID, file: index), to: url, maxBytes: Int(version.files[index].size))
     }
 
     /// "You", "Routine", or the model an agent ran, named as its CLI names it; a version saved before the machine

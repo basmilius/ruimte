@@ -37,12 +37,20 @@ export function linkPathOf(link: { socket: boolean; relayed: boolean; signaled: 
     return link.signaled === 'lan' ? 'lan' : 'direct';
 }
 
+/*
+ * What a window waits on between two projects, in order: the link to the machine, the shell's word that no other window
+ * has the project, letting go of the open one (saving it included), of which `release` is the machine's part, the
+ * machine's answer with the next one, and the first frame of it.
+ */
+export type OpeningStep = 'connect' | 'claim' | 'leave' | 'release' | 'answer' | 'draw';
+
 /* The page's metrics, each with exactly the attributes the dashboard draws a line for; none has another. */
 export type PageMetric =
     | { kind: 'distribution'; name: 'link.connect'; value: number; attributes: { path: LinkPath; outcome: LinkOutcome } }
     | { kind: 'count'; name: 'link.reconnect'; attributes: { reason: ReconnectReason } }
     | { kind: 'distribution'; name: 'request.duration'; value: number; attributes: { path: LinkPath } }
-    | { kind: 'distribution'; name: 'workspace.load'; value: number; attributes: Record<string, never> };
+    | { kind: 'distribution'; name: 'workspace.load'; value: number; attributes: Record<string, never> }
+    | { kind: 'distribution'; name: 'workspace.step'; value: number; attributes: { step: OpeningStep } };
 
 /* A link transport's measurements as metrics; `socket` says whether this transport's links are this machine's own socket. */
 export function linkMetrics(record: (metric: PageMetric) => void, socket: () => boolean): LinkMeter {
@@ -59,6 +67,10 @@ export function linkMetrics(record: (metric: PageMetric) => void, socket: () => 
         answered: (link, ms) =>
             record({ kind: 'distribution', name: 'request.duration', value: Math.max(0, ms), attributes: { path: linkPathOf({ ...link, socket: socket() }) } })
     };
+}
+
+export function openingStepMetric(step: OpeningStep, ms: number): PageMetric {
+    return { kind: 'distribution', name: 'workspace.step', value: Math.max(0, ms), attributes: { step } };
 }
 
 export function workspaceLoadMetric(ms: number): PageMetric {

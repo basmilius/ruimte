@@ -172,6 +172,11 @@ final class AttentionStore {
     func blur(_ id: String) { focused[id] = max(0, focused[id, default: 0] - 1) }
     func needsYou(_ id: String) -> Bool { statuses[id] == .needsYou }
 
+    /// What came in for an open page behind another app was not read until now.
+    func returned() {
+        for (id, pages) in focused where pages > 0 { markSeen(id) }
+    }
+
     /// When a session last stopped running, in epoch milliseconds. The machine's end of a turn outranks what was seen
     /// here, except while the session waits: that stop is later than the last turn.
     var finishedAt: [String: Double] {
@@ -316,7 +321,8 @@ final class AttentionStore {
                     $0.shellExited = session.exited
                 }
             }
-            let chats = try await client.request(.chatList, payload: .object([:])).decoded(as: ChatListResult.self)
+            let chats = try await client.request(.chatList, payload: .object(["omitCommands": .bool(true)])).decoded(
+                as: ChatListResult.self)
             guard !Task.isCancelled else { return }
             // One that started while the lists were on their way may be in neither, and only its event told of it.
             let ids = Set(sessions.sessions.map(\.sessionId) + chats.chats.map(\.chatId))

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, jest, test } from 'bun:test';
 import { rm } from 'node:fs/promises';
 import { fakeClaude, ManualClock, type FakeCli } from '@adecore/agents/testing';
+import { LEAN_CHATS_FEATURE, TOLERANT_WIRE_FEATURE } from '@ruimte/contracts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import { bootTestDaemon, releasedProject, turnsOf, type TestDaemon } from '../testing/test-daemon.ts';
 import type { ClientChannel } from '../wire.ts';
@@ -12,7 +13,7 @@ import { leadProject, sayAndSettle } from './lead-chat-test-helpers.ts';
  * run this file with `RUIMTE_PRINT_WIRE=1`, which prints what each part takes, and set the numbers here from that.
  */
 const BUDGET = {
-    liveTurn: { bytes: 62_000, frames: 31 },
+    liveTurn: { bytes: 36_000, frames: 31 },
     reattach: { bytes: 4_300, frames: 2 }
 };
 
@@ -174,6 +175,7 @@ describe('what a chat turn sends a client', () => {
         daemon = await bootTestDaemon({ home: project.home, store, clock: new ManualClock(), claudeCli: scriptedClaude });
 
         const client = connect(daemon);
+        await client.request('endpoint.info', { client: 'desktop', clientFeatures: [TOLERANT_WIRE_FEATURE, LEAN_CHATS_FEATURE] });
         await client.request('chat.attach', { chatId: 'chat-lead', create: { provider: 'claude', cwd: project.folder } });
         const attached = client.frames.length;
 

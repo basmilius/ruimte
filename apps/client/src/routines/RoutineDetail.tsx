@@ -304,7 +304,7 @@ function RunPane({ endpointId, entry, run, timeZone }: { endpointId: string; ent
         void openArtifactFrom(place, artifactId, title, versionId);
     };
     const chat = run.chatId !== undefined && (
-        <HiddenChat chatId={run.chatId} revision={`${run.state}:${run.endedAt ?? ''}`} onSend={onHome ? sendHere : undefined} />
+        <HiddenChat chatId={run.chatId} projectId={entry.projectId} revision={`${run.state}:${run.endedAt ?? ''}`} onSend={onHome ? sendHere : undefined} />
     );
     return (
         <div className="flex min-h-0 grow flex-col">

@@ -52,6 +52,33 @@ test('an editor re-reads indentation only when its configuration can have change
     }
 });
 
+test('editors that open together read each configuration once, a missing one included', async () => {
+    const machine = new FakeMachine();
+    machine.answer('fs.read', () => {
+        throw new Error('missing');
+    });
+    workspace = await openFakeWorkspace(machine, { views: [] }, { activeViewId: null, views: {} });
+    page = mount();
+    const readers = (count: number) => (
+        <ConnectionProvider connection={windowWorkspace()!.connection}>
+            {Array.from({ length: count }, (_, i) => (
+                <Reader key={i} />
+            ))}
+        </ConnectionProvider>
+    );
+    await page.render(readers(3));
+    await act(async () => {});
+    expect(machine.requests('fs.read')).toEqual([{ path: '/work/atlas/.editorconfig' }]);
+
+    await act(async () => machine.emit('fs.changed', { root: '/work/atlas', paths: ['/work/atlas'], changedPaths: ['/work/atlas/.editorconfig'] }));
+    expect(machine.requests('fs.read')).toHaveLength(2);
+
+    // Without an editor nothing hears of a change, so the next one asks again.
+    await page.render(readers(0));
+    await page.render(readers(1));
+    expect(machine.requests('fs.read')).toHaveLength(3);
+});
+
 test('a file whose text the storage has no room for says so until it is kept', async () => {
     const show = (unkept: boolean): void =>
         useTextDrafts.setState({

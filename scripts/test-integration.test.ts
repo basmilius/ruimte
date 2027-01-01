@@ -11,6 +11,7 @@ beforeAll(async () => {
         'apps/client/current.integration.test.ts',
         'apps/server/current.integration.test.ts',
         'apps/server/current.device.integration.test.ts',
+        'apps/server/current.browser.integration.test.ts',
         'packages/npm/current.package.integration.test.ts',
         'packages/contracts/current.integration.test.ts',
         'scripts/current.integration.test.ts',
@@ -33,7 +34,7 @@ afterAll(async () => {
     await rm(root, { recursive: true, force: true });
 });
 
-test('default integration discovery selects automatic workspace tests without loading archives, dependencies or devices', () => {
+test('default integration discovery selects automatic workspace tests without loading archives, dependencies, devices or browsers', () => {
     expect(integrationFiles(root)).toEqual([
         './apps/client/current.integration.test.ts',
         './apps/server/current.integration.test.ts',
@@ -55,6 +56,10 @@ test('core and package jobs together cover every automatic integration file exac
 
 test('device discovery selects only tests that need a running simulator or device', () => {
     expect(integrationFiles(root, 'devices')).toEqual(['./apps/server/current.device.integration.test.ts']);
+});
+
+test('browser discovery selects only tests that start a real browser', () => {
+    expect(integrationFiles(root, 'browsers')).toEqual(['./apps/server/current.browser.integration.test.ts']);
 });
 
 test('several files run side by side, and device tests or a single file in one process', () => {

@@ -9,6 +9,7 @@ import { chatForkDeps, forkChat, readForkInfo, readHandoff } from '../chat/fork.
 import { ChatImageFiles } from '../chat/image-files.ts';
 import { chatsLocatedIn, chatsOfViews, chatThreadsOf, ProjectChatSearch } from '../chat/project-search.ts';
 import { storedHiddenChats } from '../chat/stored-hidden-chats.ts';
+import { grepFiles } from '../fs/grep.ts';
 import { readServedFile } from '../fs/read.ts';
 import { worktreeListsOnce, type WriteBoundary } from '../fs/write.ts';
 import type { ArchiveDeps } from '../handlers/archive.ts';
@@ -103,7 +104,7 @@ export function sessionDeps({ agents, providers, stores, projects }: AreaInput):
 }
 
 export function chatDeps(input: AreaInput): ChatDeps {
-    const { agents, providers, stores, projects, work, git, home, agentHost, chatMover } = input;
+    const { agents, providers, stores, projects, work, git, home, agentHost, chatMover, connected } = input;
     const { chats, chatManager } = agents;
     const store = projects.store;
     const forkDeps = chatForkDeps({
@@ -132,6 +133,8 @@ export function chatDeps(input: AreaInput): ChatDeps {
                         {
                             chats: chatManager,
                             tasks: work.tasks.coordinator,
+                            wakes: work.handOver.wakes,
+                            given: work.handOver.given,
                             lineage: stores.lineage,
                             fork: (fork, opener) => forkChat(forkDeps, fork, opener, { onHome })
                         },
@@ -142,7 +145,8 @@ export function chatDeps(input: AreaInput): ChatDeps {
         moves: chatMover,
         machineOf: (nodeId) => store.machineOfNode(nodeId),
         storedHidden: () => storedHiddenChats({ chats, hiddenAgents: store.hiddenAgents, homeChats: () => home.chats.ids }),
-        starting: (chatId) => stores.lineage.peerOf(chatId) !== null && stores.outbox.owes('start-agent', chatId)
+        starting: (chatId) => stores.lineage.peerOf(chatId) !== null && stores.outbox.owes('start-agent', chatId),
+        readsLeanChats: (clientId) => connected.readsLeanChats(clientId)
     };
 }
 
@@ -296,6 +300,7 @@ export function remoteDeps({ runtime, machine, stores, projects, work, remote }:
 export function fsDeps(input: AreaInput): FsDeps {
     return {
         watcher: input.git.folders,
+        grep: grepFiles,
         boundaryOf: boundaryOf(input),
         machineHome: input.machine.machineHome,
         language: input.language.host,

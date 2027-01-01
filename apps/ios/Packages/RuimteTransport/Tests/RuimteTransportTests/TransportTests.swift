@@ -416,6 +416,76 @@ final class BrokerAndLifecycleTests: XCTestCase {
         XCTAssertEqual(sockets.count, 3)
     }
 
+    @MainActor func testANewNetworkGetsABrokerSocketOfItsOwn() throws {
+        var sockets: [FakeSignalSocket] = []
+        let pool = BrokerSockets(
+            now: { 0 }, scheduler: FakeScheduler(),
+            createSocket: { _ in
+                let socket = FakeSignalSocket()
+                sockets.append(socket)
+                return socket
+            })
+        let key = DeviceKey()
+        var losses = 0
+        func join() throws -> BrokerMembership {
+            try pool.join(
+                url: URL(string: "wss://broker.test")!, signer: key,
+                member: .init(ready: { _ in }, relayed: { _ in }, refused: { _ in }, lost: { _ in losses += 1 }))
+        }
+        try join().leave()
+        let idle = try join()
+        try sockets.last!.announceReady()
+        idle.leave()
+        XCTAssertFalse(sockets.last!.closed)
+        pool.networkChanged()
+        XCTAssertTrue(sockets.last!.closed)
+
+        // So does one that idles while the app goes behind another one.
+        let beforeSuspension = try join()
+        try sockets.last!.announceReady()
+        pool.closeIdle()
+        XCTAssertFalse(sockets.last!.closed)
+        beforeSuspension.leave()
+        pool.closeIdle()
+        XCTAssertTrue(sockets.last!.closed)
+
+        // One in use stays with who is on it, who still hears of its end.
+        let underWay = try join()
+        let old = sockets.last!
+        try old.announceReady()
+        pool.networkChanged()
+        XCTAssertFalse(old.closed)
+        let next = try join()
+        XCTAssertFalse(sockets.last! === old)
+        old.failed?(TransportFailure.invalid("Gone"))
+        XCTAssertEqual(losses, 1)
+        XCTAssertTrue(old.closed)
+        XCTAssertFalse(sockets.last!.closed)
+        underWay.leave()
+        next.leave()
+    }
+
+    @MainActor func testANewPathIsToldBeforeALinkOpensOverIt() {
+        let pool = MachineConnections(scheduler: FakeScheduler(), monitorPaths: false)
+        let links = FakeLinks()
+        var opened: [Int] = []
+        pool.networkChanged = { opened.append(links.all.count) }
+        pool.setScene("scene", foreground: true)
+        let lease = pool.hold(machineID: "machine", open: links.open, events: .ignored)
+        pool.pathChanged(to: NetworkIdentity(reachable: true, interface: "en0"))
+        XCTAssertEqual(opened, [])
+        pool.pathChanged(to: NetworkIdentity(reachable: true, interface: "pdp_ip0"))
+        XCTAssertEqual(opened, [1])
+        XCTAssertEqual(links.all.count, 2)
+        // iOS tells of the same network again when its quality changes, which the attempt under way survives.
+        pool.pathChanged(to: NetworkIdentity(reachable: true, interface: "pdp_ip0"))
+        XCTAssertEqual(opened, [1])
+        XCTAssertEqual(links.all.count, 2)
+        XCTAssertEqual(links.last.closes, 0)
+        lease.release()
+        pool.disconnectAll()
+    }
+
     @MainActor func testExpiredIceAnswerFailsBeforeGathering() throws {
         let socket = FakeSignalSocket()
         let pool = BrokerSockets(now: { 100 }, createSocket: { _ in socket })
@@ -459,6 +529,80 @@ final class BrokerAndLifecycleTests: XCTestCase {
         XCTAssertTrue(socket.closed)
     }
 
+    @MainActor func testAGlanceAtAnotherAppKeepsTheLink() {
+        let scheduler = FakeScheduler()
+        let pool = MachineConnections(scheduler: scheduler, monitorPaths: false)
+        let links = FakeLinks()
+        var slept = 0
+        pool.stayAwake = { _ in { slept += 1 } }
+        pool.setScene("scene", foreground: true)
+        let lease = pool.hold(machineID: "machine", open: links.open, events: .ignored)
+        links.last.events.opened()
+        pool.setScene("scene", foreground: false, lingers: true)
+        XCTAssertNoThrow(try lease.send("still open"))
+        pool.setScene("scene", foreground: true)
+        XCTAssertEqual(slept, 1)
+        scheduler.advance()
+        XCTAssertEqual(links.all.count, 1)
+        XCTAssertEqual(links.last.closes, 0)
+        pool.disconnectAll()
+    }
+
+    @MainActor func testLinksCloseBeforeTheAppIsSuspended() {
+        let scheduler = FakeScheduler()
+        let pool = MachineConnections(scheduler: scheduler, monitorPaths: false)
+        let links = FakeLinks()
+        var slept = 0
+        var expire: (@MainActor () -> Void)?
+        pool.stayAwake = { expired in
+            expire = expired
+            return { slept += 1 }
+        }
+        var closesHeard: [Int] = []
+        pool.closedInBackground = { closesHeard.append(links.last.closes) }
+        pool.setScene("scene", foreground: true)
+        _ = pool.hold(machineID: "machine", open: links.open, events: .ignored)
+        links.last.events.opened()
+        pool.setScene("scene", foreground: false, lingers: true)
+        XCTAssertEqual(closesHeard, [])
+        scheduler.advance()
+        XCTAssertEqual(links.last.closes, 1)
+        XCTAssertEqual(closesHeard, [1])
+        // The goodbye still has to leave the phone.
+        XCTAssertEqual(slept, 0)
+        scheduler.advance()
+        XCTAssertEqual(slept, 1)
+        pool.setScene("scene", foreground: true)
+        XCTAssertEqual(links.all.count, 2)
+        links.last.events.opened()
+        pool.setScene("scene", foreground: false, lingers: true)
+        expire?()
+        scheduler.advance()
+        XCTAssertEqual(links.last.closes, 1)
+        XCTAssertEqual(slept, 2)
+        pool.setScene("scene", foreground: true)
+        pool.setScene("scene", foreground: false)
+        XCTAssertEqual(links.last.closes, 1)
+        XCTAssertEqual(slept, 2)
+        pool.disconnectAll()
+    }
+
+    @MainActor func testALinkThatDropsBehindAnotherAppReopensOnReturn() {
+        let scheduler = FakeScheduler()
+        let pool = MachineConnections(scheduler: scheduler, monitorPaths: false)
+        let links = FakeLinks()
+        pool.stayAwake = { _ in {} }
+        pool.setScene("scene", foreground: true)
+        _ = pool.hold(machineID: "machine", open: links.open, events: .ignored)
+        links.last.events.opened()
+        pool.setScene("scene", foreground: false, lingers: true)
+        links.last.events.closed(TransportFailure.invalid("Network lost"))
+        XCTAssertEqual(links.all.count, 1)
+        pool.setScene("scene", foreground: true)
+        XCTAssertEqual(links.all.count, 2)
+        pool.disconnectAll()
+    }
+
     @MainActor func testMultipleScenesOneMachineAndReconnectCancellation() {
         let scheduler = FakeScheduler()
         let pool = MachineConnections(scheduler: scheduler, monitorPaths: false)
@@ -481,9 +625,9 @@ final class BrokerAndLifecycleTests: XCTestCase {
         XCTAssertEqual(scheduler.pending.count, 1)
         scheduler.advance()
         XCTAssertEqual(links.all.count, 3)
-        pool.pathChanged(reachable: true)
+        pool.pathChanged(to: NetworkIdentity(reachable: true, interface: "en0"))
         XCTAssertEqual(links.all.count, 3)
-        pool.pathChanged(reachable: true)
+        pool.pathChanged(to: NetworkIdentity(reachable: true, interface: "pdp_ip0"))
         XCTAssertEqual(links.all.count, 4)
         first.release()
         XCTAssertEqual(pool.machineCount, 1)

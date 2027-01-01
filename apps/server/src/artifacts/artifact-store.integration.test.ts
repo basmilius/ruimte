@@ -77,7 +77,11 @@ function artifactsOver(store: ArtifactStore): Artifacts {
         store,
         home,
         machineId: 'machine-1',
-        projects: { known: async () => [{ projectId: 'project-1', name: 'Project', folder: project }], projectOf: () => 'project-1' },
+        projects: {
+            known: async () => [{ projectId: 'project-1', name: 'Project', folder: project }],
+            projectOf: () => 'project-1',
+            placing: () => ['project-1']
+        },
         chats: { findAttachment: async () => null, hasStored: async () => true },
         machineHome: new MachineHome(home),
         provenanceOf: async () => PROVENANCE,

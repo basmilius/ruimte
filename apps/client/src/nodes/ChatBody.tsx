@@ -39,7 +39,8 @@ import { chatClientFor } from '@/workspace/connections';
 /*
  * The body of a chat, the same on a canvas inside a frame and filling a view of its own. In a view what a built-in
  * adds stands on the composer (`accessories`), since no node frame is there to carry it. A chat node's workflows
- * stand beside it on the canvas (`workflowsBeside`), so its composer draws no pill for them.
+ * stand beside it on the canvas (`workflowsBeside`), so its composer draws no pill for them. Until it `connects` it
+ * asks the machine for nothing.
  */
 export function ChatBody({
     id,
@@ -47,6 +48,7 @@ export function ChatBody({
     onCanvas = false,
     workflowsBeside = false,
     visible = true,
+    connects = true,
     accessories = false
 }: {
     id: string;
@@ -54,6 +56,7 @@ export function ChatBody({
     onCanvas?: boolean;
     workflowsBeside?: boolean;
     visible?: boolean;
+    connects?: boolean;
     accessories?: boolean;
 }) {
     useMountCount('chat');
@@ -78,6 +81,9 @@ export function ChatBody({
     }
 
     useEffect(() => {
+        if (!connects) {
+            return;
+        }
         // Taken once, so a node that leaves after the window moved to another machine still detaches from its own.
         const chats = chatClientFor(endpointId);
         if (!chats) {
@@ -115,7 +121,7 @@ export function ChatBody({
             cancelled = true;
             void chats.detach(id);
         };
-    }, [endpointId, id, generation]);
+    }, [endpointId, id, generation, connects]);
 
     // The chat is gone on the machine until it opened again on the other CLI, so a send or another switch meanwhile waits for that.
     const retarget = (provider: AgentKind, selection: ModelSelection): Promise<void> => {

@@ -82,6 +82,7 @@ export function FileEditor({
     const label = t('file.edit.label', { path });
     const host = useRef<HTMLDivElement>(null);
     const editorRef = useRef<Editor | null>(null);
+    const fontSettled = useRef(false);
     const theme = useCodeTheme();
     const codeFontSize = useSettings((s) => s.codeFontSize);
     const codeLineHeight = useSettings((s) => s.codeLineHeight);
@@ -158,13 +159,12 @@ export function FileEditor({
         const offZoom = editor.onFontSizeChange?.((size) => useSettings.getState().update({ codeZoom: size }));
         return () => {
             offZoom?.();
-            const caret = editor.getCaret();
-            viewStates.set(viewStateKey(key), {
-                scrollTop: editor.getScrollTop(),
-                line: caret.line + 1,
-                column: caret.character + 1,
-                folds: editor.getFolds()
-            });
+            const viewState = editor.getViewState?.();
+
+            if (viewState !== undefined) {
+                viewStates.set(viewStateKey(key), viewState);
+            }
+
             editorRef.current = null;
             onEditor?.(null);
             unmount();
@@ -185,6 +185,13 @@ export function FileEditor({
 
     // The settings wrote the tokens on the root before the store told anyone, so the editor reads the new face.
     useEffect(() => {
+        // A new editor has just read the font itself, and reading it again would draw it twice.
+        if (!fontSettled.current) {
+            fontSettled.current = true;
+
+            return;
+        }
+
         editorRef.current?.refreshFont();
     }, [codeFontSize, codeLineHeight, font, codeLigatures, loadedFaces]);
 

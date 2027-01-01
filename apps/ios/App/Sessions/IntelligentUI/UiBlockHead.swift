@@ -62,8 +62,21 @@ struct UiBlockHead: View {
     private func title(_ main: UiNode) -> some View {
         let words = Text(UiBlockLayout.title(main))
         return Group {
-            if main.type == "Diff", context.host.open != nil, UiLinkState.of(main, context: context).isChip {
-                UiDiffTitle(node: main, context: context, title: words)
+            if main.type == "Diff" {
+                // The change of an older commit has a path as well, though the file may have none to open now.
+                Group {
+                    if context.host.open != nil, UiLinkState.of(main, context: context).isChip {
+                        UiDiffTitle(node: main, context: context, title: words)
+                    } else {
+                        words.accessibilityAddTraits(.isHeader)
+                    }
+                }
+                // Its own shape has round corners right at the words, which cut into the first and the last letter.
+                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 8).inset(by: -6))
+                .contextMenu {
+                    let copy = UiLinkFace(main, label: nil).copy
+                    Button(copy.title, lucideIcon: "copy") { UIPasteboard.general.string = copy.text }
+                }
             } else {
                 words.accessibilityAddTraits(.isHeader)
             }

@@ -80,7 +80,7 @@ function setup(access?: (key: ClientKey) => Promise<SignalAccess>) {
         envelope,
         signature: signer.sign(signalMessage(machine.publicKey, client.publicKey, envelope))
     });
-    return { client, machine, sockets, attempt, announce, answerFrom, pass };
+    return { client, machine, sockets, brokers, attempt, announce, answerFrom, pass };
 }
 
 describe('brokerSignaling', () => {
@@ -249,6 +249,53 @@ describe('brokerSignaling', () => {
         expect(log.failures).toEqual([]);
         expect(socket.closed).toBe(false);
         // The next attempt asks for servers again, on a socket of its own.
+        signaling.close();
+        expect(socket.closed).toBe(true);
+    });
+
+    test('asks for ICE servers together with the proof, a round trip before the broker says it took it', async () => {
+        const { sockets, attempt } = setup();
+        attempt('attempt-0001');
+        await settle();
+        const socket = sockets[0]!;
+        socket.onopen?.();
+        socket.deliver({ type: 'challenge', broker: 'broker.example.com', nonce: NONCE });
+        await settle();
+        expect(socket.sent.map((frame) => frame.type)).toEqual(['hello', 'prove', 'ice']);
+        socket.deliver({ type: 'ready' });
+        await settle();
+        expect(socket.sent).toHaveLength(3);
+    });
+
+    test('a new network closes an idle socket, and no later attempt gets one that is in use', async () => {
+        const { sockets, brokers, attempt, announce } = setup();
+        const first = attempt('attempt-0001');
+        const idle = await announce();
+        first.signaling.close();
+        expect(idle.closed).toBe(false);
+        brokers.networkChanged();
+        expect(idle.closed).toBe(true);
+
+        const second = attempt('attempt-0002');
+        const old = await announce();
+        brokers.networkChanged();
+        expect(old.closed).toBe(false);
+        const third = attempt('attempt-0003');
+        const next = await announce();
+        expect(sockets).toHaveLength(3);
+        expect(third.log.ready).toBe(1);
+
+        old.onclose?.();
+        expect(second.log.failures).toHaveLength(1);
+        expect(third.log.failures).toEqual([]);
+        expect(next.closed).toBe(false);
+    });
+
+    test('a socket from the network before this one closes with its last attempt', async () => {
+        const { brokers, attempt, announce } = setup();
+        const { signaling } = attempt('attempt-0001');
+        const socket = await announce();
+        brokers.networkChanged();
         signaling.close();
         expect(socket.closed).toBe(true);
     });

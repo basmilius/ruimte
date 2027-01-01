@@ -305,6 +305,12 @@ final class LanDoorsTests: XCTestCase {
         doors.skip(machineID: "studio")
         XCTAssertNil(doors.door(machineID: "studio", machineKey: "key", hasBroker: true))
         XCTAssertEqual(doors.door(machineID: "studio", machineKey: "key", hasBroker: false), door)
+        doors.unskip(machineID: "studio")
+        XCTAssertEqual(doors.door(machineID: "studio", machineKey: "key", hasBroker: true), door)
+        doors.skip(machineID: "studio")
+        doors.networkChanged()
+        XCTAssertEqual(doors.door(machineID: "studio", machineKey: "key", hasBroker: true), door)
+        doors.skip(machineID: "studio")
         now += LanDoors.skipMilliseconds - 1
         XCTAssertNil(doors.door(machineID: "studio", machineKey: "key", hasBroker: true))
         now += 1

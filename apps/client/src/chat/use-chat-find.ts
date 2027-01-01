@@ -6,7 +6,21 @@ import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState } 
 import { useTranslation } from 'react-i18next';
 import { cardLines } from '@/chat/card-lines';
 import { useContextNames } from '@/chat/ruimte-command-look';
-import { gatheredHit, hitKey, indexRows, NOTHING, placeHits, placeOfHit, refusalsOf, searchChat, type ChatHit, type PlacedHit } from '@/chat/search';
+import {
+    chatText,
+    gatheredHit,
+    hitKey,
+    indexRows,
+    NOTHING,
+    placeHits,
+    placeOfHit,
+    refusalsOf,
+    searchChat,
+    type ChatHit,
+    type ChatText,
+    type PlacedHit,
+    type PlainOutputs
+} from '@/chat/search';
 import { findRanges } from '@/find/dom-text';
 import { FindBar } from '@/find/FindBar';
 import { clearFindHighlights, setFindHighlights } from '@/find/highlights';
@@ -21,6 +35,7 @@ const MAX_SCROLL_TRIES = 5;
 
 const EMPTY_ROW_INDEX: ReturnType<typeof indexRows> = { rows: new Map(), folds: new Map() };
 const NO_ITEMS: readonly ChatThreadItem[] = [];
+const NO_TEXT: ChatText = [];
 const NO_ORDERED: readonly PlacedHit[] = [];
 const NO_HITS: ReadonlySet<string> = new Set();
 const NO_HIT_ROWS: readonly number[] = [];
@@ -63,11 +78,17 @@ function useChatFind(options: TimelineFindOptions): ChatFind {
     );
     // Apart from the search, since it takes the rows of the whole thread and no letter typed changes it.
     const refusals = useMemo(() => refusalsOf(items), [items]);
-    const search = useMemo(
+    const typed = find.query.text !== '';
+    // Both go with the bar, since together they are a second copy of what the tools of the thread wrote.
+    const plain = useMemo<PlainOutputs | null>(() => (find.open ? new WeakMap() : null), [find.open]);
+    const text = useMemo(
         () =>
-            items === NO_ITEMS ? NOTHING : searchChat(items, find.query, { nameOf, hideTools, cardLines: cardLines(items, { computer, browser }), refusals }),
-        [items, find.query, nameOf, hideTools, computer, browser, refusals]
+            items === NO_ITEMS || plain === null || !typed
+                ? NO_TEXT
+                : chatText(items, { nameOf, hideTools, cardLines: cardLines(items, { computer, browser }), refusals }, plain),
+        [items, plain, typed, nameOf, hideTools, computer, browser, refusals]
     );
+    const search = useMemo(() => (items === NO_ITEMS ? NOTHING : searchChat(text, find.query)), [items, text, find.query]);
     // Kept by hand: an effect depends on it.
     const rowIndex = useMemo(() => (find.open ? indexRows(rows) : EMPTY_ROW_INDEX), [find.open, rows]);
     // In the order the thread shows them, which is not always the order the items came in. Kept by hand: an effect depends on it.

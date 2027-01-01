@@ -166,6 +166,10 @@ test('files an agent wrote beside the repositories of a set are work, so removin
     await expect(sets.remove(plain, set.path)).rejects.toMatchObject({ code: 'worktree-has-work', message: expect.stringContaining('1 file in loose') });
     expect(await readFile(join(set.path, 'docs', 'plan.md'), 'utf8')).toBe('plan\n');
 
+    const listed = async (loose: boolean): Promise<unknown> => (await sets.list(plain, { loose })).find((entry) => entry.path === set.path)?.loose;
+    expect(await listed(true)).toEqual({ files: 1, unreadable: [] });
+    expect(await listed(false)).toBeUndefined();
+
     await sets.remove(plain, set.path, { force: true });
     expect(await fileExists(set.path)).toBe(false);
 });

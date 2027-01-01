@@ -315,7 +315,7 @@ enum UiTableMark: String {
         if let bool = value.boolValue { return (bool ? .yes : .no, "") }
         guard
             let match = value.stringValue?.wholeMatch(
-                of: /\s*(yes|partly|no)\s*(?:[:,]\s*(.*?)\s*)?/.ignoresCase()),
+                of: /\s*(yes|partly|no)\s*(?:[:,]\s*(.*?)\s*)?/.ignoresCase().dotMatchesNewlines()),
             let mark = Self(rawValue: match.1.lowercased())
         else { return nil }
         return (mark, match.2.map(String.init) ?? "")

@@ -87,6 +87,19 @@ describe('the order of all open projects', () => {
         expect(localStorage.getItem(SIDEBAR_ORDER_STORAGE_KEY)).toBe(kept);
     });
 
+    test('projects opened for the first time together come in the order they were opened', async () => {
+        const known = headings();
+        const corona = { ...projectSummary('project-corona', 'Corona', '/work/corona'), lastOpenedAt: 2_000 };
+        const draco = { ...projectSummary('project-draco', 'Draco', '/work/draco'), lastOpenedAt: 1_000 };
+        await act(async () => {
+            machine.emit('project.summary', { summary: corona } as never);
+            machine.emit('project.summary', { summary: draco } as never);
+        });
+        await until(() => headings().length === 4);
+
+        expect(headings()).toEqual([...known, 'Draco', 'Corona']);
+    });
+
     test('a project opened for the first time shows above a folded heading at the bottom', async () => {
         const [first, second] = headings();
         const stored = useSidebarProjects.getState().order;

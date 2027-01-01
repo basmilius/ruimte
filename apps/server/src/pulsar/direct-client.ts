@@ -32,6 +32,7 @@ import { readTheLine } from './congestion.ts';
 import { AUTHENTICATED_FRAME_CHARS, directChannel, fromWerift, UNAUTHENTICATED_FRAME_CHARS, type DirectChannel } from './data-channel.ts';
 import { preferDirect } from './prefer-direct.ts';
 import { closePeer } from './relay-release.ts';
+import { checkWhenHeard } from './triggered-checks.ts';
 
 // How long a close waits for the channel's stream reset to be answered before the peer goes anyway.
 const CLOSE_GRACE_MS = 2_000;
@@ -132,6 +133,7 @@ export class DirectClient {
     async open(): Promise<{ ticket: string | null }> {
         const raw = this.peer.createDataChannel(DIRECT_CHANNEL_LABEL, { ordered: true });
         readTheLine(this.peer);
+        checkWhenHeard(this.peer);
         const channel = directChannel(fromWerift(raw));
         this.raw = raw;
         this.channel = channel;

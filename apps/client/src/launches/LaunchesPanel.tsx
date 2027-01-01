@@ -297,6 +297,7 @@ function LaunchTerminal({ status }: { status: LaunchStatus }) {
     const lineHeight = useSettings((s) => s.terminalLineHeight);
     const endpointId = useEndpointId();
     // Taken once, so a panel that closes after the window moved to another machine still detaches from its own.
+    const hoveredUrl = useRef<string | null>(null);
     const [sessions] = useState(() => sessionClientFor(endpointId));
 
     useEffect(() => {
@@ -335,6 +336,7 @@ function LaunchTerminal({ status }: { status: LaunchStatus }) {
     return (
         <TerminalMenu
             view={viewRef}
+            hoveredUrl={hoveredUrl}
             className="relative min-h-0 grow bg-term-bg"
             onAddToChat={(text, at) => offerLaunchSelection({ endpointId, projectId }, status, text, at, () => viewRef.current?.focus())}
         >
@@ -342,6 +344,9 @@ function LaunchTerminal({ status }: { status: LaunchStatus }) {
                 <MachineTerminal
                     ref={viewRef}
                     endpointId={endpointId}
+                    onUrlHover={(url) => {
+                        hoveredUrl.current = url;
+                    }}
                     className="absolute inset-0"
                     fontSize={fontSize}
                     lineHeight={lineHeight}

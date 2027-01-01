@@ -275,6 +275,45 @@ describe('forking a Claude chat', () => {
         expect(existsSync(spoken.copy)).toBe(true);
     });
 
+    test('the machine stops only once the record of a fork deleted unused is gone', async () => {
+        const { turns } = await fourTurns();
+        const { nodeId } = await forkLead(daemon, { turnId: turns[1]!.id });
+        const { core } = daemon.chatManager;
+        const { lifecycle, outbox } = daemon.bundles.stores;
+        const deleteRecord = core.deleteRecord.bind(core);
+        const settled = lifecycle.settled.bind(lifecycle);
+        const written = outbox.written.bind(outbox);
+        const removing = Promise.withResolvers<void>();
+        const waited = Promise.withResolvers<void>();
+        const order: string[] = [];
+        core.deleteRecord = async (chatId) => {
+            removing.resolve();
+            await waited.promise;
+            const removed = await deleteRecord(chatId);
+            order.push('removed');
+
+            return removed;
+        };
+        lifecycle.settled = () => {
+            waited.resolve();
+
+            return settled();
+        };
+        // The last step of a stop, which also lets a removal go that nothing waited for.
+        outbox.written = () => {
+            order.push('last step');
+            waited.resolve();
+
+            return written();
+        };
+        await removeNodes(store, projectId, [nodeId]);
+        await removing.promise;
+        await daemon.stop();
+
+        expect(order).toEqual(['removed', 'last step']);
+        expect(await new ChatStore(home).read(nodeId)).toBeNull();
+    });
+
     test('a Claude chat of six turns forked to Codex carries every turn, no session, a handoff in front of its first prompt and no wider mode', async () => {
         await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder, runtimeMode: 'supervised' });
         for (const word of ['one', 'two', 'three', 'four', 'five', 'six']) {
@@ -422,6 +461,7 @@ describe('forkChat', () => {
             copySidecars: async (from, to, kept) => {
                 asked.sidecars.push({ from, to, kept });
             },
+            copyAttachment: async (_chatId, attachment) => attachment,
             newSessionId: () => 'session-2',
             now: () => 5,
             accounts: {

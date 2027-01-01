@@ -45,7 +45,7 @@ import { IS_STATION } from '@/station';
 import { refuseStrayDrops } from '@/surface/canvas/drop';
 import { startTaskWatch } from '@/tasks/watch';
 import { startTelemetry } from '@/telemetry/report';
-import { pool } from '@/transport';
+import { forgetNetwork, pool } from '@/transport';
 import { startPing } from '@/transport/ping';
 import { startProviderDetection } from '@/transport/provider-detection';
 import { startStartupReport } from '@/transport/startup-report';
@@ -191,7 +191,7 @@ const STEPS: readonly (() => unknown)[] = [
     startRemovalWatch,
     startOnboarding,
     () => startAgentIntegrationsPrompt({ up: () => onboardingDialog.get() !== null, subscribe: (listener) => onboardingDialog.store.subscribe(listener) }),
-    () => startWakeReconnect(pool),
+    () => startWakeReconnect(pool, { networkChanged: forgetNetwork }),
     startProviderDetection,
     startLastSeen,
     () => refuseStrayDrops(document),

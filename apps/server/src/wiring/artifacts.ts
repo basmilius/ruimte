@@ -56,7 +56,11 @@ export async function wireArtifacts(input: ArtifactsInput): Promise<ArtifactsBun
         store,
         home,
         machineId,
-        projects: { known: () => projects.known(), projectOf: (id) => projects.locate(id)?.projectId ?? null },
+        projects: {
+            known: () => projects.known(),
+            projectOf: (id) => projects.locate(id)?.projectId ?? null,
+            placing: (chatId) => projects.index.projectsPlacing(chatId)
+        },
         chats: { findAttachment: (chatId, id) => chatManager.findAttachment(chatId, id), hasStored: (chatId) => chats.hasStored(chatId) },
         machineHome: input.machineHome,
         provenanceOf,

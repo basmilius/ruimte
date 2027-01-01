@@ -30,3 +30,8 @@ export function packageNameOf(target: Target): string {
 export function binaryNameOf(os: string): string {
     return os === 'win32' ? 'ruimte.exe' : 'ruimte';
 }
+
+/* The ripgrep `compile.ts` puts in `native/`. */
+export function ripgrepNameOf(os: string): string {
+    return os === 'win32' ? 'rg.exe' : 'rg';
+}

@@ -8,9 +8,9 @@ import type { DiagramStore } from './diagram-store.ts';
 import type { DrawingStore } from './drawing-store.ts';
 import { projectOverlays } from './overlays.ts';
 import { projectLinks, viewFileStores } from './project-file-test-helpers.ts';
-import { documentPathInFolder, viewFilePathOf } from './project-files.ts';
+import { documentPathInFolder, privatePathOf, viewFilePathOf } from './project-files.ts';
 import { ProjectStore } from './project-store.ts';
-import { pendingWritePathOf, PROJECT_WRITE_IO, type ProjectWriteIO } from './project-write.ts';
+import { pendingWritePathOf, PROJECT_WRITE_IO, writeProjectFiles, type ProjectWriteIO } from './project-write.ts';
 
 let root: string;
 let folder: string;
@@ -103,7 +103,7 @@ describe('durable project saves', () => {
         expect(projects.remote.machineOf(projectId, 'n1')).toBe('machine-b');
         operations = 0;
         failAt = 3;
-        await expect(projects.save(projectId, 2, content, ['sketch', 'flow'])).rejects.toThrow('Injected');
+        await expect(projects.save(projectId, 2, { ...content, name: 'renamed' }, ['sketch', 'flow'])).rejects.toThrow('Injected');
         expect(projects.remote.machineOf(projectId, 'n1')).toBe('machine-b');
         projects.closeAll();
         projects = new ProjectStore(home, projectLinks(), projectOverlays(home), new FakeWatch());
@@ -111,6 +111,36 @@ describe('durable project saves', () => {
         const opened = await projects.openProject({ projectId });
         expect(opened.document.views.map((view) => view.id)).toEqual(['sketch', 'flow']);
         expect(projects.remote.machineOf(projectId, 'n1')).toBeNull();
+    });
+    test('a save of the private file alone is one write, and one that fails leaves the file as it was and nothing to recover', async () => {
+        const path = documentPathInFolder(folder);
+        const before = await readFile(privatePathOf(path), 'utf8');
+        const renamed: ProjectContent = { ...content, views: [{ ...content.views[0]!, name: 'Renamed' }, content.views[1]!] };
+        failAt = 1;
+        await expect(projects.save(projectId, 1, renamed)).rejects.toThrow('Injected');
+        expect(await readFile(privatePathOf(path), 'utf8')).toBe(before);
+        expect(await stat(pendingWritePathOf(path)).catch(() => null)).toBeNull();
+
+        failAt = 0;
+        operations = 0;
+        expect(await projects.save(projectId, 1, renamed)).toBe(2);
+        expect(operations).toBe(1);
+        expect((await projects.read(projectId)).views.map((view) => view.name)).toEqual(['Renamed', 'Flow']);
+    });
+    test('a save of one file leaves an outside edit of the other one made meanwhile', async () => {
+        const path = documentPathInFolder(folder);
+        const mine = await readFile(privatePathOf(path), 'utf8');
+        const io: ProjectWriteIO = {
+            write: async (...args) => {
+                await PROJECT_WRITE_IO.write(...args);
+                await writeFile(privatePathOf(path), 'edited outside');
+            },
+            remove: PROJECT_WRITE_IO.remove
+        };
+        await writeProjectFiles(path, { text: 'saved', private: mine }, [], [], io);
+
+        expect(await readFile(path, 'utf8')).toBe('saved');
+        expect(await readFile(privatePathOf(path), 'utf8')).toBe('edited outside');
     });
     test('a view relocation failure is reported and can be completed without restarting', async () => {
         failAt = 4;

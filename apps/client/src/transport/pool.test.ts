@@ -3,12 +3,13 @@ import { endpoint, FakeLink } from '../../testing/fake-link';
 import type { Endpoint } from '../state/endpoints';
 import type { TransportStatus } from '../transport-api/transport';
 import type { SocketAddress } from './link-transport';
-import { TransportPool } from './pool';
+import { TransportPool, type RetryReason } from './pool';
 
 class FakeTransport extends FakeLink {
     url: SocketAddress;
     disposed = false;
     reconnects = 0;
+    readonly retries: RetryReason[] = [];
 
     constructor(url: SocketAddress) {
         super();
@@ -17,6 +18,10 @@ class FakeTransport extends FakeLink {
 
     override reconnect(): void {
         this.reconnects += 1;
+    }
+
+    override retry(reason: RetryReason): void {
+        this.retries.push(reason);
     }
 
     override dispose(): void {
@@ -124,6 +129,16 @@ describe('TransportPool', () => {
         expect(pool.peek('a')).toBe(held);
         expect(opened).toHaveLength(1);
         expect(opened[0]?.reconnects).toBe(1);
+    });
+
+    test('a reason to try reaches the one machine it is about, and a hold is none', () => {
+        const { pool, opened } = setup();
+        pool.hold(endpoint('a'));
+        pool.hold(endpoint('b'));
+        pool.hold(endpoint('a'));
+        pool.retry('a', 'network');
+        pool.retry('nobody', 'person');
+        expect(opened.map((transport) => transport.retries)).toEqual([['network'], []]);
     });
 
     test('dropping an endpoint closes its socket and forgets it', () => {

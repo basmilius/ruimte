@@ -22,14 +22,16 @@ export function chatClientOfNode(nodeId: string): ChatClient {
 }
 
 /*
- * The same for what acts on the chat. An idle chat leaves the memory of its machine, and opening a loose one
- * would take a person out of their project, so a read of its thread brings it back first.
+ * The same for what acts on the chat. An idle chat leaves the memory of its machine, so a read of its thread brings
+ * it back first: a loose one, since opening it would take a person out of their project, and a node's that no view
+ * here has shown yet.
  */
 export async function loadedChatClientOf(chatId: string): Promise<ChatClient> {
     const chats = chatClientOfNode(chatId);
-    if (looseChat(chatId) !== null && !chats.isMounted(chatId)) {
+    const endpointId = endpointOfChatId(chatId);
+    const known = useChats.getState().byKey[endpointKey(endpointId, chatId)] !== undefined;
+    if (!chats.isMounted(chatId) && (looseChat(chatId) !== null || !known)) {
         const { info } = await chats.inspect(chatId);
-        const endpointId = endpointOfChatId(chatId);
         // On connect a machine names only its loaded chats, so an idle one has no row. A row that is here may be newer than this reply.
         if (useChats.getState().byKey[endpointKey(endpointId, chatId)] === undefined) {
             chatSinkFor(endpointId).status(chatId, info);

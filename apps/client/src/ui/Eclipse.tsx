@@ -20,8 +20,6 @@ interface EclipseProps {
     rings: readonly [number, number];
     orbits: readonly EclipseOrbit[];
     stars: { density: number; seed: number };
-    /* `fade` runs the sky out into the surface of the dialog it sits in, for a scene behind a pane. */
-    sky?: 'full' | 'fade';
     className?: string;
 }
 
@@ -29,13 +27,9 @@ function around(center: number, size: number): CSSProperties {
     return { top: center, width: size, height: size, margin: `-${size / 2}px 0 0 -${size / 2}px` };
 }
 
-export function Eclipse({ center, glows, rings, orbits, stars, sky = 'full', className }: EclipseProps) {
+export function Eclipse({ center, glows, rings, orbits, stars, className }: EclipseProps) {
     return (
-        <div
-            aria-hidden
-            className={clsx('eclipse', sky === 'full' ? 'eclipse-sky' : 'eclipse-sky-fade', className)}
-            style={{ '--eclipse-center': `${center}px` } as CSSProperties}
-        >
+        <div aria-hidden className={clsx('eclipse eclipse-sky', className)}>
             <EclipseStars center={center} density={stars.density} seed={stars.seed} />
             <span className="eclipse-part eclipse-glow-warm" style={around(center, glows[0])} />
             <span className="eclipse-part eclipse-glow-white" style={around(center, glows[1])} />

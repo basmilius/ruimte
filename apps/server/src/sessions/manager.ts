@@ -828,6 +828,15 @@ export class SessionManager {
         return result;
     }
 
+    /* Lets go of the cells of every terminal at rest. One at a time, since a full one takes some 30 ms and the daemon answers others in between. */
+    async packAtRest(): Promise<void> {
+        for (const session of [...this.sessions.values()]) {
+            if (session.packAtRest()) {
+                await new Promise((resolve) => setImmediate(resolve));
+            }
+        }
+    }
+
     // Ends every shell without touching the snapshots; used when the daemon itself goes down.
     killAll(): void {
         for (const session of this.sessions.values()) {

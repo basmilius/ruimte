@@ -44,7 +44,10 @@ export async function itemsOfChat(threads: ChatThreads, chatId: string): Promise
     const loaded = threads.loadedItems(chatId);
 
     if (loaded !== null) {
-        return loaded;
+        // Nothing here waits on the disk, so a search over many loaded chats would keep every other request waiting.
+        await new Promise((resolve) => setImmediate(resolve));
+
+        return threads.loadedItems(chatId) ?? loaded;
     }
 
     try {

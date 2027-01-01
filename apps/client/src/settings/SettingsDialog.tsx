@@ -31,7 +31,9 @@ function entryOf(meta: SettingsSectionMeta, contributed: readonly SettingsSectio
         description: sectionDescription(meta.id),
         pane: contributed.find((section) => section.id === meta.id)?.component ?? (tabSectionsOf(meta.id).length > 0 ? SectionTabsPane : definition!.pane),
         split: meta.split,
-        hero: definition?.hero
+        hero: definition?.hero,
+        heroBar: definition?.heroBar,
+        backdrop: definition?.backdrop
     };
 }
 

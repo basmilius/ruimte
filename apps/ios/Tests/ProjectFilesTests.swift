@@ -229,6 +229,29 @@ final class ProjectFilesTests: XCTestCase {
         XCTAssertNil(model.answered)
     }
 
+    func testAnOvertakenSearchInFilesEndsOnTheMachine() async throws {
+        let machine = ScriptedMachine.files()
+        machine.answers[.fsGrep] = { _ in throw CancellationError() }
+        machine.features = [.fsGrepCancel]
+        let model = FileGrepModel(cwd: "/work/app")
+        model.query = "backoff"
+        await model.search(client: machine)
+        await machine.waitForRequest(.fsGrepCancel)
+        let searchID = try XCTUnwrap(machine.sent.first { $0.type == .fsGrep }?.payload["searchId"])
+        XCTAssertEqual(machine.sent.last?.payload, .object(["searchId": searchID]))
+        XCTAssertNil(model.problem)
+    }
+
+    func testAMachineThatCannotStopASearchIsNotAskedTo() async {
+        let machine = ScriptedMachine.files()
+        machine.answers[.fsGrep] = { _ in throw CancellationError() }
+        let model = FileGrepModel(cwd: "/work/app")
+        model.query = "backoff"
+        await model.search(client: machine)
+        await Task.yield()
+        XCTAssertEqual(machine.requests, [.fsGrep])
+    }
+
     func testAnEditIsWrittenOverTheVersionItWasReadAt() async {
         let machine = ScriptedMachine.files()
         let edit = FileEditModel()

@@ -87,8 +87,13 @@ export const FsGrepPayloadSchema = z.object({
     regex: z.boolean().optional(),
     caseSensitive: z.boolean().optional(),
     wholeWord: z.boolean().optional(),
-    limit: z.number().int().positive().max(FS_GREP_MAX_RESULTS).optional()
+    limit: z.number().int().positive().max(FS_GREP_MAX_RESULTS).optional(),
+    // Chosen by the client, so it can stop this search with `fs.grepCancel` and no other.
+    searchId: z.string().min(1).max(64).optional()
 });
+
+// The search it stops answers with what it found so far, as `truncated`.
+export const FsGrepCancelPayloadSchema = z.object({ searchId: z.string().min(1).max(64) });
 
 export const FsGrepMatchSchema = z.object({
     // Relative to `cwd` with POSIX separators, the shape `fs.search` answers with.
@@ -485,6 +490,7 @@ export const FS_REQUEST_SCHEMAS = {
     'fs.reveal': { payload: FsRevealPayloadSchema, result: EmptySchema },
     'fs.search': { payload: FsSearchPayloadSchema, result: FsSearchResultSchema },
     'fs.grep': { payload: FsGrepPayloadSchema, result: FsGrepResultSchema },
+    'fs.grepCancel': { payload: FsGrepCancelPayloadSchema, result: EmptySchema },
     'fs.lineIndex': { payload: FsLineIndexPayloadSchema, result: FsLineIndexResultSchema },
     'fs.findInFile': { payload: FsFindInFilePayloadSchema, result: FsFindInFileResultSchema },
     'fs.locate': { payload: FsLocatePayloadSchema, result: FsLocateResultSchema },

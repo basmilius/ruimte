@@ -2,10 +2,12 @@ import { expect } from 'bun:test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { claudeProjectSlug } from '@adecore/agents/chat';
+import type { FakeCli } from '@adecore/agents/testing';
 import type { ChatForkPayload, ChatForkResult, ChatTurnItem, ProjectContent } from '@ruimte/contracts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import { canvasContent, chatNode } from '../testing/canvas-content.ts';
 import type { TestDaemon } from '../testing/test-daemon.ts';
+import { BRIEF_TITLE } from './chat-manager.ts';
 import { turnsOf } from './chat-test-helpers.ts';
 
 /* A canvas with one Claude chat, `chat-lead`, which the fork tests copy and summarize. */
@@ -81,4 +83,24 @@ export async function removeNodes(store: ProjectStore, projectId: string, ids: I
         },
         result: null
     }));
+}
+
+/* The fake reads its scenario from the start of a message, where a chat child hears its task's brief, so the brief goes behind it. */
+export function briefBehind(cli: FakeCli): FakeCli {
+    return (io) => {
+        const program = cli(io);
+        return {
+            onLine: (line) => {
+                const frame = JSON.parse(line) as { type?: string; message?: { content?: Array<{ text?: unknown }> } };
+                const first = frame.type === 'user' ? frame.message?.content?.[0] : undefined;
+                if (typeof first?.text !== 'string' || !first.text.startsWith(`${BRIEF_TITLE}\n`)) {
+                    program.onLine(line);
+                    return;
+                }
+                const end = first.text.indexOf('\n\n');
+                first.text = `${first.text.slice(end + 2)}\n\n${first.text.slice(0, end)}`;
+                program.onLine(JSON.stringify(frame));
+            }
+        };
+    };
 }

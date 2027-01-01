@@ -27,5 +27,7 @@ export class DormantTransport implements PooledTransport {
 
     reconnect(): void {}
 
+    retry(): void {}
+
     dispose(): void {}
 }

@@ -129,10 +129,15 @@ final class UnsavedWork: Sendable {
 @MainActor final class BackgroundTaskLease {
     private var identifier = UIBackgroundTaskIdentifier.invalid
 
-    init(name: String) {
+    var isGranted: Bool { identifier != .invalid }
+
+    init(name: String, expired: @escaping @MainActor () -> Void = {}) {
         identifier = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
             // iOS may end an app whose task still runs once this handler returned.
-            MainActor.assumeIsolated { self?.end() }
+            MainActor.assumeIsolated {
+                expired()
+                self?.end()
+            }
         }
     }
 

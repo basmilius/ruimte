@@ -58,6 +58,18 @@ describe('BrokerPeer', () => {
         expect(signed[1]).toBe(signalMessage(key, otherKey, envelope));
     });
 
+    test('ICE servers can be asked right behind the proof, and not before it', async () => {
+        const { peer, sent } = setup();
+        peer.start();
+        expect(peer.ice()).toBeNull();
+        await peer.receive(JSON.stringify({ type: 'challenge', broker: 'broker.example.com', nonce }));
+        const id = peer.ice();
+        expect(sent.slice(1)).toEqual([
+            { type: 'prove', signature },
+            { type: 'ice', id }
+        ]);
+    });
+
     test('a late signature cannot send a proof after the peer failed', async () => {
         const { peer, sent, log } = setup();
         peer.start();

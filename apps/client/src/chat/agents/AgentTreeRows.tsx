@@ -3,7 +3,7 @@ import { stopOf, useSubagentSupport, type SubagentStep, type SubagentTrail } fro
 import { modelName } from '@adecore/agents-react/providers';
 import { useChats, useProvidersStore } from '@adecore/agents-react/state';
 import { Icon, IconButton, messageOf, ScrollArea, Tooltip, useNow } from '@adecore/ui';
-import { formatElapsedShort, formatMoment, formatMoney, useFormatLocale } from '@adecore/ui/format';
+import { formatElapsedShort, formatMoment, formatMoney, formatNumber, useFormatLocale } from '@adecore/ui/format';
 import type { AgentSpent, AgentUsageResult } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { ChevronRight, Square } from 'lucide-react';
@@ -251,46 +251,24 @@ function AgentLine({
 
     const body = (
         <>
-            <AgentStateMark
-                state={state}
-                wait={agent.wait ?? trouble?.wait ?? null}
-                className={clsx(
-                    reason !== null && 'mt-1 self-start',
-                    branches && 'group-hover:invisible group-has-focus-visible:invisible pointer-coarse:invisible'
-                )}
-            />
+            <AgentStateMark state={state} wait={agent.wait ?? trouble?.wait ?? null} className={clsx(reason !== null && 'mt-1 self-start')} />
             <span className="flex min-w-0 grow flex-col">
                 <span className="flex min-w-0 items-baseline gap-1.5">
                     <span ref={titleText} className="truncate text-sm text-text">
                         {title}
                     </span>
-                    {branches && !open && (
-                        <span className="shrink-0 text-xs text-text-faint tabular-nums">
-                            <span aria-hidden="true">{below}</span>
-                            <span className="sr-only">, {t('agent-chat:activity.subagents', { count: below })}</span>
-                        </span>
-                    )}
+                    {branches && !open && <span className="sr-only">, {t('agent-chat:activity.subagents', { count: below })}</span>}
                     <span className="sr-only">, {stateWord(state)}</span>
                 </span>
                 {reason !== null && <span className="truncate text-xs text-text-muted">{reason}</span>}
             </span>
-            {time !== '' && (
-                <span
-                    className={clsx(
-                        'shrink-0 text-xs text-text-faint tabular-nums',
-                        reason !== null && 'mt-px self-start',
-                        stop !== null && 'group-hover:invisible group-has-focus-visible:invisible pointer-coarse:invisible'
-                    )}
-                >
-                    {time}
-                </span>
-            )}
         </>
     );
 
+    // Stretched over the whole row, so a click beside the title opens the agent as well.
     const row = {
-        // The stop button takes the place of the time, and would cover the title in a row without one.
-        className: clsx('flex min-h-9 w-full min-w-0 items-center gap-2.5 rounded-md py-1.5 text-left', time === '' && stop !== null ? 'pr-9' : 'pr-2.5'),
+        className:
+            'flex min-h-9 min-w-0 grow items-center gap-2.5 py-1.5 text-left after:absolute after:inset-0 after:rounded-md focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-1 focus-visible:after:outline-accent-on-surface',
         style: { paddingLeft: 10 + inset }
     };
 
@@ -324,9 +302,14 @@ function AgentLine({
         setTitleCut(element !== null && element.scrollWidth > element.clientWidth);
     };
 
-    // The chevron and the stop are buttons of their own over the line, since a button cannot hold another.
+    // The count and the stop are buttons of their own beside the line and after it, so they lie over its stretch: a button cannot hold another.
     return (
-        <div className="group relative rounded-md hover:bg-surface-hover" onPointerEnter={measureTitle} onFocus={measureTitle}>
+        <div
+            // The stop button takes the place of the time, and would cover the title in a row without one.
+            className={clsx('group relative flex items-center rounded-md hover:bg-surface-hover', time === '' && stop !== null ? 'pr-9' : 'pr-2.5')}
+            onPointerEnter={measureTitle}
+            onFocus={measureTitle}
+        >
             <Tooltip label={hint} disabled={!titleCut && spentHint === null}>
                 {line}
             </Tooltip>
@@ -335,12 +318,28 @@ function AgentLine({
                     type="button"
                     aria-expanded={open}
                     aria-label={t('agentTree.branch', { title })}
-                    className="absolute top-1.5 grid size-6 place-items-center rounded-md text-text-muted opacity-0 group-hover:opacity-100 group-has-focus-visible:opacity-100 pointer-coarse:opacity-100 hover:bg-surface-active hover:text-text"
-                    style={{ left: 5 + inset }}
+                    className={clsx(
+                        'group/count relative ml-2 grid h-6 min-w-6 shrink-0 place-items-center rounded-md focus-visible:-outline-offset-1',
+                        reason !== null && 'mt-1.25 self-start'
+                    )}
                     onClick={() => onFold(agent.id, !open, opensByItself)}
                 >
-                    <Icon icon={ChevronRight} size={14} className={clsx(open && 'rotate-90')} />
+                    <span className="flex h-5 min-w-5 items-center justify-center gap-0.5 rounded-md bg-text/9 px-1 text-2xs text-text-muted tabular-nums group-hover/count:bg-text/16 group-hover/count:text-text">
+                        {!open && <span className="pl-0.5 font-medium text-text">+{formatNumber(below)}</span>}
+                        <Icon icon={ChevronRight} size={12} className={clsx(open && 'rotate-90')} />
+                    </span>
                 </button>
+            )}
+            {time !== '' && (
+                <span
+                    className={clsx(
+                        'ml-2.5 shrink-0 text-xs text-text-faint tabular-nums',
+                        reason !== null && 'mt-1.75 self-start',
+                        stop !== null && 'group-hover:invisible group-has-focus-visible:invisible pointer-coarse:invisible'
+                    )}
+                >
+                    {time}
+                </span>
             )}
             {stop !== null && <StopAgent agent={agent} stop={stop} title={title} onClose={onClose} />}
         </div>
@@ -396,7 +395,12 @@ function useOpenAgent(agent: TreeAgent, above: SubagentTrail, chatId: string, li
         return () => focusChat(agent.id);
     }
 
-    return task?.result == null ? null : () => foundTextDialog.set({ kind: 'result', endpointId: agent.openerMachine, taskId: task.id });
+    // A task that is done may be listed without its result, which the dialog then asks for.
+    if (task === null || (task.result === null && task.status !== 'done')) {
+        return null;
+    }
+
+    return () => foundTextDialog.set({ kind: 'result', endpointId: agent.openerMachine, taskId: task.id });
 }
 
 interface AgentStop {

@@ -82,6 +82,8 @@ class FakeTransport implements PooledTransport {
 
     reconnect(): void {}
 
+    retry(): void {}
+
     dispose(): void {}
 }
 

@@ -53,7 +53,8 @@ import UIKit
     private static func request(
         _ text: String, chatID: String, id: String, client: any MachineRequesting, attempt: NotificationAnswerAttempt
     ) async throws {
-        let list = try await client.request(.chatList, payload: .object([:])).decoded(as: ChatListResult.self)
+        let list = try await client.request(.chatList, payload: .object(["omitCommands": .bool(true)])).decoded(
+            as: ChatListResult.self)
         guard list.chats.contains(where: { $0.chatId == chatID }) else { throw NotificationAnswerProblem.unsent }
         // Work left behind by the time limit ends here, since its text is in the draft by now.
         try Task.checkCancellation()

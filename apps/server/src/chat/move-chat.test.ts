@@ -15,7 +15,7 @@ import { claudeApiConfigDir, createAnthropicClaudeApiProvider } from '../provide
 import { AnthropicClaudeApiService } from '../providers/anthropic-claude-api-service.ts';
 import { SnoozeStore } from '../push/snoozes.ts';
 import { bootTestDaemon, invokeTool, itemsOf, type TestDaemon } from '../testing/test-daemon.ts';
-import { emptySnoozes, NO_PROPOSALS } from '../wiring/chat-move-test-helpers.ts';
+import { emptySnoozes, NO_ARTIFACTS, NO_PROPOSALS } from '../wiring/chat-move-test-helpers.ts';
 import { chatMoveDeps, chatMover, type ChatMoveWiring } from '../wiring/chat-move.ts';
 import { sayAndSettle } from './lead-chat-test-helpers.ts';
 import { moveChat, type MoveChatDeps } from './move-chat.ts';
@@ -44,7 +44,8 @@ describe('moving a chat from Chats into a project', () => {
         machineHome: new MachineHome(store.home),
         journal,
         snoozes: emptySnoozes(),
-        proposals: NO_PROPOSALS
+        proposals: NO_PROPOSALS,
+        artifacts: NO_ARTIFACTS
     });
 
     const deps = (override: (base: MoveChatDeps) => Partial<MoveChatDeps> = () => ({})): MoveChatDeps => {
