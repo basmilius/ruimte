@@ -142,6 +142,8 @@ public enum LinkRoute: Equatable, Sendable {
     public var reachability: (@MainActor (Bool) -> Void)?
     /// Hears that the phone moved to another path, before any link looks for a way over it.
     public var networkChanged: (@MainActor () -> Void)?
+    /// Hears that every link closed because the app is behind another one.
+    public var closedInBackground: (@MainActor () -> Void)?
     /// Asks iOS to keep the app running behind another one and returns how to end that, or nil when it will not. It
     /// calls its argument once the time is up.
     public var stayAwake: (@MainActor (_ expired: @escaping @MainActor () -> Void) -> (() -> Void)?)?
@@ -191,6 +193,7 @@ public enum LinkRoute: Equatable, Sendable {
 
     private func closeInBackground() {
         for (id, entry) in Array(machines) { restart(id, entry: entry, reopen: false) }
+        closedInBackground?()
     }
 
     private func returnToForeground() {

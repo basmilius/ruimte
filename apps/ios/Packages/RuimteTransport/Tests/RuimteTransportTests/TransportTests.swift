@@ -440,6 +440,15 @@ final class BrokerAndLifecycleTests: XCTestCase {
         pool.networkChanged()
         XCTAssertTrue(sockets.last!.closed)
 
+        // So does one that idles while the app goes behind another one.
+        let beforeSuspension = try join()
+        try sockets.last!.announceReady()
+        pool.closeIdle()
+        XCTAssertFalse(sockets.last!.closed)
+        beforeSuspension.leave()
+        pool.closeIdle()
+        XCTAssertTrue(sockets.last!.closed)
+
         // One in use stays with who is on it, who still hears of its end.
         let underWay = try join()
         let old = sockets.last!
@@ -549,12 +558,16 @@ final class BrokerAndLifecycleTests: XCTestCase {
             expire = expired
             return { slept += 1 }
         }
+        var closesHeard: [Int] = []
+        pool.closedInBackground = { closesHeard.append(links.last.closes) }
         pool.setScene("scene", foreground: true)
         _ = pool.hold(machineID: "machine", open: links.open, events: .ignored)
         links.last.events.opened()
         pool.setScene("scene", foreground: false, lingers: true)
+        XCTAssertEqual(closesHeard, [])
         scheduler.advance()
         XCTAssertEqual(links.last.closes, 1)
+        XCTAssertEqual(closesHeard, [1])
         // The goodbye still has to leave the phone.
         XCTAssertEqual(slept, 0)
         scheduler.advance()

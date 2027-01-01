@@ -88,6 +88,7 @@ final class AppRuntime {
             sockets.networkChanged()
             lanDoors.networkChanged()
         }
+        self.connections.closedInBackground = { [sockets] in sockets.closeIdle() }
         self.connections.stayAwake = { expired in
             let task = BackgroundTaskLease(name: "Ruimte connections", expired: expired)
             return task.isGranted ? { task.end() } : nil

@@ -222,6 +222,11 @@ import RuimtePulsar
         }
     }
 
+    /// iOS cuts the sockets of a suspended app, and an attempt on one of those fails before it starts over on a new one.
+    public func closeIdle() {
+        for (id, shared) in open where shared.idleUntil != nil { drop(id, shared: shared) }
+    }
+
     /// The open socket, unless it idled past its time: a suspended app stops the timer, not the clock.
     private func reuse(_ id: String) -> Shared? {
         guard let shared = open[id], !shared.stale else { return nil }
