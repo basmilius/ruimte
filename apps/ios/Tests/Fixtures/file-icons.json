@@ -529,6 +529,10 @@
       "symbol": "yellow-coffee"
     },
     {
+      "path": "src/file.comp",
+      "symbol": "purple-shader"
+    },
+    {
       "path": "src/file.component",
       "symbol": "orange-html"
     },
@@ -729,16 +733,32 @@
       "symbol": "purple-audio"
     },
     {
+      "path": "src/file.frag",
+      "symbol": "purple-shader"
+    },
+    {
       "path": "src/file.fs",
       "symbol": "blue-f-sharp"
+    },
+    {
+      "path": "src/file.fsh",
+      "symbol": "purple-shader"
     },
     {
       "path": "src/file.fsx",
       "symbol": "blue-f-sharp"
     },
     {
+      "path": "src/file.fx",
+      "symbol": "purple-shader"
+    },
+    {
       "path": "src/file.gd",
       "symbol": "blue-godot"
+    },
+    {
+      "path": "src/file.geom",
+      "symbol": "purple-shader"
     },
     {
       "path": "src/file.gif",
@@ -771,6 +791,10 @@
     {
       "path": "src/file.gitmodules",
       "symbol": "gray-git"
+    },
+    {
+      "path": "src/file.glsl",
+      "symbol": "purple-shader"
     },
     {
       "path": "src/file.go",
@@ -839,6 +863,10 @@
     {
       "path": "src/file.hjs",
       "symbol": "orange-mustache"
+    },
+    {
+      "path": "src/file.hlsl",
+      "symbol": "purple-shader"
     },
     {
       "path": "src/file.hpp",
@@ -1007,6 +1035,10 @@
     {
       "path": "src/file.mdo",
       "symbol": "red-mdo"
+    },
+    {
+      "path": "src/file.metal",
+      "symbol": "purple-shader"
     },
     {
       "path": "src/file.mjs",
@@ -1381,6 +1413,14 @@
       "symbol": "orange-swift"
     },
     {
+      "path": "src/file.tesc",
+      "symbol": "purple-shader"
+    },
+    {
+      "path": "src/file.tese",
+      "symbol": "purple-shader"
+    },
+    {
       "path": "src/file.test.cjs",
       "symbol": "orange-javascript"
     },
@@ -1477,6 +1517,14 @@
       "symbol": "gray-vala"
     },
     {
+      "path": "src/file.vert",
+      "symbol": "purple-shader"
+    },
+    {
+      "path": "src/file.vsh",
+      "symbol": "purple-shader"
+    },
+    {
       "path": "src/file.vue",
       "symbol": "green-vue"
     },
@@ -1499,6 +1547,14 @@
     {
       "path": "src/file.webp",
       "symbol": "purple-image"
+    },
+    {
+      "path": "src/file.wesl",
+      "symbol": "purple-shader"
+    },
+    {
+      "path": "src/file.wgsl",
+      "symbol": "purple-shader"
     },
     {
       "path": "src/file.wgt",
