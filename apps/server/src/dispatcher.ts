@@ -14,6 +14,13 @@ export class BinaryReply {
     }
 }
 
+/*
+ * The requests whose answer hardly differs from one asking to the next: every chat on a canvas asks for its
+ * skills, and a client asks for the providers from several places. What is here shares a compression window per
+ * request, so it holds nothing a person keeps from others, such as a file or a secret.
+ */
+const REPEATING_REPLIES: ReadonlySet<RequestType> = new Set(['skills.list', 'provider.list']);
+
 type Handler<T extends RequestType> = (
     payload: RequestMap[T]['payload'],
     client: ClientConnection
@@ -156,7 +163,7 @@ export class Dispatcher {
                 this.around(type, () => client.sendBinary?.(result.encode(id)));
                 return;
             }
-            this.around(type, () => client.send({ id, ok: true, result }));
+            this.around(type, () => client.send({ id, ok: true, result }, REPEATING_REPLIES.has(type) ? type : undefined));
         } catch (e) {
             if (e instanceof CodedError) {
                 client.send(errorReply(id, e.code, e.message));

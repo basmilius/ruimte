@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { DIRECT_COMPRESSION, DIRECT_COMPRESSION_OFFERED, DIRECT_STREAM_COMPRESSION, type DirectCompression } from '@ruimte/contracts';
+import { DIRECT_COMPRESSION, DIRECT_COMPRESSION_OFFERED, type DirectCompression } from '@ruimte/contracts';
 import { localChannelProof } from '@ruimte/pulsar';
 import { authenticateChannel } from './channel-auth.ts';
 import type { DirectChannel } from './data-channel.ts';
@@ -73,7 +73,7 @@ async function secretProof(extra: object = {}): Promise<object> {
 
 describe('authenticateChannel', () => {
     test('the challenge offers streaming and stateless deflate, and enables the chosen mode after the verdict', async () => {
-        for (const chosen of [DIRECT_STREAM_COMPRESSION, DIRECT_COMPRESSION] as const) {
+        for (const chosen of DIRECT_COMPRESSION_OFFERED) {
             const { channel, sent, compressionAtSend, compression, answer } = fakeChannel();
             const access = authenticate(channel);
             expect(JSON.parse(sent[0]!).compression).toEqual([...DIRECT_COMPRESSION_OFFERED]);

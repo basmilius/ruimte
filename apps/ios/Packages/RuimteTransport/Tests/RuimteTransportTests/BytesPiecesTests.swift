@@ -11,14 +11,13 @@ import Testing
             "AQAAAE57ImlkIjoiNyIsInJlc3VsdCI6eyJtaW1lIjoidmlkZW8vbXA0Iiwic2l6ZSI6MTAsInZlcnNpb24iOiIxLTEwIiwib2Zmc2V0Ijo0fX0EBQY="
     )!
 
-    private func reply(id: String, offset: Int, data: Data) throws -> Data {
-        let head = try JSONValue.object([
-            "id": .string(id),
-            "result": .object([
-                "mime": .string("video/mp4"), "size": .number(10), "version": .string("1-10"),
-                "offset": .number(Double(offset)),
-            ]),
-        ]).encoded()
+    private func reply(id: String, offset: Int, size: Int = 10, encoding: String? = nil, data: Data) throws -> Data {
+        var result: [String: JSONValue] = [
+            "mime": .string("video/mp4"), "size": .number(Double(size)), "version": .string("1-10"),
+            "offset": .number(Double(offset)),
+        ]
+        if let encoding { result["encoding"] = .string(encoding) }
+        let head = try JSONValue.object(["id": .string(id), "result": .object(result)]).encoded()
         var frame = Data([UInt8(WireConstants.bytesReplyKind)])
         withUnsafeBytes(of: UInt32(head.count).bigEndian) { frame.append(contentsOf: $0) }
         frame.append(head)
@@ -144,6 +143,22 @@ import Testing
         #expect(
             try await read.task.value
                 == BytesPiece(mime: "video/mp4", size: 10, version: "1-10", offset: 4, data: Data([4, 5, 6])))
+    }
+
+    @Test func bytesTheMachineDeflatedComeBackWhole() async throws {
+        let read = try await started { [payload] in try await $0.readBytes(payload) }
+        // `deflateRawSync('text '.repeat(100))`.
+        let deflated = Data(base64Encoded: "K0mtKFEYJUYUAQA=")!
+        let frame = try reply(id: read.id, offset: 0, size: 500, encoding: "deflate-raw", data: deflated)
+        await read.client.receiveBinaryInOrder(frame).value
+        #expect(try await read.task.value.data == Data(String(repeating: "text ", count: 100).utf8))
+    }
+
+    @Test func bytesInAnEncodingNobodyAskedForAreRefused() async throws {
+        let read = try await started { [payload] in try await $0.readBytes(payload) }
+        let frame = try reply(id: read.id, offset: 0, encoding: "br", data: Data([4, 5, 6]))
+        await read.client.receiveBinaryInOrder(frame).value
+        await #expect(throws: MachineClientError.self) { try await read.task.value }
     }
 
     @Test func aJSONAnswerToABinaryReadIsInvalid() async throws {

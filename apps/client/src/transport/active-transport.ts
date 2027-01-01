@@ -27,9 +27,10 @@ interface Registration {
  * the machine answers a list in the step it reads the request and every frame arrives in order, so the
  * answer still to come holds everything the second asker has heard by then. The repositories of a
  * folder have no event that moves them, so every view of one project folder (the git panel, the
- * launches, each chat's composer) rides on the one ask its first view sent. Only the same payload rides.
+ * launches, each chat's composer) rides on the one ask its first view sent. The providers are asked for
+ * twice at every start, and `provider.changed` brings what moved after. Only the same payload rides.
  */
-const SHARED_IN_FLIGHT: ReadonlySet<RequestType> = new Set<RequestType>(['session.list', 'chat.list', 'git.repos']);
+const SHARED_IN_FLIGHT: ReadonlySet<RequestType> = new Set<RequestType>(['session.list', 'chat.list', 'git.repos', 'provider.list']);
 
 /* Per socket rather than per facade: the active machine's facade and that machine's own are two over one socket. */
 const inFlight = new WeakMap<Transport, Map<string, Promise<unknown>>>();

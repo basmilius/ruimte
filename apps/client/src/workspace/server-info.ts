@@ -2,7 +2,7 @@ import { knownNodeSizes, type EndpointInfo, type EndpointNameSource, type FromMa
 import { LOCAL_ENDPOINT_ID, localMachineLabel, useEndpoints } from '@/state/endpoints';
 import { serverInfoOf, useServers } from '@/state/server';
 import { fireAndForget } from '@/transport-api/transport';
-import { transportFor } from '@/transport/index';
+import { machineTransport, transportFor } from '@/transport/index';
 import { setMachineProviders } from '@/transport/machine-providers';
 import { watchPool } from '@/transport/pool-watch';
 import { noteDaemonIdentity } from '@/workspace/identity';
@@ -32,7 +32,9 @@ function load(endpointId: string, reason: 'open' | 'changed'): void {
             void moveBrowseStartFolder(settled, info, async (folder) => adoptEndpointInfo(settled, await link.request('endpoint.setStartFolder', { folder })));
             void fireAndForget(
                 'provider.list',
-                link.request('provider.list', {}).then(({ providers }) => setMachineProviders(settled, providers))
+                machineTransport(endpointId)
+                    .request('provider.list', {})
+                    .then(({ providers }) => setMachineProviders(settled, providers))
             );
             const hello = await link.request('server.hello', {});
             useServers.getState().setInfo(settled, { platform: hello.platform, home: hello.home, version: hello.version, model: hello.model ?? null });

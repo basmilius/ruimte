@@ -130,6 +130,18 @@ describe('ConnectedClients', () => {
         });
     });
 
+    test('reads lean chats only for a client that says so, and never for a peer', () => {
+        const { connected } = clients();
+        connected.opened('phone', ACCOUNT);
+        connected.opened('old-phone', ACCOUNT);
+        connected.opened('peer', { reachability: 'public', sessionId: 'peer-1', peer: { machineId: 'machine-b' } });
+        connected.announce('phone', { client: 'ios', clientFeatures: ['tolerantWire', 'leanChats'] });
+        connected.announce('old-phone', { client: 'ios', clientFeatures: ['tolerantWire'] });
+        connected.announce('peer', { client: 'desktop', clientFeatures: ['leanChats'] });
+
+        expect(['phone', 'old-phone', 'peer'].map((id) => connected.readsLeanChats(id))).toEqual([true, false, false]);
+    });
+
     test('passes a value it does not know through as it came', () => {
         const { connected } = clients();
         connected.opened('client-1', ACCOUNT);

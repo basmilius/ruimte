@@ -106,12 +106,15 @@ export const EndpointInfoPayloadSchema = z.object({
     /*
      * What the app reads beyond the wire it shipped with, the reverse of `features`. `tolerantWire`: it keeps a chat
      * item, union member, list element or state word it does not know in its place instead of refusing the answer.
+     * `leanChats`: it asks for the rest of a tool output that came as its beginning (`outputRef`), also in a live
+     * event, and takes a `chat.status` without `skills` and with empty `slashCommands` as saying nothing of either.
      */
     clientFeatures: z.array(z.string().max(64)).max(32).optional()
 });
 export type EndpointInfoPayload = z.infer<typeof EndpointInfoPayloadSchema>;
 
 export const TOLERANT_WIRE_FEATURE = 'tolerantWire';
+export const LEAN_CHATS_FEATURE = 'leanChats';
 
 export const USAGE_CLIENT_KINDS = ['desktop', 'ios', 'station'] as const;
 export type UsageClientKind = (typeof USAGE_CLIENT_KINDS)[number];

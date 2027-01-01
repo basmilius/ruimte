@@ -1,5 +1,5 @@
 import type { ServerWebSocket } from 'bun';
-import type { ServerFrame } from '@ruimte/contracts';
+import type { RequestType, ServerFrame } from '@ruimte/contracts';
 import type { Area, ClientEnd } from './area.ts';
 import { OutputGate, SOCKET_BACKPRESSURE_LIMIT, type PictureStream, type VideoStream } from './backpressure.ts';
 import { isLiveFrame, type LiveSink } from './client-sinks.ts';
@@ -40,7 +40,7 @@ export function connectionOpener(host: ConnectionHost): (channel: ClientChannel,
     return (channel, access) => {
         const clientId = `client-${nextClientId++}`;
         const gate = new OutputGate({
-            socket: { send: (data) => channel.send(data), getBufferedAmount: () => channel.bufferedAmount() },
+            socket: { send: (data, repeats) => channel.send(data, repeats), getBufferedAmount: () => channel.bufferedAmount() },
             screenOf: (sessionId, deliver) => host.screenOf(clientId, sessionId, deliver),
             requestKeyFrame: (stream) => host.requestKeyFrame(clientId, stream),
             resendPicture: (stream) => host.resendPicture(clientId, stream),
@@ -54,8 +54,8 @@ export function connectionOpener(host: ConnectionHost): (channel: ClientChannel,
             get closed() {
                 return closed;
             },
-            send(frame: ServerFrame) {
-                gate.send(frame);
+            send(frame: ServerFrame, repeats?: RequestType) {
+                gate.send(frame, repeats);
             },
             repliesYield: channel.sendYielding !== undefined,
             sendBinary(frame: Uint8Array) {

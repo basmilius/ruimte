@@ -3,6 +3,7 @@ import Foundation
 
 public enum WireConstants {
     public static let protocolVersion: Int64 = 1
+    public static let leanChatsFeature: String = "leanChats"
     public static let bytesChunkMax: Double = 262144
     public static let pushMaxAgeMs: Double = 120000
     public static let pushMaxClockSkewMs: Double = 30000
@@ -23,6 +24,12 @@ public enum WireConstants {
     public static let directRestart: String = "reroute"
     public static let directPieceChars: Int = 16000
     public static let directCompression: String = "deflate-raw"
+    public static let directStreamCompression: String = "deflate-raw-stream"
+    public static let directWindowsCompression: String = "deflate-raw-windows"
+    public static let directWindows: Int = 8
+    public static let directStreamMaxBytes: Int = 65536
+    public static let directStreamPayloadMaxBytes: Int = 196608
+    public static let directClientDeflateMinBytes: Int = 256
     public static let directPingIdleMs: Double = 2000
     public static let directPingTimeoutMs: Double = 10000
     public static let directPingTickMs: Double = 1000

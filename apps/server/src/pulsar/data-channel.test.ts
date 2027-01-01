@@ -11,6 +11,8 @@ import {
     DIRECT_PIECE_CHARS,
     DIRECT_STREAM_COMPRESSION,
     DIRECT_STREAM_MAX_BYTES,
+    DIRECT_WINDOWS,
+    DIRECT_WINDOWS_COMPRESSION,
     encodeStreamPayload,
     FrameAssembler,
     isBinaryPiece,
@@ -18,7 +20,8 @@ import {
     isStreamPiece,
     splitDeflatedFrame,
     splitFrame,
-    splitStreamFrame
+    splitStreamFrame,
+    type RequestType
 } from '@ruimte/contracts';
 import { HIGH_WATER_MARK, LOW_WATER_MARK, OutputGate, SOCKET_BACKPRESSURE_LIMIT } from '../backpressure.ts';
 import {
@@ -981,10 +984,11 @@ describe('directChannel streaming and bidirectional deflate', () => {
 
     test('streamWindowOf names a terminal or a chat from its event and nothing else', () => {
         const chatEvent = JSON.stringify({ type: 'event', event: 'chat.event', payload: { chatId: 'chat-1', event: { type: 'info' } } });
-        expect(streamWindowOf(outputFrame('node-1', 'a'))).toBe(streamWindowOf(outputFrame('node-1', 'b')));
-        expect(streamWindowOf(outputFrame('node-1', 'a'))).not.toBe(streamWindowOf(outputFrame('node-2', 'a')));
-        expect(streamWindowOf(chatEvent)).not.toBeNull();
-        expect(streamWindowOf(chatEvent)).not.toBe(streamWindowOf(outputFrame('chat-1', 'a')));
+        const status = JSON.stringify({ type: 'event', event: 'chat.status', payload: { chatId: 'chat-1', info: {} } });
+        expect(streamWindowOf(outputFrame('node-1', 'a'))).toEqual(streamWindowOf(outputFrame('node-1', 'b')));
+        expect(streamWindowOf(outputFrame('node-1', 'a'))?.source).not.toBe(streamWindowOf(outputFrame('node-2', 'a'))!.source);
+        expect(streamWindowOf(chatEvent)?.source).not.toBe(streamWindowOf(outputFrame('chat-1', 'a'))!.source);
+        expect(streamWindowOf(status)).toEqual({ source: streamWindowOf(chatEvent)!.source, joins: true });
         expect(streamWindowOf(JSON.stringify({ id: '1', ok: true, result: { type: 'event', event: 'session.output' } }))).toBeNull();
         expect(streamWindowOf(JSON.stringify({ type: 'event', event: 'project.changed', payload: { sessionId: 'node-1' } }))).toBeNull();
         expect(streamWindowOf(JSON.stringify({ type: 'event', event: 'session.output', payload: { data: 'a', sessionId: 'node-1' } }))).toBeNull();
@@ -1087,6 +1091,107 @@ describe('directChannel streaming and bidirectional deflate', () => {
 
         expect(raw.readyState).toBe('open');
         silenced(() => raw.deliver(piece!));
+        expect(raw.readyState).toBe('closed');
+    });
+});
+
+describe('directChannel with a window per source', () => {
+    const SECRET = 'API_KEY=sk-live-9f8a7b6c5d4e3f2a1b0c in /home/person/project/.env\r\n';
+
+    /* Sends one frame and answers the single piece it went in, so nothing waits long enough to be batched. */
+    async function sendAlone(raw: FakeRawChannel, channel: DirectChannel, frame: string, repeats?: RequestType): Promise<Uint8Array> {
+        const before = raw.sent.length;
+        channel.send(frame, repeats);
+        await raw.waitForSent(before + 1);
+
+        return raw.sent[before] as Uint8Array;
+    }
+
+    test('sources that take turns each keep their window, and arrive in the order they were sent', async () => {
+        const { a, b, rawA } = wirePair();
+        const frames = Array.from({ length: 40 }, (_, i) => outputFrame(`node-${i % DIRECT_WINDOWS}`, `${SECRET}${i}`));
+        const received = collectFrames(b, frames.length);
+        a.deflate(DIRECT_WINDOWS_COMPRESSION);
+        b.deflate(DIRECT_WINDOWS_COMPRESSION);
+
+        for (const frame of frames) {
+            a.send(frame);
+        }
+
+        expect(await received).toEqual(frames);
+        const sizes = (rawA.sent as Uint8Array[]).map((piece) => piece.byteLength);
+        const later = sizes.slice(DIRECT_WINDOWS);
+        expect(Math.max(...later)).toBeLessThan(Math.min(...sizes.slice(0, DIRECT_WINDOWS)) / 2);
+        a.close(1000, 'done');
+        b.close(1000, 'done');
+    });
+
+    test('a source past the last window takes that of the one quiet the longest, with nothing of it in reach', async () => {
+        const raw = new FakeRawChannel();
+        const channel = directChannel(raw);
+        const rawPeer = new FakeRawChannel();
+        const peer = directChannel(rawPeer);
+        channel.deflate(DIRECT_WINDOWS_COMPRESSION);
+        peer.deflate(DIRECT_WINDOWS_COMPRESSION);
+
+        for (let i = 0; i < DIRECT_WINDOWS; i++) {
+            await sendAlone(raw, channel, outputFrame(`node-${i}`, SECRET));
+        }
+
+        // The first is used again, so the second is the quietest.
+        await sendAlone(raw, channel, outputFrame('node-0', SECRET));
+        const taken = await sendAlone(raw, channel, outputFrame('newcomer', SECRET));
+
+        expect(taken[1]).toBe(1);
+        const unpacked = decodeStreamPayload(taken.subarray(2))!;
+        expect(inflateRawSync(unpacked.deflated, { finishFlush: zlibConstants.Z_SYNC_FLUSH }).toString('utf8')).toBe(outputFrame('newcomer', SECRET));
+
+        const received = collectFrames(peer, raw.sent.length);
+
+        for (const piece of raw.sent) {
+            rawPeer.deliver(piece);
+        }
+
+        expect((await received).at(-1)).toBe(outputFrame('newcomer', SECRET));
+    });
+
+    test('a status shares the window its chat has, and takes none for a chat this client does not follow', async () => {
+        const raw = new FakeRawChannel();
+        const channel = directChannel(raw);
+        const status = (chatId: string): string => JSON.stringify({ type: 'event', event: 'chat.status', payload: { chatId, info: { title: SECRET } } });
+        channel.deflate(DIRECT_WINDOWS_COMPRESSION);
+        await sendAlone(raw, channel, JSON.stringify({ type: 'event', event: 'chat.event', payload: { chatId: 'followed', text: SECRET } }));
+
+        expect(isStreamPiece(await sendAlone(raw, channel, status('followed')))).toBe(true);
+        expect((await sendAlone(raw, channel, status('elsewhere'))) as unknown).toBe(`=${status('elsewhere')}`);
+    });
+
+    test('replies to a request that repeats share a window, and only where there is more than one', async () => {
+        const reply = (id: string): string => JSON.stringify({ id, ok: true, result: { skills: Array.from({ length: 40 }, (_, i) => `skill ${i * 7919}`) } });
+        const sizes: Record<string, number[]> = {};
+
+        for (const mode of [DIRECT_WINDOWS_COMPRESSION, DIRECT_STREAM_COMPRESSION] as const) {
+            const raw = new FakeRawChannel();
+            const channel = directChannel(raw);
+            channel.deflate(mode);
+            sizes[mode] = [];
+
+            for (const id of ['1', '2']) {
+                sizes[mode].push((await sendAlone(raw, channel, reply(id), 'skills.list')).length);
+            }
+        }
+
+        const [first, second] = sizes[DIRECT_WINDOWS_COMPRESSION]!;
+        expect(second!).toBeLessThan(first! / 4);
+        expect(sizes[DIRECT_STREAM_COMPRESSION]![0]).toBe(sizes[DIRECT_STREAM_COMPRESSION]![1]!);
+    });
+
+    test('a frame that names a window no sender has closes the channel', () => {
+        const raw = new FakeRawChannel();
+        const channel = directChannel(raw);
+        channel.deflate(DIRECT_WINDOWS_COMPRESSION);
+        silenced(() => raw.deliver(splitStreamFrame(Uint8Array.of(DIRECT_WINDOWS, 1, 1, 0))[0]!));
+
         expect(raw.readyState).toBe('closed');
     });
 });

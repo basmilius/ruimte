@@ -321,7 +321,8 @@ final class AttentionStore {
                     $0.shellExited = session.exited
                 }
             }
-            let chats = try await client.request(.chatList, payload: .object([:])).decoded(as: ChatListResult.self)
+            let chats = try await client.request(.chatList, payload: .object(["omitCommands": .bool(true)])).decoded(
+                as: ChatListResult.self)
             guard !Task.isCancelled else { return }
             // One that started while the lists were on their way may be in neither, and only its event told of it.
             let ids = Set(sessions.sessions.map(\.sessionId) + chats.chats.map(\.chatId))

@@ -535,7 +535,9 @@ final class ChatModel {
     /// Finds the forks after each turn among the chats the machine has loaded; a machine that cannot say leaves
     /// the turns unmarked.
     func refreshForks() async {
-        guard let chats = try? await client.request(.chatList, payload: .object([:])) else { return }
+        guard let chats = try? await client.request(.chatList, payload: .object(["omitCommands": .bool(true)])) else {
+            return
+        }
         presentation.setForks(ChatForking.forks(chats: chats.list("chats"), chatID: chatID))
     }
 

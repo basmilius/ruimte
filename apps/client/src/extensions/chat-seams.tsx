@@ -1,5 +1,6 @@
-import { createElement, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { SlotRow } from '@/extensions/SlotSurfaces';
+import { ToolResult, type DrawnTool } from '@/extensions/ToolResult';
 import { useContributions } from '@/state/extension-registry';
 
 export function useExpandingCommands() {
@@ -7,12 +8,10 @@ export function useExpandingCommands() {
 }
 
 /* A tool call an extension draws. Every other stays the thread's own. */
-export function renderToolResult(tool: { name: string; input: unknown; output: string | null; state: string }): ReactNode {
+export function renderToolResult(tool: DrawnTool, chatId?: string): ReactNode {
     const result = useContributions.getState().toolResults.find((each) => each.tools.includes(tool.name));
 
-    return result === undefined
-        ? null
-        : createElement(result.component, { call: { name: tool.name, input: tool.input, output: tool.output, state: tool.state } });
+    return result === undefined ? null : <ToolResult component={result.component} tool={tool} chatId={chatId} />;
 }
 
 export function renderEmptyThread(chatId: string): ReactNode {
