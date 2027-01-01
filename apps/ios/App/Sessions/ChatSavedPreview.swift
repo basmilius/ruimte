@@ -62,6 +62,9 @@ enum OutputFileView: Equatable {
     init(_ file: OutputFile) {
         let mime = file.mime
         let extensionName = (file.shortName as NSString).pathExtension.lowercased()
+        let isPage = mime == "text/html" || ["html", "htm"].contains(extensionName)
+        // A page holds its pictures in itself, so it may be as large as a read goes.
+        let maxBytes = isPage ? Double(WireConstants.chatModelMaxBytes) : WireConstants.bytesReadMaxBytes
         if Self.images.contains(mime) {
             self = .image
         } else if Self.videos.contains(mime) {
@@ -73,10 +76,10 @@ enum OutputFileView: Equatable {
         } else if Self.models.contains(mime) {
             self = .model
         } else if !(mime.hasPrefix("text/") || Self.texts.contains(mime))
-            || file.bytes > WireConstants.bytesReadMaxBytes
+            || file.bytes > maxBytes
         {
             self = .none
-        } else if mime == "text/html" || ["html", "htm"].contains(extensionName) {
+        } else if isPage {
             self = .page
         } else if mime == "text/markdown" || ["md", "mdx", "markdown"].contains(extensionName) {
             self = .markdown

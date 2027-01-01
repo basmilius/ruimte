@@ -51,6 +51,14 @@ enum FileKinds {
         }
     }
 
+    /// The highlight.js name for a file known by its name alone, which goes by most extensions itself.
+    static func codeLanguage(name: String) -> String {
+        let ext = (name as NSString).pathExtension.lowercased()
+        return codeExtensions.contains(ext)
+            || ["json", "yaml", "yml", "xml", "toml", "sh", "diff", "patch"].contains(ext)
+            ? highlightLanguage(ext) : "plaintext"
+    }
+
     /// The bytes `bytes.read` hands over for a file: the daemon serves images, video, sound, PDF and 3D models only.
     static func machineServes(mime: String) -> Bool {
         mime.hasPrefix("image/") || mime.hasPrefix("video/") || mime.hasPrefix("audio/") || mime == "application/pdf"

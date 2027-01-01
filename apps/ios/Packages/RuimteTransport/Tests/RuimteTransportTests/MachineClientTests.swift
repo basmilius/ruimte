@@ -394,6 +394,32 @@ import Testing
     func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void { {} }
 }
 
+/// Answers the first piece, and the next only once its request is cancelled.
+@MainActor private final class StallingMachine: MachineRequesting {
+    @MainActor final class Signal {
+        private var arrived = false
+        private var waiter: CheckedContinuation<Void, Never>?
+        func wait() async { if !arrived { await withCheckedContinuation { waiter = $0 } } }
+        func arrive() {
+            arrived = true
+            waiter?.resume()
+            waiter = nil
+        }
+    }
+    let stalled = Signal()
+    private let first: JSONValue
+    init(first: JSONValue) { self.first = first }
+    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
+        if payload["offset"]?.numberValue == 0 { return first }
+        let (never, hold) = AsyncStream.makeStream(of: Void.self)
+        defer { hold.finish() }
+        stalled.arrive()
+        for await _ in never {}
+        throw CancellationError()
+    }
+    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void { {} }
+}
+
 @MainActor struct MachineResourceTests {
     private let resource: JSONValue = .object(["kind": .string("file"), "path": .string("/image.png")])
     private func piece(_ text: String, size: Int, offset: Int, version: String = "1") -> JSONValue {
@@ -426,6 +452,43 @@ import Testing
         }
         let empty = try await ResourceMachine([piece("", size: 0, offset: 0)]).readResource(resource)
         #expect(empty.data.isEmpty)
+    }
+    @Test func aDownloadWritesEveryPieceInOrderAndStopsAtWhatItWasPromised() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "download-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let machine = ResourceMachine([
+            piece("ab", size: 9, offset: 0), piece("cd", size: 9, offset: 2), piece("ef", size: 9, offset: 4),
+            piece("gh", size: 9, offset: 6), piece("i", size: 9, offset: 8),
+        ])
+        try await machine.downloadResource(resource, to: url, maxBytes: 9, chunkBytes: 2)
+        #expect(try String(contentsOf: url, encoding: .utf8) == "abcdefghi")
+        #expect(machine.offsets == [0, 2, 4, 6, 8])
+        await #expect(throws: MachineClientError.self) {
+            try await ResourceMachine([piece("ab", size: 9, offset: 0)])
+                .downloadResource(resource, to: url, maxBytes: 8, chunkBytes: 2)
+        }
+        try await ResourceMachine([piece("", size: 0, offset: 0)]).downloadResource(resource, to: url, maxBytes: 0)
+        #expect(try Data(contentsOf: url).isEmpty)
+    }
+    @Test func aDownloadOfAFileThatChangesFails() async {
+        let url = FileManager.default.temporaryDirectory.appending(path: "download-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let machine = ResourceMachine([piece("ab", size: 4, offset: 0), piece("cd", size: 4, offset: 2, version: "2")])
+        await #expect(throws: MachineClientError.self) {
+            try await machine.downloadResource(resource, to: url, maxBytes: 4, chunkBytes: 2)
+        }
+    }
+    @Test func aDownloadThatIsCancelledDoesNotWaitOutTheReadItIsIn() async {
+        let url = FileManager.default.temporaryDirectory.appending(path: "download-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let machine = StallingMachine(first: piece("ab", size: 4, offset: 0))
+        let resource = resource
+        let download = Task {
+            try await machine.downloadResource(resource, to: url, maxBytes: 4, chunkBytes: 2)
+        }
+        await machine.stalled.wait()
+        download.cancel()
+        await #expect(throws: CancellationError.self) { try await download.value }
     }
     @Test func repeatedVersionChangesStopAfterOneRestart() async throws {
         let machine = ResourceMachine([

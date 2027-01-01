@@ -1,20 +1,35 @@
+import { messageOf } from '@adecore/ui';
 import { formatBytes } from '@adecore/ui/format';
-import { BYTES_READ_MAX_BYTES, DESIGN_ASSET_MAX_BYTES, DESIGN_PAGE_MAX_BYTES, DesignPageError, type ArtifactFile } from '@ruimte/contracts';
+import {
+    blobTypeFor,
+    BYTES_READ_MAX_BYTES,
+    DESIGN_ASSET_MAX_BYTES,
+    DESIGN_PAGE_MAX_BYTES,
+    DesignPageError,
+    type Artifact,
+    type ArtifactFile,
+    type ArtifactVersion
+} from '@ruimte/contracts';
 import i18next from 'i18next';
 import { useEffect, useState } from 'react';
 import { desktop, type SaveFileStreamBridge } from '@/desktop/bridge';
 import { saveBlob } from '@/download';
+import { baseNameOf, distinctNames, zipNameOf } from '@/output/file-names';
 import { useToasts } from '@/state/toasts';
 import { inlinedAsset, inlinedPage } from '@/surface/inline-page';
 import { machineTransport } from '@/transport';
 import { readPiece } from '@/transport-api/piece';
 import { fireAndForget } from '@/transport-api/transport';
-import { readResource, streamResource } from '@/transport/byte-transfer';
+import { fileTooLarge, readResource, streamResource } from '@/transport/byte-transfer';
 
 export interface ArtifactFileRef {
     artifactId: string;
     versionId: string;
     file: number;
+}
+
+export function artifactFileRef(artifact: Pick<Artifact, 'artifactId'>, version: ArtifactVersion, file: number): ArtifactFileRef {
+    return { artifactId: artifact.artifactId, versionId: version.versionId, file };
 }
 
 /* A file of a version, whole: its size is known and bounded, so the read is allowed up to exactly that. */
@@ -67,32 +82,124 @@ export async function readArtifactPage(endpointId: string, ref: ArtifactFileRef,
 }
 
 /* Whole up to the read bound, and past it only where the shell writes a file as its pieces arrive. */
-export function canDownload(file: ArtifactFile): boolean {
-    return file.size <= BYTES_READ_MAX_BYTES || desktop()?.saveFileStream !== undefined;
+function canSave(size: number): boolean {
+    return size <= BYTES_READ_MAX_BYTES || desktop()?.saveFileStream !== undefined;
 }
 
-export async function downloadArtifactFile(endpointId: string, ref: ArtifactFileRef, file: ArtifactFile): Promise<void> {
-    const name = file.name.slice(file.name.lastIndexOf('/') + 1);
+export function canDownloadFile(file: ArtifactFile): boolean {
+    return canSave(file.size);
+}
+
+export function canDownloadVersion(version: ArtifactVersion): boolean {
+    return canSave(version.bytes);
+}
+
+async function downloadArtifactFile(endpointId: string, ref: ArtifactFileRef, file: ArtifactFile): Promise<void> {
+    await save({
+        name: baseNameOf(file.name),
+        mime: file.mime,
+        size: file.size,
+        produce: (write, read) => streamArtifactFile(endpointId, ref, write, read)
+    });
+}
+
+/* Every file of a version in one zip, each under the path it has in the version. */
+async function downloadArtifactVersion(endpointId: string, artifact: Artifact, version: ArtifactVersion): Promise<void> {
+    const names = distinctNames(version.files);
+
+    await save({
+        name: zipNameOf(artifact, version),
+        mime: 'application/zip',
+        size: version.bytes,
+        produce: async (write, read) => {
+            const { streamZip } = await import('@/output/zip-stream');
+
+            const sources = version.files.map((file, index) => ({
+                name: names[index]!,
+                mime: file.mime,
+                read: (accept: WriteBytes) => streamArtifactFile(endpointId, artifactFileRef(artifact, version, index), accept, read)
+            }));
+
+            await streamZip(sources, version.createdAt, write);
+        }
+    });
+}
+
+function showFailure(error: unknown): void {
+    useToasts.getState().show({ kind: 'error', title: i18next.t('output:view.downloadFailed'), description: messageOf(error) });
+}
+
+export function downloadFile(endpointId: string, artifact: Artifact, version: ArtifactVersion, file: number): void {
+    downloadArtifactFile(endpointId, artifactFileRef(artifact, version, file), version.files[file]!).catch(showFailure);
+}
+
+export function downloadVersion(endpointId: string, artifact: Artifact, version: ArtifactVersion): void {
+    downloadArtifactVersion(endpointId, artifact, version).catch(showFailure);
+}
+
+type WriteBytes = (bytes: Uint8Array<ArrayBuffer>) => Promise<void>;
+
+interface Download {
+    readonly name: string;
+    readonly mime: string;
+
+    /* What the machine hands over, which a zip of it may be smaller than. */
+    readonly size: number;
+
+    /* Writes the download in order, and reports every piece the machine handed over. */
+    produce(write: WriteBytes, read: (bytes: number) => void): Promise<void>;
+}
+
+function streamArtifactFile(endpointId: string, ref: ArtifactFileRef, write: WriteBytes, read: (bytes: number) => void): Promise<void> {
+    const transport = machineTransport(endpointId);
+
+    return streamResource(
+        (piece) => readPiece(transport, piece),
+        { kind: 'artifact', ...ref },
+        async (bytes) => {
+            read(bytes.length);
+            await write(bytes);
+        }
+    );
+}
+
+async function save(download: Download): Promise<void> {
     const stream = desktop()?.saveFileStream;
-    if (file.size > BYTES_READ_MAX_BYTES && stream !== undefined) {
-        await saveInPieces(stream, endpointId, ref, file, name);
+
+    if (download.size > BYTES_READ_MAX_BYTES && stream !== undefined) {
+        await saveInPieces(stream, download);
+
         return;
     }
-    const blob = await readArtifactFile(endpointId, ref, file);
-    await saveBlob(blob, name, file.mime);
+
+    const parts: Uint8Array<ArrayBuffer>[] = [];
+    let held = 0;
+
+    await download.produce(
+        async (bytes) => void parts.push(bytes),
+        (bytes) => {
+            held += bytes;
+
+            // It is held whole here, so a machine that sends more than it said fills the window's memory.
+            if (held > download.size) {
+                throw fileTooLarge(held, download.size);
+            }
+        }
+    );
+    await saveBlob(new Blob(parts, { type: blobTypeFor(download.mime) }), download.name, download.mime);
 }
 
 class Cancelled extends Error {}
 
-async function saveInPieces(stream: SaveFileStreamBridge, endpointId: string, ref: ArtifactFileRef, file: ArtifactFile, name: string): Promise<void> {
-    const id = await stream.begin(name, file.mime);
+async function saveInPieces(stream: SaveFileStreamBridge, { name, mime, size, produce }: Download): Promise<void> {
+    const id = await stream.begin(name, mime);
     if (id === null) {
         return;
     }
     const toasts = useToasts.getState();
-    const total = formatBytes(file.size);
+    const total = formatBytes(size);
     let cancelled = false;
-    let written = 0;
+    let done = 0;
     const toastId = toasts.show({
         kind: 'progress',
         title: i18next.t('output:view.downloading', { name }),
@@ -104,18 +211,17 @@ async function saveInPieces(stream: SaveFileStreamBridge, endpointId: string, re
             }
         }
     });
-    const transport = machineTransport(endpointId);
     try {
-        await streamResource(
-            (piece) => readPiece(transport, piece),
-            { kind: 'artifact', ...ref },
+        await produce(
             async (bytes) => {
                 if (cancelled) {
                     throw new Cancelled();
                 }
                 await stream.write(id, bytes);
-                written += bytes.length;
-                toasts.update(toastId, { description: i18next.t('output:view.downloadProgress', { done: formatBytes(written), total }) });
+            },
+            (bytes) => {
+                done += bytes;
+                toasts.update(toastId, { description: i18next.t('output:view.downloadProgress', { done: formatBytes(done), total }) });
             }
         );
         if (cancelled) {

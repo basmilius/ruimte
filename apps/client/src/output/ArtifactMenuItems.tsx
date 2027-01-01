@@ -1,10 +1,12 @@
 import { Icon, Menu } from '@adecore/ui';
 import { artifactReferenceId, type Artifact, type ArtifactVersion } from '@ruimte/contracts';
-import { Download, FilePlus, MessageSquarePlus, MonitorDown, PanelLeft, Pin, SquareArrowOutUpRight, Trash2 } from 'lucide-react';
+import { Download, FilePlus, FolderArchive, MessageSquarePlus, MonitorDown, PanelLeft, Pin, SquareArrowOutUpRight, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { offerSelection } from '@/chat-offer/selection-to-chat';
 import { pinArtifact, useCanRemove, useCopyToThisMachine, usePinCanvases } from '@/output/artifact-actions';
+import { canDownloadFile, canDownloadVersion, downloadFile, downloadVersion } from '@/output/artifact-bytes';
 import { addArtifactToSidebar } from '@/output/artifact-drag';
+import { baseNameOf } from '@/output/file-names';
 import { useProject } from '@/state/project';
 import { useServers } from '@/state/server';
 
@@ -22,12 +24,14 @@ interface ArtifactMenuItemsProps {
     /* The version a node on a canvas stays on; null follows the latest. */
     pinVersion: string | null;
 
+    /* The file on screen by its place in the version, which a version of several downloads by itself too. */
+    shownFile?: number;
+
     /* Off where the artifact already is a view of the sidebar. */
     sidebar?: boolean;
 
     onOpen?: () => void;
     onCopy?: () => void;
-    onDownload?: () => void;
     onRemove?: () => void;
 }
 
@@ -41,10 +45,10 @@ export function ArtifactMenuItems({
     artifact,
     version,
     pinVersion,
+    shownFile,
     sidebar = true,
     onOpen,
     onCopy,
-    onDownload,
     onRemove
 }: ArtifactMenuItemsProps) {
     const { t } = useTranslation('output');
@@ -62,7 +66,9 @@ export function ArtifactMenuItems({
         return (
             <>
                 {open}
-                <CopyHereItem machineId={machineId} artifact={artifact} version={version} separated={onOpen !== undefined} />
+                {onOpen !== undefined && <Menu.Separator />}
+                <CopyHereItem machineId={machineId} artifact={artifact} version={version} />
+                <DownloadItems endpointId={endpointId} artifact={artifact} version={version} shownFile={shownFile} />
             </>
         );
     }
@@ -96,11 +102,7 @@ export function ArtifactMenuItems({
                     <Icon icon={PanelLeft} size={14} /> {t('menu.addToSidebar')}
                 </Menu.Item>
             )}
-            {onDownload !== undefined && (
-                <Menu.Item onClick={onDownload}>
-                    <Icon icon={Download} size={14} /> {t('view.download')}
-                </Menu.Item>
-            )}
+            <DownloadItems endpointId={endpointId} artifact={artifact} version={version} shownFile={shownFile} />
             {canRemove && onRemove !== undefined && (
                 <>
                     <Menu.Separator />
@@ -110,6 +112,55 @@ export function ArtifactMenuItems({
                 </>
             )}
         </>
+    );
+}
+
+interface DownloadItemsProps {
+    endpointId: string;
+    artifact: Artifact;
+    version: ArtifactVersion;
+    shownFile: number | undefined;
+}
+
+/* A version of one file downloads as that file, one of several as a zip and, where one is on screen, as that file too. */
+function DownloadItems({ endpointId, artifact, version, shownFile }: DownloadItemsProps) {
+    const { t } = useTranslation('output');
+
+    if (version.files.length === 1) {
+        return <DownloadFileItem endpointId={endpointId} artifact={artifact} version={version} file={0} label={t('view.download')} />;
+    }
+
+    return (
+        <>
+            {shownFile !== undefined && (
+                <DownloadFileItem
+                    endpointId={endpointId}
+                    artifact={artifact}
+                    version={version}
+                    file={shownFile}
+                    label={t('view.downloadNamed', { name: baseNameOf(version.files[shownFile]!.name) })}
+                />
+            )}
+            <Menu.Item disabled={!canDownloadVersion(version)} onClick={() => downloadVersion(endpointId, artifact, version)}>
+                <Icon icon={FolderArchive} size={14} /> {t('view.downloadAll')}
+            </Menu.Item>
+        </>
+    );
+}
+
+interface DownloadFileItemProps {
+    endpointId: string;
+    artifact: Artifact;
+    version: ArtifactVersion;
+    file: number;
+    label: string;
+}
+
+export function DownloadFileItem({ endpointId, artifact, version, file, label }: DownloadFileItemProps) {
+    return (
+        <Menu.Item disabled={!canDownloadFile(version.files[file]!)} onClick={() => downloadFile(endpointId, artifact, version, file)}>
+            <Icon icon={Download} size={14} /> <span className="max-w-64 truncate">{label}</span>
+        </Menu.Item>
     );
 }
 
@@ -144,7 +195,7 @@ function AddToChatItem({ endpointId, artifact, version }: { endpointId: string; 
     );
 }
 
-function CopyHereItem({ machineId, artifact, version, separated }: { machineId: string; artifact: Artifact; version: ArtifactVersion; separated: boolean }) {
+function CopyHereItem({ machineId, artifact, version }: { machineId: string; artifact: Artifact; version: ArtifactVersion }) {
     const { t } = useTranslation('output');
     const machineCopy = useCopyToThisMachine(machineId, artifact);
 
@@ -153,11 +204,8 @@ function CopyHereItem({ machineId, artifact, version, separated }: { machineId: 
     }
 
     return (
-        <>
-            {separated && <Menu.Separator />}
-            <Menu.Item disabled={machineCopy.copying} onClick={() => machineCopy.copy(version)}>
-                <Icon icon={MonitorDown} size={14} /> {machineCopy.copying ? t('copyHere.copying') : t('copyHere.action')}
-            </Menu.Item>
-        </>
+        <Menu.Item disabled={machineCopy.copying} onClick={() => machineCopy.copy(version)}>
+            <Icon icon={MonitorDown} size={14} /> {machineCopy.copying ? t('copyHere.copying') : t('copyHere.action')}
+        </Menu.Item>
     );
 }
