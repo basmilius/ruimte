@@ -66,7 +66,7 @@
         private static let rerouteAskMilliseconds: Double = 500
         /// On the local network the phone's own addresses are all a route needs, and those are there at once.
         private static let localGatherMilliseconds: Double = 30
-        private static let initialGatherMilliseconds: Double = 250
+        private static let initialGatherMilliseconds: Double = 100
         /// How long the machine has to answer over the route there is, once the phone's network changed.
         private static let routeCheckMilliseconds: Double = 1_000
 
