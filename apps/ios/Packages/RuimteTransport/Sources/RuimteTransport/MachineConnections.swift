@@ -135,6 +135,8 @@ public enum LinkRoute: Equatable, Sendable {
     private var hasSeenPath = false
     /// Hears whether the phone has a network, of the path it started on as well.
     public var reachability: (@MainActor (Bool) -> Void)?
+    /// Hears that the phone moved to another path, before any link looks for a way over it.
+    public var networkChanged: (@MainActor () -> Void)?
 
     /// `now` is in milliseconds since the device started, which a clock change never moves, and only measures how
     /// long an attempt takes.
@@ -177,6 +179,7 @@ public enum LinkRoute: Equatable, Sendable {
         reachability?(reachable)
         defer { hasSeenPath = true }
         guard hasSeenPath else { return }
+        networkChanged?()
         for (id, entry) in Array(machines) {
             if !entry.connected {
                 restart(id, entry: entry, reopen: reachable && !foregroundScenes.isEmpty)

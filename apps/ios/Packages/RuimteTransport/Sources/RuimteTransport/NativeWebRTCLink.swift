@@ -9,7 +9,7 @@
         private let machineKey: String
         private let signer: any SessionSigner
         private let machineSignaling: MachineSignaling
-        private let lanFailed: () -> Void
+        private let attemptFailed: (SignalingRoute?) -> Void
         private let ownIce: [JSONValue]
         private let relayOnly: Bool
         private let access: (() async throws -> JSONValue)?
@@ -67,17 +67,18 @@
         /// How long the machine has to answer over the route there is, once the phone's network changed.
         private static let routeCheckMilliseconds: Double = 1_000
 
-        /// `lanFailed` runs when an attempt that signaled at the machine's door ends before its channel opened.
+        /// `attemptFailed` runs when an attempt ends before its channel opened, with the way it signaled, nil when none
+        /// was ready.
         public init(
             signaling: MachineSignaling, iceServers: [JSONValue], relayOnly: Bool = false, onCellular: Bool = false,
             access: (() async throws -> JSONValue)? = nil,
-            events: LinkEvents, lanFailed: @escaping () -> Void = {}
+            events: LinkEvents, attemptFailed: @escaping (SignalingRoute?) -> Void = { _ in }
         ) throws {
             machineSignaling = signaling
             machineID = signaling.machineID
             machineKey = signaling.machineKey
             signer = signaling.signer
-            self.lanFailed = lanFailed
+            self.attemptFailed = attemptFailed
             self.ownIce = iceServers
             self.relayOnly = relayOnly
             self.access = access
@@ -683,7 +684,7 @@
             } else {
                 closingSignaling?.close()
             }
-            if error != nil, !authenticated, signalingRoute == .localNetwork { lanFailed() }
+            if error != nil, !authenticated { attemptFailed(signalingRoute) }
             let closingPeer = peer
             let closingChannel = channel
             peer = nil

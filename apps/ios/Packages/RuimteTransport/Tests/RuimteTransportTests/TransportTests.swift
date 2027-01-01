@@ -416,6 +416,62 @@ final class BrokerAndLifecycleTests: XCTestCase {
         XCTAssertEqual(sockets.count, 3)
     }
 
+    @MainActor func testANewNetworkGetsABrokerSocketOfItsOwn() throws {
+        var sockets: [FakeSignalSocket] = []
+        let pool = BrokerSockets(
+            now: { 0 }, scheduler: FakeScheduler(),
+            createSocket: { _ in
+                let socket = FakeSignalSocket()
+                sockets.append(socket)
+                return socket
+            })
+        let key = DeviceKey()
+        var losses = 0
+        func join() throws -> BrokerMembership {
+            try pool.join(
+                url: URL(string: "wss://broker.test")!, signer: key,
+                member: .init(ready: { _ in }, relayed: { _ in }, refused: { _ in }, lost: { _ in losses += 1 }))
+        }
+        try join().leave()
+        let idle = try join()
+        try sockets.last!.announceReady()
+        idle.leave()
+        XCTAssertFalse(sockets.last!.closed)
+        pool.networkChanged()
+        XCTAssertTrue(sockets.last!.closed)
+
+        // One in use stays with who is on it, who still hears of its end.
+        let underWay = try join()
+        let old = sockets.last!
+        try old.announceReady()
+        pool.networkChanged()
+        XCTAssertFalse(old.closed)
+        let next = try join()
+        XCTAssertFalse(sockets.last! === old)
+        old.failed?(TransportFailure.invalid("Gone"))
+        XCTAssertEqual(losses, 1)
+        XCTAssertTrue(old.closed)
+        XCTAssertFalse(sockets.last!.closed)
+        underWay.leave()
+        next.leave()
+    }
+
+    @MainActor func testANewPathIsToldBeforeALinkOpensOverIt() {
+        let pool = MachineConnections(scheduler: FakeScheduler(), monitorPaths: false)
+        let links = FakeLinks()
+        var opened: [Int] = []
+        pool.networkChanged = { opened.append(links.all.count) }
+        pool.setScene("scene", foreground: true)
+        let lease = pool.hold(machineID: "machine", open: links.open, events: .ignored)
+        pool.pathChanged(reachable: true)
+        XCTAssertEqual(opened, [])
+        pool.pathChanged(reachable: true)
+        XCTAssertEqual(opened, [1])
+        XCTAssertEqual(links.all.count, 2)
+        lease.release()
+        pool.disconnectAll()
+    }
+
     @MainActor func testExpiredIceAnswerFailsBeforeGathering() throws {
         let socket = FakeSignalSocket()
         let pool = BrokerSockets(now: { 100 }, createSocket: { _ in socket })

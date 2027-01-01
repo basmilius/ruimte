@@ -84,6 +84,10 @@ final class AppRuntime {
         self.pairings = StatementPairings(store: UserDefaultsPairingStore(defaults: defaults))
         self.lanDoors = LanDoors(defaults: defaults)
         self.connections.reachability = { [weak self] in self?.offline = !$0 }
+        self.connections.networkChanged = { [sockets, lanDoors] in
+            sockets.networkChanged()
+            lanDoors.networkChanged()
+        }
     }
 
     private static func addressBook() -> AddressBookClient {
@@ -482,7 +486,13 @@ final class AppRuntime {
                         sockets: sockets),
                     iceServers: [.object(["urls": .string("stun:stun.cloudflare.com:3478")])], relayOnly: relayOnly,
                     onCellular: connections.usesCellular, access: access, events: authenticatedEvents,
-                    lanFailed: { lanDoors.skip(machineID: machine.id) })
+                    attemptFailed: { route in
+                        if route == .localNetwork {
+                            lanDoors.skip(machineID: machine.id)
+                        } else {
+                            lanDoors.unskip(machineID: machine.id)
+                        }
+                    })
             })
     }
 
