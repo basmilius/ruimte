@@ -318,6 +318,15 @@ describe('what is a conflict', () => {
         expect(mergeProject(base, mine, theirs)).toEqual({ ok: false, reason: 'the views were put in another order both here and there' });
     });
 
+    // Merged, this client's order would undo the move without a word.
+    test('a new view both sides have, which the other moved since', () => {
+        const base = content([canvas('main')]);
+        const mine = content([canvas('main'), canvas('new')]);
+        const theirs = content([canvas('new'), canvas('main')]);
+
+        expect(mergeProject(base, mine, theirs)).toEqual({ ok: false, reason: 'the view new arrived, and this client already has one with that id' });
+    });
+
     test('a standalone view that holds something else here and there', () => {
         const browser = (url: string): ProjectView => ({ kind: 'browser', id: 'b1', name: 'Docs', url });
         const [base, mine, theirs] = ['https://a', 'https://b', 'https://c'].map((url) => content([canvas('main'), browser(url)]));

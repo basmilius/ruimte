@@ -32,9 +32,12 @@ interface MainWindowState {
 
     /* The auxiliary window that has each view this window may not show. */
     away: Map<string, string>;
+
+    /* A draft of an auxiliary window that is gone is newer than what this window has of the project. */
+    draftWaits: boolean;
 }
 
-const state: MainWindowState = { project: null, alive: [], away: new Map() };
+const state: MainWindowState = { project: null, alive: [], away: new Map(), draftWaits: false };
 
 function awayWindowOf(viewId: string): string | null {
     return isGranted(viewId) ? null : (state.away.get(viewId) ?? null);
@@ -70,6 +73,32 @@ function prune(project: string, alive: readonly string[]): void {
     dropAuxLocals(browserStorage(), endpointId, id, alive);
     pruneAuxViews(project, alive);
     windowWorkspace()?.connection.projects.finishAuxDeletions(alive);
+    void fireAndForget('takeDrafts', takeDrafts(project, alive));
+}
+
+async function takeDrafts(project: string, alive: readonly string[]): Promise<void> {
+    const waits = (await windowWorkspace()?.connection.projects.takeAuxDrafts(alive)) ?? false;
+
+    if (state.project === project) {
+        state.draftWaits = waits;
+    }
+}
+
+/* This window moved on to another revision, which may be the one a draft waits for. */
+async function takeWaitingDrafts(): Promise<void> {
+    const { project } = state;
+    state.draftWaits = false;
+
+    if (project === null) {
+        return;
+    }
+
+    // Asked again, since a window that opened meanwhile keeps its draft.
+    const alive = await desktop()?.auxWindows?.(project);
+
+    if (alive !== undefined && state.project === project) {
+        await takeDrafts(project, alive);
+    }
 }
 
 async function refresh(opened: boolean): Promise<void> {
@@ -167,6 +196,7 @@ function follow(): void {
     state.project = project;
     state.alive = [];
     state.away = new Map();
+    state.draftWaits = false;
     useHandedView.setState({ settled: null });
     resetWindows();
     void fireAndForget('refresh', refresh(true));
@@ -264,9 +294,13 @@ export function startMainWindow(): () => void {
     takeHeld();
 
     const stops = [
-        useProject.subscribe(() => {
+        useProject.subscribe((now, before) => {
             follow();
             takeHeld();
+
+            if (state.draftWaits && now.rev !== before.rev) {
+                void fireAndForget('takeWaitingDrafts', takeWaitingDrafts());
+            }
         }),
         useDocument.subscribe((document, before) => {
             if (document.trashed !== before.trashed) {
@@ -294,6 +328,7 @@ export function startMainWindow(): () => void {
         state.project = null;
         state.alive = [];
         state.away = new Map();
+        state.draftWaits = false;
         useHandedView.setState({ settled: null });
         ran.clear();
         reopenIn.clear();

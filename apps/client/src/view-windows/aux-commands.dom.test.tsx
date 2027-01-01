@@ -1,20 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { isApplePlatform } from '@adecore/ui';
-import type { ProjectView } from '@ruimte/contracts';
+import type { ProjectDocument, ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
 import { useEndingAgents } from '@/agents/end-children';
 import { runMenuCommand } from '@/commands/run';
 import { viewDialog } from '@/project/dialogs';
 import { showChatIn } from '@/project/new-chat';
 import { useDocument } from '@/state/document';
-import { currentProjectKey } from '@/state/project';
+import { currentProjectKey, useProject } from '@/state/project';
 import { setAuxWindowId } from '@/state/window-target';
 import { usePendingViews } from '@/view-windows/pending-views';
 import { useVoice } from '@/voice/state';
 import { MOD, clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
 import { buttonWithText, installDesktop, removeDesktop } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
-import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { FAKE_PROJECT, openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { canvasOf, projectSummary } from '../../testing/project-fixtures';
 
 const CHAT: ProjectView = { kind: 'chat', id: 'talk', name: 'Talk', node: {} };
@@ -93,6 +93,35 @@ afterEach(async () => {
     usePendingViews.getState().set([]);
     window.close = originalClose;
     localStorage.clear();
+});
+
+describe('a conflict in an auxiliary window', () => {
+    for (const [button, name, saves] of [
+        ['Keep mine', 'Mine', 1],
+        ['Take the file', 'Theirs', 0]
+    ] as const) {
+        test(`is answered there with ${button}`, async () => {
+            await openAuxWindow('other');
+            const file = {
+                version: 3,
+                rev: 2,
+                name: FAKE_PROJECT.name,
+                color: FAKE_PROJECT.color,
+                views: [canvasOf('main'), { ...canvasOf('other'), name: 'Theirs' }, CHAT]
+            };
+
+            await act(async () => {
+                useDocument.getState().renameView('other', 'Mine');
+                machine.emit('project.changed', { projectId: FAKE_PROJECT.projectId, document: file as ProjectDocument });
+            });
+            await until(() => page.host.textContent!.includes('The project changed on disk while you had unsaved changes.'));
+
+            await clickOn(buttonWithText(button));
+            await until(() => useProject.getState().conflict === null && !useProject.getState().dirty);
+            expect(useDocument.getState().views.find((view) => view.id === 'other')?.name).toBe(name);
+            expect(machine.requests('project.save')).toHaveLength(saves);
+        });
+    }
 });
 
 describe('a command about a view, given in an auxiliary window', () => {

@@ -14,6 +14,7 @@ import { ProjectClient, type ProjectSink } from '@/clients/project/project-clien
 import { RemoteMirror } from '@/clients/project/remote-mirror';
 import { claimWindow } from '@/clients/project/window-claim';
 import { SessionClient } from '@/clients/terminal/session-client';
+import { desktop } from '@/desktop/bridge';
 import { useChatTextSizes } from '@/state/chat-text-size';
 import { chatSinkFor } from '@/state/chats';
 import { activeEndpoint, endpointById, endpointIdOfMachine, useEndpoints, type Endpoint } from '@/state/endpoints';
@@ -291,6 +292,8 @@ function connect(endpoint: Endpoint, onLoad: (connection: Connection, summary: P
         beforeLeave: async (): Promise<void> => {
             await Promise.all([drawings.flushOrKeep(), diagrams.flushOrKeep()]);
         },
+        // Without a shell there are no such windows.
+        auxWindows: (project) => desktop()?.auxWindows?.(project) ?? Promise.resolve([]),
         forgetSessions: forgetProjectSessions,
         afterResume: async (): Promise<void> => {
             // Not waited for: a save the machine refuses waits for this resume itself.

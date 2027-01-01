@@ -242,6 +242,7 @@ function setup(
         nextFrame?: (run: () => void) => () => void;
         aux?: string;
         beforeLeave?: () => Promise<void>;
+        auxWindows?: (project: string) => Promise<readonly string[]>;
     } = {}
 ) {
     const stores = options.stores ?? defaultWorkspaceStores;
@@ -269,7 +270,8 @@ function setup(
         window: options.window ?? null,
         nextFrame: options.nextFrame ?? null,
         aux: options.aux ?? null,
-        beforeLeave: options.beforeLeave
+        beforeLeave: options.beforeLeave,
+        auxWindows: options.auxWindows
     });
     if (open !== null) {
         // On the first tick, so a test can still set up what the daemon answers.
@@ -908,13 +910,13 @@ describe('ProjectClient', () => {
         aux.stores.document.getState().addDrawingView('Offline sketch');
         aux.transport.setStatus('closed');
         await aux.client.leave();
-        const draft = storage.get('ruimte.projectDraft.daemon-a:p1');
+        const draft = storage.get('ruimte.projectDraft.daemon-a:p1:w1');
         expect(draft).toContain('Offline sketch');
 
         emitChanged(main.transport, { ...document(12), name: 'renamed' });
         expect(main.state.conflict?.rev).toBe(12);
         await main.client.leave({ dropsConflict: () => true });
-        expect(storage.get('ruimte.projectDraft.daemon-a:p1')).toBe(draft);
+        expect(storage.get('ruimte.projectDraft.daemon-a:p1:w1')).toBe(draft);
         main.dispose();
         aux.dispose();
     });
@@ -928,12 +930,12 @@ describe('ProjectClient', () => {
         aux.stores.document.getState().renameView('main', 'Offline');
         aux.transport.setStatus('closed');
         await aux.client.leave();
-        const draft = storage.get('ruimte.projectDraft.daemon-a:p1');
+        const draft = storage.get('ruimte.projectDraft.daemon-a:p1:w1');
         expect(draft).toContain('Offline');
 
         main.stores.document.getState().renameView('main', 'Late');
         await tick(20);
-        expect(storage.get('ruimte.projectDraft.daemon-a:p1')).toBe(draft);
+        expect(storage.get('ruimte.projectDraft.daemon-a:p1:w1')).toBe(draft);
         main.dispose();
         aux.dispose();
     });
@@ -1892,6 +1894,471 @@ describe('a deleted view waiting on its undo', () => {
         const saved = lastSave(transport);
         expect(saved.content.views.map((view) => view.id)).toEqual(['main']);
         dispose();
+    });
+});
+
+describe('which views are shared, after another writer saved', () => {
+    const VIEWS = [canvasView('main'), canvasView('notes'), canvasView('ideas')];
+
+    const offlineWith = async (shared: string[], choose: (document: WorkspaceStores['document']) => void): Promise<ReturnType<typeof setup>> => {
+        const client = setup({ stores: createWorkspaceStores() });
+        client.transport.views = VIEWS;
+        await tick();
+        emitChanged(client.transport, { ...document(4, VIEWS), shared });
+        client.transport.rev = 4;
+        client.transport.setStatus('closed');
+        choose(client.stores.document);
+
+        return client;
+    };
+
+    /* Another writer moved the file on, and the link is back. */
+    const comeBack = async (client: ReturnType<typeof setup>, shared: string[], rev = 5): Promise<void> => {
+        client.transport.rev = rev;
+        const request = client.transport.request.bind(client.transport);
+        client.transport.request = (async (type: RequestType, payload: never) => {
+            const result = await request(type, payload);
+
+            return type === 'project.open' ? { ...(result as RequestMap['project.open']['result']), document: { ...document(rev, VIEWS), shared } } : result;
+        }) as FakeTransport['request'];
+        client.transport.setStatus('open');
+        await tick(10);
+    };
+
+    test('a view made private here stays private beside what the other changed', async () => {
+        const client = await offlineWith(['notes'], (store) => store.getState().setShared('notes', false));
+        await comeBack(client, ['notes', 'ideas']);
+
+        expect(lastSave(client.transport).baseRev).toBe(5);
+        expect(lastSave(client.transport).shared).toEqual(['ideas']);
+        client.dispose();
+    });
+
+    // What is in a drawing stands in a file of its own, so nothing here says that somebody added to it.
+    test('a view shared here is shared only while nobody else saved the project', async () => {
+        for (const [rev, shared] of [
+            [4, ['main']],
+            [5, []]
+        ] as const) {
+            const client = await offlineWith([], (store) => {
+                store.getState().setShared('main', true);
+                store.getState().renameView('notes', 'Mine');
+            });
+            await comeBack(client, [], rev);
+
+            expect(lastSave(client.transport)).toMatchObject({ baseRev: rev, shared });
+            client.dispose();
+        }
+    });
+
+    test('what the file says stands for a view nobody chose about here', async () => {
+        const client = await offlineWith(['notes'], (store) => store.getState().renameView('main', 'Board'));
+        await comeBack(client, ['ideas']);
+
+        expect(lastSave(client.transport).shared).toEqual(['ideas']);
+        client.dispose();
+    });
+});
+
+describe('a draft per window', () => {
+    type Client = ReturnType<typeof setup>;
+
+    const MAIN_DRAFT = 'ruimte.projectDraft.daemon-a:p1';
+    const AUX_DRAFT = `${MAIN_DRAFT}:w1`;
+    const VIEWS = [canvasView('main'), canvasView('notes')];
+
+    const open = async (
+        storage: Map<string, string>,
+        aux?: string,
+        file: { rev: number; views: ProjectView[] } = { rev: 3, views: VIEWS },
+        auxWindows?: (project: string) => Promise<readonly string[]>
+    ): Promise<Client> => {
+        const client = setup({ storage, stores: createWorkspaceStores(), aux, auxWindows });
+        client.transport.rev = file.rev;
+        client.transport.views = file.views;
+        await tick(10);
+
+        return client;
+    };
+
+    /* An auxiliary window that went while the machine was away, with a rename of a view in its draft. */
+    const leaveAuxDraft = async (storage: Map<string, string>, name = 'From aux', aux = 'w1'): Promise<void> => {
+        const client = await open(storage, aux);
+        client.transport.setStatus('closed');
+        client.stores.document.getState().renameView('notes', name);
+        await client.client.leave();
+        client.dispose();
+    };
+
+    const namesIn = (client: Client): (string | undefined)[] => client.stores.document.getState().views.map((view) => view.name);
+    const savedNames = (client: Client): (string | undefined)[] => lastSave(client.transport).content.views.map((view) => view.name);
+    const drafts = (storage: Map<string, string>): string[] => [...storage.keys()].filter((key) => key.startsWith(MAIN_DRAFT));
+
+    test('a save in one window keeps the draft of the other, which finds it again after a reload', async () => {
+        const storage = new Map<string, string>();
+        const main = await open(storage);
+        await leaveAuxDraft(storage);
+
+        main.stores.document.getState().renameView('main', 'From main');
+        await tick(10);
+        expect(savedNames(main)).toEqual(['From main', 'notes']);
+
+        const aux = await open(storage, 'w1');
+        expect(namesIn(aux)).toEqual(['main', 'From aux']);
+        expect(savedNames(aux)).toEqual(['main', 'From aux']);
+        expect(drafts(storage)).toEqual([]);
+        main.dispose();
+        aux.dispose();
+    });
+
+    test('two windows that both kept a draft each save their own against the file as it is then', async () => {
+        const storage = new Map<string, string>();
+        const first = await open(storage);
+        first.transport.setStatus('closed');
+        first.stores.document.getState().renameView('main', 'From main');
+        await first.client.leave();
+        first.dispose();
+        await leaveAuxDraft(storage);
+        expect(drafts(storage).toSorted()).toEqual([MAIN_DRAFT, AUX_DRAFT]);
+
+        const main = await open(storage);
+        expect(savedNames(main)).toEqual(['From main', 'notes']);
+        expect(drafts(storage)).toEqual([AUX_DRAFT]);
+
+        const aux = await open(storage, 'w1', { rev: 4, views: lastSave(main.transport).content.views });
+        expect(lastSave(aux.transport).baseRev).toBe(4);
+        expect(savedNames(aux)).toEqual(['From main', 'From aux']);
+        expect(drafts(storage)).toEqual([]);
+        main.dispose();
+        aux.dispose();
+    });
+
+    test('the window that has the project saves the draft of an auxiliary window once that window is gone', async () => {
+        const storage = new Map<string, string>();
+        await leaveAuxDraft(storage);
+        const main = await open(storage);
+
+        await main.client.takeAuxDrafts(['w1']);
+        await tick(10);
+        expect(main.transport.of('project.save')).toEqual([]);
+        expect(drafts(storage)).toEqual([AUX_DRAFT]);
+
+        await main.client.takeAuxDrafts([]);
+        await tick(10);
+        expect(savedNames(main)).toEqual(['main', 'From aux']);
+        expect(drafts(storage)).toEqual([]);
+        main.dispose();
+    });
+
+    test('a draft taken over while the machine is away stays until a save or the own draft holds it', async () => {
+        const storage = new Map<string, string>();
+        const main = await open(storage);
+        main.transport.setStatus('closed');
+        main.stores.document.getState().renameView('main', 'From main');
+        await leaveAuxDraft(storage);
+        await main.client.takeAuxDrafts([]);
+        expect(namesIn(main)).toEqual(['From main', 'From aux']);
+        expect(storage.has(AUX_DRAFT)).toBe(true);
+
+        await main.client.leave();
+        main.dispose();
+        expect(drafts(storage)).toEqual([MAIN_DRAFT]);
+
+        const reopened = await open(storage);
+        expect(savedNames(reopened)).toEqual(['From main', 'From aux']);
+        expect(drafts(storage)).toEqual([]);
+        reopened.dispose();
+    });
+
+    test('a save that was on its way when an auxiliary window went does not take its draft along', async () => {
+        const storage = new Map<string, string>();
+        await leaveAuxDraft(storage);
+        const main = await open(storage);
+        const release = main.transport.holdSaves();
+        main.stores.document.getState().renameView('main', 'From main');
+        await tick(10);
+
+        const taking = main.client.takeAuxDrafts([]);
+        await tick(10);
+        expect(drafts(storage)).toEqual([AUX_DRAFT]);
+
+        release();
+        await taking;
+        expect(drafts(storage)).toEqual([AUX_DRAFT]);
+        await tick(10);
+        expect(savedNames(main)).toEqual(['From main', 'From aux']);
+        expect(drafts(storage)).toEqual([]);
+        main.dispose();
+    });
+
+    for (const choice of ['mine', 'theirs'] as const) {
+        test(`a draft of a window that is gone and does not fit the file is asked about as the project opens, and ${choice} settles it`, async () => {
+            const storage = new Map<string, string>();
+            await leaveAuxDraft(storage);
+            const main = await open(storage, undefined, { rev: 8, views: [canvasView('main'), { ...canvasView('notes'), name: 'In the file' }] });
+
+            expect(main.state.conflict?.rev).toBe(8);
+            expect(namesIn(main)).toEqual(['main', 'From aux']);
+            expect(main.transport.of('project.save')).toEqual([]);
+            expect(drafts(storage)).toEqual([AUX_DRAFT]);
+
+            await main.client.resolveConflict(choice);
+            await tick(10);
+            expect(namesIn(main)).toEqual(['main', choice === 'mine' ? 'From aux' : 'In the file']);
+            expect(baseRevs(main.transport)).toEqual(choice === 'mine' ? [8] : []);
+            expect(drafts(storage)).toEqual([]);
+            main.dispose();
+        });
+    }
+
+    test('drafts that do not fit are asked about one at a time, each at an open of its own', async () => {
+        const storage = new Map<string, string>();
+        const views = [canvasView('main'), { ...canvasView('notes'), name: 'In the file' }];
+        await leaveAuxDraft(storage, 'One', 'w1');
+        await leaveAuxDraft(storage, 'Two', 'w2');
+
+        for (const [name, left] of [
+            ['One', [`${MAIN_DRAFT}:w2`]],
+            ['Two', []]
+        ] as const) {
+            const main = await open(storage, undefined, { rev: 8, views });
+            expect(namesIn(main)).toEqual(['main', name]);
+            await main.client.resolveConflict('theirs');
+            await main.client.takeAuxDrafts([]);
+            expect(main.state.conflict).toBeNull();
+            expect(namesIn(main)).toEqual(['main', 'In the file']);
+            expect(drafts(storage)).toEqual([...left]);
+            main.dispose();
+        }
+    });
+
+    test('a draft that does not fit changes nothing in a project that is open, however often it is offered', async () => {
+        const storage = new Map<string, string>();
+        const main = await open(storage, undefined, { rev: 4, views: [canvasView('main'), { ...canvasView('notes'), name: 'In the file' }] });
+        const before = main.stores.document.getState().views;
+        await leaveAuxDraft(storage);
+
+        for (let i = 0; i < 2; i++) {
+            expect(await main.client.takeAuxDrafts([])).toBe(false);
+            expect(main.state.conflict).toBeNull();
+            expect(main.stores.document.getState().views).toBe(before);
+            expect(drafts(storage)).toEqual([AUX_DRAFT]);
+        }
+
+        main.dispose();
+    });
+
+    test('the own draft of a window goes before one an auxiliary window left', async () => {
+        const storage = new Map<string, string>();
+        const views = [canvasView('main'), { ...canvasView('notes'), name: 'In the file' }];
+        await leaveAuxDraft(storage);
+        const base = document(3, VIEWS);
+        storage.set(MAIN_DRAFT, JSON.stringify({ base, document: { ...base, views: [{ ...canvasView('main'), name: 'From main' }, canvasView('notes')] } }));
+
+        const main = await open(storage, undefined, { rev: 8, views });
+        expect(main.state.conflict).toBeNull();
+        expect(savedNames(main)).toEqual(['From main', 'In the file']);
+        expect(drafts(storage)).toEqual([AUX_DRAFT]);
+        main.dispose();
+    });
+
+    test('an opening project leaves the draft of a window that is open, or that nobody can ask about', async () => {
+        for (const auxWindows of [() => Promise.resolve(['w1']), () => Promise.reject(new Error('No shell'))]) {
+            const storage = new Map<string, string>();
+            await leaveAuxDraft(storage);
+            const main = await open(storage, undefined, { rev: 8, views: [canvasView('main'), { ...canvasView('notes'), name: 'In the file' }] }, auxWindows);
+
+            expect(main.state.conflict).toBeNull();
+            expect(namesIn(main)).toEqual(['main', 'In the file']);
+            expect(drafts(storage)).toEqual([AUX_DRAFT]);
+            main.dispose();
+        }
+    });
+
+    test('a draft that cannot be read does not keep the project from opening', async () => {
+        const storage = new Map([[AUX_DRAFT, '{']]);
+        const main = await open(storage);
+
+        expect(namesIn(main)).toEqual(['main', 'notes']);
+        main.dispose();
+    });
+
+    test('a draft that fits waits for the answer about one that does not, and is asked for again', async () => {
+        const storage = new Map<string, string>();
+        const file = document(8, [canvasView('main'), { ...canvasView('notes'), name: 'In the file' }]);
+        await leaveAuxDraft(storage);
+        storage.set(
+            `${MAIN_DRAFT}:w2`,
+            JSON.stringify({ base: file, document: { ...file, views: [{ ...canvasView('main'), name: 'Fits' }, file.views[1]!] } })
+        );
+        const main = await open(storage, undefined, { rev: 8, views: file.views });
+
+        expect(await main.client.takeAuxDrafts([])).toBe(true);
+        await main.client.resolveConflict('theirs');
+        expect(await main.client.takeAuxDrafts([])).toBe(false);
+        await tick(10);
+        expect(savedNames(main)).toEqual(['Fits', 'In the file']);
+        expect(drafts(storage)).toEqual([]);
+        main.dispose();
+    });
+
+    test('a draft made on a newer revision waits while the machine is away, and is taken over once this window caught up', async () => {
+        const storage = new Map<string, string>();
+        const main = await open(storage);
+        main.transport.setStatus('closed');
+        const newer = [canvasView('main'), { ...canvasView('notes'), name: 'Revision four' }];
+        const aux = await open(storage, 'w1', { rev: 4, views: newer });
+        aux.transport.setStatus('closed');
+        aux.stores.document.getState().renameView('main', 'From aux');
+        await aux.client.leave();
+        aux.dispose();
+
+        expect(await main.client.takeAuxDrafts([])).toBe(true);
+        expect(namesIn(main)).toEqual(['main', 'notes']);
+        expect(drafts(storage)).toEqual([AUX_DRAFT]);
+
+        main.transport.rev = 4;
+        main.transport.views = newer;
+        main.transport.setStatus('open');
+        await tick(10);
+        expect(await main.client.takeAuxDrafts([])).toBe(false);
+        await tick(10);
+        expect(lastSave(main.transport).baseRev).toBe(4);
+        expect(savedNames(main)).toEqual(['From aux', 'Revision four']);
+        expect(drafts(storage)).toEqual([]);
+        main.dispose();
+    });
+
+    test('a draft made on a newer revision has a window with a link read the file first, also when the file started over', async () => {
+        for (const file of [
+            { rev: 9, notes: 'Revision nine' },
+            { rev: 2, notes: 'Started over' }
+        ]) {
+            const storage = new Map<string, string>();
+            const main = await open(storage);
+            const views = [canvasView('main'), { ...canvasView('notes'), name: file.notes }];
+            const base = document(9, views);
+            const draft = { base, document: { ...base, views: [{ ...canvasView('main'), name: 'From aux' }, views[1]!] } };
+            storage.set(AUX_DRAFT, JSON.stringify(draft));
+            main.transport.rev = file.rev;
+            main.transport.views = views;
+
+            expect(await main.client.takeAuxDrafts([])).toBe(false);
+            await tick(10);
+            expect(main.state.conflict).toBeNull();
+            expect(lastSave(main.transport).baseRev).toBe(file.rev);
+            expect(savedNames(main)).toEqual(['From aux', file.notes]);
+            expect(drafts(storage)).toEqual([]);
+            main.dispose();
+        }
+    });
+
+    test('a field of a newer version that reached a canvas after the draft was made stays', async () => {
+        const storage = new Map<string, string>();
+        await leaveAuxDraft(storage);
+        const notes = { ...canvasView('notes'), futureField: { kept: true } } as ProjectCanvasView;
+        const main = await open(storage, undefined, { rev: 4, views: [canvasView('main'), notes] });
+
+        await main.client.takeAuxDrafts([]);
+        await tick(10);
+        expect(lastSave(main.transport).content.views[1]).toMatchObject({ name: 'From aux', futureField: { kept: true } });
+        main.dispose();
+    });
+
+    /* A draft whose last save reached the file without an answer, so its base does not know what that save added. */
+    const putDraft = (storage: Map<string, string>, base: ProjectView[], views: ProjectView[], shared: string[] = []): void => {
+        storage.set(AUX_DRAFT, JSON.stringify({ base: document(3, base), document: { ...document(3, views), shared } }));
+    };
+
+    const noted = (title: string): ProjectCanvasView => ({
+        ...canvasView('main'),
+        nodes: [{ id: 'n1', kind: 'note', title, x: 0, y: 0, w: 100, h: 100 }]
+    });
+
+    for (const choice of ['mine', 'theirs'] as const) {
+        test(`a new note the draft and the file both have in another version is asked about, and ${choice} settles it`, async () => {
+            const storage = new Map<string, string>();
+            putDraft(storage, VIEWS, [noted('First and more'), canvasView('notes')]);
+            const main = await open(storage, undefined, { rev: 4, views: [noted('First'), canvasView('notes')] });
+
+            expect(main.state.conflict?.rev).toBe(4);
+            expect(main.transport.of('project.save')).toEqual([]);
+            expect(drafts(storage)).toEqual([AUX_DRAFT]);
+
+            await main.client.resolveConflict(choice);
+            await tick(10);
+            const [view] = main.stores.document.getState().exportViews();
+            expect(view).toMatchObject({ nodes: [{ title: choice === 'mine' ? 'First and more' : 'First' }] });
+            expect(baseRevs(main.transport)).toEqual(choice === 'mine' ? [4] : []);
+            expect(drafts(storage)).toEqual([]);
+            main.dispose();
+        });
+    }
+
+    test('a new note that is the same in the draft and the file is no conflict', async () => {
+        const storage = new Map<string, string>();
+        putDraft(storage, VIEWS, [noted('First'), { ...canvasView('notes'), name: 'From aux' }]);
+        const main = await open(storage, undefined, { rev: 4, views: [noted('First'), canvasView('notes')] });
+
+        await main.client.takeAuxDrafts([]);
+        await tick(10);
+        expect(main.state.conflict).toBeNull();
+        expect(savedNames(main)).toEqual(['main', 'From aux']);
+        main.dispose();
+    });
+
+    test('a draft shares a view only while nobody saved the project since', async () => {
+        for (const [rev, shared] of [
+            [3, ['main']],
+            [4, []]
+        ] as const) {
+            const storage = new Map<string, string>();
+            putDraft(storage, VIEWS, [canvasView('main'), { ...canvasView('notes'), name: 'From aux' }], ['main']);
+            const main = await open(storage, undefined, { rev, views: VIEWS });
+
+            await main.client.takeAuxDrafts([]);
+            await tick(10);
+            expect(savedNames(main)).toEqual(['main', 'From aux']);
+            expect(lastSave(main.transport).shared).toEqual([...shared]);
+            main.dispose();
+        }
+    });
+
+    test('three auxiliary windows that close during a slow save all have their draft taken over', async () => {
+        const storage = new Map<string, string>();
+        const views = ['main', 'one', 'two', 'three'].map((id) => canvasView(id));
+        const main = await open(storage, undefined, { rev: 3, views });
+        const release = main.transport.holdSaves();
+        main.stores.document.getState().renameView('main', 'From main');
+        await tick(10);
+
+        const takings: Promise<unknown>[] = [];
+        const windows = ['one', 'two', 'three'];
+        for (const [index, viewId] of windows.entries()) {
+            const aux = await open(storage, viewId, { rev: 3, views });
+            aux.transport.setStatus('closed');
+            aux.stores.document.getState().renameView(viewId, `From ${viewId}`);
+            await aux.client.leave();
+            aux.dispose();
+            takings.push(main.client.takeAuxDrafts(windows.slice(index + 1)));
+        }
+
+        release();
+        await Promise.all(takings);
+        await tick(10);
+        expect(savedNames(main)).toEqual(['From main', 'From one', 'From two', 'From three']);
+        expect(drafts(storage)).toEqual([]);
+        main.dispose();
+    });
+
+    test('a draft of the version before this one, under the key without a window, is read by the window that has the project', async () => {
+        const base = document(3, VIEWS);
+        const storage = new Map([[MAIN_DRAFT, JSON.stringify({ base, document: { ...base, name: 'Kept before' } })]]);
+        const main = await open(storage);
+
+        expect(lastSave(main.transport).content.name).toBe('Kept before');
+        expect(drafts(storage)).toEqual([]);
+        main.dispose();
     });
 });
 

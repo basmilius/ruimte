@@ -56,7 +56,7 @@ export function WorkspaceShell({ workspace }: { workspace: Workspace }) {
     const planOpen = useUi((state) => state.planOpen);
     const panelOpen = useShownPanel().open;
     const lost = useMachineLost();
-    /* An auxiliary window draws the grid alone. The lists, panels and banners of the project stay in the window that has it. */
+    /* An auxiliary window draws the grid, and the banner about its own edits. The lists and panels of the project stay in the window that has it. */
     const aux = auxWindowId() !== null;
 
     useEffect(() => {
@@ -158,17 +158,17 @@ export function WorkspaceShell({ workspace }: { workspace: Workspace }) {
                         <ErrorBoundary label={failed('projectSwitch')} resetKeys={[workspace]} className="absolute inset-0 z-10">
                             <ProjectSwitchScreen />
                         </ErrorBoundary>
-                        {!aux && (
-                            <ErrorBoundary label={failed('projectBanner')} resetKeys={[workspace]} compact className={FLOATING_FAILURE}>
-                                <ProjectBanner />
+                        <ErrorBoundary label={failed('projectBanner')} resetKeys={[workspace]} compact className={FLOATING_FAILURE}>
+                            <ProjectBanner />
+                            {!aux && (
                                 <SlotRow
                                     place="projectBanner"
                                     context={{}}
                                     words
                                     wrap={(row) => <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-1.5">{row}</div>}
                                 />
-                            </ErrorBoundary>
-                        )}
+                            )}
+                        </ErrorBoundary>
                     </CoreWorkspace>
                 </FileToolbarSlotProvider>
                 <ErrorBoundary label={failed('machine')} resetKeys={[workspace]} className="fixed inset-0 z-40">

@@ -18,6 +18,7 @@ import type { LooseStrip } from '@/layout/legacy-files-cell';
 import { openableViewIds } from '@/layout/split';
 import type { CanvasPatch } from '@/state/canvas-model';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
+import { endpointKey } from '@/state/keys';
 import { forgetProjectPanels } from '@/state/panel-memory';
 import { stripOf } from '@/state/panel-state';
 import { DROPS_NOTHING, type LeaveAnswer } from '@/state/project';
@@ -34,9 +35,9 @@ import { goneAuxWithDeletions, readDeletedViews, writeDeletedViews } from './del
 import { restoreDesignFolders } from './design-folder-refusal';
 import { projectIconAppearance } from './icon-appearance';
 import { rememberProject } from './last-project';
-import { mergeProject } from './merge';
+import { addedApart, mergedSharing, mergeProject, withNewerKeysOf, type ProjectMerge } from './merge';
 import type { PanelsPort } from './panels-port';
-import { dropProjectDraft, readProjectDraft, writeProjectDraft } from './project-draft';
+import { dropProjectDraft, goneAuxDraftKeys, projectDraftKey, readProjectDraft, writeProjectDraft, type ProjectDraft } from './project-draft';
 import { withoutSessionLayout } from './session-local';
 
 type SaveOutcome = 'saved' | 'offline' | 'failed';
@@ -180,6 +181,8 @@ interface ProjectClientOptions {
     /* Runs in the tick the opened project reaches the stores, so the window shows it with nothing in between. A throw stops the open before the stores take it. */
     onLoad?: (summary: ProjectSummary) => void;
     forgetSessions?: (endpointId: string, views: readonly ProjectView[]) => void;
+    /* The ids of the auxiliary windows of a project, by its `endpointKey`, that are open. Asked before the project opens, and only when one left a draft. */
+    auxWindows?: (project: string) => Promise<readonly string[]>;
     /* Runs once the project is open on the daemon again after the link came back, so the drawings on screen can follow. */
     afterResume?: () => Promise<void>;
     /* The copy of this project's remote nodes on the machines they run on, which is let go of with the project. */
@@ -216,6 +219,28 @@ function contentOf(document: ProjectDocument): ProjectContent {
     return content;
 }
 
+/* A draft another window left, beside `current`; null when the two do not fit. */
+function mergeDraft(draft: ProjectDraft, current: ProjectContent, held?: ReadonlySet<string>): Extract<ProjectMerge, { ok: true }> | null {
+    // A field this version does not know cannot have changed in the draft, so `current` is right about it.
+    const theirs = withNewerKeysOf(contentOf(draft.document), current);
+    const base = contentOf(draft.base);
+    const merge = mergeProject(base, current, theirs, held);
+
+    // Where both have something the base does not know, the draft may hold the later version.
+    return merge.ok && !addedApart(base, current, theirs) ? merge : null;
+}
+
+/* A draft of another window that cannot be read is no reason for this one not to open its project. */
+function readDraftOrNull(storage: KeyValueStorage | null, key: string): ProjectDraft | null {
+    try {
+        return readProjectDraft(storage, key);
+    } catch (e) {
+        console.warn(`[project] the draft ${key} cannot be read`, e);
+
+        return null;
+    }
+}
+
 /* Whether two documents say the same, whatever a machine or a screen keeps beside what a save carries. */
 function sameContent(left: ProjectContent, right: ProjectContent): boolean {
     return (
@@ -244,6 +269,7 @@ export class ProjectClient {
     private readonly beforeLeave: () => Promise<void>;
     private readonly onLoad: (summary: ProjectSummary) => void;
     private readonly forgetSessions: (endpointId: string, views: readonly ProjectView[]) => void;
+    private readonly auxWindows: (project: string) => Promise<readonly string[]>;
     private readonly afterResume: () => Promise<void>;
     private readonly remote: NonNullable<ProjectClientOptions['remote']>;
     private readonly unsubscribe: Array<() => void> = [];
@@ -261,8 +287,10 @@ export class ProjectClient {
     private baseRev = 0;
     private baseShared: string[] = [];
     private locallyDrafted = false;
-    /* The draft as this client wrote or opened it. The windows of a project share one place for it, so another may stand there by now. */
-    private draftText: string | null = null;
+    /* The stored text of each draft whose edits are on this screen, by its key: its own, and those of auxiliary windows that are gone. */
+    private drafts = new Map<string, string>();
+    /* The drafts of auxiliary windows being taken over, which the next round waits for. */
+    private taking: Promise<void> = Promise.resolve();
     /* Views that left the trash for good but may still be in the file, until a save without them lands. */
     private purging = new Set<string>();
     private readonly nextFrame: ((run: () => void) => () => void) | null;
@@ -299,6 +327,7 @@ export class ProjectClient {
         this.beforeLeave = options.beforeLeave ?? (() => Promise.resolve());
         this.onLoad = options.onLoad ?? ((): void => undefined);
         this.forgetSessions = options.forgetSessions ?? ((): void => undefined);
+        this.auxWindows = options.auxWindows ?? (() => Promise.resolve([]));
         this.afterResume = options.afterResume ?? (() => Promise.resolve());
         this.remote = options.remote ?? { close: () => Promise.resolve(), release: (): void => undefined };
         this.nextFrame = options.nextFrame === undefined ? (typeof window === 'undefined' ? null : nextFrame) : options.nextFrame;
@@ -541,7 +570,7 @@ export class ProjectClient {
             this.documents.getState().reload(conflict, this.localOfScreen());
             this.sink.setChosenIcon(conflict.icon ?? null);
             this.sink.setCurrent({ ...current, name: conflict.name, color: conflict.color, icon: conflict.icon ?? current.icon }, conflict.rev);
-            this.forgetDraft(current.projectId);
+            this.forgetDrafts();
             return;
         }
         this.sink.setRev(conflict.rev);
@@ -570,7 +599,7 @@ export class ProjectClient {
     }
 
     /*
-     * The last save of a project on its way out. This window's own draft holds the edits the person let go of too, and
+     * The last save of a project on its way out. The drafts on this screen hold the edits the person let go of too, and
      * would bring the conflict back at the next open. One that another window wrote is not what they were asked about.
      */
     async flushOrDrop(leaving: LeaveAnswer): Promise<void> {
@@ -583,10 +612,11 @@ export class ProjectClient {
         }
 
         this.stopSaveTimer();
-        this.locallyDrafted = false;
 
-        if (leaving.keepsCopy !== true) {
-            dropProjectDraft(this.storage, this.endpointId(), current.projectId, this.draftText);
+        if (leaving.keepsCopy === true) {
+            this.locallyDrafted = false;
+        } else {
+            this.forgetDrafts();
         }
     }
 
@@ -647,12 +677,18 @@ export class ProjectClient {
         this.lostSave = null;
         this.sink.setSwitching(true);
         try {
+            // Before the machine answers, since a change that came between its answer and the load would be missed.
+            const left = payload.projectId === undefined ? [] : await this.leftDrafts(payload.projectId);
             const result = await this.transport.request('project.open', payload);
-            const draft = readProjectDraft(this.storage, this.endpointId(), result.summary.projectId);
+            const ownKey = projectDraftKey(this.endpointId(), result.summary.projectId, this.aux);
+            const own = readProjectDraft(this.storage, ownKey);
+            const clashing = own === null ? this.clashingDraft(left, result.document) : null;
+            const draftKey = clashing?.key ?? ownKey;
+            const draft = clashing?.draft ?? own;
             forgetClosedProject(this.endpointId(), result.summary.projectId, this.storage);
             this.setBase(draft?.base ?? result.document);
             this.locallyDrafted = draft !== null;
-            this.draftText = draft?.text ?? null;
+            this.drafts = new Map(draft === null ? [] : [[draftKey, draft.text]]);
             const local = overlayLocal(
                 result.local,
                 readClientLocal(this.storage, this.endpointId(), localIdOf(result.summary.projectId, this.aux)),
@@ -668,7 +704,10 @@ export class ProjectClient {
             if (draft) {
                 this.sink.setSummary({ ...result.summary, name: draft.document.name, color: draft.document.color });
                 this.markEdited();
-                if (result.document.rev !== draft.base.rev) {
+                if (clashing !== null) {
+                    // Always asked about: a merge would take the draft's side where both have something the draft's base does not know.
+                    this.sink.setConflict(result.document);
+                } else if (result.document.rev !== draft.base.rev) {
                     this.takeHeldChange();
                     this.onChanged(result.summary.projectId, result.document);
                 }
@@ -686,6 +725,30 @@ export class ProjectClient {
         } finally {
             this.sink.setSwitching(false);
         }
+    }
+
+    /* The drafts that auxiliary windows left which are gone, for the window that has the project. None while nobody can say which are open. */
+    private async leftDrafts(projectId: string): Promise<string[]> {
+        if (this.aux !== null || goneAuxDraftKeys(this.storage, this.endpointId(), projectId, []).length === 0) {
+            return [];
+        }
+
+        const alive = await orNull('auxWindows', this.auxWindows(endpointKey(this.endpointId(), projectId)));
+
+        return alive === null ? [] : goneAuxDraftKeys(this.storage, this.endpointId(), projectId, alive);
+    }
+
+    /* The first of these drafts that does not fit the file. The next one is asked about at a later open. */
+    private clashingDraft(keys: readonly string[], file: ProjectDocument): { key: string; draft: ProjectDraft } | null {
+        for (const key of keys) {
+            const draft = readDraftOrNull(this.storage, key);
+
+            if (draft !== null && mergeDraft(draft, contentOf(file)) === null) {
+                return { key, draft };
+            }
+        }
+
+        return null;
     }
 
     private onCanvas(state: CanvasSlice, previous: CanvasSlice): void {
@@ -764,6 +827,97 @@ export class ProjectClient {
             this.finishDeletions(projectId, readDeletedViews(this.endpointId(), projectId, aux, this.storage), this.documents.getState().views);
             writeDeletedViews(this.endpointId(), projectId, aux, [], this.storage);
         }
+    }
+
+    /*
+     * Takes over the drafts that the auxiliary windows not in `alive` left, for the window that has the project. Each
+     * goes in like a change of another writer, and stays in the storage until a save or this window's own draft holds
+     * it. One that does not fit changes nothing here and waits for the next open, which asks about it before anybody works
+     * on this screen. Answers whether to ask again once this window is on another revision, since one is left that was made
+     * on a newer one, or an open conflict holds them all back.
+     */
+    takeAuxDrafts(alive: readonly string[]): Promise<boolean> {
+        const projectId = this.sink.getState().current?.projectId;
+        if (!this.opened || projectId === undefined || this.aux !== null) {
+            return Promise.resolve(false);
+        }
+        const keys = goneAuxDraftKeys(this.storage, this.endpointId(), projectId, alive);
+        // One round at a time, or a round would meet the save of another and leave its drafts.
+        const taking = this.taking.then(() => this.takeDrafts(projectId, keys));
+        this.taking = fireAndForget('takeDrafts', taking);
+        return taking;
+    }
+
+    private async takeDrafts(projectId: string, keys: readonly string[]): Promise<boolean> {
+        const read = (key: string): ProjectDraft | null => (this.drafts.has(key) ? null : readProjectDraft(this.storage, key));
+        for (const key of keys) {
+            if (!(await this.settled(projectId))) {
+                break;
+            }
+            const draft = read(key);
+            if (draft === null) {
+                continue;
+            }
+            // Merged into an older document, what others wrote before the draft would read as undone here.
+            if (draft.base.rev > this.baseRev && !(await this.readFile(projectId))) {
+                continue;
+            }
+            if (!(await this.settled(projectId))) {
+                break;
+            }
+            if (this.takeDraft(draft)) {
+                this.drafts.set(key, draft.text);
+            }
+        }
+        const { conflict, current } = this.sink.getState();
+
+        return (
+            this.opened &&
+            current?.projectId === projectId &&
+            keys.map(read).some((draft) => draft !== null && (conflict !== null || draft.base.rev > this.baseRev))
+        );
+    }
+
+    /* Saves first, since a save that is on its way does not hold a draft taken now and would drop it. False when this screen cannot take one. */
+    private async settled(projectId: string): Promise<boolean> {
+        try {
+            do {
+                await this.flush();
+            } while (this.saving !== null);
+        } catch {
+            return false;
+        }
+        this.takeHeldChange();
+        const { current, conflict } = this.sink.getState();
+        return this.opened && current?.projectId === projectId && conflict === null && this.lostSave === null && this.unverified === null;
+    }
+
+    /* Takes in the file as the machine has it now, also one whose rev went down. False when the machine did not say. */
+    private async readFile(projectId: string): Promise<boolean> {
+        if (this.transport.status !== 'open') {
+            return false;
+        }
+        const read = await orNull('project.open', this.transport.request('project.open', { projectId }));
+        if (read !== null && read.document.rev !== this.sink.getState().rev) {
+            this.onChanged(projectId, read.document);
+        }
+        return read !== null;
+    }
+
+    /* False when it does not fit what is on this screen. */
+    private takeDraft(draft: ProjectDraft): boolean {
+        const merge = this.base === null ? null : mergeDraft(draft, this.contentOfScreen(), this.documents.getState().heldNodeIds());
+
+        if (merge === null) {
+            return false;
+        }
+
+        const file = { rev: this.baseRev, shared: this.documents.getState().shared };
+        this.showMerge(merge, mergedSharing(draft.base, file, draft.document.shared ?? []));
+        this.markEdited();
+        this.scheduleSave();
+
+        return true;
     }
 
     // A drag edits on every move, so the wait runs from where it was let go.
@@ -875,18 +1029,26 @@ export class ProjectClient {
         if (!this.opened || !current || !this.base) {
             return;
         }
-        this.draftText = writeProjectDraft(
+        const key = projectDraftKey(this.endpointId(), current.projectId, this.aux);
+        const text = writeProjectDraft(
             this.storage,
-            this.endpointId(),
-            current.projectId,
+            key,
             { version: PROJECT_VERSION, ...this.base, rev: this.baseRev, shared: this.baseShared },
             { version: PROJECT_VERSION, ...this.contentOfScreen(), rev, shared: [...this.documents.getState().shared] }
         );
+        // The one just written holds the edits of the others too.
+        this.drafts.delete(key);
+        this.forgetDrafts();
+        this.drafts.set(key, text);
         this.locallyDrafted = true;
     }
 
-    private forgetDraft(projectId: string): void {
-        dropProjectDraft(this.storage, this.endpointId(), projectId);
+    /* The edits on this screen are saved or let go of, so their drafts go. One another window keeps for itself stays. */
+    private forgetDrafts(): void {
+        for (const [key, text] of this.drafts) {
+            dropProjectDraft(this.storage, key, text);
+        }
+        this.drafts.clear();
         this.locallyDrafted = false;
     }
 
@@ -915,7 +1077,7 @@ export class ProjectClient {
         if (this.base !== null && rev === this.baseRev && sameContent(content, this.base) && same(shared, this.baseShared)) {
             this.sink.setDirty(false);
             this.sink.setError(null);
-            this.forgetDraft(current.projectId);
+            this.forgetDrafts();
             this.saveWait = null;
 
             return Promise.resolve('saved');
@@ -1002,7 +1164,7 @@ export class ProjectClient {
         this.sink.setRev(rev);
         this.sink.setError(null);
         this.lostSave = null;
-        this.forgetDraft(projectId);
+        this.forgetDrafts();
         const landed = [...this.purging].filter((viewId) => !content.views.some((view) => view.id === viewId));
         if (landed.length > 0) {
             for (const viewId of landed) {
@@ -1188,8 +1350,7 @@ export class ProjectClient {
      * dialog (or, on a clean screen, the whole document).
      */
     private adopt(document: ProjectDocument): boolean {
-        const { current, chosenIcon } = this.sink.getState();
-        if (!this.base || !current) {
+        if (!this.base || !this.sink.getState().current) {
             return false;
         }
         const merge = mergeProject(this.base, this.contentOfScreen(), contentOf(document), this.documents.getState().heldNodeIds());
@@ -1197,18 +1358,27 @@ export class ProjectClient {
             console.debug(`[project] the canvas could not take in rev ${document.rev}: ${merge.reason}`);
             return false;
         }
+        /* Which file a view is in is the folder's answer, as when a colleague's pull shares one, except for a
+           view this person made private since the last save, or shared while nobody else saved. */
+        const shared = mergedSharing({ rev: this.baseRev, shared: this.baseShared }, document, this.documents.getState().shared);
         this.setBase(document);
         this.sink.setRev(document.rev);
-        const { name, color, icon } = merge.content;
+        this.showMerge(merge, shared);
+        this.documents.getState().takeAccounts(document.accounts ?? {});
+        return true;
+    }
+
+    private showMerge({ content, changes }: Extract<ProjectMerge, { ok: true }>, shared: string[]): void {
+        const { current, chosenIcon } = this.sink.getState();
+        const { name, color, icon } = content;
+        if (!current) {
+            return;
+        }
         if (name !== current.name || color !== current.color || !same(icon, chosenIcon ?? undefined)) {
             this.sink.setChosenIcon(icon ?? null);
             this.sink.setSummary({ ...current, name, color, icon: icon ?? current.icon });
         }
-        /* Which file a view is in is the folder's answer and not this screen's. A colleague's pull
-           can share one, and nothing here may argue with what the daemon just read off disk. */
-        this.documents.getState().applyMerge(merge.content.views, merge.changes.canvases, document.shared ?? [], merge.content.flags ?? {});
-        this.documents.getState().takeAccounts(document.accounts ?? {});
-        return true;
+        this.documents.getState().applyMerge(content.views, changes.canvases, shared, content.flags ?? {});
     }
 
     /* The project as it stands on this screen, unsaved edits and the views still waiting on an undo included: what a save writes and a merge holds. */

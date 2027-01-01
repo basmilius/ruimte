@@ -4,6 +4,7 @@ import {
     type ProjectCanvasLine,
     type ProjectCanvasView,
     type ProjectContent,
+    type ProjectDocument,
     type ProjectFlags,
     type ProjectLayout,
     type ProjectNode,
@@ -320,6 +321,20 @@ function withNewerKeys(mine: ProjectCanvasView, theirs: ProjectCanvasView): Proj
     return Object.fromEntries([...known, ...newer]) as ProjectCanvasView;
 }
 
+/* `content` with what a newer Ruimte keeps on each canvas as `current` has it. */
+export function withNewerKeysOf(content: ProjectContent, current: ProjectContent): ProjectContent {
+    const standing = new Map(current.views.map((view) => [view.id, view]));
+
+    return {
+        ...content,
+        views: content.views.map((view) => {
+            const there = standing.get(view.id);
+
+            return there !== undefined && isCanvasView(view) && isCanvasView(there) ? withNewerKeys(view, there) : view;
+        })
+    };
+}
+
 /*
  * What a view is called and what it wears, apart from what it holds. The name goes with its source,
  * since a rename sets both. The mark of an empty chat goes with them: the daemon drops it on the first
@@ -525,4 +540,36 @@ export function mergeProject(base: ProjectContent, mine: ProjectContent, theirs:
         },
         changes: { views: added, canvases }
     };
+}
+
+/*
+ * Whether both sides have something on a canvas that `base` does not know, each in a version of its own, as after a save
+ * whose answer got lost. `mergeProject` keeps `mine`, which is right only where that is the later one.
+ */
+export function addedApart(base: ProjectContent, mine: ProjectContent, theirs: ProjectContent): boolean {
+    const partsOf = ({ views }: ProjectContent, viewId: string): readonly { id: string }[] => {
+        const view = views.find((candidate) => candidate.id === viewId);
+
+        return view !== undefined && isCanvasView(view) ? [...view.nodes, ...view.texts, ...view.edges, ...(view.lines ?? [])] : [];
+    };
+
+    return theirs.views.some(({ id }) => {
+        const known = new Set(partsOf(base, id).map((part) => part.id));
+        const here = new Map(partsOf(mine, id).map((part) => [part.id, part]));
+
+        return partsOf(theirs, id).some((part) => !known.has(part.id) && here.has(part.id) && !same(here.get(part.id), part));
+    });
+}
+
+type Sharing = Pick<ProjectDocument, 'rev' | 'shared'>;
+
+/*
+ * Which views are shared once `chosen` goes in beside what the file says. Making a view private always stands. Sharing
+ * one stands only on the revision it was made on: after that it may have been taken back, and somebody may have put
+ * something in the view, or in its drawing, that they never shared.
+ */
+export function mergedSharing(base: Sharing, file: Sharing, chosen: readonly string[]): string[] {
+    const standing = file.rev === base.rev ? chosen : chosen.filter((id) => base.shared?.includes(id));
+
+    return mergedSet(base.shared, file.shared ?? [], standing);
 }
