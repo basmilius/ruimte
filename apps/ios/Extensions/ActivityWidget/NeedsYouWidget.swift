@@ -34,6 +34,8 @@ struct NeedsYouEntry: TimelineEntry {
     let date: Date
     /// Nil until the app has written one.
     let snapshot: NeedsYouWidgetSnapshot?
+    /// The request whose Allow was tapped once.
+    var confirming: String?
 
     /// Whether only the app can tell if anything waits: it wrote nothing yet, or found nothing before every machine was
     /// read.
@@ -62,15 +64,26 @@ struct NeedsYouTimeline: TimelineProvider {
 
     func getSnapshot(in context: Context, completion: @escaping (NeedsYouEntry) -> Void) {
         let snapshot = NeedsYouWidgetStore.snapshot()
-        completion(context.isPreview && snapshot == nil ? .sample : NeedsYouEntry(date: .now, snapshot: snapshot))
+        completion(
+            context.isPreview && snapshot == nil
+                ? .sample
+                : NeedsYouEntry(
+                    date: .now, snapshot: snapshot, confirming: NeedsYouWidgetStore.confirming()?.requestID))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<NeedsYouEntry>) -> Void) {
         let now = Date.now
         let snapshot = NeedsYouWidgetStore.snapshot()
-        let moments = [now] + (snapshot.map { WidgetAge.moments(updatedAt: $0.updatedAt, after: now) } ?? [])
-        completion(
-            Timeline(entries: moments.map { NeedsYouEntry(date: $0, snapshot: snapshot) }, policy: .atEnd))
+        let confirming = NeedsYouWidgetStore.confirming(at: now)
+        let moments =
+            [now] + (snapshot.map { WidgetAge.moments(updatedAt: $0.updatedAt, after: now) } ?? [])
+            + (confirming.map { [$0.until] } ?? [])
+        let entries = moments.sorted().map { date in
+            NeedsYouEntry(
+                date: date, snapshot: snapshot,
+                confirming: confirming.flatMap { date < $0.until ? $0.requestID : nil })
+        }
+        completion(Timeline(entries: entries, policy: .atEnd))
     }
 }
 
@@ -239,6 +252,20 @@ struct NeedsYouListView: View {
     var body: some View {
         let colors = NeedsYouColors(scheme: scheme)
         let items = entry.snapshot?.items ?? []
+        if family == .systemMedium, let item = items.first, item.approval != nil {
+            request(item, waiting: items.count, colors: colors)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .widgetURL(NeedsYouWidgetSnapshot.nowURL)
+                .widgetGround { colors.ground }
+        } else {
+            list(items, colors: colors)
+        }
+    }
+
+    @ViewBuilder private func list(_ items: [NeedsYouWidgetItem], colors: NeedsYouColors) -> some View {
+        // One request with buttons, which takes the room of two rows.
+        let answerable = family == .systemLarge ? items.first { $0.approval != nil } : nil
+        let shown = family == .systemLarge ? (answerable == nil ? 6 : 4) : 2
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Text("Needs you").font(.subheadline.weight(.semibold))
@@ -255,7 +282,9 @@ struct NeedsYouListView: View {
             } else if items.isEmpty {
                 message(String(localized: "Nothing needs you."), colors: colors)
             } else {
-                ForEach(items.prefix(family == .systemLarge ? 6 : 2)) { item in
+                if let answerable { request(answerable, colors: colors) }
+                ForEach(items.filter { $0.id != answerable?.id }.prefix(answerable == nil ? shown : shown - 1)) {
+                    item in
                     Link(destination: item.url ?? NeedsYouWidgetSnapshot.nowURL) { row(item, colors: colors) }
                 }
                 Spacer(minLength: 0)
@@ -264,6 +293,59 @@ struct NeedsYouListView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .widgetURL(NeedsYouWidgetSnapshot.nowURL)
         .widgetGround { colors.ground }
+    }
+
+    /// A request whole, with its answers under it. `waiting` is how many wait, where no header says it.
+    private func request(_ item: NeedsYouWidgetItem, waiting: Int = 0, colors: NeedsYouColors) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Link(destination: item.url ?? NeedsYouWidgetSnapshot.nowURL) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        LucideIcon(.hand, size: 16).foregroundStyle(colors.needsYou)
+                        Text(item.title).font(.subheadline.weight(.semibold)).foregroundStyle(colors.text)
+                            .lineLimit(1).privacySensitive()
+                        Spacer(minLength: 0)
+                        if waiting > 1 {
+                            Text("\(waiting)").font(.caption.weight(.semibold)).monospacedDigit()
+                                .foregroundStyle(colors.needsYou)
+                        }
+                    }
+                    Text(verbatim: item.approval?.text ?? item.place).font(.caption).foregroundStyle(colors.muted)
+                        .lineLimit(4).minimumScaleFactor(0.75).privacySensitive()
+                }
+            }
+            if family == .systemMedium { Spacer(minLength: 0) }
+            if let approval = item.approval { answers(approval, of: item, colors: colors) }
+        }
+    }
+
+    @ViewBuilder private func answers(
+        _ approval: PushWidgetApproval, of item: NeedsYouWidgetItem, colors: NeedsYouColors
+    ) -> some View {
+        let answer = { (allow: Bool) in
+            AnswerWaitIntent(
+                machineID: item.machineID, chatID: approval.nodeId, requestID: approval.requestId, allow: allow)
+        }
+        HStack(spacing: 8) {
+            // The second tap stands on the other side, so a double tap on Allow takes it back.
+            if entry.confirming == approval.requestId {
+                Button(intent: answer(true)) {
+                    label("Yes, allow", fill: colors.needsYou.opacity(0.45), colors: colors)
+                }
+                Button(intent: AskToAllowIntent(requestID: nil)) { label("Cancel", colors: colors) }
+            } else {
+                Button(intent: answer(false)) { label("Deny", colors: colors) }
+                Button(intent: AskToAllowIntent(requestID: approval.requestId)) { label("Allow", colors: colors) }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func label(_ title: LocalizedStringKey, fill: Color? = nil, colors: NeedsYouColors) -> some View {
+        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(colors.text).lineLimit(1)
+            .frame(maxWidth: .infinity, minHeight: 32)
+            .background(fill ?? colors.text.opacity(0.16), in: .capsule)
+            .contentShape(.capsule)
     }
 
     private func row(_ item: NeedsYouWidgetItem, colors: NeedsYouColors) -> some View {

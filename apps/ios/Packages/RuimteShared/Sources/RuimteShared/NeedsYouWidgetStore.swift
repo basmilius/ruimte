@@ -14,12 +14,14 @@ public struct NeedsYouWidgetItem: Codable, Sendable, Equatable, Identifiable {
     /// What no push tells of, since it stands in no project's list: a launch, the run of a routine or a chat of Home.
     /// Nil in an item written before it was kept.
     public let outsideProjects: Bool?
+    /// The one request it waits on, when the widget can show it whole and answer it.
+    public var approval: PushWidgetApproval?
 
     public var id: String { "\(machineID):\(nodeID)" }
 
     public init(
         machineID: String, projectID: String, nodeID: String, target: String, title: String, projectName: String,
-        detail: String, outsideProjects: Bool? = nil
+        detail: String, outsideProjects: Bool? = nil, approval: PushWidgetApproval? = nil
     ) {
         self.machineID = machineID
         self.projectID = projectID
@@ -29,6 +31,7 @@ public struct NeedsYouWidgetItem: Codable, Sendable, Equatable, Identifiable {
         self.projectName = projectName
         self.detail = detail
         self.outsideProjects = outsideProjects
+        self.approval = approval
     }
 
     /// Where it waits and on what. A push may name a project this phone never read the name of.
@@ -108,7 +111,7 @@ public struct NeedsYouWidgetSnapshot: Codable, Sendable, Equatable {
                     machineID: machineID, projectID: project.id, nodeID: entry.nodeId, target: entry.target.rawValue,
                     title: entry.title,
                     projectName: projectNames[project.id] ?? known["\(machineID):\(entry.nodeId)"]?.projectName ?? "",
-                    detail: WidgetAskLine.text(entry.ask, target: entry.target))
+                    detail: WidgetAskLine.text(entry.ask, target: entry.target), approval: entry.approval)
                 if waiting.updateValue(item, forKey: item.id) == nil { order.append(item.id) }
             }
         }
@@ -135,14 +138,56 @@ public struct NeedsYouWidgetSnapshot: Codable, Sendable, Equatable {
     public static let nowURL = URL(string: "ruimte://now")!
 }
 
+/// The request whose Allow was tapped once, until the second tap or `until`.
+private struct WaitingConfirmation: Codable {
+    let requestID: String
+    let until: Date
+}
+
 public enum NeedsYouWidgetStore {
     public static let countKind = "app.ruimte.needs-you.count"
     public static let listKind = "app.ruimte.needs-you.list"
     private static let snapshotKey = "needs-you-widget.snapshot"
+    private static let confirmationKey = "needs-you-widget.confirmation"
+    private static let confirmationLife: TimeInterval = 20
 
     public static func snapshot() -> NeedsYouWidgetSnapshot? { WidgetDefaults.read(snapshotKey) }
 
     public static func save(_ snapshot: NeedsYouWidgetSnapshot) { WidgetDefaults.write(snapshot, snapshotKey) }
+
+    /// Nil takes the question back.
+    public static func confirm(_ requestID: String?, at date: Date = .now) {
+        WidgetDefaults.write(
+            WaitingConfirmation(requestID: requestID ?? "", until: date.addingTimeInterval(confirmationLife)),
+            confirmationKey)
+    }
+
+    /// The request a widget asks a second tap for, and until when.
+    public static func confirming(at date: Date = .now) -> (requestID: String, until: Date)? {
+        guard let value: WaitingConfirmation = WidgetDefaults.read(confirmationKey), !value.requestID.isEmpty,
+            value.until > date
+        else { return nil }
+        return (value.requestID, value.until)
+    }
+
+    /// Takes the buttons off a request while its answer is on the way. Hands back the row as it was.
+    public static func answering(_ requestID: String) -> NeedsYouWidgetItem? {
+        guard var next = snapshot(), let index = next.items.firstIndex(where: { $0.approval?.requestId == requestID })
+        else { return nil }
+        let item = next.items[index]
+        next.items[index].approval = nil
+        save(next)
+        return item
+    }
+
+    /// Takes the row off once the machine took the answer, unless it waits on something else by then.
+    public static func answered(_ requestID: String, item: NeedsYouWidgetItem) {
+        guard var next = snapshot() else { return }
+        next.items.removeAll {
+            $0.id == item.id && ($0.approval == nil || $0.approval?.requestId == requestID)
+        }
+        save(next)
+    }
 
     /// Leaves out the machines that are gone, so a removed machine or a sign-out leaves nothing behind.
     public static func keep(machineIDs: Set<String>) {

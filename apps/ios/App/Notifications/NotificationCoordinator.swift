@@ -26,6 +26,11 @@ import WidgetKit
                 Self.latestToken = Data(repeating: 0xA5, count: 32)
             }
         #endif
+        WaitingAnswers.handler = { answer in
+            await Self.runtime.start()
+            await Self.runtime.notifications.restore()
+            await Self.runtime.notifications.answer(answer)
+        }
         let background = BackgroundTaskLease(name: "Restore notification delivery")
         Task { @MainActor in
             defer { background.end() }
@@ -902,6 +907,35 @@ struct NotificationDestination: Identifiable, Hashable {
             landed: { await self.markSeen(machineID: push.route.machineID, nodeID: push.route.nodeID) },
             failed: { problem in await self.post(problem, for: response, push: push, tap: tap) }
         ).run()
+    }
+
+    /// An answer from the Needs you widget, sent and followed up as one from a notification.
+    func answer(_ answer: WaitingAnswers.Answer) async {
+        let item = NeedsYouWidgetStore.answering(answer.requestID)
+        WidgetCenter.shared.reloadTimelines(ofKind: NeedsYouWidgetStore.listKind)
+        let push = OpenedPush(
+            alert: PushAlertContent(
+                kind: .approval, target: .chat, nodeId: answer.chatID, title: item?.title ?? "Ruimte",
+                body: item?.approval?.text ?? "", requestId: answer.requestID,
+                expiresAt: Int64(Date().timeIntervalSince1970 * 1000 + WireConstants.pushMaxAgeMs)),
+            id: answer.requestID,
+            route: NotificationDestination(machineID: answer.machineID, nodeID: answer.chatID, target: "chat"))
+        let response = NotificationResponse.decision(answer.allow ? .allow : .deny)
+        let tap = tap(leads: false)
+        await NotificationAnswerDelivery(
+            send: { attempt in try await self.send(response, to: push, attempt: attempt) },
+            landed: {
+                await self.markSeen(machineID: push.route.machineID, nodeID: push.route.nodeID)
+                if let item {
+                    NeedsYouWidgetStore.answered(answer.requestID, item: item)
+                    ProjectWidgetStore.answered(item)
+                }
+            },
+            failed: { problem in await self.post(problem, for: response, push: push, tap: tap) }
+        ).run()
+        for kind in [NeedsYouWidgetStore.countKind, NeedsYouWidgetStore.listKind, ProjectWidgetStore.kind] {
+            WidgetCenter.shared.reloadTimelines(ofKind: kind)
+        }
     }
 
     private func send(_ response: NotificationResponse, to push: OpenedPush, attempt: NotificationAnswerAttempt)

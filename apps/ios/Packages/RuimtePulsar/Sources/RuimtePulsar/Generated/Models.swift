@@ -6,6 +6,7 @@ public enum WireConstants {
     public static let leanChatsFeature: String = "leanChats"
     public static let bytesChunkMax: Double = 262144
     public static let pushMaxAgeMs: Double = 120000
+    public static let pushWidgetApprovalMax: Double = 120
     public static let pushMaxClockSkewMs: Double = 30000
     public static let pushHKDFSalt: String = "pulsar-push-encryption-v1"
     public static let bytesReadMaxBytes: Double = 33554432
@@ -3379,13 +3380,15 @@ public struct PushWidgetProjectWaitingItem: Codable, Sendable, Equatable {
     public let `target`: PushWidgetProjectWaitingItemTarget
     public let `title`: String
     public let `ask`: PushWidgetAsk?
+    public let `approval`: PushWidgetApproval?
 
-    public init(`nodeId`: String, `viewId`: String? = nil, `target`: PushWidgetProjectWaitingItemTarget, `title`: String, `ask`: PushWidgetAsk? = nil) {
+    public init(`nodeId`: String, `viewId`: String? = nil, `target`: PushWidgetProjectWaitingItemTarget, `title`: String, `ask`: PushWidgetAsk? = nil, `approval`: PushWidgetApproval? = nil) {
         self.`nodeId` = `nodeId`
         self.`viewId` = `viewId`
         self.`target` = `target`
         self.`title` = `title`
         self.`ask` = `ask`
+        self.`approval` = `approval`
     }
 
     public init(from decoder: Decoder) throws {
@@ -3395,6 +3398,7 @@ public struct PushWidgetProjectWaitingItem: Codable, Sendable, Equatable {
         `target` = try container.decode(PushWidgetProjectWaitingItemTarget.self, forKey: .`target`)
         `title` = try container.decode(String.self, forKey: .`title`)
         `ask` = try container.decodeIfPresent(PushWidgetAsk.self, forKey: .`ask`)
+        `approval` = try container.decodeIfPresent(PushWidgetApproval.self, forKey: .`approval`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -3404,6 +3408,7 @@ public struct PushWidgetProjectWaitingItem: Codable, Sendable, Equatable {
         try container.encode(`target`, forKey: .`target`)
         try container.encode(`title`, forKey: .`title`)
         try container.encodeIfPresent(`ask`, forKey: .`ask`)
+        try container.encodeIfPresent(`approval`, forKey: .`approval`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -3412,6 +3417,7 @@ public struct PushWidgetProjectWaitingItem: Codable, Sendable, Equatable {
         case `target` = "target"
         case `title` = "title"
         case `ask` = "ask"
+        case `approval` = "approval"
     }
 }
 
@@ -3455,6 +3461,39 @@ public struct PushWidgetAsk: Codable, Sendable, Equatable {
         case `tool` = "tool"
         case `hooks` = "hooks"
         case `more` = "more"
+    }
+}
+
+public struct PushWidgetApproval: Codable, Sendable, Equatable {
+    public let `nodeId`: String
+    public let `requestId`: String
+    public let `text`: String
+
+    public init(`nodeId`: String, `requestId`: String, `text`: String) {
+        self.`nodeId` = `nodeId`
+        self.`requestId` = `requestId`
+        self.`text` = `text`
+    }
+
+    public init(from decoder: Decoder) throws {
+        _ = try WireSchema.validate("PushWidgetApprovalSchema", JSONValue(from: decoder))
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `nodeId` = try container.decode(String.self, forKey: .`nodeId`)
+        `requestId` = try container.decode(String.self, forKey: .`requestId`)
+        `text` = try container.decode(String.self, forKey: .`text`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`nodeId`, forKey: .`nodeId`)
+        try container.encode(`requestId`, forKey: .`requestId`)
+        try container.encode(`text`, forKey: .`text`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `nodeId` = "nodeId"
+        case `requestId` = "requestId"
+        case `text` = "text"
     }
 }
 

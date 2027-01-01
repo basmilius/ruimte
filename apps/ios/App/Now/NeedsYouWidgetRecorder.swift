@@ -17,7 +17,8 @@ enum NeedsYouWidgetRecorder {
                 machineID: entry.target.machineID, projectID: entry.target.projectID,
                 nodeID: entry.target.itemID, target: entry.kind == "terminal" ? "terminal" : "chat",
                 title: entry.title, projectName: entry.projectName, detail: detail(entry),
-                outsideProjects: entry.target.isLaunch || entry.run != nil || entry.ofHome ? true : nil)
+                outsideProjects: entry.target.isLaunch || entry.run != nil || entry.ofHome ? true : nil,
+                approval: approval(entry))
         }
         // A machine may tell of its routines or its Home before its projects, so what was known may be in `heard` too.
         var shown = Set(heard.map(\.id))
@@ -63,6 +64,19 @@ enum NeedsYouWidgetRecorder {
         NeedsYouWidgetStore.save(next)
         WidgetCenter.shared.reloadTimelines(ofKind: NeedsYouWidgetStore.countKind)
         WidgetCenter.shared.reloadTimelines(ofKind: NeedsYouWidgetStore.listKind)
+    }
+
+    /// The same request in the same words as the machine puts in a push (`widgetApproval` in
+    /// `apps/server/src/push/service.ts`), so a push that follows changes nothing.
+    private static func approval(_ entry: ProjectViewEntry) -> PushWidgetApproval? {
+        guard entry.isChat, entry.asks.count == 1, case .request(let request)? = entry.asks.first,
+            case .approval(let approval) = request.kind
+        else { return nil }
+        let what = [approval.toolName, approval.description == approval.toolName ? nil : approval.description]
+            .compactMap { $0 }.joined(separator: ": ")
+        let text = [what, approval.reason].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+        guard !text.isEmpty, Double(text.utf16.count) <= WireConstants.pushWidgetApprovalMax else { return nil }
+        return PushWidgetApproval(nodeId: entry.requestChatID, requestId: request.requestID, text: text)
     }
 
     private static func detail(_ entry: ProjectViewEntry) -> String {

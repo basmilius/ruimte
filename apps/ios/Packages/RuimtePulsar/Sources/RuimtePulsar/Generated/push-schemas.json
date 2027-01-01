@@ -329,6 +329,31 @@
                         "required": [
                           "kind"
                         ]
+                      },
+                      "approval": {
+                        "type": "object",
+                        "properties": {
+                          "nodeId": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          },
+                          "requestId": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          },
+                          "text": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 120
+                          }
+                        },
+                        "required": [
+                          "nodeId",
+                          "requestId",
+                          "text"
+                        ]
                       }
                     },
                     "required": [
@@ -765,6 +790,31 @@
                         "required": [
                           "kind"
                         ]
+                      },
+                      "approval": {
+                        "type": "object",
+                        "properties": {
+                          "nodeId": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          },
+                          "requestId": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          },
+                          "text": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 120
+                          }
+                        },
+                        "required": [
+                          "nodeId",
+                          "requestId",
+                          "text"
+                        ]
                       }
                     },
                     "required": [
@@ -945,6 +995,32 @@
       "token"
     ]
   },
+  "PushWidgetApprovalSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "nodeId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 256
+      },
+      "requestId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 256
+      },
+      "text": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      }
+    },
+    "required": [
+      "nodeId",
+      "requestId",
+      "text"
+    ]
+  },
   "PushWidgetAskSchema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -1048,6 +1124,31 @@
                         },
                         "required": [
                           "kind"
+                        ]
+                      },
+                      "approval": {
+                        "type": "object",
+                        "properties": {
+                          "nodeId": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          },
+                          "requestId": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          },
+                          "text": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 120
+                          }
+                        },
+                        "required": [
+                          "nodeId",
+                          "requestId",
+                          "text"
                         ]
                       }
                     },
@@ -1173,6 +1274,31 @@
               "required": [
                 "kind"
               ]
+            },
+            "approval": {
+              "type": "object",
+              "properties": {
+                "nodeId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "requestId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                }
+              },
+              "required": [
+                "nodeId",
+                "requestId",
+                "text"
+              ]
             }
           },
           "required": [
@@ -1289,6 +1415,31 @@
                     },
                     "required": [
                       "kind"
+                    ]
+                  },
+                  "approval": {
+                    "type": "object",
+                    "properties": {
+                      "nodeId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "requestId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      }
+                    },
+                    "required": [
+                      "nodeId",
+                      "requestId",
+                      "text"
                     ]
                   }
                 },

@@ -2163,6 +2163,29 @@ describe('the widgets of a phone', () => {
         expect(pushes.length).toBe(1);
     });
 
+    test('the one request a chat waits on can be answered from a widget, as long as it shows whole', async () => {
+        const approval = () => told().at(-1)?.widgets?.projects[0]?.waiting[0]?.approval;
+
+        live.consume(chatInfo('needs-you'));
+        live.consume(approvalFrame('node', 'first', { reason: 'It leaves the folder' }));
+        await pass(MINUTE);
+        expect(approval()).toEqual({ nodeId: 'node', requestId: 'first', text: 'Bash: Run test\nIt leaves the folder' });
+
+        live.consume(approvalFrame('node', 'second'));
+        await pass(30 * MINUTE);
+        expect(approval()).toBeUndefined();
+
+        live.consume(approvalFrame('node', 'first', { decision: 'allow' }));
+        await pass(30 * MINUTE);
+        expect(approval()?.requestId).toBe('second');
+
+        live.consume(approvalFrame('node', 'second', { decision: 'allow' }));
+        live.consume(approvalFrame('node', 'long', { description: 'rm '.repeat(60) }));
+        await pass(30 * MINUTE);
+        expect(told().at(-1)?.widgets?.projects[0]?.waiting.length).toBe(1);
+        expect(approval()).toBeUndefined();
+    });
+
     test('a device that did not ask gets neither', async () => {
         await auth.setPush(sessionId, { ...subscription, followAll: true });
         status('running', 'site', live);

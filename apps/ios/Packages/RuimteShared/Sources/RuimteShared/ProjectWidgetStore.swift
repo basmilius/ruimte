@@ -89,6 +89,23 @@ public enum ProjectWidgetStore {
 
     public static func save(_ snapshot: ProjectWidgetSnapshot) { WidgetDefaults.write(snapshot, snapshotKey) }
 
+    /// Has a chat that is a view of its own go on after its answer. A canvas may hold another that waits, so that one
+    /// keeps what it says until the machine tells.
+    public static func answered(_ item: NeedsYouWidgetItem) {
+        guard var current = snapshot() else { return }
+        current.projects = current.projects.map { project in
+            guard project.machineID == item.machineID, project.projectID == item.projectID else { return project }
+            return ProjectWidgetProject(
+                machineID: project.machineID, projectID: project.projectID, name: project.name,
+                machineName: project.machineName,
+                views: project.views.map { view in
+                    guard view.id == item.nodeID, view.state == .needsYou else { return view }
+                    return ProjectWidgetView(id: view.id, title: view.title, icon: view.icon, state: .working)
+                })
+        }
+        save(current)
+    }
+
     /// Leaves out the machines that are gone, so a removed machine or a sign-out leaves nothing behind.
     public static func keep(machineIDs: Set<String>) {
         guard var current = snapshot() else { return }

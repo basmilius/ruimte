@@ -703,6 +703,35 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(views.map(\.since), [since, nil])
     }
 
+    func testTheWidgetAnswersTheOneRequestAChatWaitsOnWhenItShowsItWhole() throws {
+        func request(_ id: String, _ description: String) throws -> NowRequest {
+            let value = JSONValue.object([
+                "requestId": .string(id), "itemId": .string(id), "kind": .string("approval"), "createdAt": .number(1),
+                "approval": .object([
+                    "toolName": .string("Bash"), "subject": .string("bun test"), "description": .string(description),
+                    "reason": .string("It leaves the folder"), "canAllowAlways": .bool(false),
+                ]),
+            ])
+            return try XCTUnwrap(NowRequest(value.decoded(as: ChatInfoRequestsItem.self)))
+        }
+        func approval(_ requests: [NowRequest]) -> PushWidgetApproval? {
+            NeedsYouWidgetRecorder.snapshot(
+                NowBoard.build([
+                    NowMachineInput(
+                        machineID: "mac", machineName: "MacBook Pro",
+                        projects: [project("app", name: "App", opened: 1, views: [view("a", kind: "chat")])],
+                        attention: NowAttention(statuses: ["a": .needsYou], requests: ["a": requests]))
+                ])
+            ).items.first?.approval
+        }
+        let short = try request("r", "Run tests")
+        XCTAssertEqual(
+            approval([short]),
+            PushWidgetApproval(nodeId: "a", requestId: "r", text: "Bash: Run tests\nIt leaves the folder"))
+        XCTAssertNil(approval([short, try request("s", "Run tests")]))
+        XCTAssertNil(approval([try request("r", String(repeating: "x", count: 120))]))
+    }
+
     func testTheNeedsYouWidgetKeepsARunUntilTheRoutinesOfItsMachineAreRead() {
         func item(_ id: String) -> NeedsYouWidgetItem {
             NeedsYouWidgetItem(

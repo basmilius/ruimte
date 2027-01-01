@@ -25,6 +25,8 @@ export const PushStartActivityRegistrationSchema = z.object({
 /* How many waiting and working entries a project tells a widget of at most, and how long a title is. */
 export const PUSH_WIDGET_VIEWS_MAX = 32;
 export const PUSH_WIDGET_TITLE_MAX = 80;
+/* The longest text a widget shows whole beside the buttons that answer it. */
+export const PUSH_WIDGET_APPROVAL_MAX = 120;
 
 /* What a node waits on, which the device words in its own language. An unknown `kind` only says that it waits. */
 export const PushWidgetAskSchema = z.object({
@@ -36,6 +38,14 @@ export const PushWidgetAskSchema = z.object({
 });
 export type PushWidgetAsk = z.infer<typeof PushWidgetAskSchema>;
 
+/* The one request a chat waits on, for a widget that answers it. `nodeId` is the chat that asks, which may be a hidden agent under the one shown. */
+export const PushWidgetApprovalSchema = z.object({
+    nodeId: z.string().min(1).max(256),
+    requestId: z.string().min(1).max(256),
+    text: z.string().min(1).max(PUSH_WIDGET_APPROVAL_MAX)
+});
+export type PushWidgetApproval = z.infer<typeof PushWidgetApprovalSchema>;
+
 export const PushWidgetProjectSchema = z.object({
     id: z.string().min(1).max(256),
     waiting: z
@@ -46,7 +56,8 @@ export const PushWidgetProjectSchema = z.object({
                 viewId: z.string().min(1).max(256).optional(),
                 target: z.enum(['terminal', 'chat']),
                 title: z.string().max(PUSH_WIDGET_TITLE_MAX),
-                ask: PushWidgetAskSchema.optional()
+                ask: PushWidgetAskSchema.optional(),
+                approval: PushWidgetApprovalSchema.optional()
             })
         )
         .max(PUSH_WIDGET_VIEWS_MAX),

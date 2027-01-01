@@ -4,6 +4,7 @@ import {
     PUSH_WIDGET_TITLE_MAX,
     PUSH_WIDGET_VIEWS_MAX,
     type PushAlertContent,
+    type PushWidgetApproval,
     type PushWidgetAsk,
     type PushWidgetProject,
     type PushWidgetState
@@ -36,10 +37,17 @@ export interface WidgetSources {
     snoozed(nodeId: string): boolean;
     titleOf(nodeId: string): string;
     askOf(nodeId: string): PushWidgetAsk | null;
+    /* What a person can answer from the widget; null for everything that takes the app. */
+    approvalOf(nodeId: string): PushWidgetApproval | null;
 }
 
-// Each tried in turn, since a shorter title says more than a widget that stays behind.
-const TITLE_LENGTHS = [PUSH_WIDGET_TITLE_MAX, 32, 16];
+// Each tried in turn, since a shorter title, or an answer that takes the app, says more than a widget that stays behind.
+const SIZES = [
+    { title: PUSH_WIDGET_TITLE_MAX, approvals: true },
+    { title: 32, approvals: true },
+    { title: 32, approvals: false },
+    { title: 16, approvals: false }
+];
 
 /* The agents that go on, with everyone above them that waits for a task, each with the start of its own work. */
 function workingNodes({ nodes, parentOf }: WidgetSources): Map<string, number | null> {
@@ -60,7 +68,7 @@ function workingNodes({ nodes, parentOf }: WidgetSources): Map<string, number | 
 /* What the widgets of a phone show of this machine: per project, who waits on a person and where agents work. */
 export function widgetState(sources: WidgetSources): PushWidgetState {
     const projects = new Map<string, PushWidgetProject>();
-    const waiting = new Set<string>();
+    const waiting = new Map<string, PushWidgetProject['waiting'][number]>();
     const counted = new Set<string>();
 
     const projectOf = (id: string): PushWidgetProject => {
@@ -74,20 +82,33 @@ export function widgetState(sources: WidgetSources): PushWidgetState {
     for (const node of sources.nodes) {
         const place = node.waits ? sources.placeOf(node.nodeId) : null;
 
-        if (place === null || waiting.has(place.nodeId) || sources.snoozed(node.nodeId) || sources.snoozed(place.nodeId)) {
+        if (place === null || sources.snoozed(node.nodeId) || sources.snoozed(place.nodeId)) {
+            continue;
+        }
+
+        const shown = waiting.get(place.nodeId);
+
+        if (shown !== undefined) {
+            // One answer would not end the wait of a chat with two agents that ask.
+            delete shown.approval;
+
             continue;
         }
 
         const ask = sources.askOf(node.nodeId);
+        const approval = sources.approvalOf(node.nodeId);
 
-        waiting.add(place.nodeId);
-        projectOf(place.projectId).waiting.push({
+        const entry = {
             nodeId: place.nodeId,
             ...(place.viewId === place.nodeId ? {} : { viewId: place.viewId }),
             target: node.target,
             title: clipText(sources.titleOf(place.nodeId), PUSH_WIDGET_TITLE_MAX),
-            ...(ask === null ? {} : { ask })
-        });
+            ...(ask === null ? {} : { ask }),
+            ...(approval === null ? {} : { approval })
+        };
+
+        waiting.set(place.nodeId, entry);
+        projectOf(place.projectId).waiting.push(entry);
     }
 
     for (const [nodeId, startedAt] of workingNodes(sources)) {
@@ -123,12 +144,16 @@ export function widgetKey({ projects }: PushWidgetState): string {
     return JSON.stringify(projects);
 }
 
-function clipped(state: PushWidgetState, titleLength: number): PushWidgetState {
+function clipped(state: PushWidgetState, { title, approvals }: (typeof SIZES)[number]): PushWidgetState {
     return {
         ...state,
         projects: state.projects.map((project) => ({
             ...project,
-            waiting: project.waiting.map((entry) => ({ ...entry, title: clipText(entry.title, titleLength) }))
+            waiting: project.waiting.map(({ approval, ...entry }) => ({
+                ...entry,
+                title: clipText(entry.title, title),
+                ...(approval !== undefined && approvals ? { approval } : {})
+            }))
         }))
     };
 }
@@ -142,8 +167,8 @@ export function withWidgets<Content extends object>(content: Content, state: Pus
         return content;
     }
 
-    for (const length of TITLE_LENGTHS) {
-        const filled = { ...content, widgets: clipped(state, length) };
+    for (const size of SIZES) {
+        const filled = { ...content, widgets: clipped(state, size) };
 
         if (Buffer.byteLength(JSON.stringify(filled)) <= PUSH_PLAINTEXT_MAX_BYTES) {
             return filled;

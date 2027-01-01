@@ -30,6 +30,7 @@ function state(nodes: WidgetNode[], sources: Partial<WidgetSources> = {}): PushW
         snoozed: () => false,
         titleOf: (nodeId) => `Title of ${nodeId}`,
         askOf: () => null,
+        approvalOf: () => null,
         ...sources
     }).projects;
 }
@@ -39,6 +40,14 @@ describe('the state a widget shows', () => {
         expect(state([node('lead', 'works', 5), node('hidden', 'waits'), node('deeper', 'waits')])).toEqual([
             { id: 'app', waiting: [{ nodeId: 'lead', target: 'chat', title: 'Title of lead' }], working: [] }
         ]);
+    });
+
+    test('an answer stands beside a wait, and not under a chat with two agents that ask', () => {
+        const approvalOf = (nodeId: string) => ({ nodeId, requestId: 'request', text: 'Bash: Run test' });
+        const approval = approvalOf('hidden');
+
+        expect(state([node('hidden', 'waits')], { approvalOf })[0]?.waiting[0]?.approval).toEqual(approval);
+        expect(state([node('hidden', 'waits'), node('deeper', 'waits')], { approvalOf })[0]?.waiting[0]?.approval).toBeUndefined();
     });
 
     test('a canvas counts its agents and starts at the first, and a hidden agent adds none to its chat', () => {

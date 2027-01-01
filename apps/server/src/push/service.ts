@@ -26,6 +26,7 @@ import {
     MACHINE_WIDGETS_NODE,
     PUSH_APPROVAL_MAX_AGE_MS,
     PUSH_MAX_AGE_MS,
+    PUSH_WIDGET_APPROVAL_MAX,
     pushMessage,
     pushCollapseIdMessage,
     PushAlertContentSchema,
@@ -33,6 +34,7 @@ import {
     type PushAlertContent,
     type PushEnvelope,
     type PushRouting,
+    type PushWidgetApproval,
     type PushWidgetState
 } from '@ruimte/pulsar';
 import type { AuthStore } from '../auth/auth-store.ts';
@@ -454,6 +456,7 @@ export class PushService {
     private approval(chatId: string, item: Extract<ChatItem, { kind: 'approval' }>): void {
         const waiting = this.approvals.get(chatId) ?? new Map<string, PushAlertContent>();
         this.approvals.set(chatId, waiting);
+        this.widgets.changed();
         if (item.decision !== 'pending') {
             waiting.delete(item.requestId);
             return;
@@ -898,8 +901,21 @@ export class PushService {
                 const node = this.nodes.get(nodeId);
 
                 return widgetAsk(node?.ask ?? null, node?.askedAt ?? 0, this.options.cardsOf?.(nodeId) ?? []);
-            }
+            },
+            approvalOf: (nodeId) => this.widgetApproval(nodeId)
         });
+    }
+
+    /* Only the one thing a chat waits on, and only what a widget shows whole, so nobody allows what they could not read. */
+    private widgetApproval(nodeId: string): PushWidgetApproval | null {
+        const [approval, ...others] = this.approvals.get(nodeId)?.values() ?? [];
+        const waits = (this.nodes.get(nodeId)?.ask?.more ?? 0) + (this.options.cardsOf?.(nodeId).length ?? 0);
+
+        if (approval?.requestId === undefined || others.length > 0 || waits > 0 || approval.body.length > PUSH_WIDGET_APPROVAL_MAX) {
+            return null;
+        }
+
+        return { nodeId, requestId: approval.requestId, text: approval.body };
     }
 
     private besideWidgets<Content extends object>(subscription: PushSubscribePayload, content: Content): Content & { widgets?: PushWidgetState } {

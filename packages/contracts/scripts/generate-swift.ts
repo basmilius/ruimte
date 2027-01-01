@@ -380,6 +380,7 @@ const constants = {
     leanChatsFeature: LEAN_CHATS_FEATURE,
     bytesChunkMax: BYTES_CHUNK_MAX,
     pushMaxAgeMs: push.PUSH_MAX_AGE_MS,
+    pushWidgetApprovalMax: push.PUSH_WIDGET_APPROVAL_MAX,
     pushMaxClockSkewMs: push.PUSH_MAX_CLOCK_SKEW_MS,
     pushHKDFSalt: signing.PUSH_HKDF_SALT,
     bytesReadMaxBytes: BYTES_READ_MAX_BYTES,
