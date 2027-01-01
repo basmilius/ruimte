@@ -27,7 +27,7 @@ Work on the iPhone app is done once you saw it work in the simulator, with a scr
 - They are off in a new simulator. Turn them on once under Settings, Notifications and sounds, and allow them. A finished turn only sends one with that kind turned on there.
 - A push arrives only while the app is closed or in the background (`device_input` with the home button). The rig writes the title, text and buttons that the notification extension would.
 - One without an agent, so without tokens: `RUIMTE_HOME=~/.ruimte-dev-phone/home bun --conditions=source apps/server/src/main.ts notify --port 4311 --node <chat id> "text"`. The ids are the file names in `~/.ruimte-dev-phone/home/chats`.
-- Every push is also a file in `~/.ruimte-dev-phone/pushes`, Live Activities included, which `simctl` cannot deliver.
+- Every push is also a file in `~/.ruimte-dev-phone/pushes`, Live Activities and silent pushes included, which `simctl` cannot deliver.
 - While a file named `offline` stands in `~/.ruimte-dev-phone`, every push fails, to see the machine try again.
 
 ## Only on a real device
