@@ -140,6 +140,21 @@ describe('brokerSignaling', () => {
         expect(socket.closed).toBe(true);
     });
 
+    test('the word that an offer is withdrawn still leaves after the attempt closed', async () => {
+        const { attempt, announce, pass } = setup();
+        const { signaling } = attempt('attempt-0001');
+        const socket = await announce();
+        signaling.send({ kind: 'offer', sdp: 'v=0' });
+        await settle();
+
+        signaling.send({ kind: 'close', reason: 'done' });
+        signaling.close();
+        await settle();
+        expect(socket.sent.at(-1)).toMatchObject({ type: 'relay', envelope: { connectionId: 'attempt-0001', signal: { kind: 'close', reason: 'done' } } });
+        pass(BROKER_IDLE_MS);
+        expect(socket.closed).toBe(true);
+    });
+
     test('an answer the machine did not sign ends the attempt instead of reaching the peer connection', async () => {
         const { attempt, announce, answerFrom } = setup();
         const { log } = attempt('attempt-0001');

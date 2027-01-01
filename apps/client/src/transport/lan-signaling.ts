@@ -43,6 +43,7 @@ export function lanSignaling(options: LanSignalingOptions): SignalingOpener {
         let signer: ClientKey | null = null;
         let proving = false;
         let closed = false;
+        let sending = 0;
 
         const detach = (): void => {
             if (socket) {
@@ -143,22 +144,35 @@ export function lanSignaling(options: LanSignalingOptions): SignalingOpener {
                 if (key === null || closed) {
                     return;
                 }
+                sending += 1;
                 void withAccess(signal, key, options.access, fail)
                     .then(async (ready) => {
-                        if (ready === null || closed) {
+                        // Once the attempt is over, only the word that it is still matters to the machine.
+                        if (ready === null || (closed && ready.kind !== 'close')) {
                             return;
                         }
                         const envelope = { connectionId, signal: ready };
                         const signature = await key.sign(signalMessage(key.publicKey, options.machineKey, envelope));
-                        if (!closed) {
+                        if (!closed || ready.kind === 'close') {
                             write({ type: 'signal', from: key.publicKey, envelope, signature });
                         }
                     })
-                    .catch((e: unknown) => fail(i18next.t('machines:lan.failed', { reason: messageOf(e) })));
+                    .catch((e: unknown) => fail(i18next.t('machines:lan.failed', { reason: messageOf(e) })))
+                    .finally(() => {
+                        sending -= 1;
+
+                        if (closed && sending === 0) {
+                            detach();
+                        }
+                    });
             },
+            // Signing takes a moment, and the word that an offer is withdrawn still has to leave.
             close: () => {
                 closed = true;
-                detach();
+
+                if (sending === 0) {
+                    detach();
+                }
             }
         };
     };

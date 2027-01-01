@@ -386,17 +386,38 @@ export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpene
         let membership: BrokerMembership | null = null;
         let signer: ClientKey | null = null;
         let closed = false;
+        let sending = 0;
         // Whether this attempt waits on a frame the broker may have dropped: the question for ICE servers, then its offer.
         let unconfirmed = true;
+
+        const leave = (): void => {
+            membership?.leave();
+            membership = null;
+        };
 
         const fail = (reason: string, absent = false): void => {
             if (closed) {
                 return;
             }
             closed = true;
-            membership?.leave();
-            membership = null;
+            leave();
             events.fail(reason, absent);
+        };
+
+        const relay = async (signal: Signal): Promise<void> => {
+            const ready = await withAccess(signal, signer, options.access, fail);
+
+            // Once the attempt is over, only the word that it is still matters to the machine.
+            if (ready === null || (closed && ready.kind !== 'close')) {
+                return;
+            }
+
+            const id = (await membership?.relay(options.machineKey, { connectionId, signal: ready })) ?? null;
+
+            if (id !== null && ready.kind === 'offer') {
+                offerIds.add(id);
+                unconfirmed = true;
+            }
         };
 
         const accept = async (frame: BrokerRelayed, clientKey: string): Promise<void> => {
@@ -463,22 +484,22 @@ export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpene
 
         return {
             send: (signal) => {
-                void withAccess(signal, signer, options.access, fail).then((ready) => {
-                    if (ready === null || closed) {
-                        return;
+                sending += 1;
+                void relay(signal).finally(() => {
+                    sending -= 1;
+
+                    if (closed && sending === 0) {
+                        leave();
                     }
-                    void membership?.relay(options.machineKey, { connectionId, signal: ready }).then((id) => {
-                        if (id !== null && ready.kind === 'offer') {
-                            offerIds.add(id);
-                            unconfirmed = true;
-                        }
-                    });
                 });
             },
+            // Signing takes a moment, and the word that an offer is withdrawn still has to leave.
             close: () => {
                 closed = true;
-                membership?.leave();
-                membership = null;
+
+                if (sending === 0) {
+                    leave();
+                }
             }
         };
     };
