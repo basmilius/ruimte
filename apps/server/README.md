@@ -578,7 +578,7 @@ Every other client comes in through the account, on an address book statement ca
 
 The first frame of the handshake lists what the machine can do beyond the first channel (`abilities`, `packages/contracts/src/direct.ts`), so an older client or machine goes on as before. With `bulk` the client opens a second channel and every binary frame goes over it, which keeps a file or a picture out of the terminal's way. With `reroute` a client that lost its route, or moved to another network, sends a new offer for the open connection. The machine takes it only with the same DTLS fingerprints, and requests, subscriptions and downloads go on over the new route. With `early-frame` the client sends its first request right behind its proof: the machine holds that one frame, at most 4,096 characters, and reads it only after it let the client in.
 
-An offer and an answer leave with the routes found within 30 ms on the local network and 100 ms over the broker (`src/pulsar/first-routes.ts`). What is found later follows as a candidate, at most four per attempt, since the broker counts every signal.
+An offer and an answer leave with the routes found within 30 ms on the local network and 100 ms over the broker (`src/pulsar/first-routes.ts`). What is found later follows as a candidate, at most four per attempt from the side that offers, since the broker counts every signal.
 
 A browser upgrade is accepted from the daemon's own origin, `app://ruimte` and loopback origins only. Credentials ride as a bearer or in the query, never a cookie. The daemon serves no page.
 
