@@ -123,7 +123,10 @@
             "failed": "Kon {{name}} niet tonen. {{reason}}",
             "fit": "Passend",
             "maybeChanged": "Het bestand is misschien veranderd tijdens het laden.",
-            "notShown": "Deze app kan geen {{format}}-afbeeldingen zoals {{name}} tonen."
+            "notShown": "Deze app kan geen {{format}}-afbeeldingen zoals {{name}} tonen.",
+            "copy": "Afbeelding kopiëren",
+            "copyFailed": "Kon de afbeelding niet kopiëren",
+            "notDrawn": "Deze afbeelding kan niet worden getekend."
         },
         "menu": {
             "copy": "Kopiëren",
@@ -136,7 +139,8 @@
             "openInBrowser": "Openen in browser node",
             "refresh": "Vernieuwen",
             "revealInFiles": "Tonen in Bestanden",
-            "showOnCanvas": "Op het canvas tonen"
+            "showOnCanvas": "Op het canvas tonen",
+            "copyLink": "Link kopiëren"
         },
         "noFile": "Geen bestand om te tonen.",
         "readFailed": "Kon het bestand niet lezen",

@@ -141,14 +141,23 @@ function FileMenuRows({ actions }: { actions: FileActions }) {
     );
 }
 
+interface FileContextMenuProps {
+    className?: string;
+    /* What only this renderer offers, over the file's own rows. */
+    leading?: ReactNode;
+    /* The rows for something that is no file on disk. Without either, a right-click stays with what is around it. */
+    menu?: ReactNode;
+    children: ReactNode;
+}
+
 /*
  * The bar's menu behind a right-click on a file that has no text to copy, an image or a video, and
  * on the bar itself, so the click there offers what the file can be asked instead of nothing.
  */
-export function FileContextMenu({ className, children }: { className?: string; children: ReactNode }) {
-    const rows = useMenuRows();
+export function FileContextMenu({ className, leading, menu, children }: FileContextMenuProps) {
+    const rows = useMenuRows() ?? menu;
 
-    if (rows === null) {
+    if (rows === null || rows === undefined) {
         return <div className={className}>{children}</div>;
     }
 
@@ -157,7 +166,11 @@ export function FileContextMenu({ className, children }: { className?: string; c
             <ContextMenu.Trigger className={className} onContextMenu={ignorePortalContextMenu}>
                 {children}
             </ContextMenu.Trigger>
-            <ContextMenu.Popup>{rows}</ContextMenu.Popup>
+            <ContextMenu.Popup>
+                {leading}
+                {leading !== undefined && <ContextMenu.Separator />}
+                {rows}
+            </ContextMenu.Popup>
         </ContextMenu.Root>
     );
 }

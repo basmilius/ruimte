@@ -1,7 +1,7 @@
 import { CliMark } from '@adecore/agents-react/providers';
 import { Button, CloseButton, Dialog, Icon } from '@adecore/ui';
 import { RotateCw } from 'lucide-react';
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CliSession } from '@/chat/cli-session';
 import { useSettings } from '@/state/settings';
@@ -69,6 +69,7 @@ export function CliTerminalFrame({
     const fontSize = useSettings((s) => s.fontSize);
     const lineHeight = useSettings((s) => s.terminalLineHeight);
     const { phase, connected, sessionId, viewRef, started } = session;
+    const hoveredUrl = useRef<string | null>(null);
 
     return (
         <>
@@ -82,9 +83,17 @@ export function CliTerminalFrame({
                 </div>
                 <CloseButton label={t('common:action.close')} dialog />
             </div>
-            <TerminalMenu view={viewRef} className="relative min-h-0 grow bg-term-bg" onClear={() => sessionClientFor(endpointId)?.clear(sessionId)}>
+            <TerminalMenu
+                view={viewRef}
+                hoveredUrl={hoveredUrl}
+                className="relative min-h-0 grow bg-term-bg"
+                onClear={() => sessionClientFor(endpointId)?.clear(sessionId)}
+            >
                 <MachineTerminal
                     ref={viewRef}
+                    onUrlHover={(url) => {
+                        hoveredUrl.current = url;
+                    }}
                     endpointId={endpointId}
                     className="absolute inset-0"
                     fontSize={fontSize}

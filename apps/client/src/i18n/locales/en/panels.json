@@ -123,7 +123,10 @@
             "failed": "Could not show {{name}}. {{reason}}",
             "fit": "Fit",
             "maybeChanged": "It may have changed while loading.",
-            "notShown": "This app cannot show {{format}} images such as {{name}}."
+            "notShown": "This app cannot show {{format}} images such as {{name}}.",
+            "copy": "Copy image",
+            "copyFailed": "Could not copy the image",
+            "notDrawn": "This image cannot be drawn."
         },
         "menu": {
             "copy": "Copy",
@@ -136,7 +139,8 @@
             "openInBrowser": "Open in browser node",
             "refresh": "Refresh",
             "revealInFiles": "Reveal in Files",
-            "showOnCanvas": "Show on canvas"
+            "showOnCanvas": "Show on canvas",
+            "copyLink": "Copy link"
         },
         "noFile": "No file to show.",
         "readFailed": "Could not read the file",

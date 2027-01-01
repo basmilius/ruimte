@@ -43,6 +43,6 @@ export function clipboardTypesMissing(types: readonly string[]): string[] {
 }
 
 /* Every format of one thing as one clipboard entry, so a paste takes the richest its target reads. */
-export async function writeClipboardItem(entries: Record<string, Blob>): Promise<void> {
+export async function writeClipboardItem(entries: Record<string, Blob | Promise<Blob>>): Promise<void> {
     await clipboardOrRefuse().write([new ClipboardItem(entries)]);
 }
