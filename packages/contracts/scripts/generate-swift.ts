@@ -396,6 +396,7 @@ const constants = {
     directBulkChannelLabel: direct.DIRECT_BULK_CHANNEL_LABEL,
     directBulk: direct.DIRECT_BULK,
     directRestart: direct.DIRECT_RESTART,
+    directEarlyFrame: direct.DIRECT_EARLY_FRAME,
     directPieceChars: direct.DIRECT_PIECE_CHARS,
     directCompression: direct.DIRECT_COMPRESSION,
     directStreamCompression: direct.DIRECT_STREAM_COMPRESSION,

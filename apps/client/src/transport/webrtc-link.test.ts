@@ -8,6 +8,7 @@ import {
     DIRECT_COMPRESSION,
     DIRECT_DEFLATE_MAX_BYTES,
     DIRECT_COMPRESSION_OFFERED,
+    DIRECT_EARLY_FRAME,
     DIRECT_STREAM_COMPRESSION,
     DIRECT_WINDOWS,
     encodeWindowPayload,
@@ -195,13 +196,14 @@ afterEach(() => {
     jest.useRealTimers();
 });
 
-function setup(extra: Partial<WebRtcLinkOptions> = {}) {
+function setup({ firstFrame, ...extra }: Partial<WebRtcLinkOptions> & Pick<LinkEvents, 'firstFrame'> = {}) {
     const socket = new FakeSocket();
     const peer = new FakePeer();
     const proved: Array<{ challenge: DirectChallengeFrame; binding: string }> = [];
     const tickets: Array<string | null> = [];
     const log: { opened: number; messages: Array<string | Uint8Array>; closes: Array<string | null> } = { opened: 0, messages: [], closes: [] };
     const events: LinkEvents = {
+        firstFrame,
         open: () => {
             log.opened += 1;
         },
@@ -231,7 +233,7 @@ const CHALLENGE: DirectChallengeFrame = {
 };
 
 /* Everything up to the moment the daemon has answered the offer. */
-async function negotiated(extra: Partial<WebRtcLinkOptions> = {}) {
+async function negotiated(extra: Partial<WebRtcLinkOptions> & Pick<LinkEvents, 'firstFrame'> = {}) {
     const context = setup(extra);
     context.socket.onopen?.();
     await turnOver();
@@ -511,6 +513,18 @@ describe('webRtcLink', () => {
             }
             expect(peer.closed).toBe(true);
             expect(log.closes).toEqual([null]);
+        }
+    });
+
+    test('a machine that keeps a first frame gets it right behind the proof, and another never does', async () => {
+        for (const [abilities, expected] of [
+            [[DIRECT_EARLY_FRAME], ['direct.secret', 'endpoint.info']],
+            [[], ['direct.secret']]
+        ]) {
+            const { peer } = await negotiated({ firstFrame: () => JSON.stringify({ id: 'protocol', type: 'endpoint.info', payload: {} }) });
+            peer.channel.deliver({ ...CHALLENGE, abilities });
+            await turnOver();
+            expect(peer.channel.sent.map((frame) => JSON.parse(String(frame).slice(1)).type)).toEqual(expected!);
         }
     });
 

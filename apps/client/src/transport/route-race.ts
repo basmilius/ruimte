@@ -263,6 +263,7 @@ export function routedLink(options: RoutedLinkOptions): LinkOpener {
             ...(options.clock ? { clock: options.clock } : {})
         });
         return options.link(signaling)(url, {
+            firstFrame: () => events.firstFrame?.() ?? null,
             message: (data) => events.message(data),
             route: (relayed) => events.route?.(relayed),
             open: () => {

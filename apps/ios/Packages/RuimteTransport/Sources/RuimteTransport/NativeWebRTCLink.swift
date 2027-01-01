@@ -506,6 +506,9 @@
                 canReroute = abilities.contains(WireConstants.directRestart)
                 if abilities.contains(WireConstants.directBulk) { openBulk() }
                 try sendFrame(wireText(proof))
+                let gate = protocolGate()
+                self.gate = gate
+                if abilities.contains(WireConstants.directEarlyFrame) { gate.start() }
                 return
             }
             let verdict = try WireSchema.validate("DirectVerdictFrameSchema", frame)
@@ -519,7 +522,11 @@
             signaling = nil
             liveness = ChannelLiveness(now: now)
             scheduleTick()
-            let gate = ProtocolGate(
+            gate?.start()
+        }
+
+        private func protocolGate() -> ProtocolGate {
+            ProtocolGate(
                 send: { [weak self] in try self?.sendFrame($0) },
                 open: { [weak self] features in
                     guard let self, !ended else { return }
@@ -536,8 +543,6 @@
                     self?.events.failing(.refused)
                     self?.end($0)
                 })
-            self.gate = gate
-            gate.start()
         }
 
         /// The machine sends its files and pictures over this one, beside the text.

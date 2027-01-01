@@ -8,6 +8,7 @@ import {
     DIRECT_COMPRESSION,
     DIRECT_DEFLATE_MAX_BYTES,
     DIRECT_DEFLATE_MIN_BYTES,
+    DIRECT_HANDSHAKE_FRAME_CHARS,
     DIRECT_PIECE_CHARS,
     DIRECT_STREAM_MAX_BYTES,
     DIRECT_STREAM_PAYLOAD_MAX_BYTES,
@@ -72,7 +73,7 @@ export function fromWerift(channel: RTCDataChannel): RawDataChannel {
 }
 
 // Before the handshake a frame is a challenge answer of a few hundred bytes; nothing larger is read from a stranger.
-export const UNAUTHENTICATED_FRAME_CHARS = 4_096;
+export const UNAUTHENTICATED_FRAME_CHARS = DIRECT_HANDSHAKE_FRAME_CHARS;
 
 // The same ceiling Bun puts on a WebSocket message by default, so a frame that fits one fits the other.
 export const AUTHENTICATED_FRAME_CHARS = 16 * 1024 * 1024;
@@ -82,6 +83,8 @@ export interface DirectChannel extends ClientChannel {
     readonly isOpen: boolean;
     /* Replaces whoever read frames before, with the largest frame the new reader accepts. */
     receiveWith(listener: (frame: string) => void, maxChars: number): void;
+    /* Nobody reads for now: `frames`, and what arrives after them, wait for the next reader. */
+    holdFrames(frames: readonly string[], maxChars: number): void;
     /* Hands the pieces of a binary frame to a reader from then on. Without one such a piece is read as text, which closes the channel. */
     receiveBinaryWith(listener: (piece: Uint8Array) => void): void;
     /* From the next frame on, outbound text frames go deflated; the stream modes also accept compressed inbound frames and share a window between the frames of one terminal or chat. */
@@ -794,6 +797,11 @@ export function directChannel(
                 }
                 listener(frame);
             }
+        },
+        holdFrames(frames, limit) {
+            reader = null;
+            maxChars = limit;
+            waiting.unshift(...frames);
         },
         receiveBinaryWith(listener) {
             binaryReader = listener;

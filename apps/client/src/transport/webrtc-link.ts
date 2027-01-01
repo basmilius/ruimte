@@ -14,6 +14,8 @@ import {
     DIRECT_COMPRESSION,
     DIRECT_COMPRESSION_OFFERED,
     DIRECT_DEFLATE_MAX_BYTES,
+    DIRECT_EARLY_FRAME,
+    DIRECT_HANDSHAKE_FRAME_CHARS,
     DIRECT_PING_TICK_MS,
     DIRECT_RESTART,
     DIRECT_STREAM_PAYLOAD_MAX_BYTES,
@@ -52,9 +54,8 @@ const INITIAL_GATHER_MS = 250;
 // How long ICE gets with the routes in the offer and the answer before later ones cost a signal each.
 const LATE_CANDIDATE_DELAY_MS = 250;
 
-// The same ceiling the daemon holds a channel to once it is in; the handshake frames are a few hundred bytes.
+// The same ceiling the daemon holds a channel to once it is in.
 const FRAME_CHARS = 16 * 1024 * 1024;
-const HANDSHAKE_FRAME_CHARS = 4_096;
 
 // A binary frame is a `bytes.read` reply or a live frame, and only ever one this client asked for.
 const BINARY_FRAME_BYTES = Math.max(BYTES_REPLY_MAX_BYTES, LIVE_FRAME_MAX_BYTES);
@@ -660,6 +661,15 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
                 }
 
                 sendFrame(JSON.stringify(compression !== null ? { ...proof, compression } : proof));
+
+                if (abilities.includes(DIRECT_EARLY_FRAME)) {
+                    const first = events.firstFrame?.() ?? null;
+
+                    if (first !== null) {
+                        sendFrame(first);
+                    }
+                }
+
                 return;
             }
             if (frame.type === 'direct.refused') {
@@ -824,7 +834,7 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
                 }
             }
             const piece = typeof data === 'string' ? data : textDecoder.decode(data as ArrayBuffer);
-            const result = assembler.push(piece, authenticated ? FRAME_CHARS : HANDSHAKE_FRAME_CHARS);
+            const result = assembler.push(piece, authenticated ? FRAME_CHARS : DIRECT_HANDSHAKE_FRAME_CHARS);
             if (result.kind === 'invalid') {
                 end(i18next.t('machines:direct.badFrame'));
                 return;
