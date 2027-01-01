@@ -129,7 +129,6 @@
     },
     "info": {
         "file": "File",
-        "fileOf": "{{name}}, {{size}}",
         "maker": "Made by",
         "makers": {
             "agent": "Agent",

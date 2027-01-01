@@ -394,6 +394,32 @@ import Testing
     func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void { {} }
 }
 
+/// Answers the first piece, and the next only once its request is cancelled.
+@MainActor private final class StallingMachine: MachineRequesting {
+    @MainActor final class Signal {
+        private var arrived = false
+        private var waiter: CheckedContinuation<Void, Never>?
+        func wait() async { if !arrived { await withCheckedContinuation { waiter = $0 } } }
+        func arrive() {
+            arrived = true
+            waiter?.resume()
+            waiter = nil
+        }
+    }
+    let stalled = Signal()
+    private let first: JSONValue
+    init(first: JSONValue) { self.first = first }
+    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
+        if payload["offset"]?.numberValue == 0 { return first }
+        let (never, hold) = AsyncStream.makeStream(of: Void.self)
+        defer { hold.finish() }
+        stalled.arrive()
+        for await _ in never {}
+        throw CancellationError()
+    }
+    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void { {} }
+}
+
 @MainActor struct MachineResourceTests {
     private let resource: JSONValue = .object(["kind": .string("file"), "path": .string("/image.png")])
     private func piece(_ text: String, size: Int, offset: Int, version: String = "1") -> JSONValue {
@@ -451,6 +477,18 @@ import Testing
         await #expect(throws: MachineClientError.self) {
             try await machine.downloadResource(resource, to: url, maxBytes: 4, chunkBytes: 2)
         }
+    }
+    @Test func aDownloadThatIsCancelledDoesNotWaitOutTheReadItIsIn() async {
+        let url = FileManager.default.temporaryDirectory.appending(path: "download-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let machine = StallingMachine(first: piece("ab", size: 4, offset: 0))
+        let resource = resource
+        let download = Task {
+            try await machine.downloadResource(resource, to: url, maxBytes: 4, chunkBytes: 2)
+        }
+        await machine.stalled.wait()
+        download.cancel()
+        await #expect(throws: CancellationError.self) { try await download.value }
     }
     @Test func repeatedVersionChangesStopAfterOneRestart() async throws {
         let machine = ResourceMachine([

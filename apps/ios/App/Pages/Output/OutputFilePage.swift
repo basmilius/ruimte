@@ -212,6 +212,7 @@ private struct OutputReadBody: View {
     let view: OutputFileView
     @State private var shown: Shown?
     @State private var failed = false
+    @State private var attempt = 0
     @State private var page = 1
 
     private var file: OutputFile { version.files[index] }
@@ -231,12 +232,12 @@ private struct OutputReadBody: View {
                 ContentUnavailableView {
                     Label(String(localized: "Could not read this file"), lucideIcon: "circle-alert", iconSize: 48)
                 } actions: {
-                    Button("Try again") { Task { await read() } }
+                    Button("Try again") { attempt += 1 }
                 }
             case nil: MobileLoadingRow(String(localized: "Loading"))
             }
         }
-        .task { await read() }
+        .task(id: attempt) { await read() }
     }
 
     private func textBody(_ text: String) -> some View {

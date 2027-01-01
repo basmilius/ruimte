@@ -8,8 +8,12 @@ function numbered(name: string, count: number): string {
 }
 
 function safeSegment(segment: string): string {
-    // oxlint-disable-next-line no-control-regex -- a control character in a name is one of the things this takes out.
-    const safe = segment.replace(/[\u0000-\u001f\u007f:*?"<>|]+/g, '_').replace(/[. ]+$/, '');
+    const safe = segment
+        // oxlint-disable-next-line no-control-regex -- a control character in a name is one of the things this takes out.
+        .replace(/[\u0000-\u001f\u007f:*?"<>|]+/g, '_')
+        .replace(/[. ]+$/, '')
+        // Windows takes these for a device, whatever extension follows.
+        .replace(/^(?:con|prn|aux|nul|com\d|lpt\d)(?=\.|$)/i, '_$&');
 
     return safe === '' ? 'File' : safe;
 }
@@ -35,18 +39,21 @@ function foldersOf(path: string): string[] {
 
 /*
  * Where each file of a version stands in a tree and a zip of it, which both know a file by its path. The
- * later of two that share a path gets a number, and so does a file that has the name of a folder.
+ * later of two that share a path gets a number, and so does a file that has the name of a folder. A file
+ * whose name had to change never takes the name another one really has.
  */
 export function distinctNames(files: readonly Pick<ArtifactFile, 'name'>[]): string[] {
     const paths = files.map((file) => safePath(file.name));
     const given = new Set(paths.map(nameKey));
+    const unchanged = new Set(paths.filter((path, index) => path === files[index]!.name).map(nameKey));
     const folders = new Set(paths.flatMap(foldersOf).map(nameKey));
     const taken = new Set<string>();
 
-    return paths.map((path) => {
+    return paths.map((path, index) => {
+        const reserved = path === files[index]!.name ? folders : new Set([...folders, ...unchanged]);
         let distinct = path;
 
-        for (let count = 2; taken.has(nameKey(distinct)) || folders.has(nameKey(distinct)) || (distinct !== path && given.has(nameKey(distinct))); count++) {
+        for (let count = 2; taken.has(nameKey(distinct)) || reserved.has(nameKey(distinct)) || (distinct !== path && given.has(nameKey(distinct))); count++) {
             distinct = numbered(path, count);
         }
 
@@ -60,6 +67,20 @@ export function baseNameOf(name: string): string {
     return name.slice(name.lastIndexOf('/') + 1);
 }
 
+// A file system takes 255 bytes for a name, and a title of 200 characters can be far more.
+const ZIP_TITLE_MAX_BYTES = 200;
+
+function withinBytes(text: string, max: number): string {
+    const encoder = new TextEncoder();
+    const characters = [...text];
+
+    while (encoder.encode(characters.join('')).length > max) {
+        characters.pop();
+    }
+
+    return characters.join('');
+}
+
 /* What a whole version is saved as, without what a file system refuses in a name. */
 export function zipNameOf(artifact: Pick<Artifact, 'title'>, version: Pick<ArtifactVersion, 'number'>): string {
     const title = artifact.title
@@ -67,9 +88,7 @@ export function zipNameOf(artifact: Pick<Artifact, 'title'>, version: Pick<Artif
         .replace(/[\u0000-\u001f\u007f/\\:*?"<>|]+/g, ' ')
         .replace(/\s+/g, ' ')
         .replace(/^[\s.]+/, '')
-        .trim()
-        .slice(0, 120)
         .trim();
 
-    return `${title === '' ? 'Output' : title} v${version.number}.zip`;
+    return `${title === '' ? 'Output' : withinBytes(title, ZIP_TITLE_MAX_BYTES).trim()} v${version.number}.zip`;
 }

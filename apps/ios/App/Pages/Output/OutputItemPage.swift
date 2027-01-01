@@ -49,7 +49,10 @@ struct OutputItemPage: View {
         }
         .navigationDestination(item: $openedFile) { OutputFilePage(model: model, place: $0) }
         .navigationDestination(item: $listing) { OutputFilesPage(model: model, version: $0.version) }
-        .onAppear { model.start() }
+        .onAppear {
+            OutputExport.sweep()
+            model.start()
+        }
         .onDisappear { model.stop() }
     }
 
@@ -174,8 +177,10 @@ enum OutputLayout: Equatable {
     case images, list
 
     init(_ version: OutputVersion, kind: String) {
-        if version.files.count == 1 {
-            self = .file(0)
+        if version.files.count == 1, let file = version.files.first {
+            // An image opens in Quick Look from there, at its full size. An SVG has no thumbnail to open it by.
+            let pictured = OutputFileView(file) == .image && file.mime != "image/svg+xml" && file.readable
+            self = pictured ? .images : .file(0)
         } else if !version.files.isEmpty, version.files.allSatisfy({ OutputFileView($0) == .image }) {
             self = .images
         } else if let read = Self.read(version, kind: kind) {
@@ -188,8 +193,10 @@ enum OutputLayout: Equatable {
     /// A folder comes in by name, so the page may stand behind its data or its images.
     private static func read(_ version: OutputVersion, kind: String) -> Int? {
         guard ["report", "page"].contains(kind) else { return nil }
-        let pages = version.files.indices.filter { [.page, .markdown].contains(OutputFileView(version.files[$0])) }
-        return pages.first { ["index", "report", "readme"].contains(stem(version.files[$0])) } ?? pages.first
+        let readable = version.files.indices.filter { [.page, .markdown].contains(OutputFileView(version.files[$0])) }
+        let pages = readable.filter { OutputFileView(version.files[$0]) == .page }
+        let files = kind == "page" && !pages.isEmpty ? pages : readable
+        return files.first { ["index", "report"].contains(stem(version.files[$0])) } ?? files.first
     }
 
     private static func stem(_ file: OutputFile) -> String {
@@ -312,29 +319,34 @@ enum OutputFiles {
         let plain = title.components(separatedBy: CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters))
             .joined(separator: " ").split(separator: " ").joined(separator: " ")
             .trimmingCharacters(in: CharacterSet(charactersIn: ". "))
-        return "\(plain.isEmpty ? String(localized: "Output") : String(plain.prefix(120))) v\(version.number).zip"
+        // A file system takes 255 bytes for a name, and a title of 200 characters can be far more.
+        var short = plain
+        while short.utf8.count > 200 { short.removeLast() }
+        return "\(short.isEmpty ? String(localized: "Output") : short) v\(version.number).zip"
     }
 
     /// Where each file of a version stands in a folder of it, by its place, as the desktop names them in a zip. A name
     /// that leaves the folder is cut to its last part. The later of two that share a path gets a number, and so does a
-    /// file that has the name of a folder.
+    /// file that has the name of a folder. A file whose name had to change never takes the name another one really has.
     static func places(_ files: [OutputFile]) -> [String] {
         let paths = files.map { path($0.name) }
         let given = Set(paths.map(key))
+        let unchanged = Set(zip(paths, files).filter { $0 == $1.name }.map { key($0.0) })
         let folders = Set(
             paths.flatMap { path in
                 let parts = path.split(separator: "/")
                 return parts.indices.dropFirst().map { key(parts[..<$0].joined(separator: "/")) }
             })
         var taken = Set<String>()
-        return paths.map { path in
+        return zip(paths, files).map { path, file in
+            let reserved = path == file.name ? folders : folders.union(unchanged)
             let folder = path.split(separator: "/").dropLast().map { $0 + "/" }.joined()
             let name = String(path.dropFirst(folder.count))
             let stem = (name as NSString).deletingPathExtension
             let ending = (name as NSString).pathExtension
             var place = path
             var count = 2
-            while taken.contains(key(place)) || folders.contains(key(place))
+            while taken.contains(key(place)) || reserved.contains(key(place))
                 || (place != path && given.contains(key(place)))
             {
                 place = "\(folder)\(stem) (\(count))" + (ending.isEmpty ? "" : ".\(ending)")
@@ -357,9 +369,10 @@ enum OutputFiles {
 
     /// A part of a path without what Windows refuses in one.
     private static func segment(_ part: String) -> String {
-        let refused = CharacterSet(charactersIn: ":*?\"<>|").union(.controlCharacters)
-        var safe = part.components(separatedBy: refused).joined(separator: "_")
+        var safe = part.replacing(/[\u{0}-\u{1F}\u{7F}:*?"<>|]+/, with: "_")
         while safe.hasSuffix(".") || safe.hasSuffix(" ") { safe.removeLast() }
+        // Windows takes these for a device, whatever extension follows.
+        if safe.prefixMatch(of: /(?i)(con|prn|aux|nul|com\d|lpt\d)(\.|$)/) != nil { safe = "_" + safe }
         return safe.isEmpty ? String(localized: "File") : safe
     }
 }

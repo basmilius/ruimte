@@ -5,7 +5,7 @@ import Testing
 
 @testable import Ruimte
 
-@Suite @MainActor struct OutputTests {
+@Suite(.serialized) @MainActor struct OutputTests {
     private static let now = Date(timeIntervalSince1970: 1_792_000_000)
 
     private static let calendar = Calendar.gregorian(in: "UTC")
@@ -143,7 +143,10 @@ import Testing
         #expect(OutputLayout(Self.files(["report.md", "data.json"]), kind: "report") == .file(0))
         #expect(OutputLayout(Self.files(["data.json", "report.md"]), kind: "report") == .file(1))
         #expect(OutputLayout(Self.files(["appendix.md", "assets/a.png", "report.md"]), kind: "report") == .file(2))
+        #expect(OutputLayout(Self.files(["weekly.md", "README.md"]), kind: "report") == .file(0))
+        #expect(OutputLayout(Self.files(["README.md", "dashboard.html"]), kind: "page") == .file(1))
         #expect(OutputLayout(Self.files(["data.json", "table.csv"]), kind: "report") == .list)
+        #expect(OutputLayout(Self.files(["a.png"]), kind: "image") == .images)
         #expect(OutputLayout(Self.files(["CHANGELOG.md", "app.zip"]), kind: "build") == .list)
     }
 
@@ -161,16 +164,20 @@ import Testing
     @Test func theNamesInAZipAreTheOnesTheDesktopGives() {
         let names = [
             "..\\..\\evil.cmd", "C:/reports/result.csv", "logs/12:30?.txt", "data", "data/a.md", "docs", "Docs/a.md",
+            "a??.txt", "a_.txt", "aux.txt", "com1/auxiliary.md",
         ]
         #expect(
             OutputFiles.places(Self.files(names).files) == [
                 "evil.cmd", "result.csv", "logs/12_30_.txt", "data (2)", "data/a.md", "docs (2)", "Docs/a.md",
+                "a_ (2).txt", "a_.txt", "_aux.txt", "_com1/auxiliary.md",
             ])
     }
 
     @Test func aZipIsNamedAfterItsTitleAndVersion() {
         #expect(OutputFiles.zipName(title: "Atlas 2.4: a/b", version: Self.files(["a.txt"])) == "Atlas 2.4 a b v2.zip")
         #expect(OutputFiles.zipName(title: "..", version: Self.files(["a.txt"])).hasSuffix(" v2.zip"))
+        let long = OutputFiles.zipName(title: String(repeating: "報", count: 200), version: Self.files(["a.txt"]))
+        #expect(long == String(repeating: "報", count: 66) + " v2.zip")
     }
 
     @Test func aVersionIsWrittenAsOneZipWithEveryFileInIt() async throws {
@@ -256,7 +263,10 @@ import Testing
     }
 
     private static func files(_ names: [String]) -> OutputVersion {
-        let mimes = ["md": "text/markdown", "png": "image/png", "jpg": "image/jpeg", "json": "application/json"]
+        let mimes = [
+            "md": "text/markdown", "html": "text/html", "png": "image/png", "jpg": "image/jpeg",
+            "json": "application/json",
+        ]
         return OutputWire.version(
             "v2", number: 2,
             files: names.map { name in

@@ -633,7 +633,12 @@ public struct MachineResource: Sendable, Equatable {
                 waiting.append(Task { try await piece(offset) })
                 asked += length
             }
-            current = try await waiting.removeFirst().value
+            let next = waiting.removeFirst()
+            current = try await withTaskCancellationHandler {
+                try await next.value
+            } onCancel: {
+                next.cancel()
+            }
         }
     }
 

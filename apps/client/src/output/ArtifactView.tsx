@@ -685,7 +685,10 @@ function OriginPopover({
                         )}
                         {version.files.length === 1 && (
                             <InfoRow label={t('info.file')}>
-                                {t('info.fileOf', { name: version.files[0]!.name, size: formatBytes(version.files[0]!.size) })}
+                                <span className="flex gap-2">
+                                    <span className="truncate">{version.files[0]!.name}</span>
+                                    <span className="shrink-0 text-text-muted">{formatBytes(version.files[0]!.size)}</span>
+                                </span>
                             </InfoRow>
                         )}
                         <InfoRow label={t('info.machine')}>{machine}</InfoRow>

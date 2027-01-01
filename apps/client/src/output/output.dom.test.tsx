@@ -731,7 +731,7 @@ describe('a version drawn by what its files are', () => {
     test('an item of one file names it under Origin', async () => {
         await openWith('report', [{ ...{ name: 'weekly.md', mime: 'text/markdown', size: 5, sha256: 'x' }, size: 2048 }], { 0: 'hello' });
         await openOrigin();
-        expect(infoRow('File')).toBe('weekly.md, 2 KB');
+        expect(infoRow('File')).toBe('weekly.md2 KB');
     });
 
     test('a text file of a build reads as code, and a file without a preview is a pick away', async () => {

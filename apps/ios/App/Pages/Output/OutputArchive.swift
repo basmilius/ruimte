@@ -133,7 +133,7 @@ struct OutputLargeFile: Transferable {
         return current
     }
 
-    private static func sweep(now: Date) {
+    static func sweep(now: Date = .now) {
         let files = FileManager.default
         let folders =
             (try? files.contentsOfDirectory(at: home, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []

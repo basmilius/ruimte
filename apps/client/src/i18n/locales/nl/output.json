@@ -129,7 +129,6 @@
     },
     "info": {
         "file": "Bestand",
-        "fileOf": "{{name}}, {{size}}",
         "maker": "Gemaakt door",
         "makers": {
             "agent": "Agent",
