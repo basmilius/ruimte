@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { CliVersion, RegistryAgent, UsageLimitsSnapshot } from '@ruimte/contracts';
 import type { AgentHost, NodeAccount } from '../agent-calls/host.ts';
-import { providerToolkit } from './provider-tools.ts';
 import { toolAnswer, toolCall } from './tool-test-helpers.ts';
 
 const AGENTS: RegistryAgent[] = [
@@ -38,6 +37,18 @@ const VERSIONS: CliVersion[] = [
         path: '/p',
         version: '1.0.101',
         latest: '1.0.110',
+        updatable: true,
+        state: 'idle',
+        checkedAt: 1
+    },
+    {
+        provider: 'grok',
+        method: 'unknown',
+        script: true,
+        package: null,
+        path: '/g',
+        version: '1.0.106',
+        latest: '1.0.116',
         updatable: true,
         state: 'idle',
         checkedAt: 1
@@ -131,6 +142,7 @@ describe('provider_info', () => {
         expect(await info({ action: 'versions' })).toEqual([
             'cli\tclaude\t2.1.304\tunknown\t-\t-\tno',
             'cli\tcopilot\t1.0.101\tnpm\t@github/copilot\t1.0.110\tyes',
+            'cli\tgrok\t1.0.106\tscript\t-\t1.0.116\tyes',
             PERSON
         ]);
     });
@@ -189,7 +201,7 @@ describe('provider_info', () => {
         expect(refreshed).toEqual([]);
     });
 
-    test('no tool installs or updates', () => {
-        expect(providerToolkit.tools.some((tool) => /install|update/.test(tool.name))).toBe(false);
+    test.each(['install', 'update', 'remove'])('no action of it can %s', async (action) => {
+        expect((await info({ action }))[0]).toBe('refused\tbad-arguments\tprovider_info needs action, one of catalog, versions, limits');
     });
 });

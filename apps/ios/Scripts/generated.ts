@@ -6,9 +6,12 @@ import { dirname, resolve } from 'node:path';
 /** The iOS app's folder, which every generated path is relative to. */
 export const root = resolve(import.meta.dir, '..');
 
-/** The folder of the installed package `name` as `from` resolves it, which holds its manifest and license. */
-export function packageDirectory(name: string, from: string): string {
-    let folder = dirname(createRequire(from).resolve(name));
+/**
+ * The folder of the installed package `name` as `from` resolves it, which holds its manifest and license. A package without a
+ * root export is found through another `entry` of it.
+ */
+export function packageDirectory(name: string, from: string, entry = name): string {
+    let folder = dirname(createRequire(from).resolve(entry));
     while (true) {
         const manifest = resolve(folder, 'package.json');
         if (existsSync(manifest) && JSON.parse(readFileSync(manifest, 'utf8')).name === name) {
@@ -22,13 +25,23 @@ export function packageDirectory(name: string, from: string): string {
     }
 }
 
+/** `value` as a quoted Swift literal. */
+export function swiftString(value: string): string {
+    if ([...value].some((char) => char.charCodeAt(0) < 0x20)) {
+        throw new Error(`A control character cannot go into a Swift literal: ${JSON.stringify(value)}`);
+    }
+    return `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
+}
+
 /** Writes each file, or with `--check` fails on the first one that differs from what is on disk. */
-export async function writeGenerated(outputs: Map<string, string>, what: string): Promise<void> {
+export async function writeGenerated(outputs: ReadonlyMap<string, string | Uint8Array>, what: string): Promise<void> {
     const checking = process.argv.includes('--check');
     for (const [path, contents] of outputs) {
         const destination = resolve(root, path);
         if (checking) {
-            if ((await readFile(destination, 'utf8').catch(() => '')) !== contents) {
+            const onDisk = await readFile(destination).catch(() => null);
+
+            if (!onDisk?.equals(Buffer.from(contents))) {
                 throw new Error(`Stale generated file: ${destination}`);
             }
         } else {

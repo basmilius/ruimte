@@ -19,6 +19,21 @@ import {
 const STILL_STRIP: PetLook = { kind: 'sheet', sprite: { id: 'still', name: 'Still', image: 'data:image/png;base64,AAAA', frameSize: 16, frames: 1 } };
 const BUDDY: PetLook = { kind: 'drawn', sprite: CLAUDE_BUDDY };
 
+/* Still decoding, so a strip counts the frames it says it has. */
+class FakeImage {
+    src = '';
+    complete = false;
+    naturalWidth = 16;
+    naturalHeight = 16;
+}
+
+function installImage(image: typeof FakeImage): void {
+    Object.defineProperty(globalThis, 'Image', { configurable: true, value: image });
+}
+
+beforeEach(() => installImage(FakeImage));
+afterEach(() => Reflect.deleteProperty(globalThis, 'Image'));
+
 function paintsOver(look: PetLook, mood: PetMood, ticks: number, done: (frame: PetFrame) => boolean = () => true): PetFrame[] {
     const painted: PetFrame[] = [];
     const tick = petPainter(look, mood, false, (frame) => {
@@ -119,11 +134,8 @@ describe('a preview of one state', () => {
 });
 
 describe('a stopped figure of your own', () => {
-    class FakeImage {
-        src = '';
-        complete = true;
-        naturalWidth = 16;
-        naturalHeight = 16;
+    class DecodedImage extends FakeImage {
+        override complete = true;
     }
     const STOPPED = { image: 'data:image/png;base64,CCCC', frameSize: 16, frames: 1 };
 
@@ -144,8 +156,7 @@ describe('a stopped figure of your own', () => {
         return turned;
     }
 
-    beforeEach(() => Object.defineProperty(globalThis, 'Image', { configurable: true, value: FakeImage }));
-    afterEach(() => Reflect.deleteProperty(globalThis, 'Image'));
+    beforeEach(() => installImage(DecodedImage));
 
     test('stands as its own stopped strip draws it, and tips the standing strip over without one', () => {
         expect(rotations({ kind: 'sheet', sprite: { ...STILL_STRIP.sprite, id: 'own', strips: { stopped: STOPPED } } })).toBe(0);

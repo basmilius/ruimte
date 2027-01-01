@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { AttachmentStore, ChatStore, type ChatSession } from '@adecore/agents/chat';
 import { AgentLineageStore, OutboxWorker, type Clock } from '@adecore/agents/coordination';
 import { fakeClaude, fakeCodex, inProcess, type InProcessCli } from '@adecore/agents/testing';
-import { NODE_SIZE, type AgentKind, type ChatInfo, type ChatItem, type ProjectContent, type RuntimeMode } from '@ruimte/contracts';
-import type { AgentStart, AgentHost } from '../agent-calls/host.ts';
+import { NODE_SIZE, type AgentKind, type ChatInfo, type ChatItem, type RuntimeMode } from '@ruimte/contracts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import { PendingPromptStore } from '../agent-calls/pending-prompts.ts';
 import { startCwdGuard } from '../agent-calls/project-paths.ts';
 import { testChatManager } from '../chat/chat-manager-test-helpers.ts';
@@ -17,6 +17,7 @@ import { FakePtyAdapter } from '../pty/fake-pty.ts';
 import { SessionManager } from '../sessions/manager.ts';
 import { OPEN_BOUNDS } from '../sessions/open-bounds-test-helpers.ts';
 import type { Session } from '../sessions/session.ts';
+import { canvasContent } from '../testing/canvas-content.ts';
 import { releasedProject } from '../testing/test-daemon.ts';
 import { toolAnswer, toolCall } from '../tools/tool-test-helpers.ts';
 import { untilChecked } from '../until-test-helpers.ts';
@@ -36,23 +37,7 @@ const TEAM = [
     { title: 'Docs', prompt: 'write the docs', provider: 'claude' }
 ];
 
-function content(): ProjectContent {
-    return {
-        name: 'repo',
-        color: '#123456',
-        views: [
-            {
-                kind: 'canvas',
-                id: 'main',
-                name: 'Canvas',
-                nodes: [{ id: 'chat-lead', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' }],
-                texts: [],
-                edges: [],
-                layouts: []
-            }
-        ]
-    };
-}
+const CONTENT = canvasContent([{ id: 'chat-lead', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' }]);
 
 /* A stand-in for a folder in the project, pointed wherever a test says. */
 async function link(path: string, to: string): Promise<void> {
@@ -87,7 +72,7 @@ let running: Daemon[];
 
 beforeEach(async () => {
     // Released: the view is open in no window, which is the case the daemon has to start agents for.
-    ({ root, home, folder, store, projectId } = await releasedProject('ruimte-start-agent-', content()));
+    ({ root, home, folder, store, projectId } = await releasedProject('ruimte-start-agent-', CONTENT));
     running = [];
 });
 
@@ -126,7 +111,6 @@ async function boot(): Promise<Daemon> {
     });
     const attachments = new AttachmentStore(home);
     const chats = testChatManager({
-        ...OPEN_BOUNDS,
         providers,
         store: new ChatStore(home, { attachments: attachments }),
         attachments,
@@ -168,13 +152,6 @@ async function boot(): Promise<Daemon> {
     const unused = (): never => {
         throw new Error('not used by agent and team');
     };
-    const chatInfo = chatInfoOf({ chats: chats.core, sessions });
-    const modes = {
-        chatMode: (id: string) => chatInfo(id)?.runtimeMode,
-        launch: (id: string) => sessions.get(id)?.launch,
-        reportedMode: (id: string) => sessions.get(id)?.reportedMode,
-        ceiling: (id: string) => lineage.ceilingOf(id)
-    };
     const host: AgentHost = {
         projects: {
             locate: (id) => store.locate(id),
@@ -197,23 +174,24 @@ async function boot(): Promise<Daemon> {
             remove: async () => undefined,
             claim: async () => undefined
         },
-        starts: {
-            installedAgents: async () => ['claude', 'codex'],
-            provider: (kind) => providers.get(kind),
-            offeredKinds: () => providers.kinds(),
-            holdPrompt: (id, nodeId, prompt) => prompts.put(id, nodeId, prompt),
-            startAgent: (start: AgentStart) => worker.enqueue(start.projectId, start.nodeId, startAgentWork(start, modes)),
-            modeOf: nodeMode(modes),
-            terminalModePreference: () => chats.core.composerPreferences.terminalMode(),
-            preferredSelection: (kind) => chats.core.composerPreferences.for(kind).selection,
-            openedCount: (callerId) => lineage.openedCount(callerId)
-        },
+        starts: agentStartHost({
+            installed: async () => ['claude', 'codex'],
+            providers,
+            prompts,
+            enqueue: (id, nodeId, work) => worker.enqueue(id, nodeId, work),
+            chats: chats.core,
+            sessions,
+            lineage,
+            openedCount: (callerId) => lineage.openedCount(callerId),
+            accountsOff: () => [],
+            accounts: () => []
+        }),
         lineage,
         untrusted: { node: () => false, inFolder: () => false, fromPeer: () => false },
         machine: { agentsDeleteAnyView: false, nodeSize: (kind) => NODE_SIZE[kind] },
         endSession: unused,
         messages: { alert: () => undefined, notify: unused },
-        diagrams: { write: unused },
+        diagrams: { read: unused, write: unused },
         tasks: { open: unused, give: unused, chatState: unused, done: unused, involving: () => [] },
         plans: { read: unused, create: unused, apply: unused, delete: unused }
     };
@@ -428,6 +406,7 @@ describe('the start of one agent node', () => {
             killSession: async (sessionId) => {
                 calls.push(`kill session ${sessionId}`);
             },
+            checkCwd: async () => undefined,
             ...overrides
         };
         return { calls, deps };
@@ -534,7 +513,9 @@ describe('the start of one agent node', () => {
             } as unknown as Parameters<typeof agentStartHost>[0]['chats'],
             sessions: { get: (id: string) => (id === 'shell' ? ({ launch: null, agent: null } as Session) : undefined) },
             lineage: { ceilingOf: () => null },
-            openedCount: () => 0
+            openedCount: () => 0,
+            accountsOff: () => [],
+            accounts: () => []
         });
         expect(host.accountOf!('away')).toEqual({ kind: 'claude', account: 'second' });
         expect(host.accountOf!('loaded')).toEqual({ kind: 'codex', account: 'work' });
@@ -567,7 +548,9 @@ describe('the start of one agent node', () => {
             chats: chats as unknown as Parameters<typeof agentStartHost>[0]['chats'],
             sessions,
             lineage: { ceilingOf: () => null },
-            openedCount: () => 0
+            openedCount: () => 0,
+            accountsOff: () => [],
+            accounts: () => []
         });
         const chatInfo = chatInfoOf({ chats, sessions });
         for (const id of ids) {

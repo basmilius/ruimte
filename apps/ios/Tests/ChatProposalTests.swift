@@ -1,4 +1,3 @@
-import Observation
 import RuimtePulsar
 import RuimteTransport
 import XCTest
@@ -41,15 +40,10 @@ final class ChatProposalTests: XCTestCase {
             ])
         ])
         let store = ProposalStore(client: machine)
-        let read = expectation(description: "The tunnel list reaches the store")
-        withObservationTracking {
-            _ = store.tunnels
-        } onChange: {
-            read.fulfill()
-        }
         store.start()
         defer { store.stop() }
-        await fulfillment(of: [read], timeout: 1)
+        let read = await waitUntil(timeout: .seconds(1)) { !store.projects.isEmpty && !store.tunnels.isEmpty }
+        XCTAssertTrue(read, "Both lists reach the store")
 
         XCTAssertEqual(Set(machine.sent.map(\.0)), [.chatProposals, .tunnelProposals])
         XCTAssertEqual(store.tunnels.map(\.proposalId), ["t1", "t2"], "a card that does not decode stays out alone")
@@ -68,15 +62,10 @@ final class ChatProposalTests: XCTestCase {
         machine.lists[.tunnelProposals] = .object(["proposals": .array([tunnel("t1")])])
         machine.failing = [.chatProposals, .tunnelProposals]
         let store = ProposalStore(client: machine)
-        let failed = expectation(description: "The failed reads reach the store")
-        withObservationTracking {
-            _ = store.unread
-        } onChange: {
-            failed.fulfill()
-        }
         store.start()
         defer { store.stop() }
-        await fulfillment(of: [failed], timeout: 1)
+        let failed = await waitUntil(timeout: .seconds(1)) { store.unread == [.chatProposals, .tunnelProposals] }
+        XCTAssertTrue(failed, "Both failed reads reach the store")
         await store.readAgainIfFailed()
         XCTAssertTrue(store.cards(for: "chat").isEmpty)
 
@@ -96,15 +85,10 @@ final class ChatProposalTests: XCTestCase {
         machine.failing = [.chatProposals]
         machine.suspended = [.tunnelProposals]
         let store = ProposalStore(client: machine)
-        let failed = expectation(description: "The failed project read reaches the store")
-        withObservationTracking {
-            _ = store.unread
-        } onChange: {
-            failed.fulfill()
-        }
         store.start()
         defer { store.stop() }
-        await fulfillment(of: [failed], timeout: 1)
+        let failed = await waitUntil(timeout: .seconds(1)) { !store.unread.isEmpty }
+        XCTAssertTrue(failed, "The failed project read reaches the store")
 
         machine.failing = []
         let retry = Task { await store.readAgainIfFailed() }
@@ -116,19 +100,28 @@ final class ChatProposalTests: XCTestCase {
         XCTAssertFalse(store.unread.contains(.chatProposals))
     }
 
+    func testACardShowsWhileTheListsBeforeItAreStillOnTheirWay() async {
+        let machine = ProposalMachine(answering: [.chatProposals, .tunnelProposals])
+        machine.lists[.tunnelProposals] = .object(["proposals": .array([tunnel("t1")])])
+        machine.suspended = [.chatProposals]
+        let store = ProposalStore(client: machine)
+        store.start()
+        defer {
+            machine.resume(.chatProposals)
+            store.stop()
+        }
+        let shown = await waitUntil(timeout: .seconds(1)) { !store.tunnels.isEmpty }
+        XCTAssertTrue(shown, "The tunnel card waited on the list of projects")
+    }
+
     func testAListAnEventBringsIsNoLongerUnread() async {
         let machine = ProposalMachine(answering: [.chatProposals])
         machine.failing = [.chatProposals]
         let store = ProposalStore(client: machine)
-        let failed = expectation(description: "The failed read reaches the store")
-        withObservationTracking {
-            _ = store.unread
-        } onChange: {
-            failed.fulfill()
-        }
         store.start()
         defer { store.stop() }
-        await fulfillment(of: [failed], timeout: 1)
+        let failed = await waitUntil(timeout: .seconds(1)) { !store.unread.isEmpty }
+        XCTAssertTrue(failed, "The failed read reaches the store")
         machine.emit(.chatProposals, .object(["proposals": .array([project("p1")])]))
         XCTAssertEqual(store.cards(for: "chat").map(\.id), ["project:p1"])
         XCTAssertTrue(store.unread.isEmpty)
@@ -239,15 +232,10 @@ final class ChatProposalTests: XCTestCase {
         ])
         machine.replies[.gitMergeProposalConfirm] = .object(["accepted": .bool(true)])
         let store = ProposalStore(client: machine)
-        let read = expectation(description: "The merge list reaches the store")
-        withObservationTracking {
-            _ = store.merges
-        } onChange: {
-            read.fulfill()
-        }
         store.start()
         defer { store.stop() }
-        await fulfillment(of: [read], timeout: 1)
+        let read = await waitUntil(timeout: .seconds(1)) { !store.merges.isEmpty }
+        XCTAssertTrue(read, "The merge list reaches the store")
 
         let cards = store.cards(for: "chat")
         XCTAssertEqual(cards.map(\.id), ["merge:m1"], "a strategy this app cannot name stays out")
@@ -310,6 +298,32 @@ final class ChatProposalTests: XCTestCase {
         XCTAssertEqual(answers.cards.map(\.id), ["launch:l2"])
     }
 
+    func testAYesFromHomeFollowsTheStartOfAProjectThisPhoneDoesNotHaveOpen() async throws {
+        let approval = try JSONValue.object([
+            "requestId": .string("l1"), "projectId": .string("elsewhere"), "launchId": .string("dev"),
+            "name": .string("Dev"), "held": .array([]), "restart": .bool(false), "changed": .bool(false),
+            "createdAt": .number(1), "expiresAt": .number(2),
+        ]).decoded(as: LaunchApproval.self)
+        let busy: JSONValue = .object([
+            "projectId": .string("elsewhere"), "launchId": .string("web"), "port": .number(5173),
+        ])
+        let outcomes: [JSONValue] = [
+            .object(["accepted": .bool(true), "start": .object(["outcome": .string("busy"), "busy": busy])]),
+            .object(["accepted": .bool(true), "failed": .string("No such folder")]),
+        ]
+        for outcome in outcomes {
+            let machine = ProposalMachine(answering: [.launchApprove, .launchDecline])
+            machine.replies[.launchApprove] = outcome
+            let store = ProposalStore(client: machine)
+            let followUp = LaunchFollowUp()
+
+            await followUp.answer(.launch(approval), .confirm, store: store, client: machine)
+
+            XCTAssertTrue(followUp.isActive)
+            XCTAssertFalse(machine.sent.contains { $0.0 == .projectOpen })
+        }
+    }
+
     func testHeadingsFollowTheChange() throws {
         XCTAssertEqual(try card(tunnel("t", action: "add")).heading, "Add app.example.com → port 5173")
         XCTAssertEqual(try card(tunnel("t", action: "on", kind: "mcp")).heading, "Turn on app.example.com → Ruimte MCP")
@@ -350,7 +364,44 @@ final class ChatProposalTests: XCTestCase {
         machine.failure = MachineClientError.server(code: "internal", message: "The machine could not answer")
         await answers.answer(tunnelCard, .decline, client: machine)
         XCTAssertEqual(answers.errors[tunnelCard.id], "The machine could not answer")
-        XCTAssertNil(answers.sending)
+        XCTAssertTrue(answers.sending.isEmpty)
+    }
+
+    func testACardAnsweredOnHomeLeavesItsChatTooAndOneAnsweredElsewhereLeavesBoth() async throws {
+        let machine = ProposalMachine(answering: [.tunnelProposalDecline])
+        machine.replies[.tunnelProposalDecline] = .object(["accepted": .bool(true)])
+        let store = ProposalStore(client: machine)
+        store.setTunnels(TunnelProposals(proposals: .array([tunnel("t1"), tunnel("t2", chat: "other")])))
+        XCTAssertEqual(store.waiting.map(\.id), ["tunnel:t1", "tunnel:t2"])
+
+        let card = try XCTUnwrap(store.cards(for: "chat").first)
+        await store.proposalAnswers.answer(card, .decline, client: machine)
+        XCTAssertTrue(store.cards(for: "chat").isEmpty, "the machine still lists it, but it was answered here")
+        XCTAssertEqual(store.waiting.map(\.id), ["tunnel:t2"])
+
+        store.setTunnels(TunnelProposals(proposals: .array([])))
+        XCTAssertTrue(store.waiting.isEmpty)
+    }
+
+    func testAnAnswerOnItsWayHoldsOnlyItsOwnCard() async throws {
+        let machine = ProposalMachine(answering: [.tunnelProposalDecline, .chatProposalDecline])
+        machine.replies[.tunnelProposalDecline] = .object(["accepted": .bool(true)])
+        machine.replies[.chatProposalDecline] = .object(["accepted": .bool(true)])
+        machine.suspended = [.tunnelProposalDecline]
+        let slow = try card(tunnel("t1"))
+        let other = try ChatProposal.project(project("p1").decoded(as: ProjectProposal.self))
+        let answers = ChatProposalAnswers()
+        answers.update([slow, other])
+
+        let first = Task { await answers.answer(slow, .decline, client: machine) }
+        let asked = await waitUntil(timeout: .seconds(1)) { answers.sending[slow.id] != nil }
+        XCTAssertTrue(asked)
+        await answers.answer(other, .decline, client: machine)
+        XCTAssertEqual(answers.cards, [slow], "a card of another chat is answered meanwhile")
+
+        machine.resume(.tunnelProposalDecline)
+        _ = await first.value
+        XCTAssertTrue(answers.cards.isEmpty)
     }
 
     func testACardAskedAgainReplacesTheOldOne() async throws {
@@ -366,6 +417,72 @@ final class ChatProposalTests: XCTestCase {
         answers.update([again])
         XCTAssertEqual(answers.cards, [again])
         XCTAssertTrue(answers.errors.isEmpty, "what was kept for the old card goes with it")
+    }
+
+    func testAnAppAnAgentWantsIsAnsweredForThisTimeForGoodOrNotAtAll() async throws {
+        func approval(_ id: String, node: String) -> JSONValue {
+            .object([
+                "requestId": .string(id), "nodeId": .string(node), "surface": .string("chat"),
+                "nodeTitle": .string("Bugs"), "projectId": .string("p"), "projectName": .string("Ruimte"),
+                "app": .object(["name": .string("Mail"), "bundleId": .string("com.apple.mail")]),
+                "command": .string("state"), "createdAt": .number(1), "expiresAt": .number(600),
+            ])
+        }
+        let machine = ProposalMachine(answering: [.computerApprovals, .computerAnswer])
+        machine.lists[.computerApprovals] = .object([
+            "approvals": .array([
+                approval("a1", node: "chat"), approval("a2", node: "chat"), approval("a3", node: "chat"),
+                approval("a4", node: "terminal"), .object(["requestId": .string("broken")]),
+            ])
+        ])
+        machine.replies[.computerAnswer] = .object(["accepted": .bool(true)])
+        let store = ProposalStore(client: machine)
+        store.start()
+        defer { store.stop() }
+        let read = await waitUntil(timeout: .seconds(1)) { !store.apps.isEmpty }
+        XCTAssertTrue(read, "The app cards reach the store")
+        let cards = store.cards(for: "chat")
+        XCTAssertEqual(cards.map(\.id), ["computer:a1", "computer:a2", "computer:a3"])
+        XCTAssertEqual(store.waiting.count, 4, "the card of a terminal waits on Home")
+
+        for (card, answer) in zip(cards, [ChatProposalAnswer.confirm, .always, .decline]) {
+            await store.proposalAnswers.answer(card, answer, client: machine)
+        }
+        XCTAssertEqual(
+            machine.sent.filter { $0.0 == .computerAnswer }.map { $0.1["choice"]?.stringValue },
+            ["once", "always", "deny"])
+        XCTAssertTrue(store.cards(for: "chat").isEmpty)
+    }
+
+    func testAnAddressAnAgentWantsIsAllowedOrNot() async throws {
+        func approval(_ id: String) -> JSONValue {
+            .object([
+                "requestId": .string(id), "sessionId": .string("s-\(id)"), "nodeId": .string("chat"),
+                "nodeTitle": .string("Bugs"), "projectId": .string("p"), "projectName": .string("Ruimte"),
+                "host": .string("example.com"), "createdAt": .number(1), "expiresAt": .number(600),
+            ])
+        }
+        let machine = ProposalMachine(answering: [.browserRunStatus, .browserRunAnswer])
+        machine.lists[.browserRunStatus] = .object([
+            "sessions": .array([]),
+            "approvals": .array([approval("a1"), approval("a2"), .object(["requestId": .string("broken")])]),
+        ])
+        machine.replies[.browserRunAnswer] = .object(["accepted": .bool(true)])
+        let store = ProposalStore(client: machine)
+        store.start()
+        defer { store.stop() }
+        let read = await waitUntil(timeout: .seconds(1)) { !store.browsers.isEmpty }
+        XCTAssertTrue(read, "The browser cards reach the store")
+        let cards = store.cards(for: "chat")
+        XCTAssertEqual(cards.map(\.id), ["browser:a1", "browser:a2"])
+        XCTAssertTrue(cards[0].heading.contains("example.com"))
+
+        await store.proposalAnswers.answer(cards[0], .confirm, client: machine)
+        await store.proposalAnswers.answer(cards[1], .decline, client: machine)
+        let sent = machine.sent.filter { $0.0 == .browserRunAnswer }.map(\.1)
+        XCTAssertEqual(sent.map { $0["requestId"]?.stringValue }, ["a1", "a2"])
+        XCTAssertEqual(sent.map { $0["allow"]?.boolValue }, [true, false])
+        XCTAssertTrue(store.cards(for: "chat").isEmpty)
     }
 }
 

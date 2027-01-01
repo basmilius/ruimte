@@ -12,7 +12,6 @@ export function SlotSpot({
     lit,
     labelBelow = false,
     labelEnd = false,
-    className = '',
     children
 }: {
     readonly name: string;
@@ -21,11 +20,10 @@ export function SlotSpot({
 
     /* Ends the label at the spot's right edge, for a spot against the right of what clips it. */
     readonly labelEnd?: boolean;
-    readonly className?: string;
     readonly children: ReactNode;
 }) {
     return (
-        <span className={`relative z-20 flex shrink-0 ${className}`}>
+        <span className="relative z-20 flex shrink-0">
             {children}
             <motion.span
                 className="pointer-events-none absolute -inset-1 rounded-lg border-2 border-dashed"
@@ -115,9 +113,4 @@ export function CanvasMenu({
             )}
         </div>
     );
-}
-
-/* A note's body, the brief most scenes start from. */
-export function NoteText({ children }: { readonly children: ReactNode }) {
-    return <div className="px-3 py-2.5 text-[14px] leading-[21px]">{children}</div>;
 }

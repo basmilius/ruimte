@@ -18,7 +18,13 @@ esac
 if [ -n "${CI_BUILD_NUMBER:-}" ]; then
     sed -i '' "s/^\(    CURRENT_PROJECT_VERSION:\).*/\1 ${CI_BUILD_NUMBER}/" apps/ios/project.yml
 fi
+# Without this the app would build without Voice on the watch, so a failure ends the build here.
+apps/ios/WatchRtc/build.sh
 xcodegen generate --spec apps/ios/project.yml
+# Xcode Cloud invokes xcodebuild itself on a fresh machine.
+security="$HOME/Library/org.swift.swiftpm/security"
+mkdir -p "$security"
+cp apps/ios/ci_scripts/plugins.json "$security/"
 # The Xcode Cloud image may carry the toolchain already, and xcodebuild then answers with an error.
 if ! output=$(xcodebuild -downloadComponent MetalToolchain 2>&1); then
     case "$output" in

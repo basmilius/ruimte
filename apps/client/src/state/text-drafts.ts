@@ -2,13 +2,15 @@ import type { FsReadResult, FsWriteResult } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { create } from 'zustand';
 import { collapseBlankLines } from '@/state/blank-lines';
-import { endpointKey } from '@/state/keys';
+import { dropKeptDraft, forgetKeptDrafts, keepDraft, keptDraftsOf } from '@/state/kept-drafts';
+import { dropEndpoint, endpointKey, isOfEndpoint, splitKey } from '@/state/keys';
+import { useProject } from '@/state/project';
 import { isConnectionError, TransportError, fireAndForget } from '@/transport-api/transport';
 
 /* How long typing has to pause before the draft goes to disk. */
 export const AUTOSAVE_DELAY_MS = 1000;
 
-export type DraftProblem =
+type DraftProblem =
     /* A save was refused because the file moved on disk since it was read. */
     | { kind: 'stale' }
     /* A read after `fs.changed` found the file moved while this draft was unsaved. */
@@ -25,6 +27,9 @@ export interface TextDraft {
     problem: DraftProblem | null;
     /* What the file holds now when it moved under unsaved text; `disk` stays the version the text started from, which is the base of the three-way merge. */
     incoming?: DiskText;
+
+    /* The storage had no room for this text, so it is gone with the window until a later try fits or the file is saved. */
+    unkept?: boolean;
 }
 
 /* Why a draft is written: a person's save, the pause after typing, the editor losing focus, or a workspace edit of a server. */
@@ -42,6 +47,14 @@ export interface DraftLink {
     write(path: string, text: string, expectedMtime: number): Promise<FsWriteResult>;
     /* Settles once the project is open on the machine again after the link came back. */
     projectOpen(): Promise<void>;
+}
+
+/* Text of a file as a person was told it is not saved. */
+export interface UnsavedText {
+    /* As `endpointKey(endpointId, path)`. */
+    readonly key: string;
+    readonly path: string;
+    readonly text: string;
 }
 
 export function isUnsavedDraft(draft: TextDraft | undefined): boolean {
@@ -63,10 +76,16 @@ export const useTextDrafts = create<DraftsStore>(() => ({ rows: {} }));
 interface Pending {
     timer: ReturnType<typeof setTimeout> | null;
     saving: Promise<boolean> | null;
+    /* The unsaved text was staged, so no save that runs by itself may write it, one that was already out included. */
+    staged: boolean;
     /* A read that came in while a save was out, weighed once the save settles. */
     heldRead: DiskText | null;
     /* The surfaces drawing this file right now; a clean draft goes with the last of them. */
     holders: number;
+    /* The project the unsaved text was made in, which is the one that brings it back. */
+    projectId: string | null;
+    /* The text this window put in storage, or found there; null while storage holds nothing of it. */
+    kept: string | null;
 }
 
 function messageOf(error: unknown): string {
@@ -80,12 +99,14 @@ function messageOf(error: unknown): string {
  * One draft per file however many surfaces show it, so two editors on one file never save over each
  * other. A draft saves a moment after typing stops, never while a save of it is still out. A file that
  * moved under unsaved text, found by a refused write or by a read, stops saving until a person decides.
+ * Text that does not reach the disk, or has not yet when the page goes, is kept in storage until it does.
  */
 export class TextDrafts {
     private linkFor: (endpointId: string) => DraftLink | null;
     private readonly pending = new Map<string, Pending>();
     private readonly preparers = new Map<string, Set<() => void>>();
     private readonly participants = new Map<string, Set<SaveParticipant>>();
+    private readonly writeListeners = new Set<(endpointId: string, path: string, disk: DiskText) => void>();
 
     constructor(linkFor: (endpointId: string) => DraftLink | null = () => null) {
         this.linkFor = linkFor;
@@ -101,6 +122,24 @@ export class TextDrafts {
 
     isUnsaved(endpointId: string, path: string): boolean {
         return isUnsavedDraft(this.draft(endpointId, path));
+    }
+
+    /* The text that is not on disk, kept text of an earlier page included, of one project or of the whole machine. */
+    unsavedTexts(endpointId: string, projectId?: string): UnsavedText[] {
+        const drafted = Object.entries(useTextDrafts.getState().rows)
+            .filter(([key, draft]) => isOfEndpoint(key, endpointId) && isUnsavedDraft(draft))
+            .filter(([key]) => projectId === undefined || this.pending.get(key)?.projectId === projectId);
+
+        return [...drafted, ...keptDraftsOf(endpointId, projectId)].map(([key, { text }]) => ({ key, path: splitKey(key).id, text }));
+    }
+
+    /* Hears what every save left on disk, which a read afterwards cannot tell from what somebody else wrote since. */
+    onWritten(listener: (endpointId: string, path: string, disk: DiskText) => void): () => void {
+        this.writeListeners.add(listener);
+
+        return () => {
+            this.writeListeners.delete(listener);
+        };
     }
 
     /* A surface drawing the file; the release lets a clean draft go once nothing draws it. */
@@ -150,24 +189,44 @@ export class TextDrafts {
         }
         this.patch(key, { text });
         this.clearTimer(key);
-        if (text === draft.disk || waitsForPerson(draft)) {
+        this.pendingOf(key).staged = false;
+        if (text === draft.disk) {
             return;
         }
+        this.noteProject(key);
         this.pendingOf(key).timer = setTimeout(() => {
             this.pendingOf(key).timer = null;
-            void this.save(endpointId, path, 'afterDelay');
+            const current = this.draft(endpointId, path);
+
+            if (current !== undefined && waitsForPerson(current)) {
+                this.keep(key);
+            } else {
+                void this.save(endpointId, path, 'afterDelay');
+            }
         }, AUTOSAVE_DELAY_MS);
     }
 
     /* Sets the draft's text without a save ever being scheduled: an edit nobody typed waits until a person saves it. */
     stage(endpointId: string, path: string, disk: DiskText, text: string): void {
         const key = endpointKey(endpointId, path);
-        if (useTextDrafts.getState().rows[key] === undefined) {
+        const draft = useTextDrafts.getState().rows[key];
+
+        if (draft === undefined) {
             this.put(key, { disk: disk.text, mtime: disk.mtime, text, saving: false, problem: null });
         } else {
-            this.patch(key, { text });
+            // A failed save is tried again by itself, which would write this edit along with it.
+            this.patch(key, { text, problem: waitsForPerson(draft) ? draft.problem : null });
+        }
+
+        const unsaved = this.isUnsaved(endpointId, path);
+        if (unsaved) {
+            this.noteProject(key);
         }
         this.clearTimer(key);
+        const pending = this.pending.get(key);
+        if (pending !== undefined) {
+            pending.staged = unsaved || pending.saving !== null;
+        }
         this.dropIfIdle(key);
     }
 
@@ -221,10 +280,15 @@ export class TextDrafts {
     save(endpointId: string, path: string, reason: DraftSaveReason = 'manual'): Promise<boolean> {
         const key = endpointKey(endpointId, path);
         const pending = this.pendingOf(key);
+        const automatic = reason === 'afterDelay' || reason === 'focusOut';
         if (pending.saving !== null) {
             this.clearTimer(key);
-            return pending.saving.then(() => this.save(endpointId, path, reason));
+            return pending.saving.then(() => (automatic && pending.staged ? !this.isUnsaved(endpointId, path) : this.save(endpointId, path, reason)));
         }
+        if (automatic && pending.staged && this.isUnsaved(endpointId, path)) {
+            return Promise.resolve(false);
+        }
+        pending.staged = false;
         const draft = useTextDrafts.getState().rows[key];
         if (draft === undefined || !isUnsavedDraft(draft) || waitsForPerson(draft)) {
             return Promise.resolve(this.settleWithoutWrite(key));
@@ -233,7 +297,12 @@ export class TextDrafts {
         const saving = Promise.resolve()
             .then(() => (reason === 'edit' ? undefined : fireAndForget('firstParticipant', this.firstParticipant(key)?.(reason))))
             .then(() => this.writeDraft(endpointId, path))
-            .then((written) => (written && this.isUnsaved(endpointId, path) ? this.save(endpointId, path, 'afterDelay') : written))
+            .then((written) => {
+                if (!written || !this.isUnsaved(endpointId, path)) {
+                    return written;
+                }
+                return pending.staged ? false : this.save(endpointId, path, 'afterDelay');
+            })
             .finally(() => {
                 // `write` clears it; a tidy that brought the text back to disk writes nothing, and a stale one would chain every later save forever.
                 if (pending.saving === saving) {
@@ -268,6 +337,9 @@ export class TextDrafts {
 
     private writeDraft(endpointId: string, path: string): Promise<boolean> {
         const key = endpointKey(endpointId, path);
+        if (this.pendingOf(key).staged) {
+            return Promise.resolve(false);
+        }
         if (isUnsavedDraft(useTextDrafts.getState().rows[key])) {
             this.prepare(key);
         }
@@ -323,8 +395,113 @@ export class TextDrafts {
             return;
         }
         this.clearTimer(key);
-        this.patch(key, { text: draft.disk, problem: null, incoming: undefined });
+        // The file moved on meanwhile, and another surface may go on showing it.
+        const { text, mtime } = draft.incoming ?? { text: draft.disk, mtime: draft.mtime };
+        this.patch(key, { disk: text, mtime, text, problem: null, incoming: undefined });
         this.dropIfIdle(key);
+    }
+
+    /* The project opened: what an earlier page left unsaved in it is a draft again, and a save of it is tried. */
+    restore(endpointId: string, projectId: string): void {
+        for (const [key, { disk, mtime, text, staged }] of keptDraftsOf(endpointId, projectId)) {
+            const current = useTextDrafts.getState().rows[key];
+
+            if (isUnsavedDraft(current)) {
+                continue;
+            }
+
+            this.put(key, { disk, mtime, text, saving: false, problem: null });
+            Object.assign(this.pendingOf(key), { projectId, kept: text, staged });
+
+            if (current !== undefined) {
+                this.weigh(key, { text: current.disk, mtime: current.mtime });
+            }
+
+            if (!staged) {
+                void this.save(endpointId, splitKey(key).id, 'afterDelay');
+            }
+        }
+
+        this.retry(endpointId);
+    }
+
+    /* The machine is back: every save that failed is tried again. One that waits for a person keeps waiting. */
+    retry(endpointId: string): void {
+        for (const [key, draft] of Object.entries(useTextDrafts.getState().rows)) {
+            if (isOfEndpoint(key, endpointId) && draft.problem?.kind === 'error') {
+                void this.save(endpointId, splitKey(key).id, 'afterDelay');
+            }
+        }
+    }
+
+    /* The page may be on its way out. */
+    keepUnsaved(): void {
+        Object.keys(useTextDrafts.getState().rows).forEach((key) => this.keep(key));
+    }
+
+    /* The machine was forgotten, and what was typed in its files with it. With `named` only that text goes, and other text stays in the storage. */
+    forget(endpointId: string, named?: readonly UnsavedText[]): void {
+        if (named !== undefined) {
+            Object.keys(useTextDrafts.getState().rows)
+                .filter((key) => isOfEndpoint(key, endpointId))
+                .forEach((key) => this.keep(key));
+        }
+
+        for (const key of [...this.pending.keys()].filter((key) => isOfEndpoint(key, endpointId))) {
+            this.clearTimer(key);
+            this.pending.delete(key);
+        }
+
+        useTextDrafts.setState((state) => ({ rows: dropEndpoint(state.rows, endpointId) }));
+
+        if (named === undefined) {
+            forgetKeptDrafts(endpointId);
+        } else {
+            named.forEach(({ key, text }) => dropKeptDraft(key, text));
+        }
+    }
+
+    /* Drops text a person agreed to lose. What was typed in the same file since stays. */
+    dropUnsaved(named: readonly UnsavedText[]): void {
+        for (const { key, text } of named) {
+            if (useTextDrafts.getState().rows[key]?.text === text) {
+                const { endpointId, id } = splitKey(key);
+                this.discard(endpointId, id);
+            }
+
+            dropKeptDraft(key, text);
+        }
+    }
+
+    private noteProject(key: string): void {
+        this.pendingOf(key).projectId = useProject.getState().current?.projectId ?? null;
+    }
+
+    private keep(key: string): void {
+        const draft = useTextDrafts.getState().rows[key];
+
+        if (draft === undefined || !isUnsavedDraft(draft)) {
+            return;
+        }
+
+        const pending = this.pendingOf(key);
+
+        if (pending.projectId === null) {
+            return;
+        }
+
+        const { disk, mtime, text } = draft;
+        const staged = pending.staged || (pending.timer === null && pending.saving === null && draft.problem === null);
+
+        const kept = keepDraft(key, { projectId: pending.projectId, disk, mtime, text, staged });
+
+        if (kept) {
+            pending.kept = text;
+        }
+
+        if (kept === (draft.unkept === true)) {
+            this.patch(key, { unkept: !kept });
+        }
     }
 
     private async write(endpointId: string, path: string, text: string, expectedMtime: number): Promise<boolean> {
@@ -344,8 +521,17 @@ export class TextDrafts {
                 problem = error instanceof TransportError && error.code === 'stale' ? { kind: 'stale' } : { kind: 'error', message: messageOf(error) };
             }
         }
+        if (written !== null) {
+            for (const listener of this.writeListeners) {
+                listener(endpointId, path, { text, mtime: written });
+            }
+        }
         const pending = this.pendingOf(key);
         pending.saving = null;
+        if (pending.staged && problem?.kind === 'error') {
+            // A failed save is tried again by itself, which would write the staged text along with it.
+            problem = null;
+        }
         if (useTextDrafts.getState().rows[key] === undefined) {
             return saved;
         }
@@ -356,9 +542,14 @@ export class TextDrafts {
         if (held !== null && held.mtime !== expectedMtime) {
             this.weigh(key, held);
         }
+        if (written === null) {
+            this.keep(key);
+        }
         this.dropIfIdle(key);
         if (problem?.kind === 'stale') {
             await this.captureIncoming(endpointId, path);
+            // The other side may turn out to be this very text, when an earlier save landed without its answer.
+            this.dropIfIdle(key);
         }
         return saved;
     }
@@ -434,6 +625,7 @@ export class TextDrafts {
         }
         this.clearTimer(key);
         this.patch(key, { incoming: { text: disk.text, mtime: disk.mtime }, ...(draft.problem?.kind === 'stale' ? {} : { problem: { kind: 'changed' } }) });
+        this.keep(key);
     }
 
     private put(key: string, draft: TextDraft): void {
@@ -443,14 +635,32 @@ export class TextDrafts {
     private patch(key: string, patch: Partial<TextDraft>): void {
         useTextDrafts.setState((state) => {
             const draft = state.rows[key];
-            return draft === undefined ? state : { rows: { ...state.rows, [key]: { ...draft, ...patch } } };
+
+            if (draft === undefined) {
+                return state;
+            }
+
+            const next = { ...draft, ...patch };
+
+            if (!isUnsavedDraft(next)) {
+                delete next.unkept;
+            }
+
+            return { rows: { ...state.rows, [key]: next } };
         });
+
+        const pending = this.pending.get(key);
+
+        if (pending !== undefined && pending.kept !== null && !isUnsavedDraft(useTextDrafts.getState().rows[key])) {
+            dropKeptDraft(key, pending.kept);
+            pending.kept = null;
+        }
     }
 
     private pendingOf(key: string): Pending {
         let pending = this.pending.get(key);
         if (pending === undefined) {
-            pending = { timer: null, saving: null, heldRead: null, holders: 0 };
+            pending = { timer: null, saving: null, staged: false, heldRead: null, holders: 0, projectId: null, kept: null };
             this.pending.set(key, pending);
         }
         return pending;
@@ -479,7 +689,7 @@ export class TextDrafts {
     }
 }
 
-/* Reaches no machine until `transport/draft-link.ts` hands it the links of the live ones. */
+/* Reaches no machine until `workspace/draft-link.ts` hands it the links of the live ones. */
 export const textDrafts = new TextDrafts();
 
 export function useTextDraft(endpointId: string, path: string | null): TextDraft | undefined {

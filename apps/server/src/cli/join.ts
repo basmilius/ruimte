@@ -33,12 +33,14 @@ export async function runJoin(options: JoinOptions): Promise<number> {
         return 1;
     }
 
+    const missing = `No Ruimte has started with ${options.home} as its home. ${startFirst(options.port)}`;
+
     for (;;) {
-        const secret = await homeSecret(options);
+        const key = await homeSecret(options, missing);
         const response =
-            secret === null
+            'problem' in key
                 ? null
-                : await askLocalDaemon(options, secret, MACHINE_REGISTRATION_PATH, { method: 'POST', body: { accountId: options.accountId } });
+                : await askLocalDaemon(options, key.secret, MACHINE_REGISTRATION_PATH, { method: 'POST', body: { accountId: options.accountId } });
 
         // A daemon that holds its port and is not wired yet answers 503 to everything: its home has a secret from an earlier run, so only the wait tells it from one that is ready.
         const starting = response?.status === 503;
@@ -51,8 +53,8 @@ export async function runJoin(options: JoinOptions): Promise<number> {
             err(
                 starting
                     ? `The daemon on port ${options.port} is still starting. Try again in a moment.`
-                    : secret === null
-                      ? `No daemon has started with ${options.home} as its home. ${startFirst(options.port)}`
+                    : 'problem' in key
+                      ? key.problem
                       : `No daemon answers on port ${options.port}. ${startFirst(options.port)}`
             );
 

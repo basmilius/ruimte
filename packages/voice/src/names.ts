@@ -12,14 +12,22 @@ export interface VoiceNamesResolved<Target> {
     missing: string[];
 }
 
-/* Accents, case and punctuation are what speech recognition gets wrong first, so they never decide a match. */
+/*
+ * Accents, case and punctuation are what speech recognition gets wrong first, so they never decide a
+ * match. A name of nothing but symbols, such as an emoji, stays as it is, since that is all that tells
+ * it apart.
+ */
 export function normalizedName(value: string): string {
-    return value
+    const words = value
         .normalize('NFD')
-        .replace(/[̀-ͯ]/g, '')
+        .replace(/[\u0300-\u036f]/g, '')
+        // NFD also takes apart a Japanese ガ and every Korean syllable, which are letters of their own.
+        .normalize('NFC')
         .toLocaleLowerCase()
-        .replace(/[^a-z0-9]+/g, ' ')
+        .replace(/[^\p{Alphabetic}\p{N}]+/gu, ' ')
         .trim();
+
+    return words === '' ? value.trim() : words;
 }
 
 /* An exact name wins over a partial one, and more than one of either is the person's to choose. */
@@ -29,16 +37,18 @@ export function matchName<Target extends VoiceNamed>(
     label: (target: Target) => string = (target) => target.name
 ): VoiceNameMatch<Target> {
     const wanted = normalizedName(name);
-    const named = targets.map((target) => ({ target, name: normalizedName(label(target)) }));
+
+    if (wanted === '') {
+        return { status: 'missing' };
+    }
+
+    const named = targets.map((target) => ({ target, name: normalizedName(label(target)) })).filter((entry) => entry.name !== '');
     const exact = named.filter((entry) => entry.name === wanted).map((entry) => entry.target);
     if (exact.length === 1) {
         return { status: 'found', value: exact[0]! };
     }
     if (exact.length > 1) {
         return { status: 'ambiguous', candidates: exact };
-    }
-    if (wanted === '') {
-        return { status: 'missing' };
     }
     const partial = named.filter((entry) => entry.name.includes(wanted) || wanted.includes(entry.name)).map((entry) => entry.target);
     if (partial.length === 1) {

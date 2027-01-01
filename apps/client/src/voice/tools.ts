@@ -1,10 +1,12 @@
-import { VOICE_CONTROL_TOOL, VOICE_TOOL_ACTIONS, type ActionName, type ActionOutput, type ActionResult } from '@ruimte/actions';
+import { ActionRefusal, VOICE_CONTROL_TOOL, VOICE_TOOL_ACTIONS, type ActionName, type ActionOutput, type ActionResult } from '@ruimte/actions';
 import {
     actionInput,
     confirmationOf,
     confirmationRequestOutput,
     failedActionOutput,
+    NOT_SPOKEN,
     objectArguments,
+    spokeSince,
     voiceReplyOf,
     type VoiceChatFollowUp,
     type VoiceReplyWords,
@@ -13,6 +15,7 @@ import {
 import i18next from 'i18next';
 import { clientRegistry, VOICE_ACTION_CALL } from '@/action-port/perform';
 import { accentLabel } from '@/canvas-model/accents';
+import { looseChat } from '@/project/loose-chats';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useEndpoints } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
@@ -37,7 +40,8 @@ interface ToolAction {
     kind: VoiceActionKind;
     label: string;
     detail: string;
-    undo?: () => void;
+    /* Rejects with the reason when the action can no longer be taken back. */
+    undo?: () => Promise<void>;
 }
 
 interface VoiceToolExecution {
@@ -74,13 +78,18 @@ function completed(name: ActionName, output: Record<string, unknown>, undoToken:
     if (reply.entry) {
         execution.action = { ...reply.entry };
         if (undoToken) {
-            execution.action.undo = () => {
-                void clientRegistry().then((actions) => actions.undo(undoToken, VOICE_ACTION_CALL));
+            execution.action.undo = async () => {
+                const result = await (await clientRegistry()).undo(undoToken, VOICE_ACTION_CALL);
+
+                if (result.status === 'failed') {
+                    throw new ActionRefusal(result.error.code, result.error.message);
+                }
             };
         }
     }
     if (name === 'chat.clear') {
-        execution.clearedChatKey = endpointKey(endpointId, (output as ActionOutput<'chat.clear'>).chatId);
+        const { chatId } = output as ActionOutput<'chat.clear'>;
+        execution.clearedChatKey = endpointKey(looseChat(chatId)?.endpointId ?? endpointId, chatId);
     }
     return execution;
 }
@@ -106,11 +115,10 @@ async function executed(name: ActionName, input: Record<string, unknown>): Promi
 
 /* Every prompt Voice sends is followed, since the speech model only asked for a report when a person happened to say so. */
 function sent(output: ActionOutput<'chat.send'>, prompt: string, endpointId: string, project: string): VoiceToolExecution {
-    const cannotFollow = output.turnId === undefined;
     const execution: VoiceToolExecution = {
         output: {
             ok: true,
-            message: `${output.queued ? 'Queued' : 'Submitted'} the prompt in “${output.chat}”.${cannotFollow ? ' Ruimte cannot report when it finishes until Ruimte on this machine is updated.' : ' Ruimte reports when it finishes or waits for the user.'}`,
+            message: `${output.queued ? 'Queued' : 'Submitted'} the prompt in “${output.chat}”. Ruimte reports when it finishes or waits for the user.`,
             ...output
         },
         action: {
@@ -154,7 +162,9 @@ async function runAction(name: ActionName, args: Record<string, unknown>): Promi
         return failureOf(result);
     }
     if (result.action === 'chat.send') {
-        return sent(result.output as ActionOutput<'chat.send'>, String(input.prompt), endpointId, project);
+        const output = result.output as ActionOutput<'chat.send'>;
+        const loose = looseChat(output.chatId);
+        return sent(output, String(input.prompt), loose?.endpointId ?? endpointId, loose?.project ?? project);
     }
     const output = result.output as Record<string, unknown>;
     const execution = completed(result.action, output, result.undoToken, endpointId);
@@ -199,33 +209,49 @@ export function bypassesQueue(tool: string, rawArguments: string): boolean {
     return VOICE_TOOL_ACTIONS.get(tool)?.includes('operation.cancel') === true && objectArguments(rawArguments)?.action === 'operation.cancel';
 }
 
-const confirmationRevisions = new Map<string, number>();
+interface AskedConfirmation {
+    /* Null for an answer to a request of a chat, which is read again on the answer. */
+    revision: number | null;
+    approval: boolean;
+    askedAt: number;
+}
 
-export async function executeVoiceTool(tool: string, rawArguments: string): Promise<VoiceToolExecution> {
+const askedConfirmations = new Map<string, AskedConfirmation>();
+
+/* `spokenAt` is when the person was last heard, which an allowed approval has to follow. */
+export async function executeVoiceTool(tool: string, rawArguments: string, spokenAt: number | null = null): Promise<VoiceToolExecution> {
     const revision = voiceWorkspaceRevision();
     if (tool === VOICE_CONTROL_TOOL) {
-        const token = objectArguments(rawArguments)?.confirmation_token;
-        if (typeof token !== 'string' || confirmationRevisions.get(token) !== revision) {
+        const args = objectArguments(rawArguments);
+        const token = args?.confirmation_token;
+        const asked = typeof token === 'string' ? askedConfirmations.get(token) : undefined;
+        if (typeof token !== 'string' || asked === undefined || (asked.revision ?? revision) !== revision) {
             return failed('This confirmation no longer belongs to the current project. Request the action again.', { code: 'stale-confirmation' });
         }
-        confirmationRevisions.delete(token);
+        if (asked.approval && args !== null && confirmationOf(args)?.approved === true && !spokeSince(asked.askedAt, spokenAt)) {
+            return failed(NOT_SPOKEN, { code: 'not-spoken' });
+        }
+        askedConfirmations.delete(token);
     }
     const result = await runVoiceTool(tool, rawArguments);
     const token = result.output.confirmation_token;
     if (typeof token === 'string') {
-        confirmationRevisions.set(token, revision);
-        if (confirmationRevisions.size > 100) {
-            confirmationRevisions.delete(confirmationRevisions.keys().next().value!);
+        const action = objectArguments(rawArguments)?.action;
+        const approval = action === 'chat.approve';
+        askedConfirmations.set(token, { revision: approval || action === 'chat.answer' ? null : revision, approval, askedAt: Date.now() });
+        if (askedConfirmations.size > 100) {
+            askedConfirmations.delete(askedConfirmations.keys().next().value!);
         }
     }
     const action = result.action;
     const undo = action?.undo;
     if (action && undo) {
-        action.undo = () => {
+        action.undo = async () => {
             if (voiceWorkspaceRevision() !== revision) {
                 throw new Error('This action belongs to a previous workspace.');
             }
-            undo();
+
+            await undo();
         };
     }
     return result;

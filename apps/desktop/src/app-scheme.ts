@@ -22,13 +22,13 @@ export function storageMovePage(): Response {
     return new Response('<!doctype html><title>Ruimte</title>', { headers: { 'content-type': 'text/html; charset=utf-8' } });
 }
 
-export function answerAppRequest(scheme: AppScheme, request: Request, extensions?: Pick<ClientExtensions, 'answer'>): Promise<Response> | Response {
+export function answerAppRequest(scheme: AppScheme, request: Request, extensions: Pick<ClientExtensions, 'answer'>): Promise<Response> | Response {
     if (scheme.originOf(request.url) === DESKTOP_APP_ORIGIN) {
         const { pathname } = new URL(request.url);
         if (pathname === STORAGE_MOVE_PATH) {
             return storageMovePage();
         }
-        if (extensions !== undefined && pathname.startsWith(EXTENSION_FILES_PATH)) {
+        if (pathname.startsWith(EXTENSION_FILES_PATH)) {
             return extensions.answer(pathname, DESKTOP_APP_ORIGIN);
         }
         if (pathname === VISUAL_HOST.path) {

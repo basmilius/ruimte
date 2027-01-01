@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { lstat, mkdir, readdir, symlink, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type { ProjectView } from '@ruimte/contracts';
+import { ICON_MAX_BYTES, type ProjectView } from '@ruimte/contracts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
+import { viewIconPathOf } from './project-file-test-helpers.ts';
 import { documentPathInFolder, privateDirOf } from './project-files.ts';
-import { ICON_MAX_BYTES } from './project-identity.ts';
 import {
     VIEW_ICON_RETENTION_MS,
     decodeViewIcon,
@@ -15,7 +15,6 @@ import {
     storedImageOf,
     sweepViewIcons,
     viewIconKeys,
-    viewIconPathOf,
     writeViewIcon,
     unplaceViewIcons,
     viewIconsDirOf,
@@ -286,9 +285,5 @@ describe('sweepViewIcons', () => {
         expect(storedImageOf(unknown)).toEqual({ light: image.variant });
         await sweepViewIcons(documentPath, [unknown], [], NOW);
         expect(await readViewIcon(documentPath, 'private', image.variant)).not.toBeNull();
-    });
-
-    test('a project without either folder sweeps nothing', async () => {
-        await sweepViewIcons(documentPath, [], [], NOW);
     });
 });

@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { isApplePlatform } from '@adecore/ui';
 import type { ChatInfo, ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
 import { chatInfoOf } from '../../testing/chat-info';
-import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { clickOn, mount, pressNextNeedsYou, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas } from '../../testing/project-fixtures';
@@ -23,11 +22,6 @@ function waitingSince(chatId: string, createdAt: number): ChatInfo {
 
 function cellTitles(): string {
     return [...document.querySelectorAll('[data-pane-title]')].map((title) => title.textContent ?? '').join(' | ');
-}
-
-async function pressNextNeedsYou(): Promise<void> {
-    const apple = isApplePlatform();
-    await pressKey(document.body, 'p', { altKey: true, metaKey: apple, ctrlKey: !apple });
 }
 
 beforeEach(async () => {

@@ -222,7 +222,7 @@ describe('normalizedPath', () => {
 describe('openFileLink', () => {
     beforeEach(() => {
         // Without a project id, the tabs stay out of the storage the test environment does not have.
-        useFiles.setState({ projectId: null, tabs: [], focusRequest: null, reveal: null, revealLine: null });
+        useFiles.setState({ tabs: [], focusRequest: null, reveal: null, revealLine: null });
         useDocument.getState().load(null, null);
         useProject.setState({ current: { folder: '/repo' } as never });
     });
@@ -270,7 +270,7 @@ describe('openFileLink on a machine that locates files', () => {
 
     beforeEach(() => {
         asked.length = 0;
-        useFiles.setState({ projectId: null, tabs: [], focusRequest: null, reveal: null, revealLine: null });
+        useFiles.setState({ tabs: [], focusRequest: null, reveal: null, revealLine: null });
         useDocument.getState().load(null, null);
         useProject.setState({ current: { folder: '/repo' } as never, currentEndpointId: currentEndpointId() });
         useFileChoice.setState({ choice: null });

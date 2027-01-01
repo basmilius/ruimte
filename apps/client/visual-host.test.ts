@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { VISUAL_HOST_PAGE } from '@ruimte/contracts';
 import { VISUAL_HOST_CSP } from '@ruimte/csp';
+import { VISUAL_HOST } from '@ruimte/csp/visual-host';
 import { visualHostPage } from './visual-host.ts';
 
 type Middleware = (request: { url?: string }, response: FakeResponse, next: () => void) => void;
@@ -48,7 +48,7 @@ describe('the host page of a visual in the dev server', () => {
         for (const url of ['/__visual/', '/__visual/?reload=1']) {
             const { response, passed } = ask(url);
             expect(passed).toBe(false);
-            expect(response.body).toBe(VISUAL_HOST_PAGE);
+            expect(response.body).toBe(VISUAL_HOST.body);
             expect(response.headers.get('content-security-policy')).toBe(VISUAL_HOST_CSP);
             expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
             expect(response.headers.get('x-content-type-options')).toBe('nosniff');
@@ -70,6 +70,6 @@ describe('the host page of a visual in the build', () => {
         const emitted: { type: string; fileName: string; source: string }[] = [];
         const hook = visualHostPage().generateBundle as (this: unknown) => void;
         hook.call({ emitFile: (file: { type: string; fileName: string; source: string }) => emitted.push(file) });
-        expect(emitted).toEqual([{ type: 'asset', fileName: '__visual/index.html', source: VISUAL_HOST_PAGE }]);
+        expect(emitted).toEqual([{ type: 'asset', fileName: '__visual/index.html', source: VISUAL_HOST.body }]);
     });
 });

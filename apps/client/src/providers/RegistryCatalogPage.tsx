@@ -36,7 +36,7 @@ function AgentRow({ agent, registry, onOpen }: { agent: RegistryAgent; registry:
     ].join(' · ');
     return (
         <SettingsRow
-            leading={<CliMark kind={agent.kind} />}
+            leading={<CliMark kind={agent.kind} decorative />}
             label={agent.name}
             description={
                 <>
@@ -59,6 +59,7 @@ export function RegistryCatalogPage({ registry, onOpen }: { registry: RegistryCa
     const [search, setSearch] = useState('');
     const catalog = registry.catalog;
     const agents = catalog?.agents.filter((agent) => registryAgentMatches(agent, search)) ?? [];
+    const refreshFailure = registry.error ?? (catalog?.source === 'cached' ? (catalog.error ?? '') : null);
 
     const body = (() => {
         if (catalog === null && registry.error === null) {
@@ -124,9 +125,9 @@ export function RegistryCatalogPage({ registry, onOpen }: { registry: RegistryCa
                     )
                 }
             />
-            {catalog?.source === 'cached' && (
+            {catalog !== null && catalog.source !== 'unavailable' && refreshFailure !== null && (
                 <p className="text-xs text-text-muted">
-                    {t('providers.registry.cached', { error: catalog.error ?? '', date: catalog.fetchedAt === null ? '' : formatMoment(catalog.fetchedAt) })}
+                    {t('providers.registry.cached', { error: refreshFailure, date: catalog.fetchedAt === null ? '' : formatMoment(catalog.fetchedAt) })}
                 </p>
             )}
             {catalog !== null && catalog.agents.length > 0 && (

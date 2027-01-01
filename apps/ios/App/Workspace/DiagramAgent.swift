@@ -19,14 +19,16 @@ enum DiagramAgentChoice: Hashable {
 /// What the agent is asked. Diagrams are written by an agent, never drawn on a phone, so the message names the tool
 /// that writes one and the file it is in.
 enum DiagramAgentPrompt {
-    static func text(name: String, diagramID: String, request: String, empty: Bool) -> String {
+    /// `shared` are the views the team shares; the file of any other view is in the private folder.
+    static func text(name: String, diagramID: String, shared: [String], request: String, empty: Bool) -> String {
         let request = request.trimmingCharacters(in: .whitespacesAndNewlines)
         if empty {
             return "Fill the empty diagram \"\(name)\" with `view_diagram \(diagramID)`. It should show "
                 + request
         }
+        let folder = shared.contains(diagramID) ? ".ruimte/diagrams" : ".ruimte/private/diagrams"
         return "Change the diagram \"\(name)\" with `view_diagram \(diagramID)`. "
-            + "Read what it holds now in .ruimte/diagrams/\(diagramID).json first. " + request
+            + "Read what it holds now in \(folder)/\(diagramID).json first. " + request
     }
 
     static func chats(in views: [ProjectItem]) -> [ProjectItem] {
@@ -95,7 +97,9 @@ final class DiagramAgentModel {
         defer { sending = false }
         problem = nil
         let workspace = target.workspace
-        let text = DiagramAgentPrompt.text(name: target.title, diagramID: diagramID, request: request, empty: empty)
+        let text = DiagramAgentPrompt.text(
+            name: target.title, diagramID: diagramID,
+            shared: workspace.document.list("shared").compactMap(\.stringValue), request: request, empty: empty)
         do {
             let chat: ProjectItem
             switch choice {
@@ -104,17 +108,17 @@ final class DiagramAgentModel {
                 let account = try await catalog.prepare(provider: provider, project: workspace.document)
                 let view = NewChat.projectView(id: id, provider: provider, account: account)
                 let item = target.item
-                await workspace.edit { document in
+                try await workspace.addNow(id) { document in
                     var views = document.list("views")
                     let items = views.compactMap(\.projectItem)
                     views.insert(view, at: DiagramAgentPrompt.insertion(after: item, in: items))
                     return document.setting("views", .array(views))
                 }
-                if let failure = workspace.problem { throw MachineClientError.invalid(failure) }
                 guard let created = workspace.item(id) else {
                     throw MachineClientError.invalid(String(localized: "That chat is no longer in this project."))
                 }
                 chat = created
+                AppUsage.count(.chatStarted)
             case .chat(let id):
                 guard let existing = workspace.item(id) else {
                     throw MachineClientError.invalid(String(localized: "That chat is no longer in this project."))

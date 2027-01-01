@@ -45,6 +45,8 @@ struct GitChangeEntry: Identifiable, Equatable {
 enum GitOpen: Hashable {
     case file(String)
     case reveal(String)
+
+    var isFile: Bool { if case .file = self { true } else { false } }
 }
 
 /// Copy as @mention and the other ways to copy a path, for the menus of files and folders.
@@ -68,7 +70,7 @@ struct GitCopyItems: View {
                 UIPasteboard.general.string = relative
             }
             Button(String(localized: "Copy name"), lucideIcon: "copy") {
-                UIPasteboard.general.string = (absolute as NSString).lastPathComponent
+                UIPasteboard.general.string = MachinePath(inferring: absolute).name(absolute)
             }
         } label: {
             Label(String(localized: "More ways to copy"), lucideIcon: "copy")
@@ -76,15 +78,35 @@ struct GitCopyItems: View {
     }
 }
 
-/// A row of a folder of changes: a folder, with every file below it, or a file.
-enum GitChangeRow: Identifiable {
-    case folder(name: String, key: String, entries: [GitChangeEntry])
-    case file(GitChangeEntry)
+/// A changed file a folder tree places by `key`, its path from the top of that tree.
+protocol GitTreeFile {
+    var key: String { get }
+    var name: String { get }
+}
+
+extension GitChangeEntry: GitTreeFile {}
+
+extension GitDiffFile: GitTreeFile {
+    var key: String { path }
+    var name: String { (path as NSString).lastPathComponent }
+    var letter: String {
+        switch kind {
+        case .add: "A"
+        case .delete: "D"
+        default: "M"
+        }
+    }
+}
+
+/// A row of a folder of changed files: a folder, with every file below it, or a file.
+enum GitChangeRow<File: GitTreeFile>: Identifiable {
+    case folder(name: String, key: String, entries: [File])
+    case file(File)
 
     var id: String {
         switch self {
         case .folder(_, let key, _): "folder:\(key)"
-        case .file(let entry): "file:\(entry.id)"
+        case .file(let file): "file:\(file.key)"
         }
     }
 }
@@ -117,10 +139,10 @@ enum GitChangeTree {
 
     /// The rows directly inside the folder `prefix` ("" for the top): folders first, a folder with one folder in
     /// it and nothing else merged into one row so a person does not tap four times, then the files.
-    static func rows(_ entries: [GitChangeEntry], under prefix: String) -> [GitChangeRow] {
+    static func rows<File: GitTreeFile>(_ entries: [File], under prefix: String) -> [GitChangeRow<File>] {
         let start = prefix.isEmpty ? "" : prefix + "/"
-        var folders: [String: [GitChangeEntry]] = [:]
-        var files: [GitChangeEntry] = []
+        var folders: [String: [File]] = [:]
+        var files: [File] = []
         for entry in entries where entry.key.hasPrefix(start) {
             let rest = entry.key.dropFirst(start.count)
             if let slash = rest.firstIndex(of: "/") {
@@ -137,7 +159,16 @@ enum GitChangeTree {
         return folderRows + fileRows
     }
 
-    private static func collapse(name: String, key: String, entries: [GitChangeEntry]) -> GitChangeRow {
+    /// A folder row's path on the machine and under its repository; nil for a repository's own row and for a folder
+    /// above it.
+    static func folder(key: String, in checkout: GitCheckout, named: Bool) -> (absolute: String, relative: String)? {
+        let label = named ? checkout.label + "/" : ""
+        guard key.hasPrefix(label) else { return nil }
+        let relative = String(key.dropFirst(label.count))
+        return ("\(checkout.path)/\(relative)", relative)
+    }
+
+    private static func collapse<File: GitTreeFile>(name: String, key: String, entries: [File]) -> GitChangeRow<File> {
         let inner = rows(entries, under: key)
         if inner.count == 1, case .folder(let child, let childKey, let childEntries) = inner[0] {
             return .folder(name: "\(name) \u{2215} \(child)", key: childKey, entries: childEntries)
@@ -197,12 +228,15 @@ struct GitChangeRows: View {
     var project: FilesProject?
     /// Opens a file or reveals a folder in Files; nil leaves those out of the menus.
     var open: ((GitOpen) -> Void)?
+    @Environment(\.movedOn) private var movedOn
 
     var body: some View {
         ForEach(GitChangeTree.rows(entries, under: prefix)) { row in
             switch row {
             case .folder(let name, let key, let inside):
-                let folder = folderPath(key: key, inside: inside)
+                let folder = inside.first.flatMap {
+                    GitChangeTree.folder(key: key, in: $0.checkout, named: repositories.named)
+                }
                 HStack(spacing: 0) {
                     GitCheckbox(check: GitCheck.of(inside)) { toggle(inside) }
                         .padding(.leading, PageMetrics.margin - 6)
@@ -213,7 +247,7 @@ struct GitChangeRows: View {
                             LucideIcon(name: "folder", size: 16).foregroundStyle(MobileStyle.muted)
                         } trailing: {
                             HStack(spacing: 7) {
-                                Text(inside.count, format: .number).foregroundStyle(MobileStyle.faint)
+                                Text(inside.count, format: .number).foregroundStyle(MobileStyle.muted)
                                 Circle().fill(MobileStyle.text).frame(width: 6, height: 6)
                                 PageChevron()
                             }
@@ -257,6 +291,7 @@ struct GitChangeRows: View {
                     }
                     .buttonStyle(.plain)
                 }
+                .markedBeside(entry.target)
                 .disabled(repositories.busy)
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     Button(entry.check == .on ? String(localized: "Unstage") : String(localized: "Stage")) {
@@ -278,6 +313,7 @@ struct GitChangeRows: View {
                     Divider()
                     if let project {
                         Button(String(localized: "Open as view"), lucideIcon: "app-window") {
+                            movedOn()
                             Task { await project.openAsView(entry.absolute) }
                         }
                     }
@@ -297,25 +333,8 @@ struct GitChangeRows: View {
         }
     }
 
-    /// A folder row's path on the machine and under its repository; nil for a repository's own row.
-    private func folderPath(key: String, inside: [GitChangeEntry]) -> (absolute: String, relative: String)? {
-        guard let first = inside.first else { return nil }
-        var steps = key.split(separator: "/").map(String.init)
-        if repositories.named { steps.removeFirst() }
-        guard !steps.isEmpty else { return nil }
-        let relative = steps.joined(separator: "/")
-        return ("\(first.checkout.path)/\(relative)", relative)
-    }
-
-    /// A box that is not wholly checked stages everything it holds; a checked one takes it all out.
     private func toggle(_ entries: [GitChangeEntry]) {
-        let stage = GitCheck.of(entries) != .on
-        let byCheckout = Dictionary(grouping: entries, by: \.checkout.path)
-        Task {
-            for (cwd, files) in byCheckout {
-                await repositories.stage(client: client, cwd: cwd, paths: files.map(\.path), staged: stage)
-            }
-        }
+        Task { await repositories.toggleStaged(client: client, entries: entries) }
     }
 }
 
@@ -345,52 +364,21 @@ struct GitCommitDock: View {
             )
             .lineLimit(1...4)
             .focused($focused)
-            HStack(spacing: MobileSpacing.small) {
-                if model.provider != nil {
-                    Button {
-                        Task { await model.write(client: client) }
-                    } label: {
-                        Group {
-                            if model.writing {
-                                Spinner(size: 14, label: String(localized: "Writing"))
-                            } else {
-                                LucideIcon(name: "sparkles", size: 16)
-                            }
-                        }
-                        .frame(width: 36, height: 36)
-                        .background(MobileStyle.fill, in: .circle)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text("Write the message with \(model.providerName)"))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: MobileSpacing.small) {
+                    writeButton
+                    amendToggle
+                    Button(String(localized: "Details"), action: more)
+                        .buttonStyle(MobileCapsuleButtonStyle(size: .small))
+                    Spacer(minLength: 0)
+                    commitMenu
                 }
-                if model.amendTarget != nil {
-                    Button {
-                        Task { await model.setAmending(!model.amending, client: client) }
-                    } label: {
-                        HStack(spacing: 8) {
-                            GitCheckboxMark(on: model.amending)
-                            Text("Amend").font(.subheadline)
-                        }
-                        .frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(model.amending ? .isSelected : [])
-                    .accessibilityHint(Text("Change the last commit instead of making a new one"))
+                HStack(spacing: MobileSpacing.small) {
+                    writeButton
+                    choices
+                    Spacer(minLength: 0)
+                    commitMenu
                 }
-                Button(String(localized: "Details"), action: more)
-                    .buttonStyle(MobileCapsuleButtonStyle(size: .small))
-                Spacer(minLength: 0)
-                Menu {
-                    Button(String(localized: "Commit and push"), lucideIcon: "arrow-up") { commit(push: true) }
-                        .disabled(model.amending)
-                } label: {
-                    Text("Commit")
-                } primaryAction: {
-                    commit(push: false)
-                }
-                .buttonStyle(MobileCapsuleButtonStyle(prominent: true))
-                .disabled(!model.ready || repositories.busy)
-                .accessibilityIdentifier("git.commit")
             }
         }
         .padding(.leading, MobileSpacing.large)
@@ -399,6 +387,77 @@ struct GitCommitDock: View {
         .padding(.horizontal, 14)
         .padding(.bottom, MobileSpacing.small)
         .task { await model.loadProvider(client: client) }
+    }
+
+    @ViewBuilder private var writeButton: some View {
+        if model.provider != nil {
+            Button {
+                Task { await model.write(client: client) }
+            } label: {
+                Group {
+                    if model.writing {
+                        Spinner(size: 14, label: String(localized: "Writing"))
+                    } else {
+                        LucideIcon(name: "sparkles", size: 16)
+                    }
+                }
+                .frame(width: 36, height: 36)
+                .background(MobileStyle.fill, in: .circle)
+            }
+            .buttonStyle(.plain)
+            .disabled(!model.canWrite)
+            .accessibilityLabel(Text("Write the message with \(model.providerName)"))
+        }
+    }
+
+    @ViewBuilder private var amendToggle: some View {
+        if model.amendTarget != nil {
+            Button {
+                Task { await model.setAmending(!model.amending, client: client) }
+            } label: {
+                HStack(spacing: 8) {
+                    GitCheckboxMark(on: model.amending)
+                    Text("Amend").font(.subheadline).fixedSize()
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(model.amending ? .isSelected : [])
+            .accessibilityHint(Text("Change the last commit instead of making a new one"))
+        }
+    }
+
+    /// Amend and Details behind one button, for a sidebar too narrow for both beside Commit. An amend that is on
+    /// says so in place of the dots, since Commit then does something else.
+    private var choices: some View {
+        Menu {
+            if model.amendTarget != nil {
+                Toggle(
+                    String(localized: "Amend"),
+                    isOn: Binding(
+                        get: { model.amending },
+                        set: { amending in Task { await model.setAmending(amending, client: client) } }))
+            }
+            Button(String(localized: "Details"), action: more)
+        } label: {
+            if model.amendsNow { Text("Amend") } else { Image(lucide: "ellipsis", size: 16) }
+        }
+        .buttonStyle(MobileCapsuleButtonStyle(size: .small))
+        .accessibilityLabel(model.amendsNow ? Text("Amend") : Text("More"))
+    }
+
+    private var commitMenu: some View {
+        Menu {
+            Button(String(localized: "Commit and push"), lucideIcon: "arrow-up") { commit(push: true) }
+                .disabled(!model.canPush)
+        } label: {
+            Text("Commit").fixedSize()
+        } primaryAction: {
+            commit(push: false)
+        }
+        .buttonStyle(MobileCapsuleButtonStyle(prominent: true))
+        .disabled(!model.ready || repositories.busy)
+        .accessibilityIdentifier("git.commit")
     }
 
     private func commit(push: Bool) {
@@ -435,7 +494,7 @@ struct GitPlaceDestinations: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .navigationDestination(item: $places.opened) { place in
+            .contentDestination(item: $places.opened, beside: \.isFile) { place in
                 Group {
                     switch place {
                     case .file(let path):
@@ -445,9 +504,8 @@ struct GitPlaceDestinations: ViewModifier {
                             .environment(\.filesTrail, FilesTrail())
                     }
                 }
-                .toolbar { NeedsYouToolbarItem() }
             }
-            .navigationDestination(item: $places.diff) { target in
+            .contentDestination(item: $places.diff) { target in
                 GitDiffPage(
                     client: client, target: target, siblings: target.commit == nil ? allTargets : [],
                     repositories: repositories, project: project)
@@ -495,13 +553,13 @@ struct GitChangeFolderPage: View {
             }
             let all = GitCheck.of(entries) == .on
             HStack(spacing: 0) {
-                GitCheckbox(check: GitCheck.of(entries)) { stageAll(entries) }
+                GitCheckbox(check: GitCheck.of(entries)) { toggleAll(entries) }
                     .padding(.leading, PageMetrics.margin - 6)
                 PageRow(title: String(localized: "\(stagedCount) of \(entries.count) staged")) {
                     EmptyView()
                 } trailing: {
                     Button(all ? String(localized: "Unstage all") : String(localized: "Stage all")) {
-                        stageAll(entries)
+                        toggleAll(entries)
                     }
                     .buttonStyle(MobileCapsuleButtonStyle(size: .small))
                     .disabled(repositories.busy || entries.isEmpty)
@@ -543,13 +601,7 @@ struct GitChangeFolderPage: View {
                 note: $note))
     }
 
-    /// A folder not wholly staged stages everything in it; a wholly staged one takes it all out.
-    private func stageAll(_ entries: [GitChangeEntry]) {
-        let stage = GitCheck.of(entries) != .on
-        Task {
-            for (cwd, files) in Dictionary(grouping: entries, by: \.checkout.path) {
-                await repositories.stage(client: client, cwd: cwd, paths: files.map(\.path), staged: stage)
-            }
-        }
+    private func toggleAll(_ entries: [GitChangeEntry]) {
+        Task { await repositories.toggleStaged(client: client, entries: entries) }
     }
 }

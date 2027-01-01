@@ -7,7 +7,6 @@
         "idle": "Klaar",
         "connecting": "Verbinden…",
         "listening": "Luistert",
-        "closing": "Stoppen…",
         "error": "Vraagt aandacht",
         "live": "Live · {{elapsed}}"
     },
@@ -19,22 +18,18 @@
     "empty": {
         "listening": "Luistert…",
         "title": "Praat met je werkruimte",
-        "description": "Vraag wat er op het scherm staat, ga naar een andere weergave, maak een notitie of open een terminal."
+        "description": "Vraag wat er op het scherm staat, open een andere weergave, maak een notitie of start een terminal."
     },
     "actions": {
         "undo": "Actie ongedaan maken",
+        "undoFailed": "Kon de actie niet ongedaan maken",
         "undoGroup_one": "{{count}} notitie-actie ongedaan maken",
         "undoGroup_other": "{{count}} notitie-acties ongedaan maken",
         "collapse": "Notitie-acties inklappen",
         "expand": "Notitie-acties uitklappen",
         "notesAdded_one": "{{count}} notitie toegevoegd",
         "notesAdded_other": "{{count}} notities toegevoegd",
-        "status": {
-            "running": "bezig",
-            "completed": "klaar",
-            "undone": "teruggedraaid",
-            "failed": "mislukt"
-        }
+        "undone": "teruggedraaid"
     },
     "conversation": {
         "start": "Voice Control starten",
@@ -51,9 +46,9 @@
     "waveformLines": "Jouw stem boven de lijn en Voice Control eronder",
     "dictation": {
         "title": "Speech to text",
-        "description": "Dicteer in elk tekstveld. Herkenning gebeurt op deze computer. Ruimte verstuurt of bewaart nooit audio.",
+        "description": "Dicteer in elk tekstveld. Je audio blijft op deze computer.",
         "enable": "Speech to text inschakelen",
-        "hint": "Gebruikt Apple Speech. macOS downloadt het model van een taal de eerste keer dat je erin dicteert.",
+        "hint": "Gebruikt Apple Speech. macOS downloadt een taal de eerste keer dat je hem gebruikt.",
         "desktopOnly": "Beschikbaar in de desktop-app.",
         "unavailable": "Speech to text werkt alleen in de desktop-app op macOS.",
         "start": "Dicteren starten",
@@ -66,17 +61,17 @@
         "error": "Dictatie gestopt",
         "preview": "Live transcriptie",
         "failed": "Speech to text kon niet starten",
-        "unsupportedLanguage": "Speech to text ondersteunt deze taal niet. Kies een andere in de Voice-instellingen.",
         "terminalDraft": "Tekst om in de terminal te plakken",
         "paste": "In terminal plakken",
         "discard": "Weggooien",
         "noEnter": "Plakt tekst zonder op Enter te drukken.",
         "errors": {
             "noBridge": "Speech to text werkt alleen in de desktop-app.",
-            "overrun": "De spraakherkenning kon de microfoon niet bijhouden. Probeer het opnieuw.",
-            "recognition": "De spraakherkenning stopte met een fout. Probeer het opnieuw.",
+            "overrun": "Kon de microfoon niet bijhouden. Probeer het opnieuw.",
+            "recognition": "Speech to text werkt niet meer. Probeer het opnieuw.",
             "unknown": "Dicteren stopte. Probeer het opnieuw.",
-            "targetChanged": "Het tekstveld is gewijzigd. Dicteer opnieuw."
+            "targetChanged": "Het tekstveld is gewijzigd. Dicteer opnieuw.",
+            "unsupportedLanguage": "Speech to text ondersteunt deze taal niet. Kies een andere in de Voice-instellingen."
         }
     },
     "activity": {
@@ -130,6 +125,7 @@
         "stoppedSubagent": "Sub-agent gestopt",
         "stoppedTask": "Achtergrondtaak gestopt",
         "answeredQuestion": "Vraag van agent beantwoord",
+        "answeredApproval": "Toestemming van agent beantwoord",
         "stoppedTerminal": "Terminal gestopt",
         "replacedDrawing": "Tekening vervangen",
         "replacedDiagram": "Diagram vervangen",

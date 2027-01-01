@@ -13,7 +13,7 @@ import type * as PublicServer from '../../../../packages/extension/server';
 import type * as PublicTesting from '../../../../packages/extension/testing';
 import { restoreTime } from './test-clock.ts';
 import { unmountAll } from './test-dom.ts';
-import { client, createTestHost } from './test-hosts.ts';
+import { client, createTestHost, follows } from './test-hosts.ts';
 import { agentsUiModule, chartsModule, uiModule } from './test-react.ts';
 import { createTestServer, currentServer, refusal, removeTestFolders } from './test-server.ts';
 
@@ -45,14 +45,7 @@ function through<Name extends keyof Server>(name: Name): Server[Name] {
 
 /* An object of it, the same way. */
 function forwarded<Name extends keyof Server>(name: Name): Server[Name] {
-    return new Proxy({} as Server[Name] & object, {
-        get: (_target, key) => {
-            const target = currentServer()[name] as object;
-            const value: unknown = Reflect.get(target, key);
-
-            return typeof value === 'function' ? value.bind(target) : value;
-        }
-    });
+    return follows({} as Server[Name] & object, () => currentServer()[name] as object);
 }
 
 const server = {

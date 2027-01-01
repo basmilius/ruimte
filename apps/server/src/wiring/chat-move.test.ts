@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +12,7 @@ import { OUTSIDE_CHECKOUT, projectLinks } from '../projects/project-file-test-he
 import { ProjectProposals } from '../projects/project-proposals.ts';
 import { ProjectStore } from '../projects/project-store.ts';
 import { bootTestDaemon, type TestDaemon } from '../testing/test-daemon.ts';
-import { emptySnoozes, NO_PROPOSALS } from './chat-move-test-helpers.ts';
+import { emptySnoozes, NO_ARTIFACTS, NO_PROPOSALS } from './chat-move-test-helpers.ts';
 import { chatMoveDeps, chatMover, type ChatMoveWiring } from './chat-move.ts';
 
 describe('what the machine says about moving a chat', () => {
@@ -20,8 +20,9 @@ describe('what the machine says about moving a chat', () => {
     let store: ProjectStore;
     let daemon: TestDaemon;
     let chatId: string;
+    let chatsId: string;
 
-    const wiring = (proposals: ChatMoveWiring['proposals'] = NO_PROPOSALS): ChatMoveWiring => ({
+    const wiring = (proposals: ChatMoveWiring['proposals'] = NO_PROPOSALS, artifacts: ChatMoveWiring['artifacts'] = NO_ARTIFACTS): ChatMoveWiring => ({
         ...daemon,
         store,
         lineage: daemon.lineage,
@@ -29,7 +30,8 @@ describe('what the machine says about moving a chat', () => {
         machineHome: new MachineHome(store.home),
         journal: new MoveJournal(store.home),
         snoozes: emptySnoozes(),
-        proposals
+        proposals,
+        artifacts
     });
     const moves = () => chatMover(wiring());
 
@@ -38,7 +40,9 @@ describe('what the machine says about moving a chat', () => {
         const home = join(root, 'home');
         store = new ProjectStore(home, projectLinks(), projectOverlays(home));
         daemon = await bootTestDaemon({ home, store, clock: new ManualClock() });
-        chatId = (await newScratchChat(store, {}, OUTSIDE_CHECKOUT)).viewId;
+        const made = await newScratchChat(store, {}, OUTSIDE_CHECKOUT);
+        chatId = made.viewId;
+        chatsId = made.summary.projectId;
         await daemon.chats.create({ chatId, provider: 'claude', cwd: join(store.scratchFolder, chatId) });
         await writeFile(join(store.scratchFolder, chatId, 'notes.md'), 'x');
     });
@@ -74,9 +78,25 @@ describe('what the machine says about moving a chat', () => {
         expect((await moves().info(into(project))).conflicts).toEqual(['notes.md']);
     });
 
-    test('refuses a chat that opened an agent', async () => {
-        await daemon.lineage.put({ projectId: 'p1', nodeId: 'child', openedBy: chatId, depth: 1, agent: true });
+    test('refuses a chat an agent opened', async () => {
+        await daemon.lineage.put({ projectId: 'p1', nodeId: chatId, openedBy: 'chat-0', depth: 1, agent: true });
         expect((await moves().info({ chatId })).refusal).toEqual({ reason: 'agents' });
+    });
+
+    test('refuses for a terminal agent only while its CLI works, not once the CLI left its shell', async () => {
+        await store.hiddenAgents.put({
+            projectId: chatsId,
+            openedBy: chatId,
+            node: { id: 'term-1', kind: 'terminal', title: 'Terminal', x: 0, y: 0, w: 1, h: 1 }
+        });
+        const answers: unknown[] = [];
+        for (const status of ['running', 'needs-you', 'idle', 'error', null]) {
+            const agent = status === null ? null : { status };
+            const spy = spyOn(daemon.sessions, 'get').mockReturnValue({ exited: false, agent } as never);
+            answers.push((await moves().info({ chatId })).refusal?.reason ?? null);
+            spy.mockRestore();
+        }
+        expect(answers).toEqual(['tasks', 'tasks', null, null, null]);
     });
 
     test('refuses a chat whose status is idle while work goes on', async () => {
@@ -151,7 +171,20 @@ describe('what the machine says about moving a chat', () => {
             expect(daemon.chats.get(chatId)?.info.status).not.toBe('needs-you');
         });
 
+        test('says the chat moved once it stands in its new project, so what it saved to Output is found there', async () => {
+            const places: (string | undefined)[] = [];
+            const artifacts = { chatMoved: (id: string) => places.push(store.index.locate(id)?.projectId) };
+            const { summary } = await chatMover(wiring(proposals, artifacts)).move({
+                chatId,
+                to: { folder: join(root, 'vinyl'), name: 'Vinyl', createFolder: true, initGit: false },
+                ownFiles: 'leave'
+            });
+
+            expect(places).toEqual([summary.projectId]);
+        });
+
         test('wakes the chat once in its new project, with the move in the preamble of that turn', async () => {
+            const owed = spyOn(daemon.link, 'enqueue');
             const folder = join(root, 'vinyl');
             const result = await chatMover(wiring(proposals)).move({
                 chatId,
@@ -159,8 +192,9 @@ describe('what the machine says about moving a chat', () => {
                 ownFiles: 'leave'
             });
 
-            await daemon.until(() => daemon.enqueued.some((work) => work.kind === 'deliver-answer'));
-            expect(daemon.outbox.list()).toMatchObject([{ kind: 'deliver-answer', target: chatId, projectId: result.summary.projectId }]);
+            // What it was asked to deliver and not what still waits, since the worker may have delivered it already.
+            await daemon.until(() => owed.mock.calls.length > 0);
+            expect(owed.mock.calls).toMatchObject([[result.summary.projectId, chatId, { kind: 'deliver-answer' }]]);
 
             const answered = () =>
                 daemon.chats

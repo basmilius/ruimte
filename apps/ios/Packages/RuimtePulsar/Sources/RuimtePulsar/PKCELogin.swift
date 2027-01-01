@@ -11,10 +11,10 @@ public enum LoginError: Error, LocalizedError, Equatable, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .invalidCallback: return String(localized: "The browser returned to an unexpected address. Try signing in again.", bundle: .module)
-        case .wrongState: return String(localized: "The answer from the browser does not belong to this sign-in. Try again.", bundle: .module)
+        case .invalidCallback: return String(localized: "Signing in did not finish. Try again.", bundle: .module)
+        case .wrongState: return String(localized: "This sign-in does not match the one you started. Try again.", bundle: .module)
         case .cancelled: return String(localized: "Sign-in canceled.", bundle: .module)
-        case .missingCode: return String(localized: "The browser came back without a valid sign-in code. Try again.", bundle: .module)
+        case .missingCode: return String(localized: "Signing in did not finish. Try again.", bundle: .module)
         case .provider(let code): return String(localized: "Could not sign in (\(code)).", bundle: .module)
         case .unavailable: return String(localized: "Could not open the sign-in browser. Try again.", bundle: .module)
         }

@@ -1,4 +1,4 @@
-import { Button, Checkbox, Dialog, ErrorBoundary, FieldHint, FormError, Input, Meter, ScrollArea, Segmented, Select, Skeleton, messageOf } from '@adecore/ui';
+import { Button, Dialog, ErrorBoundary, FieldHint, FormError, Input, Meter, ScrollArea, Segmented, Select, Skeleton, messageOf } from '@adecore/ui';
 import { formatBytes } from '@adecore/ui/format';
 import type { GitIgnoredFilesResult } from '@ruimte/contracts';
 import { useEffect, useState } from 'react';
@@ -11,21 +11,14 @@ import { iconOfEntry } from '@/machines/machine-icon';
 import { nameOf } from '@/machines/machine-list';
 import { MachineGlyph } from '@/machines/MachineGlyph';
 import { useOtherMachines } from '@/machines/use-other-machines';
-import {
-    copyCandidates,
-    copyIgnoredFiles,
-    protocolOf,
-    remoteUrlAs,
-    repositoryName,
-    type CopyCandidate,
-    type CopyOutcome,
-    type RemoteProtocol
-} from '@/project/add-to-machine';
+import { copyCandidates, copyIgnoredFiles, protocolOf, remoteUrlAs, repositoryName, type CopyOutcome, type RemoteProtocol } from '@/project/add-to-machine';
+import { joinFolder } from '@/project/move-chat-form';
 import { endpointById } from '@/state/endpoints';
 import { useProject } from '@/state/project';
+import { IgnoredFileList } from '@/surface/IgnoredFileList';
 import type { Transport } from '@/transport-api/transport';
 import { fireAndForget, orNull } from '@/transport-api/transport';
-import { machineAnswers } from '@/transport/features';
+import { machineAnswers, useMachineAnswers } from '@/transport/features';
 import { readFileContent } from '@/transport/file-content';
 import { pool, transportFor } from '@/transport/index';
 import { useWorkspace } from '@/workspace/connections';
@@ -50,22 +43,30 @@ type Step =
  * client, read here and written there. The machines never talk to each other for it.
  */
 export function AddToMachineDialog() {
-    const request = addToMachineDialog.useRequest((request) => request);
+    const request = addToMachineDialog.useRequest();
+    // A clone or a copy goes on without the dialog, out of reach of its Cancel button, so Escape and a click beside it wait for the end.
+    const [working, setWorking] = useState(false);
     const close = (): void => addToMachineDialog.set(null);
     return (
-        <Dialog.Root open={request !== null} onOpenChange={(open) => !open && close()}>
-            <Dialog.Popup size="sm">{request !== null && <AddToMachineBody request={request} onDone={close} />}</Dialog.Popup>
+        <Dialog.Root open={request !== null} onOpenChange={(open) => !open && !working && close()}>
+            <Dialog.Popup size="sm">{request !== null && <AddToMachineBody request={request} onDone={close} onWorking={setWorking} />}</Dialog.Popup>
         </Dialog.Root>
     );
 }
 
-function AddToMachineBody({ request, onDone }: { request: AddToMachineRequest; onDone(): void }) {
+interface AddToMachineProps {
+    request: AddToMachineRequest;
+    onDone(): void;
+    onWorking(working: boolean): void;
+}
+
+function AddToMachineBody({ request, onDone, onWorking }: AddToMachineProps) {
     const { t } = useTranslation('shell');
     return (
         <>
             <Dialog.Title>{t('addToMachine.title')}</Dialog.Title>
             <ErrorBoundary label={t('addToMachine.failedToRender')} resetKeys={[request.machineId]}>
-                <AddToMachineForm request={request} onDone={onDone} />
+                <AddToMachineForm request={request} onDone={onDone} onWorking={onWorking} />
             </ErrorBoundary>
         </>
     );
@@ -137,7 +138,7 @@ function percentOf(line: string): number | null {
     return match === null ? null : Number(match[1]);
 }
 
-function AddToMachineForm({ request, onDone }: { request: AddToMachineRequest; onDone(): void }) {
+function AddToMachineForm({ request, onDone, onWorking }: AddToMachineProps) {
     const { t } = useTranslation(['shell', 'common']);
     const workspace = useWorkspace();
     const project = useProject((s) => s.current);
@@ -147,7 +148,8 @@ function AddToMachineForm({ request, onDone }: { request: AddToMachineRequest; o
     const entry = machines.find((candidate) => candidate.id === machineId) ?? null;
     const machine = entry === null ? '' : nameOf(entry);
     const { there, endpointId, failed: unreachable } = useMachineLink(machineId);
-    const source = useSource(here, project?.folder ?? null);
+    const lists = useMachineAnswers(workspace?.connection.endpointId ?? '', 'git.ignoredFiles');
+    const source = useSource(lists ? here : null, project?.folder ?? null);
     const [parent, setParent] = useState<string | null>(null);
     const [browsing, setBrowsing] = useState(false);
     const [name, setName] = useState<string | null>(null);
@@ -166,9 +168,15 @@ function AddToMachineForm({ request, onDone }: { request: AddToMachineRequest; o
     const projectFolderIn = (clone: string): string => (prefix === '' ? clone : `${clone}/${prefix}`);
     const picked = checked ?? new Set(candidates.filter((file) => file.checked).map((file) => file.path));
     const clones = there !== null && machineAnswers(there.connection, 'git.clone');
-    const lists = here !== null && machineAnswers(here.connection, 'git.ignoredFiles');
     const filled = clones && url !== null && parent !== null && folderName.trim() !== '' && !folderName.includes('/');
-    const target = parent === null ? null : `${parent.replace(/\/+$/, '')}/${folderName.trim()}`;
+    const target = parent === null ? null : joinFolder(parent, folderName.trim());
+    const working = step.step === 'cloning' || step.step === 'copying';
+
+    useEffect(() => {
+        onWorking(working);
+
+        return () => onWorking(false);
+    }, [onWorking, working]);
 
     useEffect(() => {
         if (there === null || actionId === null) {
@@ -232,9 +240,7 @@ function AddToMachineForm({ request, onDone }: { request: AddToMachineRequest; o
                     read: (path) => readFileContent(here, path),
                     write: async (path, text, mode) => {
                         await there.request('fs.create', { path, kind: 'file', text, overwrite: true, mode });
-                    },
-                    // `fs.create` takes a `mode` from the release that brought `git.clone`; an older machine drops it and writes 0644.
-                    keepsMode: machineAnswers(there.connection, 'git.clone')
+                    }
                 },
                 (done) => setStep({ step: 'copying', clone, done, total: chosen.length })
             );
@@ -253,12 +259,12 @@ function AddToMachineForm({ request, onDone }: { request: AddToMachineRequest; o
         }
     };
 
-    const toggle = (file: CopyCandidate, on: boolean): void => {
+    const toggle = (path: string, on: boolean): void => {
         const next = new Set(picked);
         if (on) {
-            next.add(file.path);
+            next.add(path);
         } else {
-            next.delete(file.path);
+            next.delete(path);
         }
         setChecked(next);
     };
@@ -267,7 +273,22 @@ function AddToMachineForm({ request, onDone }: { request: AddToMachineRequest; o
         return (
             <>
                 <Dialog.Text className="mt-1">{t('addToMachine.files.intro', { machine })}</Dialog.Text>
-                <FileList candidates={candidates} picked={picked} truncated={source.state === 'ready' && source.listed.truncated} onToggle={toggle} />
+                {candidates.length === 0 ? (
+                    <p className="mt-3 text-sm text-text-muted">{t('addToMachine.files.none')}</p>
+                ) : (
+                    <div className="mt-3">
+                        <IgnoredFileList
+                            files={candidates.map((file) => ({
+                                path: file.path,
+                                note: file.skip === null ? formatBytes(file.size) : t(`addToMachine.skip.${file.skip}`),
+                                disabled: file.skip !== null
+                            }))}
+                            picked={picked}
+                            truncated={source.state === 'ready' && source.listed.truncated}
+                            onToggle={toggle}
+                        />
+                    </div>
+                )}
                 <Dialog.Footer>
                     <Button onClick={() => setStep({ step: 'done', clone: step.clone, outcomes: [] })}>{t('addToMachine.files.skip')}</Button>
                     <Button variant="primary" disabled={picked.size === 0} onClick={() => void copy(step.clone)}>
@@ -368,7 +389,7 @@ function AddToMachineForm({ request, onDone }: { request: AddToMachineRequest; o
                     {target !== null && folderName.trim() !== '' && <FieldHint>{t('addToMachine.into', { path: target })}</FieldHint>}
                 </div>
             )}
-            <SourceField source={source} url={url} protocol={protocol} disabled={cloning} onProtocol={setProtocolChoice} />
+            {lists && <SourceField source={source} url={url} protocol={protocol} disabled={cloning} onProtocol={setProtocolChoice} />}
             {cloning && (
                 <div className="mt-3 flex flex-col gap-1" role="status">
                     <Meter value={step.percent} label={t('addToMachine.cloning', { machine })} />
@@ -431,46 +452,6 @@ function SourceField({
     );
 }
 
-function FileList({
-    candidates,
-    picked,
-    truncated,
-    onToggle
-}: {
-    candidates: CopyCandidate[];
-    picked: Set<string>;
-    truncated: boolean;
-    onToggle(file: CopyCandidate, on: boolean): void;
-}) {
-    const { t } = useTranslation('shell');
-    if (candidates.length === 0) {
-        return <p className="mt-3 text-sm text-text-muted">{t('addToMachine.files.none')}</p>;
-    }
-    return (
-        <>
-            <ScrollArea render={<ul />} className="mt-3 max-h-64 overflow-hidden rounded-md border border-border" aria-label={t('addToMachine.files.label')}>
-                {candidates.map((file) => (
-                    <li key={file.path}>
-                        <label className="flex items-center gap-2 px-2 py-1 text-sm">
-                            <Checkbox
-                                checked={picked.has(file.path)}
-                                disabled={file.skip !== null}
-                                label={file.path}
-                                onCheckedChange={(on) => onToggle(file, on)}
-                            />
-                            <span className="min-w-0 flex-1 truncate font-mono">{file.path}</span>
-                            <span className="shrink-0 text-xs text-text-muted">
-                                {file.skip === null ? formatBytes(file.size) : t(`addToMachine.skip.${file.skip}`)}
-                            </span>
-                        </label>
-                    </li>
-                ))}
-            </ScrollArea>
-            {truncated && <FieldHint className="mt-1">{t('addToMachine.files.truncated')}</FieldHint>}
-        </>
-    );
-}
-
 function Summary({ machine, clone, outcomes }: { machine: string; clone: string; outcomes: CopyOutcome[] }) {
     const { t } = useTranslation('shell');
     const copied = outcomes.filter((outcome) => outcome.copied).length;
@@ -485,11 +466,7 @@ function Summary({ machine, clone, outcomes }: { machine: string; clone: string;
                         <li key={outcome.path} className="flex items-center justify-between gap-3 px-2 py-1 text-sm">
                             <span className="min-w-0 truncate font-mono">{outcome.path}</span>
                             <span className="shrink-0 text-xs text-text-muted">
-                                {outcome.copied
-                                    ? ''
-                                    : outcome.reason === 'failed'
-                                      ? (outcome.message ?? t('addToMachine.skip.failed'))
-                                      : t(`addToMachine.skip.${outcome.reason}`)}
+                                {outcome.reason === 'failed' ? (outcome.message ?? t('addToMachine.skip.failed')) : t(`addToMachine.skip.${outcome.reason}`)}
                             </span>
                         </li>
                     ))}

@@ -4,13 +4,14 @@ import {
     liveWorkflowPhase,
     useChatActions,
     useSubagentSupport,
-    workflowAgentState,
     workflowAgentTime,
     workflowCounts,
     workflowDescription,
     workflowPhases,
     workflowPhaseState,
     workflowPhaseTime,
+    type SubagentStep,
+    type SubagentTrail,
     type WorkflowAgentView,
     type WorkflowPhaseStateKind,
     type WorkflowPhaseView
@@ -22,7 +23,7 @@ import { formatElapsedShort } from '@adecore/ui/format';
 import { nodeColorOf, workflowEndedAt, type AgentKind, type ChatWorkflow } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { ArrowLeft, ChevronLeft, ChevronRight, CloudOff, MessageSquareText, Square, TriangleAlert, Workflow, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { accentColor, accentHeaderStyle, accentShades } from '@/canvas-model/accents';
 import type { ResizeEdge } from '@/canvas-model/derived-frame';
@@ -46,12 +47,13 @@ import { useCanvas, useCanvasStore } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
 import { endpointKey } from '@/state/keys';
 import { useToasts } from '@/state/toasts';
-import { CHROME_H, FRAME, frameStyle, HEADER, HEADER_MIDDLE } from '@/surface/canvas/derived-card-look';
+import { FIGURE, FRAME, frameStyle, HEADER, HEADER_MIDDLE } from '@/surface/canvas/derived-card-look';
 import { CardLine } from '@/surface/canvas/DerivedCardLook';
 import { DerivedSet, type DerivedCard } from '@/surface/canvas/DerivedSet';
 import { KindIcon } from '@/surface/canvas/KindIcon';
 import { derivedCardId } from '@/surface/canvas/node-body';
 import type { CardSize } from '@/surface/canvas/output-size';
+import { useMeasuredHeight } from '@/surface/canvas/use-measured-height';
 import { useEndpointConnection } from '@/transport/status';
 
 const NONE: readonly WorkflowCandidate[] = [];
@@ -67,11 +69,9 @@ const PHASE_DOT: Record<WorkflowPhaseStateKind, string> = {
     failed: 'bg-status-error'
 };
 
-const TIME = 'shrink-0 text-xs text-text-muted tabular-nums';
-
 function Elapsed({ startedAt }: { startedAt: number }) {
     const ref = useTickingText(() => formatElapsedShort(Date.now() - startedAt));
-    return <span ref={ref} className={TIME} />;
+    return <span ref={ref} className={FIGURE} />;
 }
 
 function PhaseDot({ state }: { state: WorkflowPhaseStateKind }) {
@@ -83,7 +83,7 @@ function PhaseTime({ phase }: { phase: WorkflowPhaseView }) {
     if (time === null) {
         return null;
     }
-    return time.endedAt === null ? <Elapsed startedAt={time.startedAt} /> : <span className={TIME}>{formatElapsedShort(time.endedAt - time.startedAt)}</span>;
+    return time.endedAt === null ? <Elapsed startedAt={time.startedAt} /> : <span className={FIGURE}>{formatElapsedShort(time.endedAt - time.startedAt)}</span>;
 }
 
 function phaseTitle(phase: WorkflowPhaseView, loose: string): string {
@@ -263,7 +263,7 @@ export function WorkflowBeside({ id, z }: { id: string; z: number }) {
             body: (
                 <AgentCard
                     chatId={id}
-                    view={workflowAgentView(workflow, view, running)}
+                    view={view}
                     trail={trail}
                     accent={accent}
                     onBack={() => setWorkflowAgentTrail(key, candidate.id, trail.slice(0, -1))}
@@ -313,12 +313,6 @@ function ColumnEnd({ besideKey: key, end }: { besideKey: string; end: number }) 
     return null;
 }
 
-/* The agent as the newest report has it, so its card follows the agent while the line it was picked from moves on. */
-function workflowAgentView(workflow: ChatWorkflow, view: WorkflowAgentView, running: boolean): WorkflowAgentView {
-    const agent = workflow.agents.find((candidate) => candidate.index === view.agent.index) ?? view.agent;
-    return { agent, state: workflowAgentState(agent, running) };
-}
-
 function Summary({
     candidate,
     title,
@@ -366,7 +360,7 @@ function Summary({
                         </Tooltip>
                     )}
                     {counts.total > 0 && (
-                        <span className={TIME}>{t('workflowBeside.settled', { settled: counts.done + counts.failed, total: counts.total })}</span>
+                        <span className={FIGURE}>{t('workflowBeside.settled', { settled: counts.done + counts.failed, total: counts.total })}</span>
                     )}
                     <Elapsed startedAt={tool.createdAt} />
                 </>
@@ -389,7 +383,7 @@ function Summary({
                 {position !== null && (
                     <>
                         <IconButton icon={ChevronLeft} size="sm" label={t('workflowBeside.previous')} onClick={() => onSwitch(-1)} />
-                        <span className={TIME}>{t('workflowBeside.switch', { index: position.index + 1, count: position.count })}</span>
+                        <span className={FIGURE}>{t('workflowBeside.switch', { index: position.index + 1, count: position.count })}</span>
                         <IconButton icon={ChevronRight} size="sm" label={t('workflowBeside.next')} onClick={() => onSwitch(1)} />
                     </>
                 )}
@@ -418,7 +412,7 @@ function PhaseLine({ phase, title, accent, onOpen }: { phase: WorkflowPhaseView;
     return (
         <CardLine icon={<PhaseDot state={state} />} accent={accent} label={t('workflowBeside.phase.open', { title })} onOpen={onOpen}>
             <span className="min-w-0 grow truncate">{title}</span>
-            {total > 0 && <span className={TIME}>{t('workflowBeside.settled', { settled, total })}</span>}
+            {total > 0 && <span className={FIGURE}>{t('workflowBeside.settled', { settled, total })}</span>}
             <PhaseTime phase={phase} />
         </CardLine>
     );
@@ -442,30 +436,14 @@ function OpenPhase({
     refused: boolean;
     /* The agent of this phase whose conversation is open beside it. */
     pickedIndex: number | undefined;
-    onPick: (view: WorkflowAgentView, step: { toolUseId: string; description: string }) => void;
+    onPick: (view: WorkflowAgentView, step: SubagentStep) => void;
     onCollapse: () => void;
     /* The height the card would take to show all of its agents, which the layout keeps under its maximum. */
     onMeasure: (height: number) => void;
 }) {
     const { t } = useTranslation('canvas');
     const { state, settled, total } = workflowPhaseState(phase);
-    const listRef = useRef<HTMLDivElement>(null);
-    const measured = useRef(onMeasure);
-    useLayoutEffect(() => {
-        measured.current = onMeasure;
-    });
-    // Before paint, so a phase that opens is drawn at its height and what stands under it moves once.
-    useLayoutEffect(() => {
-        const list = listRef.current;
-        if (list === null) {
-            return;
-        }
-        const measure = (): void => measured.current(CHROME_H + list.offsetHeight);
-        const resizes = new ResizeObserver(measure);
-        resizes.observe(list);
-        measure();
-        return () => resizes.disconnect();
-    }, []);
+    const { contentRef } = useMeasuredHeight(onMeasure);
     return (
         <div className={clsx(FRAME, 'bg-surface')} style={frameStyle(accent)}>
             <header className={clsx(HEADER, 'group/header')} style={accent === undefined ? undefined : accentHeaderStyle(accent)}>
@@ -475,13 +453,13 @@ function OpenPhase({
                     </span>
                 </KindIcon>
                 <span className="min-w-0 grow truncate font-medium">{title}</span>
-                {total > 0 && <span className={TIME}>{t('workflowBeside.settled', { settled, total })}</span>}
+                {total > 0 && <span className={FIGURE}>{t('workflowBeside.settled', { settled, total })}</span>}
                 <span className="pr-2">
                     <PhaseTime phase={phase} />
                 </span>
             </header>
             <ScrollArea className="grow">
-                <div ref={listRef} className="px-3 py-2">
+                <div ref={contentRef} className="px-3 py-2">
                     {refused && <p className="pb-1 text-xs text-text-muted">{t('workflowBeside.unsupported')}</p>}
                     {phase.agents.map((view) => (
                         <WorkflowAgentLine
@@ -509,10 +487,10 @@ function AgentCard({
 }: {
     chatId: string;
     view: WorkflowAgentView;
-    trail: readonly { toolUseId: string; description: string }[];
+    trail: SubagentTrail;
     accent: string | undefined;
     onBack: () => void;
-    onOpenChild: (step: { toolUseId: string; description: string }) => void;
+    onOpenChild: (step: SubagentStep) => void;
     onClose: () => void;
 }) {
     const { t } = useTranslation('canvas');
@@ -526,7 +504,7 @@ function AgentCard({
                 {view.state === 'running' && view.agent.startedAt !== null ? (
                     <Elapsed startedAt={view.agent.startedAt} />
                 ) : (
-                    time !== null && <span className={TIME}>{time}</span>
+                    time !== null && <span className={FIGURE}>{time}</span>
                 )}
                 <IconButton icon={X} size="sm" label={t('workflowBeside.agentCard.close')} onClick={onClose} />
             </header>

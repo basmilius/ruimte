@@ -32,7 +32,7 @@ async function loadDevelopment(folder: string, id: string, name: string): Promis
         nl: () => import(`../../../extensions/${folder}/locales/nl.json`)
     };
     // One that names a proposed part is linked by `bun dev`, which is where such a part works.
-    const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null, words, ...(proposed.length === 0 ? {} : { dev: true }) };
+    const extension: LoadedExtension = { manifest, base: '/', disposers: [], words, ...(proposed.length === 0 ? {} : { dev: true }) };
     const client = clientApiFor(extension);
 
     await speak(extension);

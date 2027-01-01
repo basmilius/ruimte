@@ -1,4 +1,5 @@
 import { isInFloatingLayer } from '@adecore/ui';
+import { createListeners } from '@/listeners';
 
 /* What a space press works rather than pans: a control it presses or toggles. */
 export const SPACE_CONTROLS = [
@@ -23,21 +24,16 @@ export const SPACE_CONTROLS = [
  * one that is, is a question the pointer answers and not the key.
  */
 let spaceDown = false;
-const listeners = new Set<() => void>();
+const listeners = createListeners();
 
-export function subscribeSpacePan(listener: () => void): () => void {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
-}
+export const subscribeSpacePan = listeners.subscribe;
 
 function setSpaceDown(down: boolean): void {
     if (spaceDown === down) {
         return;
     }
     spaceDown = down;
-    for (const listener of listeners) {
-        listener();
-    }
+    listeners.notify();
 }
 
 export function isSpaceDown(): boolean {

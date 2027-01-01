@@ -7,15 +7,20 @@ import { canvasPrompts, samePrompts, type CanvasPrompt } from '@/attention/canva
 import { computerApprovalsOf, useComputer } from '@/computer/computer';
 import { proposalsOf, useProposals } from '@/proposals/proposals';
 import { secretRequestsOf, useSecrets } from '@/secrets/secrets';
+import { browserRunApprovalsOf, useBrowserRunApprovals } from '@/state/browser-runs';
 import { useCanvasStore, type CanvasNode } from '@/state/canvas';
 import { subscribeChatThreads } from '@/state/chats';
 import { useEndpointId } from '@/state/current-endpoint';
+import { delegatesOf } from '@/state/delegation';
+import { useDocument } from '@/state/document';
+import { placedIds } from '@/state/hidden-agents';
 import { endpointKey, endpointOfNode } from '@/state/keys';
 import { launchApprovalsOf, useLaunchApprovals } from '@/state/launch-approvals';
 import { mergeProposalsOf, useMergeProposals } from '@/state/merge-proposals';
 import { useProject } from '@/state/project';
 import { useSessions } from '@/state/sessions';
 import { useSnoozes } from '@/state/snooze';
+import { useTasks } from '@/state/tasks';
 import { tunnelProposalsOf, useTunnelProposals } from '@/state/tunnel-proposals';
 import { useWaitingSince } from '@/state/waiting';
 import { chatScopeOf } from '@/workspace/chat-scope';
@@ -88,10 +93,33 @@ export function useCanvasPrompts(): StackPrompts {
     useEffect(() => {
         const feeds = new Map<string, ChatPromptFeed>();
         const descendants = new Map<string, readonly PromptSubject[]>();
+        let reconciling = false;
         const update = (): void => {
+            // Every feed answers as it starts, and the reconcile that starts them ends with one update for all.
+            if (reconciling) {
+                return;
+            }
+
             const nodes = Object.values(canvasStore.getState().nodes);
-            // The cards of every machine a node on this canvas runs on: a card belongs to the node that asks, wherever that runs.
-            const machines = [...new Set([endpointId, ...nodes.map((node) => endpointOfNode(node, endpointId))])];
+            const tasks = useTasks.getState().byEndpoint;
+            const placed = new Set(placedIds(useDocument.getState().views));
+            const delegates = new Map(
+                nodes.flatMap((node) => {
+                    const machine = endpointOfNode(node, endpointId);
+
+                    return nodeChats(node).map((chat) => [endpointKey(machine, chat.id), delegatesOf(chat.id, tasks, machine, placed)] as const);
+                })
+            );
+
+            // The cards of every machine a node on this canvas or an agent below it runs on: a card belongs to who asks, wherever that runs.
+            const machines = [
+                ...new Set([
+                    endpointId,
+                    ...nodes.map((node) => endpointOfNode(node, endpointId)),
+                    ...[...delegates.values()].flat().map((delegate) => delegate.endpointId)
+                ])
+            ];
+
             const next = canvasPrompts({
                 nodes,
                 endpointId,
@@ -99,12 +127,14 @@ export function useCanvasPrompts(): StackPrompts {
                 chats: useChats.getState().byKey,
                 descendants,
                 computer: machines.flatMap(computerApprovalsOf),
+                browserRuns: machines.flatMap(browserRunApprovalsOf),
                 secrets: machines.flatMap(secretRequestsOf),
                 proposals: machines.flatMap(proposalsOf),
                 tunnelProposals: machines.flatMap(tunnelProposalsOf),
                 mergeProposals: machines.flatMap(mergeProposalsOf),
                 launchApprovals: machines.flatMap(launchApprovalsOf),
                 ...(projectId === null ? {} : { project: { projectId, approvals: launchApprovalsOf(endpointId) } }),
+                delegates,
                 waitingSince: useWaitingSince.getState().byKey,
                 snoozes: useSnoozes.getState().byKey
             });
@@ -115,6 +145,7 @@ export function useCanvasPrompts(): StackPrompts {
             );
         };
         const reconcile = (): void => {
+            reconciling = true;
             const active = new Set<string>();
             for (const node of Object.values(canvasStore.getState().nodes)) {
                 const machine = endpointOfNode(node, endpointId);
@@ -139,6 +170,7 @@ export function useCanvasPrompts(): StackPrompts {
                     descendants.delete(key);
                 }
             }
+            reconciling = false;
             update();
         };
         reconcile();
@@ -154,12 +186,14 @@ export function useCanvasPrompts(): StackPrompts {
             subscribeChatThreads(update),
             useSessions.subscribe(update),
             useComputer.subscribe(update),
+            useBrowserRunApprovals.subscribe(update),
             useSecrets.subscribe(update),
             useProposals.subscribe(update),
             useTunnelProposals.subscribe(update),
             useMergeProposals.subscribe(update),
             useLaunchApprovals.subscribe(update),
-            useSnoozes.subscribe(update)
+            useSnoozes.subscribe(update),
+            useTasks.subscribe(update)
         ];
         return () => {
             for (const feed of feeds.values()) {

@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { ProjectSummary } from '@ruimte/contracts';
-import { fakeStorage, lanEndpoint } from '../../project/fixtures';
+import { endpoint } from '../../../testing/fake-link';
+import { memoryStorage } from '../../../testing/memory-storage';
+import { projectSummary } from '../../../testing/project-fixtures';
 import { useEndpoints } from '../../state/endpoints';
 import { useProjectList } from '../../state/project-list';
 import type { ConnectionState, TransportStatus } from '../../transport-api/transport';
@@ -21,20 +23,10 @@ import {
 } from './list';
 
 function summary(projectId: string, lastOpenedAt = 0, closedAt: number | null = null): ProjectSummary {
-    return {
-        projectId,
-        name: projectId,
-        color: '#000',
-        folder: `/repo/${projectId}`,
-        lastOpenedAt,
-        closedAt,
-        available: true,
-        icon: { kind: 'initial', value: projectId[0]!.toUpperCase() },
-        nameSource: 'chosen'
-    };
+    return { ...projectSummary(projectId, projectId, `/repo/${projectId}`), lastOpenedAt, closedAt };
 }
 
-const endpoints = [lanEndpoint('local', 'This machine'), lanEndpoint('daemon-b', 'Work laptop')];
+const endpoints = [endpoint('local', { label: 'This machine' }), endpoint('daemon-b', { label: 'Work laptop' })];
 
 beforeEach(() => {
     useProjectList.setState({ projects: [] });
@@ -151,7 +143,7 @@ describe('the Chats project of a machine', () => {
 });
 
 describe('the rows worth offering', () => {
-    const endpoints = [lanEndpoint('local', 'This machine')];
+    const endpoints = [endpoint('local', { label: 'This machine' })];
     const gone = (projectId: string): ProjectSummary => ({ ...summary(projectId, 10), available: false });
 
     test('a project whose file its machine no longer finds is left out', () => {
@@ -174,28 +166,28 @@ describe('the rows worth offering', () => {
 describe('the list a machine is remembered by', () => {
     test('what a machine answered comes back after it stops answering', () => {
         const storage = new Map<string, string>();
-        writeCachedList('daemon-b', [summary('q1'), summary('q2')], fakeStorage(storage));
-        expect(readCachedList('daemon-b', fakeStorage(storage)).map((project) => project.projectId)).toEqual(['q1', 'q2']);
-        expect(readCachedList('daemon-c', fakeStorage(storage))).toEqual([]);
+        writeCachedList('daemon-b', [summary('q1'), summary('q2')], memoryStorage(storage));
+        expect(readCachedList('daemon-b', memoryStorage(storage)).map((project) => project.projectId)).toEqual(['q1', 'q2']);
+        expect(readCachedList('daemon-c', memoryStorage(storage))).toEqual([]);
     });
 
     test('a long list is cut down to the projects that were opened most recently', () => {
         const storage = new Map<string, string>();
         const many = Array.from({ length: 60 }, (_unused, i) => summary(`p${i}`, i));
-        writeCachedList('daemon-b', many, fakeStorage(storage));
-        const cached = readCachedList('daemon-b', fakeStorage(storage));
+        writeCachedList('daemon-b', many, memoryStorage(storage));
+        const cached = readCachedList('daemon-b', memoryStorage(storage));
         expect(cached).toHaveLength(50);
         expect(cached[0]!.projectId).toBe('p59');
     });
 
     test('the remembered lists fill the union, and leave a machine that already answered alone', () => {
         const storage = new Map<string, string>();
-        writeCachedList('daemon-a', [summary('p1')], fakeStorage(storage));
-        writeCachedList('daemon-b', [summary('q1')], fakeStorage(storage));
-        useEndpoints.setState({ endpoints: [lanEndpoint('daemon-a', 'A'), lanEndpoint('daemon-b', 'B')], activeId: 'daemon-a' });
+        writeCachedList('daemon-a', [summary('p1')], memoryStorage(storage));
+        writeCachedList('daemon-b', [summary('q1')], memoryStorage(storage));
+        useEndpoints.setState({ endpoints: [endpoint('daemon-a', { label: 'A' }), endpoint('daemon-b', { label: 'B' })], activeId: 'daemon-a' });
         useProjectList.getState().setProjects('daemon-a', [summary('p2')]);
 
-        primeCachedLists(fakeStorage(storage));
+        primeCachedLists(memoryStorage(storage));
         expect(useProjectList.getState().projects.map((row) => `${row.endpointId}:${row.summary.projectId}`)).toEqual(['daemon-a:p2', 'daemon-b:q1']);
     });
 });
@@ -233,7 +225,7 @@ describe('the list and the links', () => {
         useProjectList.getState().setProjects('offline-vps', [summary('p1'), summary('p2')]);
         useProjectList.getState().setProjects('other', [summary('p1')]);
         closeListedProjectLocally('offline-vps', summary('p1'));
-        const endpoints = [lanEndpoint('offline-vps', 'VPS'), lanEndpoint('other', 'Other')];
+        const endpoints = [endpoint('offline-vps', { label: 'VPS' }), endpoint('other', { label: 'Other' })];
         const lists = menuProjects(useProjectList.getState().projects, endpoints, []);
         expect(lists.open.map((row) => `${row.endpointId}:${row.summary.projectId}`)).toEqual(['offline-vps:p2', 'other:p1']);
         expect(lists.recent.map((row) => `${row.endpointId}:${row.summary.projectId}`)).toEqual(['offline-vps:p1']);
@@ -245,16 +237,16 @@ describe('the list and the links', () => {
         useProjectList.getState().setProjects('offline-vps', [summary('p1', 0, 1), summary('p2')]);
         useProjectList.getState().setProjects('other', [summary('p1', 0, 1)]);
 
-        forgetListedProjectLocally('offline-vps', 'p1', fakeStorage(storage));
+        forgetListedProjectLocally('offline-vps', 'p1', memoryStorage(storage));
 
         const rows = useProjectList.getState().projects.map((row) => `${row.endpointId}:${row.summary.projectId}`);
         expect(rows).toEqual(['offline-vps:p2', 'other:p1']);
-        expect(readCachedList('offline-vps', fakeStorage(storage)).map((project) => project.projectId)).toEqual(['p2']);
+        expect(readCachedList('offline-vps', memoryStorage(storage)).map((project) => project.projectId)).toEqual(['p2']);
         expect(pool.peek('offline-vps')).toBeNull();
     });
 
     test('listing a machine without a link asks nothing and opens no link', async () => {
-        useEndpoints.setState({ endpoints: [lanEndpoint('daemon-idle', 'Idle')], activeId: 'daemon-idle' });
+        useEndpoints.setState({ endpoints: [endpoint('daemon-idle', { label: 'Idle' })], activeId: 'daemon-idle' });
         expect(await listProjects('daemon-idle')).toEqual([]);
         expect(pool.peek('daemon-idle')).toBeNull();
         expect(pool.ids()).not.toContain('daemon-idle');

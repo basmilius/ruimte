@@ -1,12 +1,14 @@
 import { basename } from 'node:path';
 import { isWithin } from '@adecore/utils/path';
-import type { GitDiffResult, GitRepo, Worktree, WorktreeMergePayload, WorktreeMergeResult } from '@ruimte/contracts';
+import type { GitDiffResult, GitRepo, UncopiedFile, Worktree, WorktreeMergePayload, WorktreeMergeResult, WorktreeSet } from '@ruimte/contracts';
 import { realOrNull } from '../disk/real-path.ts';
 import { diffCheckout } from './diff.ts';
-import type { MergeProposalAnswer, MergeProposals } from './merge-proposals.ts';
+import type { MergeProposalAnswer, MergeProposalAsk, MergeProposals } from './merge-proposals.ts';
+import { GitError } from './run.ts';
 import { mergeBaseWith } from './status.ts';
 import type { PlannedHooks, WorktreeMerge } from './worktree-merge.ts';
-import type { WorktreeSet, WorktreeSets, WorktreeSetWant } from './worktree-sets.ts';
+import type { MadeWorktreeSet, WorktreeSets, WorktreeSetWant } from './worktree-sets.ts';
+import type { WorktreeTestStore } from './worktree-tests.ts';
 import type { Worktrees } from './worktrees.ts';
 
 let merges = 0;
@@ -14,8 +16,16 @@ let merges = 0;
 /*
  * A worktree a tool asks for: a new branch named after a title, or the branch it was given. Without `base` a new
  * branch starts at HEAD of `from`, a checkout of the same repository, else of the folder the worktree is made of.
+ * `untrusted` says the agent that asks works for another machine.
  */
-export type WorktreeWant = ({ fresh: string } | { branch: string }) & { base?: string; from?: string };
+export type WorktreeWant = ({ fresh: string } | { branch: string }) & { base?: string; from?: string; untrusted?: boolean };
+
+interface WantedWorktree {
+    worktree: Worktree;
+    created: boolean;
+    /* The ignored files of the project that did not arrive in it. */
+    uncopied?: UncopiedFile[];
+}
 
 /* The repositories of a project folder, as far as a node that starts in it goes. */
 export interface CheckoutHost {
@@ -32,13 +42,13 @@ export interface CheckoutHost {
      * is always a new one, on the first free branch after that name; `branch` takes that branch and
      * may answer a worktree it already has, unless that one was made for another node.
      */
-    add(folder: string, want: WorktreeWant, projectId: string): Promise<{ worktree: Worktree; created: boolean }>;
+    add(folder: string, want: WorktreeWant, projectId: string): Promise<WantedWorktree>;
     /* Writes the node a worktree was made for into the register, once the node exists. */
     claim(folder: string, path: string, nodeId: string): Promise<void>;
     /* Takes back a worktree this call made, when the write it was made for is refused. */
     remove(folder: string, path: string): Promise<unknown>;
     /* A worktree set over every repository of a project folder, on a new branch, or the one given when it is free everywhere. */
-    addSet(folder: string, want: WorktreeSetWant, projectId: string): Promise<WorktreeSet>;
+    addSet(folder: string, want: WorktreeSetWant, projectId: string): Promise<MadeWorktreeSet>;
     claimSet(folder: string, path: string, nodeId: string): Promise<void>;
     /* Takes back a set this call made, whatever it holds. */
     removeSet(folder: string, path: string): Promise<unknown>;
@@ -62,7 +72,7 @@ export interface ProjectWorktrees {
 }
 
 export interface WorktreeHost {
-    /* The worktrees of every repository of a project folder; refused with `not-a-repo` when it holds none. */
+    /* The worktrees of every repository of a project folder, with how the tests in each went; refused with `not-a-repo` when it holds none. */
     list(folder: string): Promise<ProjectWorktrees>;
     /* Everything a worktree holds over where it was made from, uncommitted and untracked files included. */
     diff(path: string, base: string | undefined): Promise<GitDiffResult>;
@@ -78,28 +88,49 @@ export interface WorktreeHost {
      */
     merge(payload: AgentMerge): Promise<WorktreeMergeResult>;
     /* Holds a merge whose hooks the agent may not run on its own for a person's answer on a card in its chat. */
-    propose(chatId: string, payload: AgentMerge, hooks: PlannedHooks): MergeProposalAnswer;
+    propose(chatId: string, payload: AgentMerge, hooks: PlannedHooks): Promise<MergeProposalAnswer>;
 }
 
 const AGENT_LIMITS = { cleanTarget: true, abortOnConflict: true } as const;
 
 /* What the `worktree` tool reaches git through: the same register, diff and merge a person's panel uses. */
-export function worktreeHost(worktrees: Worktrees, merge: WorktreeMerge, proposals: MergeProposals, sets: WorktreeSets): WorktreeHost {
+export function worktreeHost(
+    worktrees: Worktrees,
+    merge: WorktreeMerge,
+    proposals: MergeProposals,
+    sets: WorktreeSets,
+    tests: Pick<WorktreeTestStore, 'describeAll'>
+): WorktreeHost {
     const run = (payload: AgentMerge, hooks?: string): Promise<WorktreeMergeResult> =>
         merge.merge({ ...payload, actionId: `tool-merge-${++merges}`, commitFirst: true }, () => undefined, {
             ...AGENT_LIMITS,
             ...(hooks === undefined ? {} : { hooks })
         });
     const hooksOf = (payload: AgentMerge): Promise<PlannedHooks> => merge.hooks({ ...payload, commitFirst: true }, AGENT_LIMITS);
+    const asked = async ({ repo, path }: AgentMerge): Promise<MergeProposalAsk['worktree']> => {
+        const [worktree] = await tests.describeAll(await worktrees.list(repo, { inspect: true, paths: [path] }));
+        const base = worktree?.from?.branch ?? worktree?.from?.commit;
+
+        return {
+            path,
+            ...(base === undefined ? {} : { base }),
+            ...(worktree?.size === undefined ? {} : { size: worktree.size }),
+            ...(worktree?.tests === undefined ? {} : { tests: worktree.tests })
+        };
+    };
 
     return {
-        list: (folder) => everyWorktree(worktrees, folder),
+        list: async (folder) => {
+            const { worktrees: found, truncated } = await everyWorktree(worktrees, folder);
+
+            return { worktrees: await tests.describeAll(found), truncated };
+        },
         diff: async (path, base) => diffCheckout(path, await mergeBaseWith(path, base)),
         hooks: hooksOf,
         predict: (payload) => merge.predict(payload, AGENT_LIMITS),
         setOf: (path) => sets.holding(path),
         merge: (payload) => run(payload),
-        propose: (chatId, payload, hooks) =>
+        propose: async (chatId, payload, hooks) =>
             proposals.ask({
                 chatId,
                 path: payload.path,
@@ -109,6 +140,8 @@ export function worktreeHost(worktrees: Worktrees, merge: WorktreeMerge, proposa
                 strategy: payload.strategy,
                 hooks: hooks.hooks,
                 digest: hooks.digest,
+                worktree: await asked(payload),
+                readWorktree: () => asked(payload),
                 reread: async () => (await hooksOf(payload)).digest,
                 run: (digest) => run(payload, digest)
             })
@@ -119,9 +152,9 @@ export function worktreeHost(worktrees: Worktrees, merge: WorktreeMerge, proposa
 export function checkoutHost(worktrees: Worktrees, sets: WorktreeSets): CheckoutHost {
     return {
         paths: (folder) => madeWorktreePaths(worktrees, folder).catch(() => []),
-        branches: (folder) => worktrees.branches(folder).catch(() => null),
+        branches: (folder) => nullOutsideRepository(worktrees.branches(folder)),
         repos: (folder) => worktrees.repos(folder),
-        checkoutOf: (folder) => worktrees.checkoutOf(folder).catch(() => null),
+        checkoutOf: (folder) => nullOutsideRepository(worktrees.checkoutOf(folder)),
         add: (folder, want, projectId) => addWanted(worktrees, folder, want, projectId),
         claim: (folder, path, nodeId) => worktrees.claim(folder, path, nodeId),
         remove: (folder, path) => worktrees.remove(folder, path),
@@ -130,6 +163,19 @@ export function checkoutHost(worktrees: Worktrees, sets: WorktreeSets): Checkout
         removeSet: (folder, path) => sets.remove(folder, path, { force: true }),
         setOf: (path) => sets.holding(path)
     };
+}
+
+/* Null for a folder in no repository; a git that failed for another reason still throws, or its folder would read as one. */
+async function nullOutsideRepository<T>(answer: Promise<T>): Promise<T | null> {
+    try {
+        return await answer;
+    } catch (e) {
+        if (e instanceof GitError && e.code === 'not-a-repo') {
+            return null;
+        }
+
+        throw e;
+    }
 }
 
 async function everyWorktree(worktrees: Worktrees, folder: string): Promise<ProjectWorktrees> {
@@ -186,11 +232,11 @@ async function madeWorktreePaths(worktrees: Worktrees, folder: string): Promise<
     return kept.filter((path) => path !== null);
 }
 
-async function addWanted(worktrees: Worktrees, folder: string, want: WorktreeWant, projectId: string): Promise<{ worktree: Worktree; created: boolean }> {
+async function addWanted(worktrees: Worktrees, folder: string, want: WorktreeWant, projectId: string): Promise<WantedWorktree> {
     const options = want.base === undefined ? {} : { base: want.base };
     // A new branch starts at HEAD of the checkout it is made from, so the parent's checkout gives it the parent's branch.
     const from = want.from ?? folder;
-    return 'branch' in want
-        ? await worktrees.add(from, want.branch, { madeBy: 'verb', projectId }, options)
-        : { worktree: await worktrees.addFresh(from, want.fresh, { madeBy: 'verb', projectId }, options), created: true };
+    const origin = { madeBy: 'verb' as const, projectId, ...(want.untrusted === true ? { untrusted: true } : {}) };
+
+    return 'branch' in want ? await worktrees.add(from, want.branch, origin, options) : await worktrees.addFresh(from, want.fresh, origin, options);
 }

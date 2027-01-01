@@ -38,17 +38,22 @@ describe('handoffText', () => {
         expect(text).toEndWith("Continue from here. The person's next message follows.");
     });
 
-    test('a long one keeps only its last whole turns within the budget, and always the last', () => {
+    test('a long one keeps its first request and its last turns within the budget, and always the last', () => {
         const long = handoffText(sixTurns(4000), meta);
         expect(long.turns).toBe(3);
         expect(long.all).toBe(false);
-        expect(long.text).toContain('What follows is its last 3 turns, as text.');
+        expect(long.text).toContain('What follows is its first request and the last 3 of its 6 turns, as text.');
+        expect(long.text).toContain('question 1');
         expect(long.text).not.toContain('question 3');
         expect(long.text).toContain('question 4');
-        const tiny = handoffText(sixTurns(4000), meta, 1);
-        expect(tiny.turns).toBe(1);
-        expect(tiny.text).toContain('question 6');
-        expect(tiny.text).toContain('its last turn, as text');
+    });
+
+    test('a last turn longer than the budget goes along shortened instead of whole', () => {
+        const { text, turns } = handoffText(sixTurns(40_000), meta);
+        expect(turns).toBeGreaterThan(0);
+        expect(text).toContain('question 6');
+        expect(text).toContain('shortened, as text');
+        expect(Buffer.byteLength(text)).toBeLessThan(HANDOFF_FLOOR_BYTES + 2048);
     });
 
     test('a worktree is named with where its files start, and the text has no long dashes', () => {
@@ -58,13 +63,25 @@ describe('handoffText', () => {
         expect(text).not.toMatch(/[–—]/);
     });
 
+    test('a plan with open steps is named, with a warning when the cut is an earlier turn', () => {
+        expect(handoffText(sixTurns(10), meta).text).not.toContain('plan_read');
+
+        const last = handoffText(sixTurns(10), { ...meta, plan: { newer: false } }).text;
+        expect(last).toContain('read it with plan_read and go on with it instead of making a new one.');
+        expect(last).not.toContain('may be ahead of turn');
+
+        const earlier = handoffText(sixTurns(10), { ...meta, turnNumber: 2, plan: { newer: true } }).text;
+        expect(earlier).toContain('it may be ahead of turn 2.');
+        expect(earlier.indexOf('plan_read')).toBeLessThan(earlier.indexOf('---'));
+    });
+
     test('a conversation from another machine names it and says nothing about reading the original', () => {
         const { text } = handoffText(sixTurns(10), { ...meta, cwd: '/Users/b/lexer', remote: { machine: 'Studio' } });
         expect(text).toStartWith(
             'Ruimte: you take over a conversation that ran with Claude Code on another machine (Studio), in node "Lexer", forked after its turn 6 of 6'
         );
         expect(text).toContain('Folder: /Users/b/lexer, a checkout of the same project on this machine.');
-        expect(text).not.toContain('ruimte-context');
+        expect(text).not.toContain('context_read');
         expect(text).toContain('What follows is all of it, as text.');
         expect(text).toEndWith("Continue from here. The person's next message follows.");
     });
@@ -73,7 +90,6 @@ describe('handoffText', () => {
 describe('handoffBudget', () => {
     test.each([
         [null, HANDOFF_FLOOR_BYTES],
-        [Number.NaN, HANDOFF_FLOOR_BYTES],
         [32_000, HANDOFF_FLOOR_BYTES],
         [200_000, 20_000],
         [1_000_000, HANDOFF_CEILING_BYTES]

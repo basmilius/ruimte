@@ -4,8 +4,8 @@ import Testing
 @testable import RuimteTransport
 
 @MainActor struct DirectFrameInboxTests {
-    private let handshake = DirectReceivePolicy(authenticated: false, deflating: false)
-    private let accepted = DirectReceivePolicy(authenticated: true, deflating: true)
+    private let handshake = DirectReceivePolicy(authenticated: false, compression: nil)
+    private let accepted = DirectReceivePolicy(authenticated: true, compression: .windows)
     private let compressed = Data(
         base64Encoded: "q1YqqSxIVbJSSi1LzStR0oHSVkrJGYklesUliSWlxUo6SgWJlTn5iSlKVtVKJakVIPmMwytzcvIVBgWlVFsLAA=="
     )!
@@ -43,7 +43,7 @@ import Testing
         #expect(await decoder.push(Data([0x02, 1]), isBinary: true, policy: handshake) == .failure(.unexpectedBinary))
         #expect(
             await decoder.push(Data([0x04]) + compressed, isBinary: true, policy: handshake) == .failure(.unreadable))
-        let noCompression = DirectReceivePolicy(authenticated: true, deflating: false)
+        let noCompression = DirectReceivePolicy(authenticated: true, compression: nil)
         #expect(
             await decoder.push(Data([0x04]) + compressed, isBinary: true, policy: noCompression)
                 == .failure(.unreadable))
@@ -82,28 +82,10 @@ import Testing
                 == .text(large, units: 4_097, deflated: false))
     }
 
-    @Test func resetDropsAllPartiallyAssembledLanes() async {
-        let decoder = DirectFrameDecoder()
-        #expect(await decoder.push(Data("+old".utf8), isBinary: false, policy: accepted) == .partial)
-        #expect(await decoder.push(Data([0x01, 1]), isBinary: true, policy: accepted) == .partial)
-        #expect(await decoder.push(Data([0x03, 99]), isBinary: true, policy: accepted) == .partial)
-        await decoder.reset()
-        #expect(
-            await decoder.push(Data("=new".utf8), isBinary: false, policy: accepted)
-                == .text("new", units: 3, deflated: false))
-        #expect(await decoder.push(Data([0x02, 2]), isBinary: true, policy: accepted) == .binary(Data([2])))
-        let text =
-            #"{"type":"event","event":"chat.status","payload":{"text":"\#(String(repeating: "héllo ", count: 20))"}}"#
-        #expect(
-            await decoder.push(Data([0x04]) + compressed, isBinary: true, policy: accepted)
-                == .text(text, units: text.utf16.count, deflated: true))
-    }
-
     @Test func aClosedDecoderCannotAccumulateOrDeliverMorePieces() async {
         let decoder = DirectFrameDecoder()
         #expect(await decoder.push(Data("+old".utf8), isBinary: false, policy: accepted) == .partial)
         await decoder.close()
-        await decoder.reset()
         #expect(await decoder.push(Data("=new".utf8), isBinary: false, policy: accepted) == .partial)
         #expect(await decoder.push(Data([0x02, 1]), isBinary: true, policy: accepted) == .partial)
         #expect(await decoder.push(Data([0x04]) + compressed, isBinary: true, policy: accepted) == .partial)
@@ -117,7 +99,7 @@ import Testing
             received: { result in
                 received.append(result)
                 if case .text("accepted", _, _) = result {
-                    policy = DirectReceivePolicy(authenticated: true, deflating: true)
+                    policy = DirectReceivePolicy(authenticated: true, compression: .windows)
                 }
             })
         let first = inbox.push(Data("=accepted".utf8), isBinary: false)

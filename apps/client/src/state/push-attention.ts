@@ -1,8 +1,12 @@
 import type { PushAttentionEntry } from '@ruimte/contracts';
+import { useSyncExternalStore } from 'react';
+import { createListeners } from '@/listeners';
 import { endpointKey, splitKey } from '@/state/keys';
 import { readOnEveryOpen, type Transport, fireAndForget } from '@/transport-api/transport';
 
-const changeListeners = new Set<() => void>();
+const listeners = createListeners();
+
+export const subscribePushAttention = listeners.subscribe;
 
 export class PushAttentionSync {
     private readonly entries = new Map<string, PushAttentionEntry>();
@@ -28,7 +32,8 @@ export class PushAttentionSync {
             }),
             readOnEveryOpen(
                 transport,
-                () => void this.refresh(),
+                // A failed ask leaves the marks as they were; the next fresh link asks again.
+                () => void fireAndForget('push.attention', this.refresh()),
                 () => {
                     this.generation++;
                     this.fresh.clear();
@@ -76,6 +81,13 @@ export class PushAttentionSync {
         return this.turns;
     }
 
+    /* When the last turn of each node ended, read or not, as far as the machine kept it. */
+    finished(): [nodeId: string, end: TurnEnd][] {
+        return [...this.entries.values()].flatMap(({ nodeId, finishedAt, readAt }) =>
+            finishedAt === undefined ? [] : [[nodeId, { at: finishedAt, readAt: readAt ?? null }]]
+        );
+    }
+
     /* Whether the entry of this node still waits to be acknowledged when it comes into view. */
     awaitsRead(nodeId: string): boolean {
         const entry = this.entries.get(nodeId);
@@ -91,18 +103,14 @@ export class PushAttentionSync {
 
     private receive(entry: PushAttentionEntry): void {
         this.merge(entry);
-        this.changed();
-    }
-
-    private changed(): void {
-        for (const listener of changeListeners) {
-            listener();
-        }
+        listeners.notify();
     }
 
     private merge(entry: PushAttentionEntry): void {
         const previous = this.entries.get(entry.nodeId);
+        // Spread first, since the entry an acknowledgment writes back is from before the machine noted when it was read.
         const merged = {
+            ...previous,
             ...entry,
             issuedAt: Math.max(entry.issuedAt, previous?.issuedAt ?? 0),
             readThrough: Math.max(entry.readThrough, previous?.readThrough ?? 0)
@@ -115,29 +123,27 @@ export class PushAttentionSync {
 
     private async refresh(): Promise<void> {
         const generation = this.generation;
-        try {
-            const { entries, marksFrom, turns } = await this.transport.request('push.attention', {});
-            if (generation !== this.generation) {
-                return;
-            }
-            this.marksFrom = marksFrom ?? null;
-            this.turns = turns === true;
-            const listed = new Set(entries.map((entry) => entry.nodeId));
+        const { entries, marksFrom, turns } = await this.transport.request('push.attention', {});
 
-            for (const nodeId of this.entries.keys()) {
-                if (!listed.has(nodeId) && !this.fresh.has(nodeId)) {
-                    this.entries.delete(nodeId);
-                }
-            }
-
-            for (const entry of entries) {
-                this.merge(entry);
-            }
-
-            this.changed();
-        } catch {
-            // A failed ask leaves the marks as they were; the next fresh link asks again.
+        if (generation !== this.generation) {
+            return;
         }
+
+        this.marksFrom = marksFrom ?? null;
+        this.turns = turns === true;
+        const listed = new Set(entries.map((entry) => entry.nodeId));
+
+        for (const nodeId of this.entries.keys()) {
+            if (!listed.has(nodeId) && !this.fresh.has(nodeId)) {
+                this.entries.delete(nodeId);
+            }
+        }
+
+        for (const entry of entries) {
+            this.merge(entry);
+        }
+
+        listeners.notify();
     }
 }
 
@@ -150,6 +156,7 @@ export function watchPushAttention(endpointId: string, transport: Transport): ()
         sync.dispose();
         if (machines.get(endpointId) === sync) {
             machines.delete(endpointId);
+            turnEnds = null;
         }
     };
 }
@@ -166,6 +173,34 @@ export function unreadOnMachines(): string[] {
     return [...machines].flatMap(([endpointId, sync]) => sync.unread().map((nodeId) => endpointKey(endpointId, nodeId)));
 }
 
+/* When the last turn of a node ended and when a person last read it; `readAt` is null while its machine did not say. */
+interface TurnEnd {
+    at: number;
+    readAt: number | null;
+}
+
+/* The last turn of every node, keyed with `endpointKey`. */
+export type TurnEnds = Readonly<Record<string, TurnEnd>>;
+
+let turnEnds: TurnEnds | null = null;
+
+listeners.subscribe(() => {
+    turnEnds = null;
+});
+
+/* The same object until something changed, or React would read it as new on every render. */
+function turnEndsOnMachines(): TurnEnds {
+    turnEnds ??= Object.fromEntries(
+        [...machines].flatMap(([endpointId, sync]) => sync.finished().map(([nodeId, end]) => [endpointKey(endpointId, nodeId), end]))
+    );
+
+    return turnEnds;
+}
+
+export function useTurnEnds(): TurnEnds {
+    return useSyncExternalStore(subscribePushAttention, turnEndsOnMachines);
+}
+
 export function keepsTurns(endpointId: string): boolean {
     return machines.get(endpointId)?.keepsTurns() ?? false;
 }
@@ -175,11 +210,4 @@ export function awaitsRead(key: string): boolean {
     const { endpointId, id } = splitKey(key);
 
     return machines.get(endpointId)?.awaitsRead(id) ?? false;
-}
-
-export function subscribePushAttention(listener: () => void): () => void {
-    changeListeners.add(listener);
-    return () => {
-        changeListeners.delete(listener);
-    };
 }

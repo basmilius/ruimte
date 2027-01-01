@@ -217,7 +217,6 @@ async function directLink(
     daemon: { daemonId: string; secret: string }
 ): Promise<Link> {
     const client: DirectClient = new DirectClient({
-        stunServers: [],
         credential: { kind: 'secret', secret: daemon.secret, daemonId: daemon.daemonId },
         timeoutMs: 30_000,
         signal: (envelope) => send({ type: 'signal', envelope })
@@ -237,10 +236,6 @@ async function directLink(
     };
 }
 
-function sleep(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 interface Options {
     channels: Channel[];
     seconds: number;
@@ -252,19 +247,17 @@ interface Options {
 }
 
 /* One probe loop: `once` runs one probe and answers its latency; the loop keeps its pace and records into whatever `into` points at now. */
-function probeLoop(intervalMs: number, once: () => Promise<number>, into: () => number[] | null, stopped: () => boolean): Promise<void> {
-    return (async () => {
-        while (!stopped()) {
-            const started = performance.now();
-            const latency = await once();
-            into()?.push(latency);
-            await sleep(Math.max(0, intervalMs - (performance.now() - started)));
-        }
-    })();
+async function probeLoop(intervalMs: number, once: () => Promise<number>, into: () => number[] | null, stopped: () => boolean): Promise<void> {
+    while (!stopped()) {
+        const started = performance.now();
+        const latency = await once();
+        into()?.push(latency);
+        await Bun.sleep(Math.max(0, intervalMs - (performance.now() - started)));
+    }
 }
 
 function withTimeout<T>(promise: Promise<T>, fallback: T): Promise<T> {
-    return Promise.race([promise, sleep(PROBE_TIMEOUT_MS).then(() => fallback)]);
+    return Promise.race([promise, Bun.sleep(PROBE_TIMEOUT_MS).then(() => fallback)]);
 }
 
 function emptyPhase(seconds: number): PhaseData {
@@ -365,7 +358,7 @@ async function measureChannel(
     ];
 
     console.error(`[${channel}] warm-up ${options.warmup} s`);
-    await sleep(options.warmup * 1000);
+    await Bun.sleep(options.warmup * 1000);
     warm = null;
 
     const run = async (name: 'idle' | 'busy'): Promise<PhaseData> => {
@@ -377,7 +370,7 @@ async function measureChannel(
         }
         console.error(`[${channel}] ${name} ${options.seconds} s`);
         const started = performance.now();
-        await sleep(options.seconds * 1000);
+        await Bun.sleep(options.seconds * 1000);
         phase.seconds = (performance.now() - started) / 1000;
         current = null;
         if (name === 'busy') {
@@ -468,7 +461,7 @@ async function measure(): Promise<void> {
     const started = new Promise<{ port: number; daemonId: string; secret: string }>((resolve) => {
         ready = resolve;
     });
-    // Set by the wait below; declared through `as` so the reader above keeps the wide type.
+    // Set by the wait below; declared through `as` so the reader below keeps the wide type.
     let reported = null as ((report: { lag: number[]; pauses: Record<Channel, number> }) => void) | null;
     void (async () => {
         const decoder = new TextDecoder();
@@ -512,7 +505,7 @@ async function measure(): Promise<void> {
         }
     } finally {
         send({ type: 'stop' });
-        await Promise.race([child.exited, sleep(10_000)]);
+        await Promise.race([child.exited, Bun.sleep(10_000)]);
         child.kill();
     }
 

@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import type { BrowserDriveAction, BrowserInfo, BrowserPageState } from '@ruimte/contracts';
+import type { BrowserDriveAction, BrowserInfo, BrowserPageState, PageErrors } from '@ruimte/contracts';
+import { tempHomes } from '../temp-home-test-helpers.ts';
 import { BrowserDriver, type DriveOutcome } from './drive.ts';
+
+const ERRORS: PageErrors = { since: 1, errors: 1, warnings: 0, entries: [{ level: 'error', text: 'TypeError: bad', count: 1, at: 2 }] };
 
 let home: string;
 let ownPage: BrowserInfo | null;
@@ -45,7 +47,8 @@ function driverOf(): BrowserDriver {
                 return ownPage;
             },
             capture: async () => (ownPage === null ? null : new Uint8Array([1, 2, 3])),
-            text: async () => (ownPage === null ? null : 'Own page')
+            text: async () => (ownPage === null ? null : 'Own page'),
+            pageErrors: () => (ownPage === null ? null : ERRORS)
         },
         {
             drive: async (_browserId, action) => {
@@ -57,8 +60,10 @@ function driverOf(): BrowserDriver {
     );
 }
 
+const newHome = tempHomes('ruimte-drive-');
+
 beforeEach(async () => {
-    home = await mkdtemp(join(tmpdir(), 'ruimte-drive-'));
+    home = await newHome();
     ownPage = null;
     driven = [];
     asked = [];
@@ -66,9 +71,8 @@ beforeEach(async () => {
     answer = null;
 });
 
-afterEach(async () => {
+afterEach(() => {
     setSystemTime();
-    await rm(home, { recursive: true, force: true });
 });
 
 describe('BrowserDriver', () => {
@@ -79,6 +83,12 @@ describe('BrowserDriver', () => {
         });
         expect(driven).toEqual([{ kind: 'back' }]);
         expect(asked).toEqual([]);
+    });
+
+    test('how many errors a page here has goes with where it stands', async () => {
+        const pageErrors = { since: 1, errors: 1, warnings: 0 };
+        ownPage = { ...infoOf('page-1'), pageErrors };
+        expect((await driverOf().drive('page-1', { kind: 'state' }))?.state?.pageErrors).toEqual(pageErrors);
     });
 
     test('a page a client holds is asked, and where it stands is the report it already sent', async () => {
@@ -99,18 +109,18 @@ describe('BrowserDriver', () => {
 
     test('a page is read where it is open, under the address it is at now', async () => {
         ownPage = infoOf('page-1');
-        expect(await driverOf().read('page-1')).toEqual({ url: 'https://example.com', text: 'Own page' });
+        expect(await driverOf().read('page-1')).toEqual({ url: 'https://example.com', text: 'Own page', pageErrors: ERRORS });
         expect(asked).toEqual([]);
 
         ownPage = null;
-        answer = { state: stateOf('page-1'), text: '  Client page\n' };
-        expect(await driverOf().read('page-1')).toEqual({ url: 'https://client.example', text: 'Client page' });
+        answer = { state: stateOf('page-1'), text: '  Client page\n', pageErrors: ERRORS };
+        expect(await driverOf().read('page-1')).toEqual({ url: 'https://client.example', text: 'Client page', pageErrors: ERRORS });
         expect(asked).toEqual([{ kind: 'text' }]);
     });
 
     test('a held page that gives no text is open and unread, and one nobody holds is a null', async () => {
         answer = { state: stateOf('page-1'), error: 'The page did not answer in time' };
-        expect(await driverOf().read('page-1')).toEqual({ url: 'https://client.example', text: null });
+        expect(await driverOf().read('page-1')).toEqual({ url: 'https://client.example', text: null, pageErrors: null });
         answer = null;
         expect(await driverOf().read('page-1')).toBeNull();
     });

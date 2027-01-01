@@ -1,6 +1,6 @@
 import { launchCwdOf, sourcedLaunchId, type LaunchSourceFailure, type LaunchSourceRef, type Translations } from '@ruimte/contracts';
 import { errorText } from '../error-text.ts';
-import { quote } from '../providers/launch.ts';
+import { shellQuote } from '../shell-quote.ts';
 import { realTimers, type Timers } from '../timers.ts';
 
 // A source that says it changed is read this much later, so one that says so all the time costs two asks a second.
@@ -87,13 +87,6 @@ function missedBy(failures: readonly LaunchSourceFailure[], extension: string): 
     return failures.some((failure) => failure.extension === extension && failure.source === undefined);
 }
 
-// A part a shell reads as one word as it stands, which a person then reads in the approval as the source wrote it.
-const PLAIN_WORD = /^[A-Za-z0-9_@%+=:,./-]+$/;
-
-function shellWord(part: string): string {
-    return PLAIN_WORD.test(part) ? part : quote(part);
-}
-
 function listedOf(project: SourceProject, listing: SourceListing, described: DescribedLaunch): ListedLaunch {
     const { spawn } = described;
     const port = described.kind === 'service' ? (described.port ?? null) : null;
@@ -103,7 +96,7 @@ function listedOf(project: SourceProject, listing: SourceListing, described: Des
         name: described.name,
         kind: described.kind,
         // As a terminal profile's program runs: the argument of the person's shell, each part one word.
-        command: [spawn.command, ...(spawn.args ?? [])].map(shellWord).join(' '),
+        command: [spawn.command, ...(spawn.args ?? [])].map(shellQuote).join(' '),
         cwd: launchCwdOf(project.folder, { cwd: spawn.cwd }),
         env: { ...spawn.env },
         url: port === null ? null : `http://localhost:${port}`,

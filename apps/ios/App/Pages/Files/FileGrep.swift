@@ -79,7 +79,10 @@ struct FileGrepGroup: Identifiable, Equatable {
         }
         searching = true
         defer { if mine == generation { searching = false } }
-        var payload: [String: JSONValue] = ["cwd": .string(cwd), "query": .string(needle)]
+        let searchID = UUID().uuidString
+        var payload: [String: JSONValue] = [
+            "cwd": .string(cwd), "query": .string(needle), "searchId": .string(searchID),
+        ]
         if caseSensitive { payload["caseSensitive"] = .bool(true) }
         if wholeWord { payload["wholeWord"] = .bool(true) }
         if regex { payload["regex"] = .bool(true) }
@@ -92,12 +95,21 @@ struct FileGrepGroup: Identifiable, Equatable {
             answered = needle
             problem = nil
         } catch is CancellationError {
+            stop(searchID, client: client)
         } catch {
+            if case MachineClientError.timeout = error { stop(searchID, client: client) }
             guard mine == generation else { return }
             groups = []
             answered = needle
             problem = error.localizedDescription
         }
+    }
+
+    /// Has the machine end a search nobody waits for any more. The task that asked is cancelled by now, so this goes
+    /// out from one of its own; a machine too old to know the request searches to the end.
+    private func stop(_ searchID: String, client: any MachineRequesting) {
+        guard client.machineAnswers(.fsGrepCancel) else { return }
+        Task { _ = try? await client.request(.fsGrepCancel, payload: .object(["searchId": .string(searchID)])) }
     }
 }
 
@@ -156,7 +168,7 @@ struct FileGrepPage: View {
         .navigationTitle("Find in files")
         .modifier(PhoneSubtitle(text: project?.workspace.title))
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $opened) { target in
+        .contentDestination(item: $opened) { target in
             FileContentPage(client: client, path: target.path, initialLine: target.line, project: project)
         }
         .task(id: model.query + model.options) {
@@ -230,12 +242,7 @@ struct FileGrepPage: View {
 
     private func hitRow(_ hit: FileGrepHit, in group: FileGrepGroup) -> some View {
         Button {
-            let target = FileGrepTarget(path: absolute(group.path), line: hit.line)
-            if let openFile = project?.openFile {
-                openFile(target.path, target.line)
-            } else {
-                opened = target
-            }
+            opened = FileGrepTarget(path: absolute(group.path), line: hit.line)
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text("\(hit.line)").font(.footnote.monospacedDigit()).foregroundStyle(MobileStyle.faint)
@@ -249,6 +256,7 @@ struct FileGrepPage: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .markedBeside(FileGrepTarget(path: absolute(group.path), line: hit.line))
         .listRowSeparator(.hidden)
     }
 

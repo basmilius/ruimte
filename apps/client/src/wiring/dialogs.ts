@@ -1,5 +1,8 @@
 import { AGENT_DIALOGS } from '@/agents/dialogs';
+import { BROWSER_RUN_DIALOGS } from '@/browser-runs/dialogs';
 import { LOGIN_DIALOGS, PROVIDER_COMMAND_DIALOGS } from '@/chat/dialogs';
+import { COMPUTER_DIALOGS } from '@/computer/dialogs';
+import { LEAVE_DIALOGS } from '@/conflicts/leave-dialog';
 import { LANGUAGE_DIALOGS } from '@/language/dialogs';
 import { MACHINE_WINDOW_DIALOGS } from '@/machine-ui/dialogs';
 import { MODELS_DIALOGS } from '@/models/dialog';
@@ -16,7 +19,7 @@ import { USAGE_DIALOGS } from '@/usage/dialog';
 const TOAST_LAYER: DialogContribution = { id: 'toasts', surface: 'toasts', component: ToastLayer };
 const EDIT_MENU: DialogContribution = { id: 'edit-menu', surface: 'dialog', component: EditMenu };
 
-/* The dialogs of the window, which open over the start screen too, in the order they mount: main's, the toasts among them. */
+/* The dialogs of the window, which open over the start screen too, in the order they mount, a later one above an earlier one. */
 export function installWindowDialogs(): void {
     windowDialogs.add(
         ...PALETTE_DIALOGS,
@@ -29,9 +32,12 @@ export function installWindowDialogs(): void {
         ...MACHINE_WINDOW_DIALOGS,
         ...ONBOARDING_DIALOGS,
         ...AGENT_DIALOGS,
+        ...BROWSER_RUN_DIALOGS,
+        ...COMPUTER_DIALOGS,
         ...LOGIN_DIALOGS,
         ...TUNNEL_DIALOGS,
         ...PROVIDER_COMMAND_DIALOGS,
-        ...LANGUAGE_DIALOGS
+        ...LANGUAGE_DIALOGS,
+        ...LEAVE_DIALOGS
     );
 }

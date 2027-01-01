@@ -71,8 +71,8 @@ export function costAxis(costs: readonly number[]): Axis {
 
 export function intelligenceAxis(values: readonly number[]): Axis {
     const step = 10;
-    const low = values.length === 0 ? 0 : Math.floor(Math.min(...values) / step) * step;
-    const ceiling = values.length === 0 ? 60 : Math.ceil(Math.max(...values) / step) * step;
+    const low = Math.floor(Math.min(...values) / step) * step;
+    const ceiling = Math.ceil(Math.max(...values) / step) * step;
     const high = ceiling > low ? ceiling : low + step;
     return { ticks: Array.from({ length: (high - low) / step + 1 }, (_, index) => low + index * step) };
 }

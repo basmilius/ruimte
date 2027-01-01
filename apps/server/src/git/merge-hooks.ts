@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { access, readFile, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { MergeHook, WorktreeMergeStrategy } from '@ruimte/contracts';
-import { GitError, git } from './run.ts';
+import { GitError, git, runGit } from './run.ts';
 
 /* The hooks a merge would run and a digest of what they are, which a confirm reads again to see that nothing changed. */
 export interface MergeHooks {
@@ -12,7 +12,7 @@ export interface MergeHooks {
 }
 
 /* The events of the git commands a checkout of the merge runs, as `worktree-merge.ts` runs them. */
-export interface HookedCheckout {
+interface HookedCheckout {
     cwd: string;
     events: readonly string[];
 }
@@ -143,10 +143,14 @@ async function hooksIn(checkout: HookedCheckout, found: Map<string, Found>): Pro
         }
     }
 
-    // Exit 1 is no hook configured, which reads the same as none.
-    const configured = configuredHooks((await git(['config', '-z', '--get-regexp', '^hook\\.'], checkout.cwd)) ?? '');
+    const configured = await runGit(['config', '-z', '--get-regexp', '^hook\\.'], checkout.cwd);
 
-    for (const [name, hook] of configured) {
+    // Exit 1 is no hook configured. Any other failure would let a merge run hooks nobody was shown.
+    if (configured.code > 1) {
+        throw new GitError('git-failed', `Ruimte could not read which hooks the configuration of ${checkout.cwd} names, so nothing was merged.`);
+    }
+
+    for (const [name, hook] of configuredHooks(configured.stdout)) {
         const events = hook.events.filter((event) => checkout.events.includes(event));
 
         // Git refuses to run an event whose configured hook has no command, so such a hook runs nothing.

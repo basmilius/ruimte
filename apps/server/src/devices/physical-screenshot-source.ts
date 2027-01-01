@@ -1,23 +1,18 @@
-import { Buffer } from 'node:buffer';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { wait } from '@adecore/utils/async';
 import type { DeviceInput, LiveStreamFrame } from '@ruimte/contracts';
 import { z } from 'zod';
+import { sha256 } from '../disk/hash.ts';
+import { errorText } from '../error-text.ts';
 import { runCommand } from './command.ts';
 import { DeviceError } from './device-error.ts';
 import { type DeviceSource } from './manager.ts';
 
-export interface PhysicalPngFingerprint {
-    width: number;
-    height: number;
-    byteLength: number;
-    sha256: Uint8Array;
-}
-
 export interface PhysicalCaptureState {
-    lastPng: PhysicalPngFingerprint | null;
+    /* The sha256 of the last png that became a frame. */
+    lastPng: string | null;
 }
 
 export type PhysicalFrameCapture = (
@@ -28,7 +23,7 @@ export type PhysicalFrameCapture = (
     state: PhysicalCaptureState
 ) => Promise<LiveStreamFrame | null>;
 
-export interface PhysicalFrameOps {
+interface PhysicalFrameOps {
     capturePng(deviceId: string, png: string, signal?: AbortSignal): Promise<{ width: number; height: number }>;
     convertToJpeg(png: string, jpeg: string, signal?: AbortSignal): Promise<void>;
 }
@@ -42,21 +37,6 @@ const CaptureResultSchema = z.object({
         height: z.number().int().positive()
     })
 });
-
-function fingerprintPng(width: number, height: number, bytes: Uint8Array): PhysicalPngFingerprint {
-    return {
-        width,
-        height,
-        byteLength: bytes.byteLength,
-        sha256: new Bun.CryptoHasher('sha256').update(bytes).digest()
-    };
-}
-
-function sameFingerprint(left: PhysicalPngFingerprint, right: PhysicalPngFingerprint): boolean {
-    return (
-        left.width === right.width && left.height === right.height && left.byteLength === right.byteLength && Buffer.compare(left.sha256, right.sha256) === 0
-    );
-}
 
 async function capturePng(deviceId: string, png: string, signal?: AbortSignal): Promise<{ width: number; height: number }> {
     const captured = await runCommand(
@@ -114,25 +94,22 @@ export async function capturePhysicalFrame(
     const png = join(directory, 'screen.png');
     const jpeg = join(directory, 'screen.jpeg');
     const dimensions = await ops.capturePng(deviceId, png, signal);
-    const pngBytes = new Uint8Array(await Bun.file(png).arrayBuffer());
-    const fingerprint = fingerprintPng(dimensions.width, dimensions.height, pngBytes);
+    const captured = sha256(new Uint8Array(await Bun.file(png).arrayBuffer()));
 
-    if (state.lastPng !== null && sameFingerprint(state.lastPng, fingerprint)) {
+    if (state.lastPng === captured) {
         return null;
     }
 
     await ops.convertToJpeg(png, jpeg, signal);
     const data = new Uint8Array(await Bun.file(jpeg).arrayBuffer());
-    state.lastPng = fingerprint;
+    state.lastPng = captured;
 
     return { sequence, width: dimensions.width, height: dimensions.height, data };
 }
 
-export type PhysicalScreenshot = (deviceId: string) => Promise<Uint8Array>;
+type Pause = (ms: number, signal: AbortSignal) => Promise<void>;
 
-export type Pause = (ms: number, signal: AbortSignal) => Promise<void>;
-
-/* One png of the screen at the phone's own resolution, for an agent, beside whatever preview runs. */
+/* One png of the screen at the phone's own resolution, beside whatever preview runs. */
 export async function capturePhysicalScreenshot(deviceId: string): Promise<Uint8Array> {
     const directory = await mkdtemp(join(tmpdir(), 'ruimte-ios-device-shot-'));
     try {
@@ -207,6 +184,8 @@ export class PhysicalScreenshotSource implements DeviceSource {
     }
 
     private async captureLoop(directory: string, signal: AbortSignal, state: PhysicalCaptureState, publish: (frame: LiveStreamFrame) => void): Promise<void> {
+        let failing = false;
+
         while (!signal.aborted) {
             await this.pause(FRAME_PAUSE_MS, signal);
 
@@ -216,14 +195,23 @@ export class PhysicalScreenshotSource implements DeviceSource {
 
             try {
                 const frame = await this.next(directory, signal, state);
+                failing = false;
 
                 if (frame !== null && !signal.aborted) {
                     publish(frame);
                 }
-            } catch {
-                if (!signal.aborted) {
-                    await this.pause(RETRY_PAUSE_MS, signal);
+            } catch (error) {
+                if (signal.aborted) {
+                    return;
                 }
+
+                // An unplugged phone fails every second for as long as someone watches, so only the first failure is logged.
+                if (!failing) {
+                    failing = true;
+                    console.warn(`Capturing the screen of the phone ${this.deviceId} failed and is tried again:`, errorText(error));
+                }
+
+                await this.pause(RETRY_PAUSE_MS, signal);
             }
         }
     }

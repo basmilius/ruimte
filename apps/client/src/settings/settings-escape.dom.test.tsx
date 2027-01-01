@@ -3,6 +3,7 @@ import { act } from 'react';
 import { projectSettingsAsk } from '@/project/dialogs';
 import { viewDialog } from '@/project/dialogs';
 import { mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { dialogTitled } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas } from '../../testing/project-fixtures';
@@ -12,10 +13,6 @@ const MAIN = emptyCanvas();
 let machine: FakeMachine;
 let workspace: FakeWorkspace;
 let page: Mounted;
-
-function dialogTitled(title: string): HTMLElement | null {
-    return [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((dialog) => dialog.textContent?.includes(title)) ?? null;
-}
 
 beforeEach(async () => {
     machine = new FakeMachine();

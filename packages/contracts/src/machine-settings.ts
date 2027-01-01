@@ -49,6 +49,8 @@ export const MACHINE_SETTINGS = {
     reachOpenProjects: row({ schema: z.boolean(), default: false }),
     // Lets a message of an agent join a running turn, as a person's "Send to a working agent right away" does.
     steerMessages: row({ schema: z.boolean(), default: false }),
+    // The `browser_run` tool: headless browsers with an empty profile, which an agent starts for its own work.
+    agentsUseBrowsers: row({ schema: z.boolean(), default: true }),
     // Browser pages and device screens.
     streamingAllowed: row({ schema: z.boolean(), default: true }),
     // The person's own devices open any loopback port of this machine but Ruimte's own (`port.*`). Every client reads it, so a phone says where to turn it on.
@@ -59,6 +61,8 @@ export const MACHINE_SETTINGS = {
     visualReplies: row({ schema: z.boolean(), default: true }),
     // A chat a person drives shows the next prompt its CLI predicts. Each prediction is a model request on the person's plan, so it is off until turned on.
     promptSuggestions: row({ schema: z.boolean(), default: false }),
+    // Every Claude chat and terminal of a project keeps its memory in the folder of the default account, whatever account it runs on.
+    shareClaudeMemory: row({ schema: z.boolean(), default: false }),
     // The model that writes new chat titles, commit messages and conflict proposals. Null is Automatic, and so is a pick that will not read.
     textModel: row({ schema: TextModelChoiceSchema, default: null, nullable: true, request: TextModelChoiceSchema.nullable() }),
     // The daemon holds the block, so it holds without a window and for a phone.

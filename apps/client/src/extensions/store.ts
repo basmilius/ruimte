@@ -1,3 +1,4 @@
+import { messageOf } from '@adecore/ui';
 import {
     EXTENSION_ICON_PATH,
     EXTENSION_PACK_MAX_UNPACKED_BYTES,
@@ -19,6 +20,7 @@ import { hasQuietHost } from '@/state/local-machine';
 import { machineTransport, TransportError, type Transport } from '@/transport';
 import { machineAnswers } from '@/transport/features';
 import { startHostLink } from '@/transport/host-transport';
+import { decompress } from '@/transport/inflate';
 
 const STORE_BASE = 'https://cdn.jsdelivr.net/gh/ruimte-app/extensions@main/';
 
@@ -102,7 +104,7 @@ async function installOn(inFront: Transport, bytes: Uint8Array, fromStore: boole
             () => ({ onMachine: true, machineFailure: null }),
             (e: unknown) => ({
                 onMachine: false,
-                machineFailure: e instanceof TransportError && e.code === 'forbidden' ? null : e instanceof Error ? e.message : String(e)
+                machineFailure: e instanceof TransportError && e.code === 'forbidden' ? null : messageOf(e)
             })
         );
 
@@ -122,6 +124,11 @@ export function installPack(bytes: Uint8Array): Promise<PackInstall> {
 export async function installFromStore(entry: ExtensionStoreEntry, fetcher: typeof fetch = fetch): Promise<PackInstall> {
     const link = machineInFront();
     const response = await fetcher(`${STORE_BASE}${entry.path}`);
+
+    if (!response.ok) {
+        throw new Error(`This pack could not be downloaded (${response.status})`);
+    }
+
     const bytes = new Uint8Array(await response.arrayBuffer());
 
     if ((await sha256Hex(bytes)) !== entry.sha256) {
@@ -140,24 +147,8 @@ export interface PackPreview {
 }
 
 /* The stream whole, refused once it grows past what a pack may unpack to. */
-async function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
-    const reader = new Blob([bytes as BufferSource]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-
-    for (let read = await reader.read(); !read.done; read = await reader.read()) {
-        size += read.value.byteLength;
-
-        if (size > EXTENSION_PACK_MAX_UNPACKED_BYTES) {
-            await reader.cancel();
-
-            throw new PackTooLargeError();
-        }
-
-        chunks.push(read.value);
-    }
-
-    return new Uint8Array(await new Blob(chunks as BlobPart[]).arrayBuffer());
+function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
+    return decompress(bytes as BufferSource, 'gzip', EXTENSION_PACK_MAX_UNPACKED_BYTES, () => new PackTooLargeError());
 }
 
 /* What a `.rex` from a file says it is, so a person sees its name and permissions before it runs anywhere. */
@@ -214,7 +205,7 @@ async function changeOnMachine(machine: Promise<Transport>, id: string, change: 
 
         return null;
     } catch (e) {
-        return e instanceof Error ? e.message : String(e);
+        return messageOf(e);
     }
 }
 

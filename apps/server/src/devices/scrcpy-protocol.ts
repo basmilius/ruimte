@@ -106,7 +106,7 @@ const MODIFIER_META: ReadonlyMap<number, number> = new Map([
 /* Pixels of the scroll delta that make one wheel step on the device. */
 const SCROLL_PIXELS_PER_STEP = 120;
 
-export class ScrcpyProtocolError extends Error {
+class ScrcpyProtocolError extends Error {
     readonly code = 'scrcpy-protocol';
 }
 
@@ -150,20 +150,16 @@ class PacketBuffer {
 }
 
 /*
- * Reads the video socket: an optional dummy byte, the codec id, then a session packet per capture
+ * Reads the video socket: a dummy byte, the codec id, then a session packet per capture
  * session and a media packet per encoded access unit. The codec configuration (SPS and PPS) arrives as
  * its own packet and is put in front of every key frame, so a viewer that starts on any key frame can decode it.
  */
 export class ScrcpyVideoReader {
     private readonly buffer = new PacketBuffer();
-    private stage: 'dummy' | 'codec' | 'packets';
+    private stage: 'dummy' | 'codec' | 'packets' = 'dummy';
     private width = 0;
     private height = 0;
     private config: Uint8Array | null = null;
-
-    constructor(options: { dummyByte: boolean }) {
-        this.stage = options.dummyByte ? 'dummy' : 'codec';
-    }
 
     push(chunk: Uint8Array): ScrcpyVideoFrame[] {
         const bytes = this.buffer.append(chunk);
@@ -320,7 +316,7 @@ export function isModifierUsage(usage: number): boolean {
     return MODIFIER_META.has(usage);
 }
 
-export function encodeTouch(action: number, pointerId: number, x: number, y: number, screen: ScreenSize): Uint8Array {
+function encodeTouch(action: number, pointerId: number, x: number, y: number, screen: ScreenSize): Uint8Array {
     const message = new DataView(new ArrayBuffer(32));
     message.setUint8(0, TYPE_INJECT_TOUCH_EVENT);
     message.setUint8(1, action);
@@ -335,7 +331,7 @@ export function encodeTouch(action: number, pointerId: number, x: number, y: num
     return new Uint8Array(message.buffer);
 }
 
-export function encodeScroll(x: number, y: number, horizontal: number, vertical: number, screen: ScreenSize): Uint8Array {
+function encodeScroll(x: number, y: number, horizontal: number, vertical: number, screen: ScreenSize): Uint8Array {
     const message = new DataView(new ArrayBuffer(21));
     message.setUint8(0, TYPE_INJECT_SCROLL_EVENT);
     message.setInt32(1, toPixel(x, screen.width));
@@ -358,7 +354,7 @@ export function encodeKeyChord(usages: readonly number[]): Uint8Array[] | null {
     return [...pressed.map((keycode) => encodeKeycode(ACTION_DOWN, keycode)), ...pressed.toReversed().map((keycode) => encodeKeycode(ACTION_UP, keycode))];
 }
 
-/* Sets the device clipboard and presses paste; a non-zero sequence asks the server to acknowledge it. */
+/* Sets the device clipboard, and presses paste too with `paste`; a non-zero sequence asks the server to acknowledge it. */
 export function encodeSetClipboard(sequence: bigint, text: string, paste: boolean): Uint8Array {
     const bytes = new TextEncoder().encode(text);
     if (bytes.byteLength > CLIPBOARD_TEXT_MAX_BYTES) {

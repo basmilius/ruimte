@@ -208,6 +208,8 @@ unwrap(
 
 A move that changes who sees the nodes is the person's to make, so that one answers `refused` too.
 
+`canvas.link` answers `refused` for a node linked to itself or folded to its header, and `not-found` when the two are not on one canvas.
+
 A canvas holds at most 500 nodes, and a note or a text at most 256 KB. More answers `limit`.
 
 `canvas.remove` removes nodes and texts of the canvas in front. It asks the person first and answers `false` when they keep them, and `not-found` when none of them is on that canvas. `select` and `reveal` need no permission.

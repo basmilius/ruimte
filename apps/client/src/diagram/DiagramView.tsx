@@ -101,6 +101,9 @@ function RenameField({ id, onDone }: { id: string; onDone: () => void }) {
             }}
             onFocus={(e) => e.currentTarget.select()}
             onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) {
+                    return;
+                }
                 if (e.key === 'Enter') {
                     e.preventDefault();
                     finish(e.currentTarget.value);
@@ -172,8 +175,8 @@ function EmptyDiagram({ viewId }: { viewId: string }) {
 
 /*
  * SVG in the DOM rather than a canvas: a few dozen boxes with text, where the DOM gives text rendering
- * and selection for nothing. A person only moves, renames and tones nodes; the graph itself is written
- * in its file, by hand or by an agent.
+ * for nothing. A person only moves, renames and tones nodes; the graph itself is written in its file,
+ * by hand or by an agent.
  */
 export function DiagramView({ id }: { id: string }) {
     const { t } = useTranslation('drawing');
@@ -201,23 +204,38 @@ export function DiagramView({ id }: { id: string }) {
         }
         const nodeId = e.button === 0 ? nodeIdAt(e.target) : null;
         const box = nodeId === null ? undefined : store.getState().layout.nodes.find((candidate) => candidate.id === nodeId);
-        e.currentTarget.setPointerCapture(e.pointerId);
+        // Not captured yet: Chromium sends the double-click of a captured press to this element instead of the node.
         if (nodeId !== null && box) {
             drag.current = { id: nodeId, from: { x: e.clientX, y: e.clientY }, origin: { x: box.x, y: box.y }, moved: false };
             setGesture('drag');
             return;
         }
+        e.currentTarget.setPointerCapture(e.pointerId);
         panFrom.current = { x: e.clientX, y: e.clientY };
         setGesture('pan');
+    };
+
+    const endGesture = (): void => {
+        panFrom.current = null;
+        drag.current = null;
+        setGesture(null);
     };
 
     const onPointerMove = (e: React.PointerEvent<HTMLDivElement>): void => {
         const moving = drag.current;
         if (moving !== null) {
+            // The button came up where this view could not hear it.
+            if (e.buttons === 0) {
+                endGesture();
+                return;
+            }
             const dx = e.clientX - moving.from.x;
             const dy = e.clientY - moving.from.y;
             if (!moving.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) {
                 return;
+            }
+            if (!moving.moved) {
+                e.currentTarget.setPointerCapture(e.pointerId);
             }
             const { zoom } = store.getState().camera;
             // The node leaves its layer the moment it moves; the rest of the layout closes up behind it.
@@ -233,10 +251,11 @@ export function DiagramView({ id }: { id: string }) {
         panFrom.current = { x: e.clientX, y: e.clientY };
     };
 
-    const onPointerUp = (): void => {
-        panFrom.current = null;
-        drag.current = null;
-        setGesture(null);
+    /* A press that leaves the view before it counts as a drag is captured on its way out, or the view would hear neither the drag nor its end. */
+    const onPointerLeave = (e: React.PointerEvent<HTMLDivElement>): void => {
+        if (drag.current !== null && e.buttons !== 0) {
+            e.currentTarget.setPointerCapture(e.pointerId);
+        }
     };
 
     const onDoubleClick = (e: React.MouseEvent<HTMLDivElement>): void => {
@@ -258,8 +277,10 @@ export function DiagramView({ id }: { id: string }) {
             }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp}
+            onPointerLeave={onPointerLeave}
+            onPointerUp={endGesture}
+            onPointerCancel={endGesture}
+            onLostPointerCapture={endGesture}
             onDoubleClick={onDoubleClick}
         >
             <ContextMenu.Root>

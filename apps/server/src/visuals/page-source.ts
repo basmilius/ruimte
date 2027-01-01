@@ -27,7 +27,6 @@ function lineStarts(text: string): number[] {
  * that to the same place in the page the agent wrote, whose lines the bootstrap would shift.
  */
 export class PageSource {
-    readonly html: string;
     readonly served: string;
     private readonly insertedAt: number;
     private readonly insertedLength: number;
@@ -35,7 +34,6 @@ export class PageSource {
     private readonly pageLines: number[];
 
     constructor(html: string) {
-        this.html = html;
         this.served = injectVisualBootstrap(html);
         let common = 0;
         while (common < html.length && html.charCodeAt(common) === this.served.charCodeAt(common)) {

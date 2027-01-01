@@ -31,7 +31,7 @@ function registerRequests(dispatcher: Dispatcher, { monitor }: ProcessesDeps): v
         return {};
     });
 
-    dispatcher.register('processes.listAlerts', () => ({ alerts: monitor.alerts() }));
+    dispatcher.register('processes.listAlerts', () => ({ alerts: monitor.alerts(), volumes: monitor.volumeAlerts() }));
 
     dispatcher.register('processes.dismiss', (payload) => {
         monitor.dismiss(payload.id);

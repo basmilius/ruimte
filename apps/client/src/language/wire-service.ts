@@ -2,7 +2,6 @@ import {
     ErrorCodes,
     fileUriToPath,
     LspError,
-    pathToFileUri,
     StaleResultError,
     type ApplyWorkspaceEditParams,
     type ApplyWorkspaceEditResult,
@@ -53,7 +52,7 @@ import {
     type WorkspaceSymbolResult
 } from '@adecore/lsp';
 import { messageOf } from '@adecore/ui';
-import { LANGUAGE_ERROR_CODES, resolveStoredPath, storedPathOf, type LanguageMethod, type LanguageProviders } from '@ruimte/contracts';
+import { LANGUAGE_ERROR_CODES, storedPathOf, type LanguageMethod, type LanguageProviders } from '@ruimte/contracts';
 import { TransportError, type Transport, fireAndForget } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
 
@@ -67,8 +66,8 @@ interface WireLanguageServiceOptions {
      * cannot be trusted, which is after a refused change, another client's text and a reconnect.
      */
     textOf(uri: string): string | undefined;
-    /* Makes the edit a server asked for while a command of this client ran, and says whether it did. Without it every such edit is refused. */
-    applyEdit?(params: ApplyWorkspaceEditParams): Promise<ApplyWorkspaceEditResult>;
+    /* Makes the edit a server asked for while a command of this client ran, and says whether it did. */
+    applyEdit(params: ApplyWorkspaceEditParams): Promise<ApplyWorkspaceEditResult>;
 }
 
 interface OpenDocument {
@@ -92,8 +91,6 @@ interface Origin {
     server: string;
     version: number;
 }
-
-const RESYNC_ATTEMPTS = 3;
 
 /* The daemon's copy of the document is not the one this side counts on, so it is opened again. */
 function isOutOfStep(error: unknown): boolean {
@@ -514,12 +511,6 @@ export class WireLanguageService implements LanguageService {
         return this.call(uri, 'textDocument/willSaveWaitUntil', { reason }, options);
     }
 
-    /* The URI the language servers know a stored path by, for a location the view must open. */
-    uriOfPath(path: string): string | null {
-        const resolved = resolveStoredPath(this.options.folder, path);
-        return resolved === null ? null : pathToFileUri(resolved);
-    }
-
     pathOfLocation(uri: string): string | null {
         const path = fileUriToPath(uri);
         return path === null ? null : storedPathOf(this.options.folder, path);
@@ -591,30 +582,28 @@ export class WireLanguageService implements LanguageService {
         return this.options.textOf(document.uri) ?? document.draft ?? undefined;
     }
 
-    /* Opens the document again with the text of the view, until the view does not move while the daemon takes it. */
+    /* One reopen at a time. A link that is down says so through its status, and the reconnect does this again. */
     private resync(document: OpenDocument): Promise<void> {
-        document.resyncing ??= (async () => {
-            try {
-                for (let attempt = 0; attempt < RESYNC_ATTEMPTS; attempt++) {
-                    const text = this.textOf(document);
-                    if (text === undefined || this.documents.get(document.uri) !== document) {
-                        return;
-                    }
-                    const reply = await this.openOnDaemon(document, text);
-                    document.version = reply.version;
-                    document.servers = reply.servers;
-                    this.setProviders(document, reply.providers);
-                    if (this.textOf(document) === text) {
-                        return;
-                    }
-                }
-            } catch {
-                // A link that is down says so through its status, and the reconnect does this again.
-            } finally {
-                document.resyncing = null;
-            }
-        })();
+        document.resyncing ??= fireAndForget('language.document.open', this.reopen(document)).finally(() => {
+            document.resyncing = null;
+        });
         return document.resyncing;
+    }
+
+    /* Opens the document again with the text of the view, until the view does not move while the daemon takes it. */
+    private async reopen(document: OpenDocument): Promise<void> {
+        let text = this.textOf(document);
+        let sent: string | undefined;
+
+        // Changes made meanwhile were not sent, so stopping before the texts match would leave the daemon an older one for good.
+        while (text !== undefined && text !== sent && this.documents.get(document.uri) === document) {
+            const reply = await this.openOnDaemon(document, text);
+            document.version = reply.version;
+            document.servers = reply.servers;
+            this.setProviders(document, reply.providers);
+            sent = text;
+            text = this.textOf(document);
+        }
     }
 
     private openOnDaemon(document: OpenDocument, text: string) {
@@ -636,9 +625,7 @@ export class WireLanguageService implements LanguageService {
     private async answerEdit(editId: string, params: ApplyWorkspaceEditParams): Promise<void> {
         let answer: ApplyWorkspaceEditResult;
         try {
-            answer = this.options.applyEdit
-                ? await this.options.applyEdit(params)
-                : { applied: false, failureReason: 'This client makes no edits for a server' };
+            answer = await this.options.applyEdit(params);
         } catch (error) {
             answer = { applied: false, failureReason: messageOf(error) };
         }

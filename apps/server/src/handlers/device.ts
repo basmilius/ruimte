@@ -1,10 +1,11 @@
+import { pngSize } from '@ruimte/contracts/extension-client';
 import type { Area } from '../area.ts';
 import type { DeviceControl } from '../devices/control.ts';
 import { DeviceError } from '../devices/device-error.ts';
 import type { DeviceWatch } from '../devices/device-watch.ts';
 import { type DeviceManager } from '../devices/manager.ts';
 import type { Dispatcher } from '../dispatcher.ts';
-import { captureFile, keepCapture, pngSize, writeCapture } from '../shots.ts';
+import { captureFile, keepCapture, writeCapture } from '../shots.ts';
 import { streamingGate } from '../streams/streaming-gate.ts';
 
 interface DeviceDeps {
@@ -117,7 +118,7 @@ function registerRequests(dispatcher: Dispatcher, { devices, streamingAllowed, h
         'device.capture',
         async (payload) => {
             requireStreaming();
-            const image = await devices.capture(payload.backendId, payload.platform, payload.deviceId);
+            const image = await devices.screenshot(payload.backendId, payload.platform, payload.deviceId);
             const size = pngSize(image);
             if (size === null) {
                 throw new DeviceError('device-capture-failed', 'The device answered with a picture that is not a png');

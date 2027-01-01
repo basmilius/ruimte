@@ -1,6 +1,5 @@
 import { ChatApproval } from '@/components/docs/guide/ChatApproval.tsx';
 import { Shortcut } from '@/components/docs/Shortcut.tsx';
-import { Note } from '@/components/docs/guide/ui.tsx';
 
 export const metadata = { title: 'AI chats' };
 
@@ -19,7 +18,7 @@ Both run the agent CLI on your machine, with its own login.
 | Interface | The CLI's own | Messages drawn by Ruimte |
 | Questions and approvals | Answered in the terminal | Answered in cards, here or on your phone |
 | Plan beside it | No | Yes |
-| Tables, maps and pages in replies | No | Yes |
+| Tables, charts and pages in replies | No | Yes |
 
 ## Providers
 
@@ -46,15 +45,19 @@ These keys open a picker in the composer:
 | `/` | A command of the CLI |
 | `@` | A file of the project, a model or an account |
 | `$` | A skill |
-| `#` | A view or node of the project |
+| `#` | A view, node or Output of the project |
 
 Ruimte's own skills, such as `$design`, stand first in the `$` list; see [Skills and designs](/docs/guide/skills).
 
-A `#` reference lets the agent read and work in that view or node, as over a line on the canvas. A terminal you reference stays read-only.
+A `#` reference lets the agent read and work in that view or node, as over a line on the canvas. A terminal you reference stays read-only. Reference a design, as in "Design a new start screen in #Desktop", and the agent can start a new chat in that design for the work.
+
+An item from Output goes along as the version it had when you picked it. The agent can read it and cannot change it. **Add to chat** in the item's menu puts the same reference in a draft.
 
 Type part of a model's name after `@`, such as `@opus`, and Models and Accounts appear above Files. Pick a model or an account when you ask the agent to start another agent, and that agent runs on it. Your own chat keeps its model and account.
 
 The + under the composer opens the same pickers, and also holds Attach files… and Stash this prompt (<Shortcut keys="Mod+S" />). Once you stashed a prompt, Stashed prompts takes its place, with your stashed prompts and Stash this prompt under it.
+
+What you type and do not send is on your other devices too, once you stop typing for a second. When a device has a different draft for the same chat, Ruimte asks which to keep, or keeps both. Attached files stay on the device you added them on.
 
 - To attach files, choose Attach files… under the + or drop them on the chat.
 - To change which key sends, open Settings, Agents, Chats, Send with.
@@ -62,7 +65,11 @@ The + under the composer opens the same pickers, and also holds Attach files… 
 
 A chat that works on a branch other than the default one, in a worktree or on another machine shows where under the composer. Click the branch to see its worktree and folder. A folder with several repositories, such as submodules, shows the branch the agent works in and counts the other repositories off their default branch; click it to see each one. When the agent moves into a worktree itself, the line follows it.
 
-A message you send while Claude Code or Codex works reaches it at its next step. Hold <Shortcut keys="Alt" /> while sending to queue it until the turn ends instead. Turning off Settings, Agents, Chats, Send to a working agent right away swaps the two.
+A message you send while Claude Code or Codex works reaches it at its next step, and has a dashed outline until then. Hold <Shortcut keys="Alt" /> while sending to put it on the list of tasks instead. Turning off Settings, Agents, Chats, Send to a working agent right away swaps the two.
+
+The list sits at the top of the composer. Each task goes out once the one before it is done. Drag a task to change the order, or press Stop after this task to pause the list. When the agent ends with a question, the list waits for your answer.
+
+Select text in a reply and press Quote to answer it. Select several points of a list and press Reply per point to answer each one on its own. <Shortcut keys="Tab" /> goes to the next point without an answer.
 
 ## Permissions
 
@@ -92,9 +99,32 @@ While a request waits, the chat reads **Needs you**. You can also answer from th
 | **Restart agent session** | Loads new skills, plugins, commands and MCP servers for the next message. The conversation stays. |
 | **Bookmark message** | Marks a message to find it again. |
 | <Shortcut keys="Mod+F" /> | Finds text in the chat. |
-| **Search chats** | Searches every chat of the project, from the command palette. |
+| **Search this project** | Searches chats, agent work, plans, Output and commits, from the command palette. |
 
 Settings, Agents, Chats, Show what an agent reads and runs hides or shows the file reads and commands in the thread.
+
+## Agents and cost
+
+When a chat started other agents, a line above the composer says how far they are. Click it to see every agent under the one that started it, with its state and its time. You can also run **Show sub-agents of this chat** from the command palette, which only offers it for a chat that has sub-agents.
+
+Finished agents fold into one line at the end of the list. A branch opens by itself when an agent in it waits for you, or when an agent failed below one that is done.
+
+Click an agent to open its chat. When Ruimte already cleaned up that chat, the click opens the result of its task. To stop a running agent, point at its row and click the stop button.
+
+Point at an agent to see its model and its cost:
+
+| Cost | Meaning |
+| --- | --- |
+| ≈ $1.20 | Estimated from tokens at list prices in US dollars. With a subscription you do not pay this. |
+| ≈ $1.20 and up | Part of the work has no list price. |
+| no price | The model has no list price. |
+| cost unknown | The agent runs on another machine, or this machine has no usage of it. |
+
+A sub-agent of the CLI itself shows no cost of its own. The chat above it includes its tokens.
+
+A Claude fork shares messages with its original, so the split between those two is not exact.
+
+Ruimte reads the cost each time you open the list.
 
 ## Usage limits
 

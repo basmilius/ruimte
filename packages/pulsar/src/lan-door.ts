@@ -20,7 +20,7 @@ export const LanDoorSchema = z.object({
 export type LanDoor = z.infer<typeof LanDoorSchema>;
 
 // The client's opening, before it says who it is.
-export const LanDoorHelloSchema = z.object({
+const LanDoorHelloSchema = z.object({
     type: z.literal('hello'),
     nonce: NonceSchema
 });
@@ -29,7 +29,7 @@ export const LanDoorHelloSchema = z.object({
  * A signal for the machine, signed by the client over `signalMessage(from, machineKey, envelope)` as a
  * relay over the broker is. Every signal on one socket comes from the same key: the first fixes it.
  */
-export const LanDoorSignalSchema = z.object({
+const LanDoorSignalSchema = z.object({
     type: z.literal('signal'),
     from: PublicKeySchema,
     envelope: SignalEnvelopeSchema,
@@ -40,7 +40,7 @@ export const LanDoorClientFrameSchema = z.discriminatedUnion('type', [LanDoorHel
 export type LanDoorClientFrame = z.infer<typeof LanDoorClientFrameSchema>;
 
 // The machine's answer to `hello`: its id and key, and its signature over `lanDoorMessage(nonce, machineId, publicKey)`.
-export const LanDoorProofSchema = z.object({
+const LanDoorProofSchema = z.object({
     type: z.literal('door'),
     machineId: MachineIdSchema,
     publicKey: PublicKeySchema,
@@ -51,13 +51,13 @@ export const LanDoorProofSchema = z.object({
  * A signal from the machine, signed over `signalMessage(machineKey, clientKey, envelope)`. A refusal is
  * one of these too: a `close` whose reason says why, as the broker route answers it.
  */
-export const LanDoorAnswerSchema = z.object({
+const LanDoorAnswerSchema = z.object({
     type: z.literal('signal'),
     envelope: SignalEnvelopeSchema,
     signature: SignatureSchema
 });
 
-export const LanDoorErrorCodeSchema = z.enum([
+const LanDoorErrorCodeSchema = z.enum([
     // The frame did not parse, came out of order (a signal before `hello`) or named a second key.
     'bad-frame',
     // Too many attempts from this address; the socket closes after this.
@@ -66,7 +66,7 @@ export const LanDoorErrorCodeSchema = z.enum([
 ]);
 export type LanDoorErrorCode = z.infer<typeof LanDoorErrorCodeSchema>;
 
-export const LanDoorErrorSchema = z.object({
+const LanDoorErrorSchema = z.object({
     type: z.literal('error'),
     code: LanDoorErrorCodeSchema,
     message: z.string().max(512)

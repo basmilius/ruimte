@@ -1,5 +1,17 @@
 import type { CommandName } from '@adecore/agents-react';
-import { handbackReportOf, lookRunOf, sentMessageOf, toolSummary, stripAnsi } from '@adecore/agents-react/chat';
+import {
+    deriveTimelineRows,
+    handbackReportOf,
+    limitRowsOf,
+    lookRunOf,
+    questionCallsOf,
+    sentMessageOf,
+    stripAnsi,
+    taskCallsOf,
+    todoListOf,
+    todosOf,
+    toolLine
+} from '@adecore/agents-react/chat';
 import type { TimelineRow } from '@adecore/agents-react/chat';
 import type { ChatFindField } from '@adecore/agents-react/chat/ui';
 import type { ChatThreadItem } from '@adecore/agents-react/state';
@@ -55,8 +67,75 @@ function contextCallLine(item: Extract<ChatThreadItem, { kind: 'tool' }>, nameOf
     return line + run.detail.slice(at);
 }
 
-/* What a reader can find in an item, part by part, in the order its row draws them. */
-function findableFields(item: ChatThreadItem, nameOf?: CallNames, hideTools = false): { field: ChatFindField; text: string }[] {
+interface TextOptions {
+    nameOf?: CallNames;
+    /* Set for a thread that draws no tool lines. */
+    hideTools?: boolean;
+    /* The lines a card draws for its calls, by item id. */
+    cardLines?: ReadonlyMap<string, string>;
+    refusals?: Refusals;
+}
+
+interface FindableField {
+    field: ChatFindField;
+    text: string;
+}
+
+/* What a reader can find in a thread, item by item in its order. It depends on no query, so a caller keeps it between two letters. */
+export type ChatText = readonly { itemId: string; fields: readonly FindableField[] }[];
+
+/* The output of each tool call without its color codes. An item is replaced when it changes, so a thread that grew reads only what is new. */
+export type PlainOutputs = WeakMap<ChatThreadItem, string>;
+
+function plainOutput(item: Extract<ChatThreadItem, { kind: 'tool' }>, plain: PlainOutputs): string {
+    let text = plain.get(item);
+
+    if (text === undefined) {
+        text = stripAnsi(item.output ?? '');
+        plain.set(item, text);
+    }
+
+    return text;
+}
+
+const NO_LINES: ReadonlyMap<string, string> = new Map();
+
+/* The steps of the one list each turn draws, by the call that began it. */
+function todoTexts(items: readonly ChatThreadItem[]): ReadonlyMap<string, readonly string[]> {
+    const texts = new Map<string, readonly string[]>();
+    const turns = new Map<string | null, ChatThreadItem[]>();
+
+    for (const item of items) {
+        const turnItems = turns.get(item.turnId);
+
+        if (turnItems === undefined) {
+            turns.set(item.turnId, [item]);
+        } else {
+            turnItems.push(item);
+        }
+    }
+
+    for (const turnItems of turns.values()) {
+        const list = todoListOf(turnItems);
+
+        if (list !== null) {
+            texts.set(
+                list.tool.id,
+                list.todos.map((todo) => todo.text)
+            );
+        }
+    }
+
+    return texts;
+}
+
+/* What a reader can find in an item, part by part, in the order its row draws them. Parts of one field stand in elements of their own, and no match runs from one into the next. */
+function findableFields(
+    item: ChatThreadItem,
+    todos: ReadonlyMap<string, readonly string[]>,
+    { nameOf, hideTools = false, cardLines = NO_LINES }: TextOptions,
+    plain: PlainOutputs
+): FindableField[] {
     if (isChild(item)) {
         return [];
     }
@@ -66,6 +145,10 @@ function findableFields(item: ChatThreadItem, nameOf?: CallNames, hideTools = fa
         case 'thinking':
             return [{ field: 'text', text: item.text }];
         case 'tool': {
+            // The updates of a list are drawn as that one list, where it began and as the last one left it.
+            if (todosOf(item) !== null) {
+                return (todos.get(item.id) ?? []).map((text) => ({ field: 'output', text }));
+            }
             const report = handbackReportOf(item);
             if (report !== null) {
                 return [{ field: 'text', text: report }];
@@ -79,9 +162,15 @@ function findableFields(item: ChatThreadItem, nameOf?: CallNames, hideTools = fa
             if (hideTools) {
                 return [];
             }
+            const cardLine = cardLines.get(item.id);
+
+            if (cardLine !== undefined) {
+                return [{ field: 'summary', text: cardLine }];
+            }
+
             return [
-                { field: 'summary', text: contextCallLine(item, nameOf) ?? toolSummary(item.name, item.input) },
-                { field: 'output', text: stripAnsi(item.output ?? '') }
+                { field: 'summary', text: contextCallLine(item, nameOf) ?? toolLine(item.name, item.input) },
+                { field: 'output', text: plainOutput(item, plain) }
             ];
         }
         case 'note': {
@@ -111,29 +200,93 @@ function findableFields(item: ChatThreadItem, nameOf?: CallNames, hideTools = fa
     }
 }
 
-export function searchChat(items: readonly ChatThreadItem[], query: FindQuery, nameOf?: CallNames, hideTools = false): ChatSearch {
+/* A request a limit refused, by the line that gathers it once every turn is open. */
+interface Refusal {
+    lineId: string;
+    text: string;
+}
+
+/* What the gathered lines say for each item, null for one that only repeats another. It depends on the thread alone, so a caller keeps it between two queries. */
+export type Refusals = ReadonlyMap<string, Refusal | null>;
+
+export function refusalsOf(items: readonly ChatThreadItem[]): Refusals {
+    const refusals = new Map<string, Refusal | null>();
+
+    if (!items.some((item) => item.kind === 'note' && item.level === 'error')) {
+        return refusals;
+    }
+
+    const rows = deriveTimelineRows([...items], {
+        expandedGroups: new Set(),
+        expandedTurns: new Set(items.flatMap((item) => (item.kind === 'turn' ? [item.id] : []))),
+        expandedSubagents: new Set(),
+        activeTurnId: null
+    });
+
+    for (const row of rows) {
+        if (row.kind === 'limit') {
+            for (const { id, text, itemIds } of row.failures) {
+                itemIds.forEach((itemId) => refusals.set(itemId, itemId === id ? { lineId: row.id, text } : null));
+            }
+        }
+    }
+
+    return refusals;
+}
+
+/* `plain` is what earlier calls for the same thread already stripped, kept by the caller for as long as it searches. */
+export function chatText(items: readonly ChatThreadItem[], options: TextOptions = {}, plain: PlainOutputs = new WeakMap()): ChatText {
+    const asking = questionCallsOf(items);
+    const delegated = taskCallsOf(items, RUIMTE_TOOL_LOOKS);
+    const todos = todoTexts(items);
+    const refusals = options.refusals ?? refusalsOf(items);
+
+    return items.flatMap((item) => {
+        const refusal = refusals.get(item.id);
+
+        // The question itself stands in the thread, and so do the tasks a call opened, without a line for the call.
+        if (asking.has(item.id) || delegated.has(item.id) || refusal === null) {
+            return [];
+        }
+
+        const fields = refusal === undefined ? findableFields(item, todos, options, plain) : [{ field: 'output' as const, text: refusal.text }];
+
+        return [{ itemId: item.id, fields: fields.filter(({ text }) => text !== '') }];
+    });
+}
+
+export function searchChat(text: ChatText, query: FindQuery): ChatSearch {
     const compiled = compileFind(query);
+
     if (compiled.kind === 'empty') {
         return NOTHING;
     }
+
     if (compiled.kind === 'invalid') {
         return { hits: [], invalid: true };
     }
+
     const hits: ChatHit[] = [];
-    for (const item of items) {
-        for (const { field, text } of findableFields(item, nameOf, hideTools)) {
-            if (text === '') {
-                continue;
+
+    for (const { itemId, fields } of text) {
+        const counts = new Map<ChatFindField, number>();
+
+        for (const { field, text: part } of fields) {
+            const matches = matchesIn(part, compiled.pattern, MATCH_LIMIT - hits.length);
+            const before = counts.get(field) ?? 0;
+
+            for (let i = 0; i < matches.length; i++) {
+                hits.push({ itemId, field, occurrence: before + i });
             }
-            const matches = matchesIn(text, compiled.pattern, MATCH_LIMIT - hits.length);
-            for (let occurrence = 0; occurrence < matches.length; occurrence++) {
-                hits.push({ itemId: item.id, field, occurrence });
-            }
+
+            counts.set(field, before + matches.length);
+
             if (hits.length >= MATCH_LIMIT) {
                 return { hits, invalid: false };
             }
         }
     }
+
     return { hits, invalid: false };
 }
 
@@ -145,25 +298,56 @@ export function hitKey(hit: ChatHit): string {
 type HitPlace = { kind: 'row'; index: number } | { kind: 'group'; id: string } | { kind: 'turn'; turnId: string } | null;
 
 interface RowIndex {
-    /* The row an item is drawn in, or the closed run of tool calls it is in. */
+    /* The row an item is drawn in, or the run of tool calls it titles or is folded in. */
     rows: Map<string, number>;
     folds: Map<string, number>;
+}
+
+/* The rows a card holds between its calls. */
+function rowsWithin(row: TimelineRow): readonly TimelineRow[] {
+    return row.kind === 'work-card' ? (row.between ?? []).flatMap((entry) => entry.rows) : [];
+}
+
+/* The items a row draws or stands for. */
+function itemsIn(row: TimelineRow): string[] {
+    switch (row.kind) {
+        case 'work-group':
+            return [
+                ...(row.thought === undefined ? [] : [row.thought.id]),
+                // An open run draws each call as a row of its own.
+                ...(row.expanded ? [] : row.tools.map((tool) => tool.id))
+            ];
+        case 'work-card':
+            return [row.id, ...row.items.map((item) => item.id), ...rowsWithin(row).flatMap(itemsIn)];
+        case 'work-live':
+            return row.thought === undefined ? [row.id] : [row.id, row.thought.id];
+        case 'turn-fold':
+            return [];
+        default:
+            return [row.id];
+    }
 }
 
 export function indexRows(rows: readonly TimelineRow[]): RowIndex {
     const byItem = new Map<string, number>();
     const folds = new Map<string, number>();
+
     rows.forEach((row, index) => {
-        if (row.kind === 'work-group' && !row.expanded) {
-            for (const tool of row.tools) {
-                byItem.set(tool.id, index);
-            }
-        } else if (row.kind === 'turn-fold') {
+        if (row.kind === 'turn-fold') {
             folds.set(row.turn.id, index);
-        } else {
-            byItem.set(row.id, index);
         }
+
+        itemsIn(row).forEach((itemId) => byItem.set(itemId, index));
     });
+
+    for (const [itemId, rowId] of limitRowsOf(rows)) {
+        const index = byItem.get(rowId);
+
+        if (index !== undefined) {
+            byItem.set(itemId, index);
+        }
+    }
+
     return { rows: byItem, folds };
 }
 
@@ -175,14 +359,121 @@ export function hitRow(index: RowIndex, item: ChatThreadItem | undefined): numbe
     return index.rows.get(item.id) ?? (item.turnId === null ? undefined : index.folds.get(item.turnId)) ?? -1;
 }
 
+/* A hit with the row it is shown at, and what to mark there. */
+export interface PlacedHit {
+    hit: ChatHit;
+    row: number;
+    mark: ChatHit;
+}
+
+/*
+ * The hits the thread as it stands shows, in its order. A request a limit refused is marked in the line that holds it
+ * now, since a fold can hide what kept two lines apart. That line shows each text once, so a text counts once too.
+ */
+export function placeHits(
+    hits: readonly ChatHit[],
+    query: FindQuery,
+    items: Readonly<Record<string, ChatThreadItem>>,
+    rows: readonly TimelineRow[],
+    index: RowIndex,
+    refusals: Refusals
+): PlacedHit[] {
+    const compiled = compileFind(query);
+
+    if (compiled.kind !== 'pattern') {
+        return [];
+    }
+
+    const before = new Map<string, number>();
+    const seen = new Set<string>();
+    const placed: PlacedHit[] = [];
+
+    /* How many matches the line has before the text of one of its requests. */
+    const matchesBefore = (row: Extract<TimelineRow, { kind: 'limit' }>, text: string): number => {
+        const key = `${row.id}:${text}`;
+        let count = before.get(key);
+
+        if (count === undefined) {
+            const texts = [...new Set(row.failures.map((failure) => failure.text))];
+            const start = texts.slice(0, texts.indexOf(text)).reduce((length, earlier) => length + earlier.length + 1, 0);
+            count = matchesIn(texts.join('\n'), compiled.pattern, MATCH_LIMIT).filter((match) => match.start < start).length;
+            before.set(key, count);
+        }
+
+        return count;
+    };
+
+    for (const hit of hits) {
+        const at = hitRow(index, items[hit.itemId]);
+
+        if (at === -1) {
+            continue;
+        }
+
+        const row = rows[at]!;
+        const refusal = refusals.get(hit.itemId);
+        const failure = row.kind === 'limit' ? row.failures.find(({ id }) => id === hit.itemId) : undefined;
+        let mark = hit;
+
+        if (row.kind === 'limit' && failure !== undefined) {
+            mark = { itemId: row.id, field: 'output', occurrence: matchesBefore(row, failure.text) + hit.occurrence };
+        } else if (row.kind === 'note' && refusal) {
+            // A run no item names the limit of yet stays the notes it came as.
+            mark = { ...hit, field: 'summary' };
+        }
+
+        if (refusal || failure !== undefined) {
+            const key = mark === hit && refusal ? `${refusal.lineId}:${refusal.text}:${hit.occurrence}` : hitKey(mark);
+
+            if (seen.has(key)) {
+                continue;
+            }
+            seen.add(key);
+        }
+
+        placed.push({ hit, row: at, mark });
+    }
+
+    return placed.sort((left, right) => left.row - right.row);
+}
+
+/* The hit that took the place of one whose item turned out to repeat a refused request, which a line says for both. */
+export function gatheredHit(lost: ChatHit, placed: readonly PlacedHit[], rows: readonly TimelineRow[]): PlacedHit | undefined {
+    return placed.find(({ hit, row: at }) => {
+        const row = rows[at]!;
+
+        return (
+            row.kind === 'limit' &&
+            hit.occurrence === lost.occurrence &&
+            row.failures.some(({ id, itemIds }) => id === hit.itemId && itemIds.includes(lost.itemId))
+        );
+    });
+}
+
 export function placeOfHit(rows: readonly TimelineRow[], index: RowIndex, item: ChatThreadItem | undefined): HitPlace {
     if (item === undefined) {
         return null;
     }
     const own = index.rows.get(item.id);
     if (own !== undefined) {
-        const row = rows[own]!;
-        return row.kind === 'work-group' ? { kind: 'group', id: row.id } : { kind: 'row', index: own };
+        const drawn = rows[own]!;
+        // An open card draws the rows it holds, and one of those may be closed itself.
+        const row = drawn.kind === 'work-card' && drawn.expanded ? (rowsWithin(drawn).find((inner) => itemsIn(inner).includes(item.id)) ?? drawn) : drawn;
+
+        // A closed run shows only the first sentence of its thought, so it opens for a match in that too.
+        if ((row.kind === 'work-group' || row.kind === 'work-card') && !row.expanded) {
+            return { kind: 'group', id: row.toggleId };
+        }
+
+        if (row.kind === 'todos' && !row.expanded) {
+            return { kind: 'group', id: row.toggleId };
+        }
+
+        if (row.kind === 'limit' && !row.expanded) {
+            return { kind: 'group', id: row.id };
+        }
+
+        return { kind: 'row', index: own };
     }
     return item.turnId !== null && index.folds.has(item.turnId) ? { kind: 'turn', turnId: item.turnId } : null;
 }

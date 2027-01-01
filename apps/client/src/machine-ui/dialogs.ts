@@ -19,9 +19,10 @@ export interface RemoteNodeRequest {
     relink: boolean;
     /*
      * A fork of this chat after this turn: the new chat starts from a transcript of the original instead of from nothing.
-     * `source` is the daemon id of the machine the original runs on, absent for the workspace's.
+     * `source` is the daemon id of the machine the original runs on, absent for the workspace's, and `folder` is where the
+     * original works, set only on the workspace's machine since that is the one that sends files.
      */
-    handoff?: { chatId: string; turnId: string; title: string; provider?: AgentKind; source?: string };
+    handoff?: { chatId: string; turnId: string; title: string; provider?: AgentKind; source?: string; folder?: string };
 }
 
 /* A project being put on another machine; `then` is the node that was being made there, which opens again once the clone is in. */

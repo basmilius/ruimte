@@ -112,13 +112,7 @@ function grow(rect: Rect, margin: number): Bounds {
 }
 
 export function growObstacle(obstacle: Obstacle): GrownObstacle {
-    return {
-        id: obstacle.id,
-        minX: obstacle.x - OBSTACLE_MARGIN,
-        minY: obstacle.y - OBSTACLE_MARGIN,
-        maxX: obstacle.x + obstacle.w + OBSTACLE_MARGIN,
-        maxY: obstacle.y + obstacle.h + OBSTACLE_MARGIN
-    };
+    return { id: obstacle.id, ...grow(obstacle, OBSTACLE_MARGIN) };
 }
 
 function expandBounds(bounds: Bounds, minX: number, minY: number, maxX: number, maxY: number, margin: number): void {
@@ -145,7 +139,7 @@ function expandPoints(bounds: Bounds, points: readonly Point[], margin: number):
     }
 }
 
-export function sidePoint(rect: Rect, side: Side): Point {
+function sidePoint(rect: Rect, side: Side): Point {
     return isVertical(side)
         ? { x: rect.x + rect.w / 2, y: side === 'top' ? rect.y : rect.y + rect.h }
         : { x: side === 'left' ? rect.x : rect.x + rect.w, y: rect.y + rect.h / 2 };
@@ -377,7 +371,7 @@ const OPPOSITE: Record<Side, Side> = { top: 'bottom', bottom: 'top', left: 'righ
  * side it faces the other with and both sides of the other axis: a line that has to go round a row of
  * nodes leaves over the top of it, whichever way the two happen to lie.
  */
-function sideCandidates(a: Rect, b: Rect, fixed: FixedSides = {}): readonly SidePair[] {
+function sideCandidates(a: Rect, b: Rect, fixed: FixedSides): readonly SidePair[] {
     const from = centerOf(a);
     const to = centerOf(b);
     const across: SidePair = to.x >= from.x ? ['right', 'left'] : ['left', 'right'];
@@ -775,7 +769,7 @@ function closedSteps(xs: readonly number[], ys: readonly number[], near: readonl
     const shut = new Uint8Array(xs.length * height * 2);
 
     for (const box of near) {
-        if (box.maxX <= box.minX || box.maxY <= box.minY) {
+        if (!hasRoom(box)) {
             continue;
         }
 
@@ -892,7 +886,7 @@ function isClear(points: readonly Point[], blocked: readonly Bounds[]): boolean 
  * A leg along the margin is a miss, which is what lets a route run right beside a node.
  */
 function crosses(a: Point, b: Point, box: Bounds): boolean {
-    if (box.maxX <= box.minX || box.maxY <= box.minY) {
+    if (!hasRoom(box)) {
         return false;
     }
     // A run wholly on one side of the box misses it, which is what nearly every pair on a busy canvas is.
@@ -913,12 +907,6 @@ function crosses(a: Point, b: Point, box: Bounds): boolean {
     for (let slab = 0; slab < 4; slab++) {
         const edge = slab === 0 ? -dx : slab === 1 ? dx : slab === 2 ? -dy : dy;
         const room = slab === 0 ? a.x - box.minX : slab === 1 ? box.maxX - a.x : slab === 2 ? a.y - box.minY : box.maxY - a.y;
-        if (edge === 0) {
-            if (room <= 0) {
-                return false;
-            }
-            continue;
-        }
         const t = room / edge;
         if (edge < 0) {
             enter = Math.max(enter, t);

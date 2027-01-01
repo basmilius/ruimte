@@ -4,6 +4,7 @@ export const LANGUAGE_SYSTEM = 'system';
 export const APP_LANGUAGES = ['en', 'nl'] as const;
 
 export type AppLanguage = (typeof APP_LANGUAGES)[number];
+export type LanguageChoice = AppLanguage | typeof LANGUAGE_SYSTEM;
 
 /* Every language names itself, the way an operating system lists them, so a person who opened this
    by accident can find the way back. */
@@ -16,7 +17,7 @@ function isAppLanguage(value: unknown): value is AppLanguage {
 }
 
 /* A stored language, or the system for anything this version does not speak. */
-export function languageFrom(stored: unknown): string {
+export function languageFrom(stored: unknown): LanguageChoice {
     return isAppLanguage(stored) ? stored : LANGUAGE_SYSTEM;
 }
 

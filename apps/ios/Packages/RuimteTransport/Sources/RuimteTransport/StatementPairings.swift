@@ -22,7 +22,7 @@ public struct PairingIdentity: Hashable, Sendable {
 @MainActor public struct UserDefaultsPairingStore: StatementPairingStore {
     private let defaults: UserDefaults
 
-    public init(defaults: UserDefaults = .standard) {
+    public init(defaults: UserDefaults) {
         self.defaults = defaults
     }
 
@@ -54,8 +54,8 @@ public struct PairingIdentity: Hashable, Sendable {
     private let store: any StatementPairingStore
     private var generations: [String: Int] = [:]
 
-    public init(store: any StatementPairingStore? = nil) {
-        self.store = store ?? UserDefaultsPairingStore()
+    public init(store: any StatementPairingStore) {
+        self.store = store
     }
 
     public func forget(machineID: String) {
@@ -82,7 +82,13 @@ public struct PairingIdentity: Hashable, Sendable {
             guard !ended, generations[identity.machineID, default: 0] == generation else { return }
             events.opened()
         }
-        authenticatedEvents.closed = { error in
+        authenticatedEvents.closed = { [self, store] error in
+            // A machine that left its account and came back forgot every device, so the next attempt brings a statement.
+            if !ended, generations[identity.machineID, default: 0] == generation,
+                case .refused(code: .notPaired, _)? = error as? TransportFailure
+            {
+                store.remove(machineID: identity.machineID)
+            }
             ended = true
             events.closed(error)
         }

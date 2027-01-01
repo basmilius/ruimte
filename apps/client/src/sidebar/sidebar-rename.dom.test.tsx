@@ -1,25 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { ProjectCanvasView, ProjectNode, ProjectSummary, ProjectView } from '@ruimte/contracts';
+import type { ProjectCanvasView, ProjectNode, ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
-import { SIDEBAR_ORDER_STORAGE_KEY, SIDEBAR_SEPARATORS_STORAGE_KEY, useSidebarProjects } from '@/project/sidebar-projects';
+import { useSidebarProjects } from '@/project/sidebar-projects';
+import { focusedCanvas } from '@/state/canvas';
 import { useSettings } from '@/state/settings';
 import { useUi } from '@/state/ui';
+import { openContextMenu } from '../../testing/canvas-page';
 import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
 import { menuItem } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { projectSummary } from '../../testing/project-fixtures';
 
-const BOREALIS: ProjectSummary = {
-    projectId: 'project-borealis',
-    name: 'Borealis',
-    color: '#000',
-    folder: '/work/borealis',
-    lastOpenedAt: 0,
-    closedAt: null,
-    available: true,
-    icon: { kind: 'initial', value: 'B' },
-    nameSource: 'chosen'
-};
+const SIDEBAR_ORDER_STORAGE_KEY = 'ruimte.sidebar.order';
+const SIDEBAR_SEPARATORS_STORAGE_KEY = 'ruimte.sidebar.separators';
+const BOREALIS = projectSummary('project-borealis', 'Borealis', '/work/borealis');
 
 const HEADING = {
     kind: 'subheader',
@@ -52,18 +47,8 @@ let workspace: FakeWorkspace;
 let page: Mounted;
 
 async function rightClick(target: HTMLElement): Promise<void> {
-    await act(async () => {
-        target.focus();
-        target.dispatchEvent(
-            new MouseEvent('contextmenu', {
-                bubbles: true,
-                cancelable: true,
-                clientX: 10,
-                clientY: 10,
-                button: 2
-            })
-        );
-    });
+    await act(async () => target.focus());
+    await openContextMenu(target);
 }
 
 /* A few turns of the event loop, no wall-clock wait, so whatever the closing menu does with the focus has happened. */
@@ -83,7 +68,6 @@ async function settle(): Promise<void> {
 async function anEarlierMenu(): Promise<void> {
     const project = page.host.querySelector<HTMLElement>('[data-sidebar-row^="project:"]')!;
     await rightClick(project);
-    await until(() => document.querySelector('[role="menu"]') !== null);
     await settle();
     await pressKey(document.activeElement ?? document.body, 'Escape');
     await until(() => document.querySelector('[role="menu"]') === null);
@@ -181,6 +165,61 @@ describe('renaming a separator between projects', () => {
         await settle();
         expect(separatorField()).not.toBeNull();
         expect(document.activeElement).toBe(separatorField());
+    });
+});
+
+describe('leaving a rename field', () => {
+    const row = (): HTMLElement | null => page.host.querySelector<HTMLElement>(`[data-sidebar-row$=":node:${MAIN.id}:${PLAN.id}"]`);
+    const field = (): HTMLInputElement | null => page.host.querySelector<HTMLInputElement>('aside input');
+    const node = () => focusedCanvas().getState().nodes[PLAN.id]!;
+
+    async function renameNode(): Promise<void> {
+        await act(async () => useUi.getState().setSidebarExpanded([MAIN.id]));
+        await until(() => row() !== null);
+        await pressKey(row()!, 'F2');
+        await until(() => field() !== null);
+    }
+
+    test('Escape keeps the name and leaves it to whoever named it', async () => {
+        await renameNode();
+        field()!.value = 'Typed';
+        await pressKey(field()!, 'Escape');
+        await until(() => field() === null);
+        expect(node().title).toBe(PLAN.title);
+        expect(node().titleSource).toBeUndefined();
+    });
+
+    test('clicking away from an unchanged field does the same', async () => {
+        await renameNode();
+        await act(async () => field()!.blur());
+        await until(() => field() === null);
+        expect(node().titleSource).toBeUndefined();
+    });
+
+    test.each(['a click away', 'Escape'])('a title that arrives while the field is open survives %s', async (way) => {
+        await renameNode();
+        await act(async () => focusedCanvas().getState().renameNode(PLAN.id, 'Automatic title', null));
+        await (way === 'Escape' ? pressKey(field()!, 'Escape') : act(async () => field()!.blur()));
+        await until(() => field() === null);
+        expect(node().title).toBe('Automatic title');
+        expect(node().titleSource).toBeUndefined();
+    });
+
+    test('Enter and Escape that belong to an input method leave the field open', async () => {
+        await renameNode();
+        await pressKey(field()!, 'Enter', { isComposing: true });
+        await pressKey(field()!, 'Escape', { isComposing: true });
+        await settle();
+        expect(field()).not.toBeNull();
+    });
+
+    test('an unchanged separator keeps its label', async () => {
+        await withSeparator('Clients');
+        await pressKey(separator()!, 'F2');
+        await until(() => separatorField() !== null);
+        await pressKey(separatorField()!, 'Escape');
+        await until(() => separatorField() === null);
+        expect(useSidebarProjects.getState().separators[0]?.label).toBe('Clients');
     });
 });
 

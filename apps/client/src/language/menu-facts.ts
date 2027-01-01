@@ -1,16 +1,17 @@
-import type { MenuFacts, MenuHost } from '@/commands/menu-context';
+import type { MenuFacts } from '@/commands/menu-context';
 import { availableLanguageForCommand } from '@/language/focused-language';
 import { availableEditorForCommand } from '@/surface/panels/focused-editor';
 
 declare module '@/commands/menu-context' {
     interface MenuFacts {
-        /* An editor with a language server has the keyboard, so the Go to rows can act. */
+        /* A code editor with language features has the keyboard, or had it last in the active view. It may have no language server. */
         languageAvailable: boolean;
-        /* An editor has the keyboard. */
+
+        /* An editor of any kind has the keyboard, or had it last in the active view. */
         editorAvailable: boolean;
     }
 }
 
-export function languageFacts(_host: MenuHost): Pick<MenuFacts, 'languageAvailable' | 'editorAvailable'> {
+export function languageFacts(): Pick<MenuFacts, 'languageAvailable' | 'editorAvailable'> {
     return { languageAvailable: availableLanguageForCommand() !== null, editorAvailable: availableEditorForCommand() !== null };
 }

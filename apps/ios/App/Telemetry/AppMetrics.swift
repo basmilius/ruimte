@@ -9,7 +9,6 @@ import Synchronization
 struct AppMetric: Equatable, Sendable {
     enum Kind: Equatable, Hashable, Sendable {
         case count
-        case gauge
         case distribution
     }
 
@@ -46,8 +45,8 @@ struct AppMetric: Equatable, Sendable {
 }
 
 /// Metrics gathered for a quarter of an hour and sent as a few items, as `MetricWindow` in `packages/telemetry` does:
-/// per name and attributes a counter's sum, a gauge's last value, and of a distribution the median and the maximum,
-/// or its one value when it had one.
+/// per name and attributes a counter's sum, and of a distribution the median and the maximum, or its one value when it
+/// had one.
 struct MetricWindow {
     /// What one group keeps of a distribution; past it only the maximum still moves, so memory stays bounded.
     static let maxValues = 2_000
@@ -61,7 +60,6 @@ struct MetricWindow {
     private struct Group {
         var values: [Double]
         var sum: Double
-        var last: Double
         var max: Double
     }
 
@@ -72,12 +70,11 @@ struct MetricWindow {
     mutating func record(_ metric: AppMetric) {
         let key = Key(kind: metric.kind, name: metric.name, attributes: metric.attributes)
         guard var group = groups[key] else {
-            groups[key] = Group(values: [metric.value], sum: metric.value, last: metric.value, max: metric.value)
+            groups[key] = Group(values: [metric.value], sum: metric.value, max: metric.value)
             order.append(key)
             return
         }
         group.sum += metric.value
-        group.last = metric.value
         group.max = Swift.max(group.max, metric.value)
         if group.values.count < Self.maxValues { group.values.append(metric.value) }
         groups[key] = group
@@ -95,7 +92,6 @@ struct MetricWindow {
             }
             switch key.kind {
             case .count: return [item(group.sum)]
-            case .gauge: return [item(group.last)]
             case .distribution:
                 return group.values.count == 1 ? [item(group.max)] : [item(Self.median(group.values)), item(group.max)]
             }
@@ -165,8 +161,6 @@ enum AppMetrics {
             switch item.kind {
             case .count:
                 SentrySDK.metrics.count(key: item.name, value: UInt(item.value), attributes: attributes)
-            case .gauge:
-                SentrySDK.metrics.gauge(key: item.name, value: item.value, unit: nil, attributes: attributes)
             case .distribution:
                 SentrySDK.metrics.distribution(
                     key: item.name, value: item.value, unit: .millisecond, attributes: attributes)

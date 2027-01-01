@@ -195,7 +195,7 @@ describe('readResource', () => {
                     return payload.offset === 0 ? { ...piece, size: 100 } : piece;
                 },
                 RESOURCE,
-                { chunkBytes: 1_000, restarts: 0 }
+                { chunkBytes: 1_000 }
             )
         ).rejects.toThrow('The file changed while it was loading');
     });
@@ -210,7 +210,7 @@ describe('readResource', () => {
                         return payload.offset === 0 ? piece : { ...piece, ...changed };
                     },
                     RESOURCE,
-                    { chunkBytes: 1_000, restarts: 0 }
+                    { chunkBytes: 1_000 }
                 )
             ).rejects.toThrow('The file changed while it was loading');
         }
@@ -218,7 +218,7 @@ describe('readResource', () => {
 
     test('a file larger than the cap stops after the first piece and says how large it is', async () => {
         const fake = daemon(random(5_000));
-        await expect(readResource(fake.read, RESOURCE, { chunkBytes: 1_000, maxBytes: 2_000 })).rejects.toThrow(/too large/);
+        await expect(readResource(fake.read, RESOURCE, { chunkBytes: 1_000, maxBytes: 2_000 })).rejects.toThrow(/Files over 2 KB do not open here/);
         expect(fake.asked).toHaveLength(1);
     });
 

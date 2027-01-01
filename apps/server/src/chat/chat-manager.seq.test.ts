@@ -6,7 +6,6 @@ import { AttachmentStore, ChatStore, ChatThread } from '@adecore/agents/chat';
 import { fakeClaude, inProcess, type InProcessCli } from '@adecore/agents/testing';
 import type { ChatAttachResult, ChatEvent } from '@ruimte/contracts';
 import { ProviderRegistry } from '../providers/registry.ts';
-import { OPEN_BOUNDS } from '../sessions/open-bounds-test-helpers.ts';
 import { testChatManager, type TestChatOptions } from './chat-manager-test-helpers.ts';
 import { retire } from './chat-manager.fixture.test.ts';
 import { ChatManager } from './chat-manager.ts';
@@ -21,7 +20,6 @@ const providers = new ProviderRegistry({ detect: async () => ({ installed: true,
 
 function boot(extra: Partial<TestChatOptions> = {}) {
     const manager = testChatManager({
-        ...OPEN_BOUNDS,
         providers,
         store: new ChatStore(home, { attachments: attachments }),
         attachments,

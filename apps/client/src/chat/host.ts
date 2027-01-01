@@ -11,25 +11,24 @@ import { askBeforeStoppingSubagents, askBeforeStoppingTask } from '@/agents/end-
 import { FEATURED_ACCENTS, NODE_ACCENTS, accentLabel, type AccentId } from '@/canvas-model/accents';
 import { providerCommandDialog } from '@/chat/dialog-state';
 import DiffSyntaxWorker from '@/chat/diff-syntax.worker?worker';
-import { searchFiles } from '@/chat/file-search';
 import { openLogin } from '@/chat/login';
 import { useMachinePlatform } from '@/chat/machine-platform';
 import { openForkDialog } from '@/chat/open-fork';
 import { RUIMTE_COMMAND_LOOKS, RUIMTE_TOOL_LOOKS } from '@/chat/ruimte-command-look';
 import { readBackgroundOutput, readToolOutput } from '@/chat/tool-output';
 import { gitStatusConcernsChat } from '@/chat/ui-refresh';
-import { useMapSource } from '@/chat/use-map-source';
 import { visualHostFor } from '@/chat/visuals';
 import { codeHighlighter } from '@/code-highlighter';
 import { CODE_THEMES } from '@/code-themes';
-import { desktop } from '@/desktop/bridge';
+import { desktop, openInSystemBrowser } from '@/desktop/bridge';
 import { downloadBlob } from '@/download';
 import { renderEmptyThread, renderMessageActions, renderToolActions, renderToolResult } from '@/extensions/chat-seams';
 import { renderCodeFence } from '@/extensions/code-fences';
 import { ProjectGlyph } from '@/project/ProjectGlyph';
+import { useUiProjects } from '@/project/ui-projects';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
-import { useEndpoints } from '@/state/endpoints';
+import { useEndpointLabel } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
 import { endpointOfNodeId } from '@/state/node-endpoint';
 import { isScratchProject, useProject } from '@/state/project';
@@ -44,7 +43,7 @@ import { machineTransport, transportFor, type Transport } from '@/transport';
 import { readPiece } from '@/transport-api/piece';
 import { readResource } from '@/transport/byte-transfer';
 import { machineAnswers, useMachineAnswers } from '@/transport/features';
-import { useMachineUrl } from '@/transport/machine-url';
+import { machineResourceKey, useMachineUrl } from '@/transport/machine-url';
 import { RuimteMark } from '@/ui/RuimteMark';
 
 /* Every action goes through the registry as the person who clicked, the same door Voice uses. */
@@ -60,6 +59,10 @@ const PERSON_CHAT_ACTIONS: ChatActions = {
         await perform('chat.unqueue', { chatId, messageId });
     },
     editQueued: async (chatId, messageId, edit) => (await perform('chat.editQueued', { chatId, messageId, ...edit })).message,
+    moveQueued: async (chatId, messageId, after) => (await perform('chat.moveQueued', { chatId, messageId, after })).moved,
+    stopQueue: async (chatId, stops) => {
+        await perform('chat.stopQueue', { chatId, stops });
+    },
     send: async (chatId, text) => {
         await perform('chat.send', { chatId, prompt: text });
     },
@@ -119,7 +122,10 @@ export function configureChat(): void {
 }
 
 function useAttachmentUrl(endpointId: string, chatId: string, attachmentId: string) {
-    return useMachineUrl({ kind: 'attachment', chatId, attachmentId }, endpointId);
+    const resource = { kind: 'attachment', chatId, attachmentId } as const;
+
+    // Over a direct connection every mount gets another blob URL, so the picture is known by its key.
+    return { ...useMachineUrl(resource, endpointId), key: machineResourceKey(endpointId, resource) };
 }
 
 function useCodeThemes(): { light: string; dark: string } {
@@ -175,8 +181,6 @@ export const CHAT_HOST: ChatHostLayer = {
     renderMessageActions,
     renderToolActions,
     renderToolResult,
-    // Named here, in the app's own source, so Vite serves the worker while it pre-bundles the chat package.
-    maps: { useSource: useMapSource, workerUrl: new URL('maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).href },
     notify: (toast) => void useToasts.getState().show(toast),
     actions: PERSON_CHAT_ACTIONS,
     intelligentUi: {
@@ -217,16 +221,14 @@ export const CHAT_HOST: ChatHostLayer = {
                 }
             };
         },
+        useProjects: useUiProjects,
         query: async (endpointId, payload) => requireTransport(endpointId).request('ui.query', payload),
-        sendChoice: async (endpointId, payload) => {
-            if (endpointId !== currentEndpointId()) {
-                throw new Error(i18next.t('chat:offline'));
-            }
+        sendChoice: async (_endpointId, payload) => {
             const result = await perform('chat.uiChoice', payload);
             return result.queued ? 'queued' : 'sent';
         }
     },
-    searchFiles,
+    searchFiles: async (endpointId, cwd, query, limit) => (await machineTransport(endpointId).request('fs.search', { cwd, query, limit })).files,
     attachments: {
         useUrl: useAttachmentUrl,
         read: async (endpointId, chatId, attachmentId) => {
@@ -267,7 +269,7 @@ export const CHAT_HOST: ChatHostLayer = {
             }
         }
     },
-    visuals: visualHostFor(window.location.origin, desktop, (url) => void window.open(url, '_blank', 'noopener,noreferrer')),
+    visuals: visualHostFor(window.location.origin, openInSystemBrowser),
     code: {
         useMode: () => useTheme((s) => s.resolved),
         useThemes: useCodeThemes,
@@ -295,7 +297,7 @@ export const CHAT_HOST: ChatHostLayer = {
     useProjectLook,
     fork: openForkDialog,
     openSettings: (section) => useUi.getState().setSettings({ open: true, section }),
-    useMachineLabel: (endpointId) => useEndpoints((s) => s.endpoints.find((endpoint) => endpoint.id === endpointId)?.label ?? null),
+    useMachineLabel: (endpointId) => useEndpointLabel(endpointId),
     // A shell of its own over the settings, so it works with no project open; the command waits for the person's Enter.
     runProviderCommand: (endpointId, kind, command) => providerCommandDialog.set({ endpointId, kind, command }),
     useMachinePlatform,
@@ -304,12 +306,16 @@ export const CHAT_HOST: ChatHostLayer = {
     useCanReorderAccounts: (endpointId) => useMachineAnswers(endpointId, 'accounts.reorder'),
     useCanShareAccountConfig: (endpointId) => useMachineAnswers(endpointId, 'accounts.shareConfig'),
     useCanEditQueued: (endpointId) => useMachineAnswers(endpointId, 'chat.editQueued'),
+    useCanOrderQueue: (endpointId) => {
+        const moves = useMachineAnswers(endpointId, 'chat.moveQueued');
+        const stops = useMachineAnswers(endpointId, 'chat.stopQueue');
+        return moves && stops;
+    },
     // A chat on screen belongs to the project the window shows; an account id only means something on that project's machine.
     useAccountRule: (endpointId) => {
         const accounts = useDocument((s) => s.accounts);
         return endpointId === currentEndpointId() ? accounts : null;
     },
-    // A chat on screen belongs to the project the window shows, and the Chats project shows none of its folders.
     // A chat of the Chats project is a conversation of its own, so it opens the way one does.
     useWelcome: () => useProject((s) => isScratchProject(s.current)),
     commandLooks: RUIMTE_COMMAND_LOOKS,

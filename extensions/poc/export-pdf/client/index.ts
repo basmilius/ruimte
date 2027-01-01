@@ -20,7 +20,7 @@ defineAction({
     }
 });
 
-// In the menu of every node Ruimte renders to PNG: a file, a note, a drawing or a diagram.
+// In the menu of every node the permissions of this extension let it render to PNG.
 defineAction({
     id: 'copy-image',
     title: 'Copy as image',

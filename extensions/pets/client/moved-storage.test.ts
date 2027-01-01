@@ -1,6 +1,7 @@
 import '../../../apps/client/testing/pets-load';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { storage } from '@ruimte/extension/client';
+import { memoryStorage } from '../../../apps/client/testing/memory-storage';
 import { movedFromBefore, PETS_IN_APP_SETTINGS } from './moved-storage';
 
 const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
@@ -9,12 +10,7 @@ let items = new Map<string, string>();
 // The unit run has no storage of its own.
 beforeEach(() => {
     items = new Map();
-    const fake = {
-        getItem: (key: string) => items.get(key) ?? null,
-        setItem: (key: string, value: string) => void items.set(key, value),
-        removeItem: (key: string) => void items.delete(key)
-    };
-    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: fake });
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: memoryStorage(items) });
 });
 
 afterEach(() => {

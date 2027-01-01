@@ -75,7 +75,7 @@ export function reachesDesign(content: Pick<ProjectContent, 'views'>, design: De
 }
 
 /* What of an `agent_start` call decides whether it may start a further chat in a design. */
-export interface DesignChatStart {
+interface DesignChatStart {
     /* Whether Voice or an extension starts it, which a design start never takes, as `design` does not. */
     bounded: boolean;
     terminal: boolean;
@@ -96,7 +96,7 @@ export function refuseDesignChatStart(start: DesignChatStart): void {
     }
 
     if (start.elsewhere) {
-        throw new ToolRefusal('cross-project-refused', 'A further chat of a design starts only in your own project; leave out project');
+        throw new ToolRefusal('cross-project-refused', 'A further chat of a design starts from its own project; notify with project messages a chat it has');
     }
 
     const placing = Object.entries(start.placing)

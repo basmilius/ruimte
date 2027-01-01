@@ -74,6 +74,10 @@ function registerRequests(dispatcher: Dispatcher, { browsers, pages, streamingAl
         await browsers.input(payload.browserId, client.id, payload.input);
         return {};
     });
+    dispatcher.register('browser.errors', (payload, client) => {
+        requireStreaming();
+        return { pageErrors: browsers.errorsFor(payload.browserId, client.id) };
+    });
     /*
      * Holding a page and answering for it. Outside the streaming gate: these open no browser here.
      * The page is the client's own, and all this machine does is remember who has it and pass an

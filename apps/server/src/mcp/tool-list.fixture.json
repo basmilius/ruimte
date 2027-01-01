@@ -1,5 +1,11 @@
 {
     "callers": {
+        "homeAlone": [
+            "home_card",
+            "home_fill",
+            "home_layout",
+            "home_read"
+        ],
         "chat": [
             "agent_answer",
             "agent_fork",
@@ -11,6 +17,7 @@
             "artifact_read",
             "browser_go",
             "browser_history",
+            "browser_run",
             "browser_shot",
             "browser_state",
             "change_list",
@@ -283,7 +290,8 @@
                         "type": "string"
                     },
                     "prompt": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "Terminal: max 2000"
                     },
                     "cwd": {
                         "type": "string"
@@ -293,7 +301,8 @@
                         "description": "Node ids it reads from the start"
                     },
                     "view": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "A canvas, or a design for a new chat in it"
                     },
                     "beside": {
                         "type": "string",
@@ -472,7 +481,7 @@
         },
         {
             "name": "artifact_publish",
-            "description": "Publishes files as a new artifact version in this project's Output.",
+            "description": "On request: saves files as a new artifact version in Output.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -604,6 +613,48 @@
                 "destructiveHint": false
             },
             "audience": "everyone"
+        },
+        {
+            "name": "browser_run",
+            "description": "Runs steps in headless browsers of your own, which start empty and which the person sees live. Read guide browser_steps first. For a browser node use browser_go.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "url": {
+                        "type": "string",
+                        "description": "Without session it starts one"
+                    },
+                    "session": {
+                        "type": "string"
+                    },
+                    "browsers": {
+                        "type": "array",
+                        "description": "chrome, or chrome@390x844",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "steps": {
+                        "type": "array",
+                        "description": "Topic browser_steps",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "do": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "do"
+                            ]
+                        }
+                    }
+                }
+            },
+            "annotations": {
+                "destructiveHint": false
+            },
+            "audience": "browser"
         },
         {
             "name": "browser_shot",
@@ -1194,7 +1245,12 @@
             "description": "Lists what a person linked to this session.",
             "inputSchema": {
                 "type": "object",
-                "properties": {}
+                "properties": {
+                    "find": {
+                        "type": "string",
+                        "description": "Instead searches your project's other chats"
+                    }
+                }
             },
             "annotations": {
                 "readOnlyHint": true
@@ -1203,20 +1259,23 @@
         },
         {
             "name": "context_read",
-            "description": "Prints one linked source, whole or its last lines.",
+            "description": "Prints a linked source, in parts when long.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "id": {
                         "type": "string",
-                        "description": "From context_list, an agent you opened, or a # reference"
+                        "description": "From context_list, an opened agent or a # reference"
                     },
                     "tail": {
                         "type": "integer"
                     },
+                    "from": {
+                        "type": "integer"
+                    },
                     "view": {
                         "type": "string",
-                        "description": "In a chat view, the canvas the source is on"
+                        "description": "In a chat view, its canvas"
                     },
                     "project": {
                         "type": "string"
@@ -1882,7 +1941,9 @@
                             "schedule",
                             "roles",
                             "models",
-                            "plan"
+                            "browser_steps",
+                            "plan",
+                            "home"
                         ]
                     }
                 },
@@ -1894,6 +1955,257 @@
                 "readOnlyHint": true
             },
             "audience": "everyone"
+        },
+        {
+            "name": "home_card",
+            "description": "Puts one card on one or more devices, in place of the card with its id, or takes one off. The rest of each page stays.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "devices": {
+                        "type": "array",
+                        "description": "Ids, or a kind such as desktop or iphone; default the device you were asked from",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "card": {
+                        "type": "object",
+                        "properties": {
+                            "id": {
+                                "type": "string"
+                            },
+                            "column": {
+                                "type": "string",
+                                "enum": [
+                                    "first",
+                                    "second"
+                                ]
+                            },
+                            "title": {
+                                "type": "string"
+                            },
+                            "wide": {
+                                "type": "boolean",
+                                "description": "Over both columns"
+                            },
+                            "detail": {
+                                "type": "string",
+                                "description": "A line under the title"
+                            },
+                            "note": {
+                                "type": "string",
+                                "description": "A few words at the end of the head"
+                            },
+                            "icon": {
+                                "type": "string",
+                                "description": "A Lucide icon name"
+                            },
+                            "tone": {
+                                "type": "string",
+                                "enum": [
+                                    "neutral",
+                                    "info",
+                                    "success",
+                                    "warning",
+                                    "danger"
+                                ]
+                            },
+                            "project": {
+                                "type": "string",
+                                "description": "The id of the project its git and launch queries and file links read"
+                            },
+                            "ui": {
+                                "type": "string",
+                                "description": "The body as Ruimte UI markup, without a fence"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "column",
+                            "title",
+                            "ui"
+                        ]
+                    },
+                    "before": {
+                        "type": "string",
+                        "description": "The id of the card to put it before; default its place, or the end"
+                    },
+                    "remove": {
+                        "type": "string",
+                        "description": "The id of a card to take off, instead of card"
+                    },
+                    "revision": {
+                        "type": "integer"
+                    }
+                }
+            },
+            "annotations": {
+                "destructiveHint": true
+            },
+            "audience": "home"
+        },
+        {
+            "name": "home_fill",
+            "description": "Fills one card of a layout, or writes what a card that stands there says. The other fields replace those of its head.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "devices": {
+                        "type": "array",
+                        "description": "Ids, or a kind such as desktop or iphone; default the device you were asked from",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "ui": {
+                        "type": "string",
+                        "description": "The body as Ruimte UI markup, without a fence"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "detail": {
+                        "type": "string",
+                        "description": "A line under the title"
+                    },
+                    "note": {
+                        "type": "string",
+                        "description": "A few words at the end of the head"
+                    },
+                    "icon": {
+                        "type": "string",
+                        "description": "A Lucide icon name"
+                    },
+                    "tone": {
+                        "type": "string",
+                        "enum": [
+                            "neutral",
+                            "info",
+                            "success",
+                            "warning",
+                            "danger"
+                        ]
+                    },
+                    "heading": {
+                        "type": "string",
+                        "description": "One sentence over the page; left out, the old one stays, and empty removes it"
+                    }
+                },
+                "required": [
+                    "id",
+                    "ui"
+                ]
+            },
+            "annotations": {
+                "destructiveHint": true
+            },
+            "audience": "home"
+        },
+        {
+            "name": "home_layout",
+            "description": "Sets which cards stand where on one or more devices, in order, empty until home_fill. A card left out goes; one without a title keeps what it says, and column or wide move it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "devices": {
+                        "type": "array",
+                        "description": "Ids, or a kind such as desktop or iphone; default the device you were asked from",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "heading": {
+                        "type": "string",
+                        "description": "One sentence over the page; left out, the old one stays, and empty removes it"
+                    },
+                    "cards": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {
+                                    "type": "string"
+                                },
+                                "column": {
+                                    "type": "string",
+                                    "enum": [
+                                        "first",
+                                        "second"
+                                    ]
+                                },
+                                "title": {
+                                    "type": "string"
+                                },
+                                "wide": {
+                                    "type": "boolean",
+                                    "description": "Over both columns"
+                                },
+                                "detail": {
+                                    "type": "string",
+                                    "description": "A line under the title"
+                                },
+                                "note": {
+                                    "type": "string",
+                                    "description": "A few words at the end of the head"
+                                },
+                                "icon": {
+                                    "type": "string",
+                                    "description": "A Lucide icon name"
+                                },
+                                "tone": {
+                                    "type": "string",
+                                    "enum": [
+                                        "neutral",
+                                        "info",
+                                        "success",
+                                        "warning",
+                                        "danger"
+                                    ]
+                                },
+                                "project": {
+                                    "type": "string",
+                                    "description": "The id of the project its git and launch queries and file links read"
+                                }
+                            },
+                            "required": [
+                                "id"
+                            ]
+                        }
+                    },
+                    "revision": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "cards",
+                    "revision"
+                ]
+            },
+            "annotations": {
+                "destructiveHint": true
+            },
+            "audience": "home"
+        },
+        {
+            "name": "home_read",
+            "description": "Lists the person's devices with a Home and prints the page of one as it was written, never the data its cards read.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "device": {
+                        "type": "string",
+                        "description": "An id or a kind; default the device you were asked from"
+                    }
+                }
+            },
+            "annotations": {
+                "readOnlyHint": true
+            },
+            "audience": "home"
         },
         {
             "name": "issue_list",
@@ -2577,21 +2889,6 @@
                         "type": "string",
                         "description": "For a terminal or chat"
                     },
-                    "artifact": {
-                        "type": "string",
-                        "description": "For an artifact"
-                    },
-                    "version": {
-                        "type": "string",
-                        "description": "For an artifact, a version to stay on"
-                    },
-                    "routine": {
-                        "type": "string",
-                        "description": "For a routine"
-                    },
-                    "view": {
-                        "type": "string"
-                    },
                     "beside": {
                         "type": "string",
                         "description": "The node it goes beside"
@@ -2618,6 +2915,21 @@
                     },
                     "h": {
                         "type": "number"
+                    },
+                    "artifact": {
+                        "type": "string",
+                        "description": "For an artifact"
+                    },
+                    "version": {
+                        "type": "string",
+                        "description": "For an artifact, a version to stay on"
+                    },
+                    "routine": {
+                        "type": "string",
+                        "description": "For a routine"
+                    },
+                    "view": {
+                        "type": "string"
                     },
                     "color": {
                         "type": "string"
@@ -2673,7 +2985,7 @@
         },
         {
             "name": "notify",
-            "description": "Messages the agent in a node your line runs into, waking a chat between turns.",
+            "description": "Messages a terminal or chat, or corrects a task its agent is working on.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -2700,13 +3012,13 @@
         },
         {
             "name": "operation_cancel",
-            "description": "Stops the turns of an agent or team you started; nothing rolls back.",
+            "description": "Stops turns of agents you started and cancels their tasks; no rollback.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "id": {
                         "type": "string",
-                        "description": "As agent_start or agent_team answered it"
+                        "description": "A node id, or team.start:<id>,<id>"
                     }
                 },
                 "required": [
@@ -2726,7 +3038,7 @@
                 "properties": {
                     "id": {
                         "type": "string",
-                        "description": "As agent_start or agent_team answered it"
+                        "description": "A node id, or team.start:<id>,<id>"
                     }
                 },
                 "required": [
@@ -3187,7 +3499,7 @@
         },
         {
             "name": "routine_edit",
-            "description": "Changes a routine.",
+            "description": "Changes a routine; read it with routine_list first.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -3217,6 +3529,9 @@
                         "description": "The CLI, such as claude"
                     },
                     "model": {
+                        "type": "string"
+                    },
+                    "effort": {
                         "type": "string"
                     },
                     "mode": {
@@ -3262,10 +3577,14 @@
         },
         {
             "name": "routine_list",
-            "description": "Lists the routines of the project.",
+            "description": "Lists the routines of the project, or reads one whole.",
             "inputSchema": {
                 "type": "object",
-                "properties": {}
+                "properties": {
+                    "routine": {
+                        "type": "string"
+                    }
+                }
             },
             "annotations": {
                 "readOnlyHint": true
@@ -3303,8 +3622,12 @@
                     "model": {
                         "type": "string"
                     },
+                    "effort": {
+                        "type": "string"
+                    },
                     "mode": {
                         "type": "string",
+                        "description": "supervised when left out",
                         "enum": [
                             "supervised",
                             "auto-accept-edits",
@@ -3502,7 +3825,7 @@
         },
         {
             "name": "task_new",
-            "description": "Gives another task to a chat agent you opened, once its last one settled; it runs in the same chat and its result wakes you.",
+            "description": "Gives a chat agent you opened another task once its last settled; same chat, its result wakes you.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -3608,7 +3931,7 @@
         },
         {
             "name": "tool_list",
-            "description": "Lists the tools extensions on this machine offer.",
+            "description": "Lists more tools, such as those of extensions.",
             "inputSchema": {
                 "type": "object",
                 "properties": {}
@@ -3620,7 +3943,7 @@
         },
         {
             "name": "tool_run",
-            "description": "Runs a tool an extension offers.",
+            "description": "Runs a tool from tool_list.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -3712,7 +4035,6 @@
                             "data",
                             "structure",
                             "content",
-                            "places",
                             "links",
                             "inputs",
                             "choices"
@@ -4123,7 +4445,7 @@
         },
         {
             "name": "worktree_list",
-            "description": "Lists the worktrees of every repository.",
+            "description": "Lists the worktrees of every repository, each with how the tests in it went.",
             "inputSchema": {
                 "type": "object",
                 "properties": {}

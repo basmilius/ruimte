@@ -29,8 +29,8 @@ export interface ProjectCallHost {
     // Each names a call by its path, and checks its permission and that the load is still in place.
     readonly settle: Settle;
     attempt<Value>(what: string, run: () => Value): ExtensionResult<Value>;
-    /* Lets go with the extension, or at once when it went already. */
-    hold(dispose: () => void): void;
+    /* Lets go with the extension, or at once when it went already, or earlier through what this answers. */
+    hold(dispose: () => void): () => void;
     whileLive<Args extends unknown[]>(run: (...args: Args) => void): (...args: Args) => void;
     live(): boolean;
     assertLive(): void;

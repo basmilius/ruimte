@@ -5,8 +5,8 @@ import { externalActorId, type ExternalCaller } from '../agent-calls/external-ca
 import type { AgentHost } from '../agent-calls/host.ts';
 import { approvalTools, type ApprovalPorts } from '../tools/approval-tools.ts';
 import { chatStopTool, type ChatStopPorts } from '../tools/chat-stop-tool.ts';
-import { catalog } from './catalog-test-helpers.ts';
-import { listed, type InputSchema, type Tool } from './catalog.ts';
+import { catalog, toolShape } from './catalog-test-helpers.ts';
+import { listed, type Tool } from './catalog.ts';
 import { visibleExternalTools } from './external-catalog.ts';
 import BUDGET from './external-context-budget.json';
 import { EXTERNAL_INSTRUCTIONS } from './external-instructions.ts';
@@ -40,34 +40,12 @@ function listOf(tier: ExternalTier, approvals = false): Tool[] {
     return visibleExternalTools(caller(tier, approvals), host, catalog(), [...approvalTools(unusedPorts), chatStopTool({} as ChatStopPorts)]);
 }
 
-function shape(tool: Tool) {
-    const schema = tool.inputSchema as InputSchema & {
-        properties: Record<string, { type?: string; items?: { type?: string }; enum?: string[] }>;
-        required?: string[];
-    };
-    const required = new Set(schema.required ?? []);
-
-    return {
-        name: tool.name,
-        annotations: { readOnlyHint: tool.annotations.readOnlyHint === true, destructiveHint: tool.annotations.destructiveHint === true },
-        fields: Object.entries(schema.properties)
-            .map(([key, field]) => ({
-                key,
-                type: field.type,
-                items: field.items?.type ?? null,
-                enum: field.enum === undefined ? null : [...field.enum].sort(),
-                required: required.has(key)
-            }))
-            .sort((left, right) => left.key.localeCompare(right.key))
-    };
-}
-
-function current(): Record<string, ReturnType<typeof shape>[]> {
+function current(): Record<string, ReturnType<typeof toolShape>[]> {
     const byName = (left: Tool, right: Tool): number => left.name.localeCompare(right.name);
 
     return {
-        ...Object.fromEntries(EXTERNAL_TIERS.map((tier) => [tier, listOf(tier).sort(byName).map(shape)])),
-        approvals: approvalTools(unusedPorts).map(listed).sort(byName).map(shape)
+        ...Object.fromEntries(EXTERNAL_TIERS.map((tier) => [tier, listOf(tier).sort(byName).map(toolShape)])),
+        approvals: approvalTools(unusedPorts).map(listed).sort(byName).map(toolShape)
     };
 }
 

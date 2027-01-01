@@ -2,9 +2,9 @@ import RuimtePulsar
 import SwiftUI
 import UIKit
 
-/// Settings, a sheet behind the avatar, a form sheet on an iPad. It holds the sections of the
-/// desktop's settings that mean something on a phone: the account with its machines, appearance, agents with their
-/// notifications, files, the connection and About. The sheet is opaque, since it is content and not a control.
+/// Settings, a sheet behind the avatar, a form sheet on an iPad. It holds what counts for this
+/// device: the account, the app itself, its chats and support. What belongs to one machine stands on that machine's
+/// page. The sheet is opaque, since it is content and not a control.
 struct MobileSettings: View {
     let runtime: AppRuntime
     let projects: UnifiedProjects
@@ -13,7 +13,6 @@ struct MobileSettings: View {
     @AppStorage(Settings.terminalFontSize) private var fontSize
     @AppStorage(Settings.diffLayout) private var diffLayout
     @AppStorage(Settings.chatStreaming) private var streaming
-    @AppStorage(UiMapSetting.key) private var mapTiles = true
     @AppStorage(ChatToolCallsSetting.key) private var hidesToolCalls = false
 
     var body: some View {
@@ -22,122 +21,18 @@ struct MobileSettings: View {
     }
 
     private var content: some View {
-        MobileForm {
-            Section {
-                NavigationLink {
-                    AccountSettingsPage(runtime: runtime, closeSettings: { dismiss() })
-                } label: {
-                    AccountCard(runtime: runtime)
-                }
-                .accessibilityIdentifier("settings.account")
+        PageList {
+            NavigationLink {
+                AccountSettingsPage(runtime: runtime, closeSettings: { dismiss() })
+            } label: {
+                AccountCard(runtime: runtime)
             }
-            // In the design's order: what reaches a person, then the app itself, then the agents per machine.
-            MobileSection("Notifications") {
-                NavigationLink {
-                    NotificationsSettingsPage(coordinator: runtime.notifications, projects: projects)
-                } label: {
-                    LabeledContent {
-                        Text(verbatim: SoundPackNames.title(NotificationSounds.pack))
-                    } label: {
-                        Label(String(localized: "Notifications and sounds"), lucideIcon: "bell")
-                    }
-                }
-                if runtime.voice.declaresMicrophone {
-                    NavigationLink {
-                        VoiceSettingsPage(runtime: runtime)
-                    } label: {
-                        Label(String(localized: "Voice"), lucideIcon: "mic")
-                    }
-                    .accessibilityIdentifier("settings.voice")
-                }
-            }
-            MobileSection("App") {
-                Picker(selection: $appearance) {
-                    Text("System").tag("system")
-                    Text("Light").tag("light")
-                    Text("Dark").tag("dark")
-                } label: {
-                    Label(String(localized: "Appearance"), lucideIcon: "sun")
-                }
-                .pickerStyle(.menu)
-                NavigationLink {
-                    FilesAndGitSettingsPage()
-                } label: {
-                    LabeledContent {
-                        Text(diffLayout == "split" ? "Split" : "Stacked")
-                    } label: {
-                        Label(String(localized: "Files and Git"), lucideIcon: "git-compare")
-                    }
-                }
-                .accessibilityIdentifier("settings.filesAndGit")
-                Toggle(isOn: $mapTiles) {
-                    Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Map tiles")
-                            Text(
-                                "Draws maps in chats with Apple Maps, which sees the area you look at. Off, maps show only their places."
-                            )
-                            .font(.caption).foregroundStyle(MobileStyle.muted)
-                        }
-                    } icon: {
-                        Image(lucide: "map")
-                    }
-                }
-                .accessibilityIdentifier("settings.mapTiles")
-                // The setting hides; the row asks whether to show, so on means more, as on the desktop.
-                Toggle(isOn: Binding(get: { !hidesToolCalls }, set: { hidesToolCalls = !$0 })) {
-                    Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Show what an agent reads and runs")
-                            Text("The files an agent read and the commands it ran.")
-                                .font(.caption).foregroundStyle(MobileStyle.muted)
-                        }
-                    } icon: {
-                        Image(lucide: "eye")
-                    }
-                }
-                .accessibilityIdentifier("settings.showToolCalls")
-                Picker(selection: $streaming) {
-                    ForEach(ChatStreamingMode.allCases, id: \.self) { mode in
-                        Text(mode.label).tag(mode)
-                    }
-                } label: {
-                    Label(String(localized: "Show replies"), lucideIcon: "text-cursor")
-                }
-                .pickerStyle(.menu)
-                .accessibilityIdentifier("settings.showReplies")
-                Stepper(value: $fontSize, in: 10...26) {
-                    HStack(spacing: MobileSpacing.small) {
-                        Label(String(localized: "Terminal font size"), lucideIcon: "square-terminal").lineLimit(1)
-                        Spacer(minLength: 0)
-                        Text("\(Int(fontSize))").monospacedDigit().foregroundStyle(MobileStyle.muted)
-                    }
-                }
-            }
-            MobileSection("Agents") {
-                ForEach(runtime.machines, id: \.id) { machine in
-                    NavigationLink {
-                        MachineAgentsPage(session: runtime.session(for: machine))
-                    } label: {
-                        Label(
-                            String(localized: "Agents on \(machine.name)"),
-                            lucideIcon: machine.icon?.value ?? "server")
-                    }
-                }
-            }
-            Section {
-                NavigationLink {
-                    ConnectionScreen(runtime: runtime)
-                } label: {
-                    Label(String(localized: "Connection diagnostics"), lucideIcon: "wifi")
-                }
-                NavigationLink {
-                    AboutPage()
-                } label: {
-                    Label(String(localized: "About"), lucideIcon: "info")
-                }
-                .accessibilityIdentifier("settings.about")
-            }
+            .navigationLinkIndicatorVisibility(.hidden)
+            .pageListLoose()
+            .accessibilityIdentifier("settings.account")
+            app
+            chats
+            support
         }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
@@ -145,6 +40,96 @@ struct MobileSettings: View {
             ToolbarItem(placement: .topBarTrailing) {
                 CloseButton { dismiss() }
             }
+        }
+    }
+
+    private var app: some View {
+        PageGroup(String(localized: "App")) {
+            SettingMenu(
+                title: String(localized: "Appearance"), options: AppAppearance.allCases, label: { $0.label },
+                selection: $appearance
+            ) { PageGlyph(icon: "sun") }
+            SettingLink(
+                title: String(localized: "Notifications and sounds"),
+                value: runtime.notifications.enabled
+                    ? String(localized: "On", comment: "Notifications are turned on")
+                    : String(localized: "Off", comment: "Notifications are turned off")
+            ) {
+                NotificationsSettingsPage(
+                    runtime: runtime, coordinator: runtime.notifications, projects: projects)
+            } leading: {
+                PageGlyph(icon: "bell")
+            }
+            if runtime.voice.declaresMicrophone {
+                SettingLink(title: String(localized: "Voice")) {
+                    VoiceSettingsPage(runtime: runtime)
+                } leading: {
+                    PageGlyph(icon: "mic")
+                }
+                .accessibilityIdentifier("settings.voice")
+            }
+            SettingLink(
+                title: String(localized: "Files and Git"),
+                value: MobileDevice.isPad
+                    ? diffLayout == "split" ? String(localized: "Split") : String(localized: "Stacked") : nil
+            ) {
+                FilesAndGitSettingsPage()
+            } leading: {
+                PageGlyph(icon: "git-compare")
+            }
+            .accessibilityIdentifier("settings.filesAndGit")
+            PageRow(title: String(localized: "Terminal font size")) {
+                PageGlyph(icon: "square-terminal")
+            } trailing: {
+                Text(verbatim: "\(Int(fontSize))").monospacedDigit().accessibilityHidden(true)
+                Stepper(String(localized: "Terminal font size"), value: $fontSize, in: 10...26).labelsHidden()
+                    .accessibilityValue(Text(verbatim: "\(Int(fontSize))"))
+            }
+        }
+    }
+
+    private var chats: some View {
+        PageGroup(String(localized: "Chats")) {
+            SettingLink(title: String(localized: "New chats")) {
+                NewChatsPage(runtime: runtime)
+            } leading: {
+                PageGlyph(icon: "message-square-plus")
+            }
+            .accessibilityIdentifier("settings.newChats")
+            // The setting hides; the row asks whether to show, so on means more, as on the desktop.
+            SettingToggle(
+                title: String(localized: "Show what an agent reads and runs"), icon: "eye",
+                isOn: Binding(get: { !hidesToolCalls }, set: { hidesToolCalls = !$0 })
+            )
+            .accessibilityIdentifier("settings.showToolCalls")
+            SettingMenu(
+                title: String(localized: "Show replies"), options: ChatStreamingMode.allCases, label: { $0.label },
+                selection: $streaming
+            ) { PageGlyph(icon: "text-cursor") }
+            .accessibilityIdentifier("settings.showReplies")
+        }
+    }
+
+    private var support: some View {
+        PageGroup(String(localized: "Support")) {
+            SettingLink(title: String(localized: "Connection diagnostics")) {
+                ConnectionScreen(runtime: runtime)
+            } leading: {
+                PageGlyph(icon: "wifi")
+            }
+            SettingLink(title: String(localized: "About"), value: AppVersion.marketing) {
+                AboutPage()
+            } leading: {
+                PageGlyph(icon: "info")
+            }
+            .accessibilityIdentifier("settings.about")
+            #if DEBUG
+                SettingLink(title: "Watch timings") {
+                    WatchTimingPage()
+                } leading: {
+                    PageGlyph(icon: "timer")
+                }
+            #endif
         }
     }
 }
@@ -162,8 +147,12 @@ private struct AccountCard: View {
                     .font(.body.weight(.semibold)).lineLimit(1)
                 Text(subtitle).font(.footnote).foregroundStyle(MobileStyle.muted).lineLimit(1)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            PageChevron()
         }
-        .padding(.vertical, 4)
+        .padding(.horizontal, PageMetrics.margin)
+        .frame(minHeight: 78)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 

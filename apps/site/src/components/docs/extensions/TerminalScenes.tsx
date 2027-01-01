@@ -1,6 +1,6 @@
 'use client';
 
-import { AssistantText, ToolRow, UserBubble } from '../../app/chat.tsx';
+import { AssistantText, ToolGroup, ToolRow, TurnHeader, UserBubble } from '../../app/chat.tsx';
 import { WindowBar } from '../../app/chrome.tsx';
 import { Scaled } from '../../film/Stage.tsx';
 import { SceneFrame } from './parts.tsx';
@@ -10,16 +10,17 @@ export function AgentTool() {
     return (
         <Scaled
             width={760}
-            height={250}
+            height={290}
             label="A chat. The person asks which tickets are open. The agent calls tool_list, then tool_run with acme.tickets/tickets, and answers with the two open tickets."
         >
             <SceneFrame>
                 <div className="flex grow flex-col gap-3 px-8 pt-7">
                     <UserBubble>Which tickets are still open?</UserBubble>
-                    <div className="flex flex-col">
-                        <ToolRow tool="read" label="Used" detail="tool_list" />
-                        <ToolRow tool="read" label="Used" detail={`tool_run acme.tickets/tickets {"state":"open"}`} />
-                    </div>
+                    <TurnHeader seconds={5} state="done" counts="2 steps" open />
+                    <ToolGroup tool="ruimte" summary="Used Ruimte Extension tools 2 times">
+                        <ToolRow tool="ruimte" part="Extension tools" detail="list" />
+                        <ToolRow tool="ruimte" part="Extension tools" detail={`run acme.tickets/tickets {"state":"open"}`} />
+                    </ToolGroup>
                     <AssistantText
                         shown
                         text="Two are open: ACME-412, the login form forgets the email, and ACME-418, the Safari button stays disabled. Shall I start on 412?"

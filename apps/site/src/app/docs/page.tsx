@@ -72,7 +72,7 @@ function Heading({ children }: { readonly children: ReactNode }) {
 
 function Card({ title, href, text }: { readonly title: string; readonly href: string; readonly text: string }) {
     return (
-        <Link href={href} className="rounded-xl border border-border bg-surface p-5 transition-colors hover:border-border-strong hover:bg-surface-raised">
+        <Link href={href} className="rounded-card border border-border bg-surface p-5 transition-colors hover:border-border-strong hover:bg-surface-raised">
             <span className="block font-medium text-text">{title}</span>
             <span className="mt-2 block text-sm text-text-muted">{text}</span>
         </Link>

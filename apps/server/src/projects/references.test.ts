@@ -1,9 +1,19 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import type { ChatItem, ProjectCanvasView, ProjectView } from '@ruimte/contracts';
 import fixture from '../../../ios/Tests/Fixtures/view-references.json';
-import { ContextStore } from '../context/context-store.ts';
-import { ProjectIndex } from './project-index.ts';
-import { attachedReferences, referablesOfViews, referenceNote, referenced, referencedIds, resolveReference, resolveReferences } from './references.ts';
+import { storeWith } from '../context/context-store-test-helpers.ts';
+import { emptyIndex } from './project-file-test-helpers.ts';
+import {
+    artifactReference,
+    attachedReferences,
+    referablesOfViews,
+    referenceNote,
+    referenced,
+    referencedIds,
+    resolveReference,
+    resolveReferences,
+    type Reference
+} from './references.ts';
 
 const canvas: ProjectCanvasView = {
     id: 'main',
@@ -34,7 +44,7 @@ const views: ProjectView[] = [
     { id: 'line', kind: 'separator' }
 ] as ProjectView[];
 
-const index = new ProjectIndex();
+const index = emptyIndex();
 index.set('project-a', '/work/a', { views });
 index.set('project-b', '/work/b', {
     views: [{ id: 'elsewhere', kind: 'chat', name: 'Other project', node: { provider: 'claude' } }]
@@ -142,14 +152,79 @@ describe('the note in front of a message', () => {
         );
     });
 
+    test('a device is operated by the id of its node or of its view alike', () => {
+        const device = { platform: 'ios', kind: 'simulator', name: 'iPhone', runtime: 'iOS 27.0' };
+        const devices = [
+            { ...canvas, nodes: [{ id: 'phone-node', kind: 'device', title: 'Phone', x: 0, y: 0, w: 400, h: 800, device }], texts: [] },
+            { id: 'phone', kind: 'device', name: 'iPhone', device }
+        ] as ProjectView[];
+
+        for (const id of ['phone', 'phone-node']) {
+            expect(referenceNote([resolveReference(devices, id, null)!])).toContain(`operate it with \`device_shot ${id}\` and the other device tools`);
+        }
+    });
+
     test('a name with brackets in it still leaves the link whole', () => {
         const note = referenceNote([{ id: 'runner', kind: 'terminal', name: 'Fix [RP-1] now', canvas: null, sources: [] }]);
 
         expect(note).toContain('`[Fix RP-1 now](#runner)`');
     });
 
+    test('a note of nothing but Output that is gone asks for no link back', () => {
+        const note = referenceNote([artifactReference('artifact:art-1:ver-1', 'project-a', () => null)!]);
+
+        expect(note).toContain('(artifact art-1) that is no longer in this project');
+        expect(note).not.toContain('write a link');
+        expect(artifactReference('sketch', 'project-a', () => null)).toBeNull();
+    });
+
     test('a diagram node is written under the view it shows', () => {
         expect(referenceNote(resolveReferences(['flow-node'], lookupFor('asker')))).toContain('`context_read flow-node` · write with `view_diagram flow`');
+    });
+});
+
+describe('the note for a design', () => {
+    const designs = [
+        {
+            id: 'board',
+            kind: 'canvas',
+            name: 'Board',
+            texts: [],
+            edges: [],
+            layouts: [],
+            nodes: [{ id: 'site', kind: 'design', title: 'Site', path: 'site', x: 0, y: 0, w: 400, h: 300 }]
+        },
+        {
+            id: 'desktop',
+            kind: 'design',
+            name: 'Desktop',
+            path: 'desktop',
+            node: { provider: 'claude' },
+            chats: [{ id: 'header', name: 'Header', node: { provider: 'codex' } }]
+        }
+    ] as ProjectView[];
+    const projects = emptyIndex();
+    projects.set('mine', '/work/mine', { views: [...designs, { id: 'asker', kind: 'chat', name: 'Lead', node: {} }] });
+    projects.set('other', '/work/other', { views: [{ id: 'elsewhere', kind: 'chat', name: 'Elsewhere', node: {} }] });
+    const lineOf = (reference: Reference | null): string => referenceNote([reference!])!.split('\n')[1]!;
+
+    test('says it is a design and how a new chat starts in it, on the CLI of its newest chat', () => {
+        expect(lineOf(projects.referenceBeside('asker', 'desktop'))).toBe(
+            '- "Desktop" (design): `context_read desktop` · start a new chat in it with `agent_start cli codex view desktop prompt P`, and `task T` when you need its result; link the person to that chat by the id the start answers, not to the design · message its first chat with `notify desktop`'
+        );
+        expect(lineOf(projects.referenceBeside('asker', 'site'))).toStartWith(
+            '- "Site" (design on "Board"): `context_read site` · start a new chat in it with `agent_start cli <cli> view site prompt P`'
+        );
+    });
+
+    test('keeps a later chat of it an ordinary chat', () => {
+        expect(lineOf(projects.referenceBeside('asker', 'header'))).toBe('- "Header" (chat): `context_read header` · message it with `notify header`');
+    });
+
+    test('offers no start in another project, where one is refused', () => {
+        expect(lineOf(projects.referenceElsewhere('elsewhere', 'desktop'))).toBe(
+            '- "Desktop" (design in project mine): `context_read desktop project mine` · message it with `notify desktop project mine`'
+        );
     });
 });
 
@@ -158,18 +233,15 @@ describe('reading what a message referenced', () => {
         ['asker', []],
         ['earlier', earlierThread]
     ]);
-    const store = new ContextStore({
-        sources: () => [],
-        extensionNode: async () => null,
+    const store = storeWith({
         referenced: (targetId) => referenced(threads.get(targetId) ?? [], lookupFor(targetId)),
-        terminalText: async () => null,
         chat: (id) => {
             const items = threads.get(id);
             return items === undefined ? null : { items };
-        },
-        drawingElements: async () => null,
-        diagramDocument: async () => null
+        }
     });
+
+    const answer = async (id: string): Promise<string> => (await store.answer('asker', id, null, null)).text;
 
     afterEach(() => {
         threads.set('asker', []);
@@ -177,16 +249,16 @@ describe('reading what a message referenced', () => {
     });
 
     /* The read the note hands the agent, against the store the tool reads. */
-    const run = async (note: string): Promise<string | null> => {
+    const run = async (note: string): Promise<string> => {
         const id = /`context_read (\S+)`/.exec(note)?.[1];
         expect(id).toBeDefined();
 
-        return store.read('asker', id!);
+        return answer(id!);
     };
 
     test('the read in the note reads the conversation once the message is in the thread', async () => {
         const note = referenceNote(resolveReferences(['earlier'], lookupFor('asker')))!;
-        expect(await run(note)).toBeNull();
+        await expect(run(note)).rejects.toMatchObject({ code: 'unknown-source' });
 
         threads.set('asker', [{ id: 'u1', kind: 'user', createdAt: 1, turnId: 't1', text: 'Carry on from there', chats: ['earlier'] }]);
         expect(await run(note)).toContain('The refresh token now stays in the shell.');
@@ -195,23 +267,23 @@ describe('reading what a message referenced', () => {
 
     test('a referenced note reads without a line, and stops reading once the note is gone', async () => {
         threads.set('asker', [{ id: 'u1', kind: 'user', createdAt: 1, turnId: 't1', text: 'Read #Research', references: ['research'] }]);
-        expect(await store.read('asker', 'research')).toBe('The cache is per machine.');
+        expect(await answer('research')).toBe('The cache is per machine.');
         index.set('project-a', '/work/a', {
             views: views.map((view) => (view.id === 'main' ? { ...canvas, nodes: canvas.nodes.filter((node) => node.id !== 'research') } : view))
         });
-        expect(await store.read('asker', 'research')).toBeNull();
+        await expect(answer('research')).rejects.toMatchObject({ code: 'unknown-source' });
     });
 
     test('a # to a canvas reads every node on it', async () => {
         threads.set('asker', [{ id: 'u1', kind: 'user', createdAt: 1, turnId: 't1', text: 'What is on #Planning?', references: ['main'] }]);
-        expect(await store.read('asker', 'research')).toBe('The cache is per machine.');
+        expect(await answer('research')).toBe('The cache is per machine.');
         expect(store.referenced('asker').map((reference) => reference.id)).toEqual(['main']);
     });
 });
 
 describe('a reference sent from the iPhone', () => {
     test('gets the note a reference from the desktop gets, from the payload both clients send for the same picks', () => {
-        const project = new ProjectIndex();
+        const project = emptyIndex();
         project.set('fixture', '/work/fixture', { views: fixture.views as ProjectView[] });
         const attached = attachedReferences(fixture.send, (id) => project.referenceBeside(fixture.chatId, id));
         expect(attached).toEqual({
@@ -220,6 +292,21 @@ describe('a reference sent from the iPhone', () => {
             names: { standalone: 'Release notes', research: 'Research', sketch: 'Sketch' },
             note: fixture.note
         });
+    });
+});
+
+describe('two references of one name', () => {
+    test('are told apart by how the message writes them', () => {
+        const plans: Record<string, Reference> = {
+            first: { id: 'first', kind: 'drawing', name: 'Plan', canvas: null, sources: [] },
+            second: { id: 'second', kind: 'drawing', name: 'Plan', canvas: null, sources: [] }
+        };
+        const { note, names } = attachedReferences({ references: ['first', 'second'], names: { first: 'Plan', second: 'Plan 2' } }, (id) => plans[id] ?? null);
+        const lines = note!.split('\n');
+
+        expect(lines.find((line) => line.includes('context_read first'))).not.toContain('written as');
+        expect(lines.find((line) => line.includes('context_read second'))).toEndWith('written as "#Plan 2" in the message');
+        expect(names).toEqual({ first: 'Plan', second: 'Plan' });
     });
 });
 
@@ -236,7 +323,7 @@ describe('a reference in another project', () => {
 describe('what another project may point at', () => {
     test('a design wears its own kind, and a view that is shown nowhere is left out', () => {
         const views = [
-            { kind: 'design', id: 'design-1', name: 'Design', canvasId: null, chats: [{ id: 'design-1', name: 'Design', node: {} }] },
+            { kind: 'design', id: 'design-1', name: 'Design', node: {}, chats: [{ id: 'design-1', name: 'Design', node: {} }] },
             { kind: 'chat', id: 'hidden', name: 'Inline', node: {}, hidden: true }
         ] as unknown as ProjectView[];
 

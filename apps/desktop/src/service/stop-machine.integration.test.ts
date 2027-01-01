@@ -8,7 +8,7 @@ const SCRIPT = join(import.meta.dir, '..', '..', 'build', 'stop-machine.ps1');
 /* A stand-in that answers nothing, so `stop` runs into its hard stop as with a daemon that hangs. */
 const PING = 'C:\\Windows\\System32\\PING.EXE';
 
-function script(installDir: string, action: 'check' | 'stop'): number {
+function script(installDir: string, action: 'check' | 'stop'): number | null {
     return Bun.spawnSync([
         'powershell.exe',
         '-NoProfile',

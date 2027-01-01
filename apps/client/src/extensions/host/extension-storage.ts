@@ -7,8 +7,13 @@ const listeners = new Set<() => void>();
 // The last text read of each key and what it held, so a value keeps its identity until another text is stored.
 const parsed = new Map<string, { text: string; value: unknown }>();
 
+/* Where an extension keeps a key on this computer. */
+export function storageKey(id: string, key: string): string {
+    return `${PREFIX}${id}.${key}`;
+}
+
 export function settingKey(id: string, key: string): string {
-    return `${PREFIX}${id}.setting.${key}`;
+    return storageKey(id, `setting.${key}`);
 }
 
 function announce(): void {
@@ -28,13 +33,13 @@ export function computerKeys(id: string): string[] {
     const prefix = computerKey(id, '');
     const settings = settingKey(id, '');
 
-    return storedKeys()
-        .filter((key) => key.startsWith(prefix) && !key.startsWith(settings))
+    return storedKeys(prefix)
+        .filter((key) => !key.startsWith(settings))
         .map((key) => key.slice(prefix.length))
         .toSorted();
 }
 
-/* False when the browser refused it, so the caller can say the value was not kept. Undefined is no value, so the key goes. */
+/* False when the browser refused it, so the caller can say the value was not kept. Undefined clears the key, as it does on a machine. */
 export function writeExtensionStorage(key: string, value: unknown): boolean {
     if (value === undefined) {
         removeExtensionStorage(key);
@@ -80,7 +85,15 @@ export function subscribeStorage(listener: () => void): () => void {
     };
 }
 
-/* What a key holds now, or undefined for none: the same object for the same stored text. */
+function jsonOf(text: string): unknown {
+    try {
+        return JSON.parse(text);
+    } catch {
+        return undefined;
+    }
+}
+
+/* What a key holds now, or undefined for none and for text that is no JSON: the same object for the same stored text. */
 export function readExtensionStorage(key: string): unknown {
     const text = storedText(key).read();
 
@@ -96,7 +109,7 @@ export function readExtensionStorage(key: string): unknown {
         return known.value;
     }
 
-    const value: unknown = JSON.parse(text);
+    const value = jsonOf(text);
 
     parsed.set(key, { text, value });
 

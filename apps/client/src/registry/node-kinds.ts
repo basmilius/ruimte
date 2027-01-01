@@ -12,6 +12,8 @@ export interface NodeBodyProps {
     active: boolean;
     /* A chat or terminal runs its surface only while it is read, zoomed in on, maximized or active; any other node is always so. */
     sessionLive: boolean;
+    /* The same before the body has its turn to mount, for what may be asked of the machine meanwhile. */
+    sessionWanted: boolean;
 }
 
 export interface NodeHeaderProps {

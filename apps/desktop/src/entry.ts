@@ -11,7 +11,7 @@ import { askDaemonWork, clearVoiceKey, handVoiceKey } from './daemon-proof';
 import { electron } from './electron';
 import { LAUNCHER_PIPE_VARIABLE } from './launcher-pipe';
 import { moveLegacyStorage } from './legacy-storage';
-import { MACHINE_ARGUMENT } from './machine-argument';
+import { DAEMON_URL_ARGUMENT, LANGUAGES_ARGUMENT, LOCALE_ARGUMENT, MACHINE_ARGUMENT, SPLASH_ARGUMENT } from './machine-argument';
 import { decideMachineMode, hasInstallTraces, machineModeFile, parseModeOverride } from './machine-mode';
 import { installAgentActivity } from './main/activity';
 import { installCaptureControls } from './main/capture-controls';
@@ -19,6 +19,7 @@ import { installCaptureHolds } from './main/capture-holds';
 import { serveDevExtensionFiles } from './main/dev-extension-files';
 import { installComputerUseReveal, installDialogs } from './main/dialogs';
 import { ClientExtensions, installExtensions } from './main/extensions';
+import { installGuestQuestions } from './main/guest-questions';
 import { installGuests, isBrowserGuest, isPreviewGuest, routePreviewLinks, sealPreviewSession } from './main/guests';
 import { installHost } from './main/host';
 import { desktopIpc } from './main/ipc';
@@ -27,6 +28,7 @@ import { installLogin } from './main/login';
 import { installMachineMode } from './main/machine-mode';
 import { installMachinePorts } from './main/machine-ports';
 import { installMenu } from './main/menu';
+import { installPageAccess } from './main/page-access';
 import { installPower } from './main/power';
 import { installQuickLook } from './main/quick-look';
 import { installRender } from './main/render';
@@ -34,25 +36,28 @@ import { inSafeMode, installSafeMode, startsInSafeMode } from './main/safe-mode'
 import { installSecrets } from './main/secrets';
 import { createMachine } from './main/service';
 import { installSpeech } from './main/speech';
-import { startTelemetry } from './main/telemetry';
+import { sendShellReports, startTelemetry } from './main/telemetry';
 import { installUpdates } from './main/updates';
 import { installUsage } from './main/usage';
+import { installWindowClosing } from './main/window-closing';
 import { installWindows } from './main/windows';
+import { createQuit } from './quit';
 import { quitQuestion } from './quit-question';
 import { runSmoke } from './smoke';
 import { installSocketTypeOfServiceGuard } from './socket-tos-guard';
 import { startApp } from './startup';
+import { OPENING_WIDTH } from './view-drag';
 import { allowAppPermission, appSubframeNavigation } from './web-guards';
 
 const { app, BrowserWindow, dialog, ipcMain, nativeTheme, powerMonitor, protocol, screen, session, shell, systemPreferences, webContents } = electron;
 
 // A checkout keeps its own port, name and profile, so it runs beside an installed Ruimte instead of
-// quitting on that app's single instance lock or talking to its daemon. `RUIMTE_USER_DATA` gives a second one a
+// quitting on that app's single instance lock or talking to its daemon. `RUIMTE_DEV_PROFILE` gives a second one a
 // profile and a lock of its own, such as one in machine mode `none` beside the dev app.
 const defaultPort = app.isPackaged ? DEFAULT_PORT : DEV_PORT;
 if (!app.isPackaged) {
     app.setName('Ruimte Dev');
-    app.setPath('userData', process.env.RUIMTE_USER_DATA || join(app.getPath('appData'), 'Ruimte Dev'));
+    app.setPath('userData', process.env.RUIMTE_DEV_PROFILE || join(app.getPath('appData'), 'Ruimte Dev'));
 }
 // Before the app is ready, so the crash handler watches every process from the first one on.
 startTelemetry();
@@ -124,7 +129,8 @@ const OVERLAY_COLORS = { dark: { color: '#1b1b1f', symbolColor: '#ececf1' }, lig
 const theme = createTheme({
     nativeTheme,
     windows: () => windows.all(),
-    background: '#131316',
+    // The ground the splash screen starts on (`apps/client/src/splash/player.ts`).
+    background: nativeTheme.shouldUseDarkColors ? '#08080a' : '#f4f4f5',
     overlay: { height: TITLEBAR_HEIGHT, colors: OVERLAY_COLORS },
     // Controls over the page cover the side panels' own buttons there, so Windows gets its title bar and menu bar.
     nativeFrame: process.platform === 'win32'
@@ -159,25 +165,58 @@ function guardAppNavigation(contents: Electron.WebContents): void {
     });
 }
 
-const power = installPower(ipc);
+installPower(ipc);
+
 const agentActivity = installAgentActivity(ipc);
 const captureHolds = installCaptureHolds(ipc, {
-    language: () => interfaceLanguage.current() ?? app.getPreferredSystemLanguages()[0],
+    language: shellLanguage,
     window: (id) => windows.all().find((window) => window.id === id)
 });
+const windowClosing = installWindowClosing(ipc, { window: (id) => windows.all().find((window) => window.id === id) });
+
+/* Before anything closes the windows: what they record and what they did not save yet. False keeps the app open. */
+function settleWindows(asker?: number): Promise<boolean> {
+    return windowClosing.settle(
+        () => windows.all().map((window) => window.id),
+        asker,
+        () => captureHolds.settle()
+    );
+}
+
 const interfaceLanguage = installLanguage(ipc);
+
+/* The language of a native question: the interface's, or the system's first until a page said which. */
+function shellLanguage(): string | undefined {
+    return interfaceLanguage.current() ?? app.getPreferredSystemLanguages()[0];
+}
 
 /* A window that closes or reloads takes what it asked for with it; its page asks again once it is back. */
 function dropWindowShares(windowId: number): void {
-    power.drop(windowId);
     agentActivity.drop(windowId);
     guests.capture.drop(windowId);
     captureControls.drop(windowId);
     captureHolds.set(windowId, null);
+    windowClosing.drop(windowId);
 }
 
-/* Set when a quit needs no question: an install asked before it closed the windows, or the launcher's pipe closed. */
-let quitConfirmed = false;
+const quit = createQuit({
+    app,
+    machine,
+    ask: () => askBeforeQuit(),
+    settleWindows,
+    switchedOff: () => localMachine && machineModeStore.read() === 'none',
+    sendReports: (ms) => sendShellReports(ms),
+    calledOff: () => {
+        windowChannels.setLeaving(false);
+        windowClosing.calledOff();
+    },
+    later: (run, ms) => {
+        const timer = setTimeout(run, ms);
+
+        return () => clearTimeout(timer);
+    }
+});
+
 /*
  * Under `bun dev` the launcher hands down a pipe (`scripts/launch.ts`); when it closes the app quits
  * without asking. A signal cannot tell: Chromium turns the first SIGINT into a quit the question holds up.
@@ -186,10 +225,7 @@ const launcherPipe = process.env[LAUNCHER_PIPE_VARIABLE];
 delete process.env[LAUNCHER_PIPE_VARIABLE];
 if (launcherPipe !== undefined) {
     const pipe = new Socket({ fd: Number(launcherPipe), readable: true, writable: false });
-    pipe.on('close', () => {
-        quitConfirmed = true;
-        app.quit();
-    });
+    pipe.on('close', () => quit.now());
     pipe.on('error', () => undefined);
     pipe.resume();
     pipe.unref();
@@ -199,7 +235,7 @@ if (launcherPipe !== undefined) {
 async function askBeforeQuit(stopsMachine = machine.stopsOnQuit()): Promise<boolean> {
     const survives = machine.controller.survivesQuit(stopsMachine);
     const question = quitQuestion({
-        language: interfaceLanguage.current() ?? app.getPreferredSystemLanguages()[0],
+        language: shellLanguage(),
         survives,
         elsewhere: !localMachine,
         windows: agentActivity.total(),
@@ -215,27 +251,28 @@ async function askBeforeQuit(stopsMachine = machine.stopsOnQuit()): Promise<bool
 
 const pageKeys = createPageKeys();
 
+/* The windows of a cold start play the splash screen; one that opens later, or again after a quit that was called off, does not. */
+let coldStart = true;
+
 /*
  * The caller already asked, so the quit that follows asks nothing; it still takes down the service this
  * installation owns when the choice said so. Under `bun dev` the relaunched app is no longer tied to
  * the launcher's pipe, so Ctrl+C in that terminal does not close it.
  */
 async function relaunchApp(args?: string[]): Promise<void> {
-    // Before `app.relaunch`, which would otherwise wait for a later quit.
-    if (!(await captureHolds.settle())) {
+    if (!(await settleWindows())) {
         return;
     }
 
-    quitConfirmed = true;
-    app.relaunch({ ...(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE } : {}), ...(args ? { args } : {}) });
-    app.quit();
+    quit.now({ ...(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE } : {}), ...(args ? { args } : {}) });
 }
 
 installMachineMode(ipc, {
     mode: machineMode,
     machine,
     store: machineModeStore,
-    settleCaptures: () => captureHolds.settle(),
+    settleWindows,
+    calledOff: (asker) => (asker === undefined ? windowClosing.calledOff() : windowClosing.gaveUp(asker)),
     relaunch: () => void relaunchApp()
 });
 installSafeMode(ipc, { argv: process.argv, relaunch: (args) => void relaunchApp(args), askBeforeQuit: () => askBeforeQuit().catch(() => true) });
@@ -268,9 +305,11 @@ function createWindow(
     const { view, inactive } = windowChannels.takeOpening();
     // An auxiliary window holds a view or two, such as a terminal on a second screen, so it may be small and starts smaller than the window it left.
     const aux = key !== null && splitAuxWindowKey(key) !== null;
+    // One that an Undo opens again has the size it had.
+    const startsSmall = aux && origin === 'opened' && !windowState.has(key);
     const window = new BrowserWindow({
         ...bounds,
-        ...(aux && origin === 'opened' ? { width: Math.min(bounds.width, 960), height: Math.min(bounds.height, 640) } : {}),
+        ...(startsSmall ? { width: Math.min(bounds.width, OPENING_WIDTH), height: Math.min(bounds.height, 640) } : {}),
         ...(aux ? { minWidth: 360, minHeight: 240 } : { minWidth: 800, minHeight: 500 }),
         show: false,
         ...theme.windowOptions(),
@@ -286,11 +325,13 @@ function createWindow(
             // `app.getLocale()` is the bundle's language, `en-US` even on a Dutch Mac; these follow the
             // Region setting and the language order of System Settings.
             additionalArguments: [
-                `--ruimte-system-locale=${app.getSystemLocale()}`,
-                `--ruimte-system-languages=${app.getPreferredSystemLanguages().join(',')}`,
+                `${LOCALE_ARGUMENT}${app.getSystemLocale()}`,
+                `${LANGUAGES_ARGUMENT}${app.getPreferredSystemLanguages().join(',')}`,
                 `${MACHINE_ARGUMENT}${machineMode}`,
                 // Under `bun dev` the page reaches its machine through Vite's proxy on its own origin instead.
-                ...(localMachine && !devUrl ? [`--ruimte-daemon-url=${daemonUrl}`] : [])
+                ...(localMachine && !devUrl ? [`${DAEMON_URL_ARGUMENT}${daemonUrl}`] : []),
+                // An auxiliary window has no wordmark and stands beside the window that plays it.
+                ...(coldStart && !aux && !smoke ? [SPLASH_ARGUMENT] : [])
             ]
         }
     });
@@ -303,6 +344,13 @@ function createWindow(
     }
     window.once('ready-to-show', () => (inactive ? window.showInactive() : window.show()));
     contents.on('before-input-event', (_event, input) => pageKeys.saw(input));
+    window.on('close', (event) => {
+        if (!windowClosing.mayClose(id, () => !window.isDestroyed() && window.close())) {
+            event.preventDefault();
+        }
+    });
+    // A page that still holds a recording refuses after all.
+    contents.on('will-prevent-unload', () => windowClosing.calledOff(id));
     window.on('closed', () => {
         menu.forget(id);
         dropWindowShares(id);
@@ -311,7 +359,7 @@ function createWindow(
             menu.setStatic();
         }
     });
-    // Reset client-owned state on main-frame reload; subframe loads must not release the power block.
+    // Reset client-owned state on main-frame reload; a subframe that loads leaves it alone.
     contents.on('did-start-loading', () => {
         if (!contents.isLoadingMainFrame()) {
             return;
@@ -322,6 +370,7 @@ function createWindow(
             menu.setStatic();
         }
     });
+    quit.watch(window);
     let recoveredAt = 0;
     // Without a page nobody answers a command, but Quit still has to be there.
     contents.on('render-process-gone', (_event, details) => {
@@ -363,7 +412,7 @@ const windows = createWindows({
     // Where the one window stood before there were several.
     formerKey: 'main',
     session: fileStorage(join(app.getPath('userData'), 'window-session.json')),
-    create: createWindow,
+    create: quit.windows(createWindow, () => new BrowserWindow({ show: false })),
     onFront: (window) => menu.applyOf(window)
 });
 
@@ -389,15 +438,15 @@ function sealAppSession(): void {
         );
     });
     // A window's `getDisplayMedia()` gets what it armed (`page-capture.ts`) and nothing else: no picker,
-    // no screen, no audio. Null refuses it with an AbortError in the page. Without this handler no
-    // capture is armed at all.
-    if (typeof own.setDisplayMediaRequestHandler === 'function') {
-        own.setDisplayMediaRequestHandler((request, callback) => callback(guests.capture.answer(request)));
-        guests.capture.useDisplayMedia();
-    }
+    // no screen, no audio. Null refuses it with an AbortError in the page.
+    own.setDisplayMediaRequestHandler((request, callback) => callback(guests.capture.answer(request)));
 }
 
 const guests = installGuests(ipc, { windowOf: (contents) => windows.fromContents(contents), windowOfPage: (contents) => windows.fromPage(contents) });
+const guestQuestions = installGuestQuestions(ipc, {
+    language: shellLanguage,
+    windowOf: (contents) => windows.fromContents(contents)
+});
 const captureControls = installCaptureControls(ipc, { here, language: () => interfaceLanguage.current() ?? undefined });
 installDialogs(ipc, () => interfaceLanguage.current() ?? undefined);
 installExtensions(ipc, clientExtensions);
@@ -419,6 +468,10 @@ const hostMachine =
               repoRoot
           })
         : null;
+installPageAccess(ipc, {
+    language: shellLanguage,
+    windowOf: (contents) => windows.fromContents(contents)
+});
 const login = installLogin(ipc);
 const usage = installUsage(ipc, { mode: machineMode, ruimteHome, signedIn: login.signedIn });
 if (localMachine && process.platform === 'darwin') {
@@ -432,9 +485,14 @@ const updates = installUpdates(ipc, {
     windows,
     machine,
     askBeforeQuit,
-    settleCaptures: () => captureHolds.settle(),
+    settleWindows,
     confirmQuit: (confirmed) => {
-        quitConfirmed = confirmed;
+        quit.allow(confirmed);
+
+        if (!confirmed) {
+            windowClosing.calledOff();
+        }
+
         // An install closes the windows before `before-quit` fires.
         windowChannels.setLeaving(confirmed);
     }
@@ -464,6 +522,8 @@ function followDisplays(): void {
 /* One window on what the page remembers, whatever the last session left open. */
 async function runSmokeWindow(): Promise<void> {
     const window = windows.open(null);
+    // Before the wait: the preload has already run once the page has loaded.
+    window.webContents.on('preload-error', (_event, path, error) => console.log(`smoke: preload error in ${path}: ${error.message}`));
     await new Promise<void>((resolve) => window.webContents.once('did-finish-load', () => resolve()));
     await runSmoke(window, {
         appUrl: scheme.url,
@@ -506,6 +566,7 @@ if (!app.requestSingleInstanceLock()) {
             return;
         }
         if (isBrowserGuest(contents)) {
+            guestQuestions.watch(contents);
             contents.on('context-menu', (_e, params) => guests.contextMenu(contents, params, 'browser'));
         }
     });
@@ -513,21 +574,8 @@ if (!app.requestSingleInstanceLock()) {
     // Fires before the windows close, so an auxiliary window that goes with the quit is not taken for one a person closed.
     app.on('before-quit', () => windowChannels.setLeaving(true));
 
-    windows.attach(app, {
-        confirmQuit: async ({ update }) => {
-            const quits = update || ((quitConfirmed || (await askBeforeQuit().catch(() => true))) && (await captureHolds.settle()));
-
-            if (!quits) {
-                quitConfirmed = false;
-                machine.keepOnQuit();
-                windowChannels.setLeaving(false);
-                return false;
-            }
-            await machine.settleBeforeQuit();
-            await machine.controller.quit(machine.stopsOnQuit());
-            return true;
-        }
-    });
+    windows.attach(app, { confirmQuit: (request) => quit.confirm(request) });
+    quit.attach();
 
     app.on('will-quit', () => {
         usage.quit();
@@ -543,8 +591,7 @@ if (!app.requestSingleInstanceLock()) {
         sealAppSession();
         sealPreviewSession();
         render.sealSession();
-        browserRoutes = installBrowserRoutes(fromAppWindow, join(here, 'guest.cjs'), installMachinePorts(ipc, join(here, 'guest.cjs')).owns);
-        power.followPowerSource();
+        browserRoutes = installBrowserRoutes(fromAppWindow, join(here, 'guest.cjs'), installMachinePorts(ipc, join(here, 'guest.cjs')).owns, guestQuestions);
         followDisplays();
         // Beside the windows, which reach it once it proved itself; one that does not come up leaves its extensions without a machine.
         void hostMachine?.startIfNeeded().catch((e: unknown) => console.warn('The machine for extensions did not start:', e instanceof Error ? e.message : e));
@@ -553,7 +600,10 @@ if (!app.requestSingleInstanceLock()) {
             startMachine: () => machine.start(),
             moveStorage: () =>
                 devUrl ? Promise.resolve(() => undefined) : moveLegacyStorage(port, join(app.getPath('userData'), 'storage-moved-to-app-scheme')),
-            restoreWindows: () => windows.restore(),
+            restoreWindows: () => {
+                windows.restore();
+                coldStart = false;
+            },
             startUpdater: () => updates.start(),
             machineReady: () => {
                 machine.ready();
@@ -563,10 +613,7 @@ if (!app.requestSingleInstanceLock()) {
             fail: (message) => {
                 dialog.showErrorBox('Ruimte', message);
             },
-            quit: () => {
-                quitConfirmed = true;
-                app.quit();
-            },
+            quit: () => quit.now(),
             ...(smoke ? { smoke: runSmokeWindow } : {})
         });
     });

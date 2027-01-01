@@ -1,19 +1,18 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
-import { REQUEST_SCHEMAS, type EndpointInfo, type ReachCheck, type RequestType } from '@ruimte/contracts';
+import { REQUEST_SCHEMAS, type ReachCheck, type RequestType } from '@ruimte/contracts';
 import { act } from 'react';
 import { ReachRow } from '@/machine-ui/MachineSettings';
 import { endpointById, LOCAL_ENDPOINT_ID } from '@/state/endpoints';
 import { useUi } from '@/state/ui';
 import { adoptEndpointInfo } from '@/workspace/server-info';
 import { useWindow } from '@/workspace/window';
-import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { clickOn, mount, until, untilUnderFakeClock, type Mounted } from '../../testing/dom';
 import { everything, installDesktop, removeDesktop } from '../../testing/dom-helpers';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
+import { machineInfo } from '../../testing/machine-row';
 
 const NOW = Date.UTC(2026, 9, 1);
 const MINUTE_MS = 60_000;
-
-const INFO: EndpointInfo = { id: 'machine-1', label: 'Studio', platform: 'darwin', version: '1.0.0', reachability: 'loopback', authenticated: false };
 
 function reach(cause: string, severity: ReachCheck['severity']): ReachCheck {
     return {
@@ -45,7 +44,7 @@ async function open(setUp: (machine: FakeMachine) => void): Promise<void> {
     installDesktop();
     page = mount();
     await page.renderApp();
-    await act(async () => adoptEndpointInfo(LOCAL_ENDPOINT_ID, INFO));
+    await act(async () => adoptEndpointInfo(LOCAL_ENDPOINT_ID, machineInfo()));
     await act(async () => useUi.getState().setSettings({ open: true, section: 'machines', target: 'machines.machine.reach' }));
 }
 
@@ -60,16 +59,6 @@ afterEach(async () => {
     removeDesktop();
     jest.useRealTimers();
 });
-
-/* `until` waits on a timer, which a fake clock never runs on its own; this waits on turns of the event loop instead. */
-async function untilUnderFakeClock(condition: () => boolean): Promise<void> {
-    for (let turn = 0; turn < 200 && !condition(); turn++) {
-        await act(async () => {
-            await new Promise((resolve) => setImmediate(resolve));
-        });
-    }
-    expect(condition()).toBe(true);
-}
 
 describe('Settings > Machines > this machine > Reachable from other devices', () => {
     test('says what the machine found and what to do, and checks again on request', async () => {

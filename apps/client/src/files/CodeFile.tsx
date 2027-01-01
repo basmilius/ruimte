@@ -58,13 +58,13 @@ const CHUNK_LINES = 400;
 const LOOK_AHEAD = '600px';
 
 // How long the line a link asked for stays marked. Long enough to find it, short enough to forget.
-const FLASH_MS = 1600;
+export const FLASH_MS = 1600;
 
 /* Past this a file is plain text and read only: nobody reads a generated file for its colors, and the editor would color all of it. */
 const HIGHLIGHT_MAX_LINES = 20000;
 
 // The most the editor takes. Past `FS_READ_MAX_TEXT_BYTES` it draws without colors, and a save goes in pieces.
-const EDIT_MAX_BYTES = 8 * 1024 * 1024;
+export const EDIT_MAX_BYTES = 8 * 1024 * 1024;
 
 // Bytes per line past which a large file is minified or generated, which an editor stalls on whatever its size.
 const LONG_LINE_BYTES = 2000;
@@ -191,27 +191,33 @@ function chunksOf(text: string): { chunks: { start: number; code: string; lines:
     return { chunks, lineCount: lines.length };
 }
 
+/* The colors of `chunks` by index, or null for text that is shown plain, which has no language. */
+function useChunkHighlight(chunks: readonly { code: string }[], language: string | null): ChunkProps['highlight'] {
+    const theme = useCodeTheme();
+
+    // Kept by hand: an effect of `CodeChunk` depends on it.
+    return useMemo(
+        () =>
+            language === null
+                ? null
+                : highlightDocumentChunks(
+                      chunks.map((chunk) => chunk.code),
+                      language,
+                      theme
+                  ),
+        [chunks, language, theme]
+    );
+}
+
 /*
  * Text that is no file on disk, such as an entry of an archive: highlighted and read only, with none of
  * the editor, the language servers or the drafts a file of the project has.
  */
 export function CodeText({ text, language }: { text: string; language: string | undefined }) {
-    const theme = useCodeTheme();
     const wrap = useSettings((s) => s.codeWrap);
     const { chunks, lineCount } = chunksOf(text);
     const plain = text.length > FS_READ_MAX_TEXT_BYTES || lineCount > HIGHLIGHT_MAX_LINES;
-    // Kept by hand: an effect of `CodeChunk` depends on it.
-    const highlight = useMemo(
-        () =>
-            plain
-                ? null
-                : highlightDocumentChunks(
-                      chunks.map((chunk) => chunk.code),
-                      language ?? 'text',
-                      theme
-                  ),
-        [chunks, language, plain, theme]
-    );
+    const highlight = useChunkHighlight(chunks, plain ? null : (language ?? 'text'));
     return (
         <FileScroll className="file-code" data-wrap={wrap}>
             {chunks.map((chunk, index) => (
@@ -224,6 +230,7 @@ export function CodeText({ text, language }: { text: string; language: string | 
 /* Why a file is read only, for the tooltip on the toolbar's pill and for typing into the editor anyway. */
 const BLOCK_LABELS: Record<EditBlock, string> = {
     'outside-project': 'file.edit.outsideProject',
+    'git-state': 'file.edit.gitState',
     'ruimte-state': 'file.edit.ruimteState',
     large: 'file.edit.large',
     plain: 'file.edit.plain',
@@ -250,7 +257,6 @@ interface CodeFileProps {
  */
 export function CodeFile({ path, read, toolbarExtra, onEditor, frame }: CodeFileProps) {
     const { t } = useTranslation('panels');
-    const theme = useCodeTheme();
     const wrap = useSettings((s) => s.codeWrap);
     // Where the placeholder was scrolled to, for the editor that replaces it.
     const viewerScroll = useRef(0);
@@ -274,19 +280,7 @@ export function CodeFile({ path, read, toolbarExtra, onEditor, frame }: CodeFile
     const editing = useFileEditing(path, read, tooManyLines, read.size > editLimit, bulky && read.size / lineCount > LONG_LINE_BYTES);
     /* Only the viewer for a finger has colors. Where the editor comes, the viewer stands in plain for the moment it loads,
        since coloring both would tokenize every file twice. */
-    const language = plain || !editing.viewer ? null : (fileLanguage ?? 'text');
-    // Kept by hand: an effect of `CodeChunk` depends on it.
-    const highlight = useMemo(
-        () =>
-            language === null
-                ? null
-                : highlightDocumentChunks(
-                      chunks.map((chunk) => chunk.code),
-                      language,
-                      theme
-                  ),
-        [chunks, language, theme]
-    );
+    const highlight = useChunkHighlight(chunks, plain || !editing.viewer ? null : (fileLanguage ?? 'text'));
     const disk = { text: read.text, mtime: read.mtime };
     const readOnlyReason =
         editing.block === null ? null : t(BLOCK_LABELS[editing.block], { lines: formatNumber(HIGHLIGHT_MAX_LINES), size: formatBytes(editLimit) });
@@ -453,7 +447,6 @@ export function CodeFile({ path, read, toolbarExtra, onEditor, frame }: CodeFile
             <FileChangeCard
                 editor={editor}
                 base={gitBase}
-                path={path}
                 plain={plain}
                 readOnly={readOnlyReason}
                 attribution={agentChanges.hover}

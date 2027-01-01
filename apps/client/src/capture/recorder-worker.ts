@@ -1,3 +1,4 @@
+import { asError } from '@adecore/utils/errors';
 import type { CaptureSize } from '@/capture/capture-size';
 import { KEY_FRAME_SECONDS } from './encoding';
 import { FRAME_BORDER } from './paint';
@@ -21,7 +22,7 @@ export interface SourceFrame {
     close(): void;
 }
 
-export interface WorkerClock {
+interface WorkerClock {
     /* Monotonic milliseconds. */
     now(): number;
 
@@ -63,7 +64,7 @@ export interface RecorderPorts<Frame extends { close(): void }> {
     openEncoding(size: CaptureSize, fps: number): Promise<Encoding<Frame> | null>;
 }
 
-export type WorkerProblem = 'unsupported' | 'no-frames' | 'encoder-failed';
+type WorkerProblem = 'unsupported' | 'no-frames' | 'encoder-failed';
 
 export type ToWorker =
     | {
@@ -79,52 +80,42 @@ export type ToWorker =
       }
     | { type: 'pointer'; pointer: SourcePointer }
     /* Ends the clip here and writes the file. */
-    | { type: 'stop' }
-    /* Ends without a file. */
-    | { type: 'cancel' };
-
-export interface RecordingStats {
-    /* Frames in the clip, so its length is frames / fps. */
-    frames: number;
-
-    /* Ticks that encoded nothing because the encoder was behind: the frame before shows longer. */
-    repeatedFrames: number;
-
-    /* Frames the source gave. */
-    sourceFrames: number;
-
-    /* Ticks without a new source frame, which a still page has on every tick. */
-    staleTicks: number;
-
-    /* Ticks that came more than one interval late. */
-    lateTicks: number;
-}
+    | { type: 'stop' };
 
 export type FromWorker =
     | { type: 'firstFrame' }
-    | { type: 'progress'; frames: number; bytes: number; repeatedFrames: number }
-    | { type: 'sourceEnded' }
-    | { type: 'done'; file: ArrayBuffer; stats: RecordingStats }
-    | { type: 'failed'; problem: WorkerProblem; message: string }
-    | { type: 'cancelled' };
+    | {
+          type: 'progress';
 
-export type PostToRecorder = (message: FromWorker, transfer?: Transferable[]) => void;
+          /* Frames in the clip so far, so its length is frames / fps. */
+          frames: number;
+
+          bytes: number;
+
+          /* Ticks so far that encoded nothing because the encoder was behind: the frame before shows longer. */
+          repeatedFrames: number;
+      }
+    | { type: 'sourceEnded' }
+    | { type: 'done'; file: ArrayBuffer }
+    | { type: 'failed'; problem: WorkerProblem; message: string };
+
+type PostToRecorder = (message: FromWorker, transfer?: Transferable[]) => void;
 
 // The encoder may hold this many frames before a tick is left out; the deepest queue measured was 18.
 export const MAX_ENCODE_QUEUE = 30;
 // A source that gives nothing this long after it opened never will (a hidden page gives no frames).
-export const FIRST_FRAME_TIMEOUT_MS = 5_000;
+const FIRST_FRAME_TIMEOUT_MS = 5_000;
 const FIRST_FRAME_POLL_MS = 5;
 // The first frames after a cut (`cropTo`, `restrictTo`) may still be the whole window, of another shape.
 // Until one has the clip's own shape, or this long passed, they are held back, so no clip opens on a
 // flash of the window between borders.
-export const MISFIT_GRACE_MS = 500;
+const MISFIT_GRACE_MS = 500;
 // How far a frame's shape may stray from the clip's and still count as its own: rounding to whole pixels.
 const SHAPE_TOLERANCE = 0.01;
 // How often the recorder hears the clip's length and size, so its limits end a clip in time.
 const PROGRESS_PER_SECOND = 4;
 
-export interface FitRect {
+interface FitRect {
     x: number;
     y: number;
     width: number;
@@ -156,10 +147,6 @@ export function tickTimestamp(tick: number, fps: number): number {
     return Math.round((tick * 1_000_000) / fps);
 }
 
-function messageOf(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
-}
-
 type Start = Extract<ToWorker, { type: 'start' }>;
 
 class Recording<Frame extends { close(): void }> {
@@ -176,14 +163,12 @@ class Recording<Frame extends { close(): void }> {
     private framePixelsPerCss: number | null = null;
 
     private stopping = false;
-    private cancelled = false;
     private sourceEnded = false;
     /* Whether the recorder heard of the first frame; it ignores the end of a source it does not record yet. */
     private announced = false;
 
     private encoding: Encoding<Frame> | null = null;
     private reader: ReadableStreamDefaultReader<SourceFrame> | null = null;
-    private readonly stats: RecordingStats = { frames: 0, repeatedFrames: 0, sourceFrames: 0, staleTicks: 0, lateTicks: 0 };
 
     private readonly start: Start;
     private readonly ports: RecorderPorts<Frame>;
@@ -200,9 +185,8 @@ class Recording<Frame extends { close(): void }> {
         this.dirty = true;
     }
 
-    stop(cancel: boolean): void {
+    stop(): void {
         this.stopping = true;
-        this.cancelled ||= cancel;
         void this.reader?.cancel();
     }
 
@@ -212,7 +196,7 @@ class Recording<Frame extends { close(): void }> {
             await this.record();
         } catch (error) {
             this.end();
-            this.post({ type: 'failed', problem: 'encoder-failed', message: messageOf(error) });
+            this.post({ type: 'failed', problem: 'encoder-failed', message: asError(error).message });
             // Last, since an encoder that broke may refuse this too.
             this.encoding?.cancel();
         }
@@ -238,18 +222,16 @@ class Recording<Frame extends { close(): void }> {
         if (!(await this.firstFrame())) {
             encoding.cancel();
             this.end();
-            this.post(this.cancelled ? { type: 'cancelled' } : { type: 'failed', problem: 'no-frames', message: 'The source gave no frame' });
+            this.post({ type: 'failed', problem: 'no-frames', message: 'The source gave no frame' });
 
             return;
         }
 
-        if (!this.cancelled) {
-            this.announced = true;
-            this.post({ type: 'firstFrame' });
+        this.announced = true;
+        this.post({ type: 'firstFrame' });
 
-            if (this.sourceEnded) {
-                this.post({ type: 'sourceEnded' });
-            }
+        if (this.sourceEnded) {
+            this.post({ type: 'sourceEnded' });
         }
 
         const clock = this.ports.clock;
@@ -259,6 +241,7 @@ class Recording<Frame extends { close(): void }> {
         const startedAt = clock.now();
         let keyPending = true;
         let tick = 0;
+        let repeatedFrames = 0;
 
         while (!this.stopping) {
             const due = startedAt + tick * interval;
@@ -280,20 +263,14 @@ class Recording<Frame extends { close(): void }> {
                 return;
             }
 
-            if (now - due > interval) {
-                this.stats.lateTicks++;
-            }
-
             keyPending ||= tick % keyEvery === 0;
 
             if (encoding.queueSize() >= MAX_ENCODE_QUEUE) {
-                // The frame before shows one tick longer, and the recorder says how often.
-                this.stats.repeatedFrames++;
+                // The frame before shows one tick longer, and the recorder warns of it.
+                repeatedFrames++;
             } else {
                 if (this.dirty) {
                     this.paint(surface);
-                } else {
-                    this.stats.staleTicks++;
                 }
 
                 const timestamp = tickTimestamp(tick, fps);
@@ -309,24 +286,15 @@ class Recording<Frame extends { close(): void }> {
             }
 
             tick++;
-            this.stats.frames = tick;
 
             if (tick % progressEvery === 0) {
-                this.post({ type: 'progress', frames: tick, bytes: encoding.encodedBytes(), repeatedFrames: this.stats.repeatedFrames });
+                this.post({ type: 'progress', frames: tick, bytes: encoding.encodedBytes(), repeatedFrames });
             }
-        }
-
-        if (this.cancelled) {
-            encoding.cancel();
-            this.end();
-            this.post({ type: 'cancelled' });
-
-            return;
         }
 
         const file = await encoding.finish();
         this.end();
-        this.post({ type: 'done', file, stats: { ...this.stats } }, [file]);
+        this.post({ type: 'done', file }, [file]);
     }
 
     private async read(): Promise<void> {
@@ -340,8 +308,6 @@ class Recording<Frame extends { close(): void }> {
                 if (done) {
                     break;
                 }
-
-                this.stats.sourceFrames++;
 
                 if (this.latest === null && !fitsShape(value.displayWidth, value.displayHeight, this.start.size)) {
                     const since = this.misfit?.since ?? this.ports.clock.now();
@@ -459,11 +425,7 @@ export function serveRecorder<Frame extends { close(): void }>(ports: RecorderPo
 
                 return;
             case 'stop':
-                recording?.stop(false);
-
-                return;
-            case 'cancel':
-                recording?.stop(true);
+                recording?.stop();
 
                 return;
         }

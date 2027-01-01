@@ -28,7 +28,8 @@ final class SessionEndingTests: XCTestCase {
     func testADeleteSaysWhatEndsAndCountsTheAgentsTheyOpened() {
         XCTAssertNil(SessionEnding.warning(chats: 0, terminals: 0, agents: 3))
         XCTAssertEqual(
-            SessionEnding.warning(chats: 1, agents: 0), "The chat ends on this machine, and its conversation is gone.")
+            SessionEnding.warning(chats: 1, terminals: 0, agents: 0),
+            "The chat ends on this machine, and its conversation is gone.")
         XCTAssertEqual(
             SessionEnding.warning(chats: 0, terminals: 1, agents: 0),
             "The terminal ends on this machine, with everything running in it.")
@@ -60,24 +61,27 @@ final class SessionEndingTests: XCTestCase {
         XCTAssertTrue(machine.sent.isEmpty)
     }
 
-    @MainActor func testEndingTerminalsKillsEachSessionAndShrugsOffAShellThatIsGone() async {
-        let machine = ScriptedMachine.ending(gone: ["t1"])
-        await SessionEnding.endTerminals(["t1", "t2"], client: machine)
-        XCTAssertEqual(machine.payloads(of: .sessionKill, key: "sessionId"), ["t1", "t2"])
+    @MainActor func testASessionThatIsGoneIsEndedAndAnotherRefusalIsAFailure() async throws {
+        let machine = ScriptedMachine.ending()
+        machine.refusals = [.sessionKill: "session-not-found", .chatKill: "chat-not-found"]
+        try await SessionEnding.end(SessionEnding.Session(kind: .terminal, id: "t1"), client: machine)
+        try await SessionEnding.end(SessionEnding.Session(kind: .chat, id: "c1"), client: machine)
+        XCTAssertEqual(machine.payloads(of: .sessionKill, key: "sessionId"), ["t1"])
+        XCTAssertEqual(machine.payloads(of: .chatKill, key: "chatId"), ["c1"])
+
+        machine.refusals = [.sessionKill: "busy"]
+        do {
+            try await SessionEnding.end(SessionEnding.Session(kind: .terminal, id: "t1"), client: machine)
+            XCTFail("A refusal is a failure")
+        } catch {}
     }
 }
 
 extension ScriptedMachine {
     /// A machine whose agents all name the same child, and whose chat names the terminal that goes with it.
-    fileprivate static func ending(gone: Set<String> = []) -> ScriptedMachine {
+    fileprivate static func ending() -> ScriptedMachine {
         ScriptedMachine([
-            .agentChildren: { _ in .object(["nodeIds": .array([.string("child"), .string("n2")])]) },
-            .sessionKill: { payload in
-                if gone.contains(payload.text("sessionId")) {
-                    throw MachineClientError.server(code: "not-found", message: "No such session")
-                }
-                return .object([:])
-            },
+            .agentChildren: { _ in .object(["nodeIds": .array([.string("child"), .string("n2")])]) }
         ])
     }
 

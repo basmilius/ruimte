@@ -5,18 +5,17 @@ export const wakeParentKind = defineOutboxKind(WakeParentWorkSchema, {
     parked: {
         chat: 'target',
         alert: true,
-        text: (_entry, _title, reason) => `The machine could not wake this chat with the results of its tasks: ${reason}`
+        text: (_entry, _title, reason) => `Could not give this chat the results of its tasks: ${reason}`
     }
 });
 
 export const giveTaskKind = defineOutboxKind(GiveTaskWorkSchema, {
-    parked: { text: (entry, title, reason) => `The machine could not give a task to ${title} (${entry.target}): ${reason}` }
+    parked: { text: (_entry, title, reason) => `Could not give ${title} its task: ${reason}` }
 });
 
 export const backgroundLimitKind = defineOutboxKind(BackgroundLimitWorkSchema, {
     parked: {
-        text: (entry, title, reason) =>
-            `The machine could not settle the task of ${title} (${entry.target}) once its background commands ran too long: ${reason}`
+        text: (_entry, title, reason) => `Could not end the task of ${title} after its background commands ran too long: ${reason}`
     }
 });
 

@@ -1,4 +1,5 @@
-import { isDiagramView, type DiagramContent, type DiagramDocument } from '@ruimte/contracts';
+import { DiagramContentSchema, DiagramOpenResultSchema, isDiagramView, type DiagramContent, type DiagramDocument } from '@ruimte/contracts';
+import { z } from 'zod';
 import type { DiagramState } from '@/state/diagram';
 import type { EditorRegistry } from '@/state/editors';
 import { FileEditorClient, type DocumentAccess, type FileEditorChannel, type FileEditorClientOptions, type ProjectAccess } from '@/state/file-editor-client';
@@ -15,7 +16,8 @@ const DIAGRAMS: FileEditorChannel<DiagramDocument, DiagramContent> = {
         open: 'drawing:error.diagramOpen',
         save: 'drawing:error.diagramSave',
         copy: 'drawing:error.diagramCopy'
-    }
+    },
+    keptSchema: z.object({ base: DiagramOpenResultSchema.shape.document.nullable(), content: DiagramContentSchema })
 };
 
 export class DiagramClient extends FileEditorClient<DiagramState, DiagramDocument, DiagramContent> {

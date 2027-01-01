@@ -1,8 +1,6 @@
-import { signalMessage, type SignalEnvelope } from '@ruimte/pulsar';
+import { peerStatementMessage, signalMessage, type PeerStatement, type SignalEnvelope } from '@ruimte/pulsar';
 import { signMessage } from '../auth/keys.ts';
-import { connectionHostOf } from '../connection-test-helpers.ts';
-import type { ConnectionHost } from '../connection.ts';
-import type { Dispatcher } from '../dispatcher.ts';
+import type { DirectCredential } from './direct-client.ts';
 
 export const OFFER: SignalEnvelope = { connectionId: 'attempt-0001', signal: { kind: 'offer', sdp: 'v=0\r\na=fingerprint:sha-256 AA' } };
 
@@ -15,7 +13,30 @@ export function signedSignal(from: { publicKey: string; privateKey: string }, to
     };
 }
 
-/** The host of a connection with nothing to subscribe to, so a channel only reaches `dispatcher`. */
-export function hostWith(dispatcher: Dispatcher): ConnectionHost {
-    return connectionHostOf(dispatcher);
+/** What the address book holding `privateKey` vouches about one machine of an account to another. */
+export function signedPeerStatement(privateKey: string, fields: Omit<PeerStatement, 'signature'>): PeerStatement {
+    const message = peerStatementMessage(
+        fields.machineId,
+        fields.machinePublicKey,
+        fields.accountId,
+        fields.peerPublicKey,
+        fields.peerMachineId,
+        fields.peerMachinePublicKey,
+        fields.nonce,
+        fields.issuedAt,
+        fields.expiresAt
+    );
+
+    return { ...fields, signature: signMessage(privateKey, message) };
+}
+
+/** Proves `key` to the machine it pins, with the private half the test holds. */
+export function keyCredential(key: { publicKey: string; privateKey: string }, machine: { id: string; publicKey: string }): DirectCredential {
+    return {
+        kind: 'signer',
+        publicKey: key.publicKey,
+        sign: (message) => signMessage(key.privateKey, message),
+        daemonId: machine.id,
+        daemonPublicKey: machine.publicKey
+    };
 }

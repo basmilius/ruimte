@@ -110,7 +110,8 @@ const OTHER_SLOTS = [
     'viewAccessory'
 ] as const;
 
-// One for each slot this one has no other use for, so each spot can be checked by eye.
+// One for each slot without another use here, so each spot can be checked by eye. `projectMenu`, `sidebarFooter` and
+// `editorStatusBar` are in `poc/chat`.
 for (const word of OTHER_SLOTS) {
     defineAction({
         id: `in-${word}`,

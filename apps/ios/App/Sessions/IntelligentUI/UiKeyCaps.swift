@@ -16,10 +16,9 @@ enum UiKeyCaps {
         "Enter", "Escape", "Backspace", "Delete", "Tab", "Space", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown",
     ]
     private static let punctuation: Set<String> = [",", ".", "/", ";", "'", "`", "\\", "[", "]", "+", "-", "="]
-    private static let labels: [String: (apple: String, other: String)] = [
-        "Enter": ("↩", "Enter"), "Backspace": ("⌫", "Backspace"), "Delete": ("⌦", "Delete"),
-        "Escape": ("Esc", "Esc"), "Tab": ("⇥", "Tab"), "Space": ("Space", "Space"), "ArrowLeft": ("←", "←"),
-        "ArrowRight": ("→", "→"), "ArrowUp": ("↑", "↑"), "ArrowDown": ("↓", "↓"),
+    private static let labels: [String: String] = [
+        "Enter": "↩", "Backspace": "⌫", "Delete": "⌦", "Escape": "Esc", "Tab": "⇥", "ArrowLeft": "←",
+        "ArrowRight": "→", "ArrowUp": "↑", "ArrowDown": "↓",
     ]
     /// The key names VoiceOver should say for the symbols a cap shows. They are names, so they stay English.
     private static let names: [String: String] = [
@@ -27,7 +26,7 @@ enum UiKeyCaps {
         "⌦": "Forward Delete", "⇥": "Tab", "Esc": "Escape",
     ]
 
-    static func caps(_ text: String, apple: Bool = true) -> [String] {
+    static func caps(_ text: String) -> [String] {
         let written = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // A trailing `++` is the plus key itself, which a plain split would read as two empty words.
         let parts =
@@ -39,8 +38,7 @@ enum UiKeyCaps {
                 words[word.lowercased()]
                     ?? (word.wholeMatch(of: /[fF]\d{1,2}/) == nil ? word : word.uppercased())
             }
-        return shortcut(keys, apple: apple)
-            ?? keys.map { $0 == "Mod" ? (apple ? "⌘" : "Ctrl") : $0 }
+        return shortcut(keys) ?? keys.map { $0 == "Mod" ? "⌘" : $0 }
     }
 
     static func spoken(_ caps: [String]) -> String {
@@ -48,7 +46,7 @@ enum UiKeyCaps {
     }
 
     /// The modifiers in the order the platform prints them, then the one key; nil for words that are no shortcut.
-    private static func shortcut(_ keys: [String], apple: Bool) -> [String]? {
+    private static func shortcut(_ keys: [String]) -> [String]? {
         var held: Set<String> = []
         var key = ""
         for word in keys {
@@ -59,18 +57,12 @@ enum UiKeyCaps {
             guard isKey(word), key.isEmpty else { return nil }
             key = word.count == 1 ? word.uppercased() : word
         }
-        let order: [(String, Bool)] =
-            apple
-            ? [
-                ("⌃", held.contains("Ctrl")), ("⌥", held.contains("Alt")), ("⇧", held.contains("Shift")),
-                ("⌘", held.contains("Meta") || held.contains("Mod")),
-            ]
-            : [
-                ("Ctrl", held.contains("Ctrl") || held.contains("Mod")), ("Alt", held.contains("Alt")),
-                ("Shift", held.contains("Shift")), ("Meta", held.contains("Meta")),
-            ]
+        let order = [
+            ("⌃", held.contains("Ctrl")), ("⌥", held.contains("Alt")), ("⇧", held.contains("Shift")),
+            ("⌘", held.contains("Meta") || held.contains("Mod")),
+        ]
         var parts = order.filter(\.1).map(\.0)
-        if !key.isEmpty { parts.append(labels[key].map { apple ? $0.apple : $0.other } ?? key) }
+        if !key.isEmpty { parts.append(labels[key] ?? key) }
         return parts
     }
 

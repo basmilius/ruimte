@@ -18,11 +18,9 @@ describe('naming an account', () => {
     });
 
     test('the warning names every identity that opens the account', () => {
-        expect(takeoverWarning(['github'])).toBe(
-            'Anyone who takes over this GitHub account can reach your machines, so turn on two-factor authentication there.'
-        );
+        expect(takeoverWarning(['github'])).toBe('Anyone who gets into this GitHub account can reach your machines. Turn on two-factor authentication there.');
         expect(takeoverWarning(['apple', 'github'])).toBe(
-            'Anyone who takes over this GitHub account or this Apple ID can reach your machines, so turn on two-factor authentication there.'
+            'Anyone who gets into this GitHub account or this Apple ID can reach your machines. Turn on two-factor authentication there.'
         );
     });
 

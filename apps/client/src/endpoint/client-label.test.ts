@@ -48,8 +48,8 @@ describe('the label a client pairs under', () => {
     test('the desktop app is the app and its system, in Node platform names', () => {
         expect(clientLabelFrom({ desktopPlatform: 'darwin' })).toBe('Ruimte on macOS');
         expect(clientLabelFrom({ desktopPlatform: 'win32' })).toBe('Ruimte on Windows');
-        // The shape a mobile build lands in without anything here changing.
-        expect(clientLabelFrom({ desktopPlatform: 'iphone' })).toBe('Ruimte on iOS');
+        expect(clientLabelFrom({ desktopPlatform: 'linux' })).toBe('Ruimte on Linux');
+        expect(clientLabelFrom({ desktopPlatform: 'freebsd' })).toBe('Ruimte');
     });
 
     test('a Chromium tab takes both from the fields it hands over', () => {
@@ -64,6 +64,11 @@ describe('the label a client pairs under', () => {
 
     test('a browser without those fields is read off its user agent', () => {
         expect(clientLabelFrom({ userAgent: SAFARI, platform: 'MacIntel' })).toBe('Safari on macOS');
+    });
+
+    test('Safari on an iPad, which says it is a Mac, is told apart by its touch points', () => {
+        expect(clientLabelFrom({ userAgent: SAFARI, platform: 'MacIntel', maxTouchPoints: 5 })).toBe('Safari on iPadOS');
+        expect(clientLabelFrom({ userAgent: SAFARI, platform: 'MacIntel', maxTouchPoints: 0 })).toBe('Safari on macOS');
     });
 
     test('an unknown browser is a browser, and an unknown system is left out', () => {

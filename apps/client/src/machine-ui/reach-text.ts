@@ -17,6 +17,8 @@ function causeKey(check: ReachCheck): string {
             return 'turnUnreachable';
         case 'turn-refused':
             return 'turnRefused';
+        case 'turn-full':
+            return 'turnFull';
         case 'udp-blocked':
             return 'udpBlocked';
         case 'vpn-blocks-udp':

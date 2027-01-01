@@ -3,39 +3,6 @@ import RuimtePulsar
 import RuimteTransport
 import SwiftUI
 
-/// Who works in a worktree, as the project's nodes say: a chat or terminal whose folder is in it, or a group
-/// bound to it.
-enum GitWorktreeOccupants {
-    static func line(in views: [StoredView], path: String) -> String? {
-        var chats = 0
-        var terminals = 0
-        var groups: [String] = []
-        let count = { (kind: String, cwd: String?) in
-            guard let cwd, cwd == path || cwd.hasPrefix(path + "/") else { return }
-            if kind == "chat" { chats += 1 }
-            if kind == "terminal" { terminals += 1 }
-        }
-        for view in views {
-            switch view {
-            case .chat(let chat): count("chat", chat.node.cwd)
-            case .terminal(let terminal): count("terminal", terminal.node.cwd)
-            default: break
-            }
-            for node in view.nodes {
-                count(node.kind.rawValue, node.cwd)
-                if node.kind == .group, node.worktree?.path == path { groups.append(node.title) }
-            }
-        }
-        switch (chats, terminals) {
-        case (0, 0): break
-        case (_, 0): return String(localized: "\(chats) chats work here")
-        case (0, _): return String(localized: "\(terminals) terminals work here")
-        default: return String(localized: "\(chats) chats and \(terminals) terminals work here")
-        }
-        return groups.first.map { String(localized: "bound to \($0)", comment: "%@ is the title of a group") }
-    }
-}
-
 struct GitBindableGroup: Identifiable, Equatable {
     let viewID: String
     let id: String
@@ -144,11 +111,13 @@ enum GitWorktreeBinding {
                 ])
             ).decoded(as: WorktreeAddResult.self)
             let bound = (path: result.worktree.path, branch: result.worktree.branch)
-            await workspace.edit {
+            let outcome = await workspace.edit {
                 GitWorktreeBinding.bind($0, viewID: group.viewID, groupID: group.id, worktree: bound)
             }
-            problem = workspace.problem
-            return workspace.problem == nil
+            // Bound either way; the sheet stays open to say which files are missing.
+            let missed = GitWorktreeText.missed(result)
+            problem = outcome.isKept ? missed : workspace.problem
+            return outcome.isKept && missed == nil
         } catch {
             problem = error.localizedDescription
             return false
@@ -157,8 +126,10 @@ enum GitWorktreeBinding {
 
     func unbind() async {
         guard let group else { return }
-        await workspace.edit { GitWorktreeBinding.bind($0, viewID: group.viewID, groupID: group.id, worktree: nil) }
-        problem = workspace.problem
+        let outcome = await workspace.edit {
+            GitWorktreeBinding.bind($0, viewID: group.viewID, groupID: group.id, worktree: nil)
+        }
+        problem = outcome.isKept ? nil : workspace.problem
     }
 }
 
@@ -181,7 +152,7 @@ struct GitWorktreeBindSheet: View {
                     }
                 } footer: {
                     Text(
-                        "Creates a checkout of this branch. Every terminal and chat you add to the group starts in it.")
+                        "Creates a worktree of this branch. New terminals and chats in the group start there.")
                 }
                 if let bound = model.group?.worktree {
                     Section {
@@ -194,7 +165,7 @@ struct GitWorktreeBindSheet: View {
                         }.disabled(model.busy)
                     } footer: {
                         Text(
-                            "Unbinding leaves the worktree as it is. New nodes in the group start in the project folder again."
+                            "The worktree stays. New nodes in the group start in the project folder again."
                         )
                     }
                 }

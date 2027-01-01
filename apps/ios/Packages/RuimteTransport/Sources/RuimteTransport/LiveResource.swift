@@ -40,6 +40,11 @@ public struct LiveWatch: Sendable {
 }
 
 @MainActor extension MachineRequesting {
+    /// `MachineFeatures.answers` for a client held as the narrower protocol; one that names no requests answers none.
+    public func machineAnswers(_ type: WireRequest) -> Bool {
+        (self as? MachineFeatures)?.answers(type) == true
+    }
+
     /// The holder's share of a watch, for a page that keeps more of them than one resource holds.
     public func acquireSubscription(_ watch: LiveWatch) -> MachineSubscription {
         acquireSubscription(
@@ -275,7 +280,7 @@ public struct LiveEvent {
     private func renewWatch() async {
         guard let spec = spec ?? watch() else { return }
         self.spec = spec
-        if let needs = spec.needs, (client as? MachineFeatures)?.answers(needs) != true { return }
+        if let needs = spec.needs, !client.machineAnswers(needs) { return }
         let held =
             lease
             ?? client.acquireSubscription(
@@ -303,7 +308,6 @@ public struct LiveEvent {
 @MainActor public final class LiveHolds {
     private let graceMilliseconds: Double
     private let scheduler: any TransportScheduling
-    private let began: @MainActor () -> Void
     private let ended: @MainActor () -> Void
     private var count = 0
     private var cancelGrace: (() -> Void)?
@@ -312,22 +316,17 @@ public struct LiveEvent {
 
     public init(
         graceMilliseconds: Double, scheduler: any TransportScheduling = TaskTransportScheduler(),
-        began: @escaping @MainActor () -> Void = {}, ended: @escaping @MainActor () -> Void
+        ended: @escaping @MainActor () -> Void
     ) {
         self.graceMilliseconds = graceMilliseconds
         self.scheduler = scheduler
-        self.began = began
         self.ended = ended
     }
 
     public func retain() {
         count += 1
-        if let cancelGrace {
-            cancelGrace()
-            self.cancelGrace = nil
-        } else if count == 1 {
-            began()
-        }
+        cancelGrace?()
+        cancelGrace = nil
     }
 
     public func release() {

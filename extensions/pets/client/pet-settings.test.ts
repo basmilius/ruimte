@@ -13,7 +13,7 @@ describe('pets', () => {
     ] as const)('read %s as its default %p unless a stored boolean says otherwise', (key, fallback) => {
         expect(petSettingsFrom({})[key]).toBe(fallback);
         expect(petSettingsFrom({ [key]: !fallback })[key]).toBe(!fallback);
-        expect(petSettingsFrom({ [key]: 'no' as unknown as boolean })[key]).toBe(fallback);
+        expect(petSettingsFrom({ [key]: 'no' })[key]).toBe(fallback);
     });
 
     test.each([
@@ -22,15 +22,15 @@ describe('pets', () => {
     ] as const)('read %s as %p unless a stored choice it knows says otherwise', (key, fallback, other) => {
         expect(petSettingsFrom({})[key]).toBe(fallback);
         expect(petSettingsFrom({ [key]: other })[key]).toBe(other);
-        expect(petSettingsFrom({ [key]: 'warp' as never })[key]).toBe(fallback);
+        expect(petSettingsFrom({ [key]: 'warp' })[key]).toBe(fallback);
     });
 
     test('start as the buddies and keep the sets a person picked, custom ones for the pets to look up', () => {
         expect(petSettingsFrom({}).petsSets).toEqual(['buddies']);
         expect(petSettingsFrom({ petsSets: ['animals', 'custom:abc'] }).petsSets).toEqual(['animals', 'custom:abc']);
-        expect(petSettingsFrom({ petsSets: ['animals', 'animals', '', 3 as unknown as string] }).petsSets).toEqual(['animals']);
+        expect(petSettingsFrom({ petsSets: ['animals', 'animals', '', 3] }).petsSets).toEqual(['animals']);
         expect(petSettingsFrom({ petsSets: [] }).petsSets).toEqual(['buddies']);
-        expect(petSettingsFrom({ petsSets: 'animals' as unknown as string[] }).petsSets).toEqual(['buddies']);
+        expect(petSettingsFrom({ petsSets: 'animals' }).petsSets).toEqual(['buddies']);
     });
 
     test('keep a hand-edited list of sets small', () => {
@@ -40,16 +40,13 @@ describe('pets', () => {
     });
 
     test('take the one choice of a client from before sets could be combined as a set of one', () => {
-        const legacy = (petsSprite: unknown) => petSettingsFrom({ petsSprite } as Parameters<typeof petSettingsFrom>[0]).petsSets;
+        const legacy = (petsSprite: unknown) => petSettingsFrom({ petsSprite }).petsSets;
         expect(legacy('animals')).toEqual(['animals']);
         expect(legacy('custom:abc')).toEqual(['custom:abc']);
         expect(legacy('')).toEqual(['buddies']);
         expect(legacy(3)).toEqual(['buddies']);
         // Once sets are stored, they are what counts.
-        expect(petSettingsFrom({ petsSets: ['buddies', 'animals'], petsSprite: 'custom:abc' } as Parameters<typeof petSettingsFrom>[0]).petsSets).toEqual([
-            'buddies',
-            'animals'
-        ]);
+        expect(petSettingsFrom({ petsSets: ['buddies', 'animals'], petsSprite: 'custom:abc' }).petsSets).toEqual(['buddies', 'animals']);
     });
 
     test('keep the figure given to each CLI, and leave out what is no name of a set', () => {
@@ -58,8 +55,8 @@ describe('pets', () => {
             claude: 'custom:tabby',
             codex: 'animals'
         });
-        expect(petSettingsFrom({ petsByAgent: { claude: 3, codex: '', '': 'animals' } as unknown as Record<string, string> }).petsByAgent).toEqual({});
-        expect(petSettingsFrom({ petsByAgent: ['animals'] as unknown as Record<string, string> }).petsByAgent).toEqual({});
+        expect(petSettingsFrom({ petsByAgent: { claude: 3, codex: '', '': 'animals' } }).petsByAgent).toEqual({});
+        expect(petSettingsFrom({ petsByAgent: ['animals'] }).petsByAgent).toEqual({});
     });
 });
 

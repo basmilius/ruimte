@@ -1,11 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import { EXTENSION_REQUEST_SCHEMAS, type ProjectCanvasView, type ProjectView } from '@ruimte/contracts';
-import type { Dispatcher } from '../dispatcher.ts';
+import { Dispatcher } from '../dispatcher.ts';
 import type { ExtensionHost } from '../extensions/extension-host.ts';
 import { ExtensionRefusal } from '../extensions/refusal.ts';
 import { extensionsArea, HELD_PROJECT_REQUESTS, type ExtensionHandlerDeps } from './extensions.ts';
+import { askOnce } from './test-helpers.ts';
 
 type Handler = (payload: unknown, client: unknown) => Promise<unknown>;
+
+const CLIENT = { id: 'client-1' };
 
 function canvas(id: string, ...nodeIds: string[]): ProjectView {
     const nodes: ProjectCanvasView['nodes'] = nodeIds.map((nodeId) => ({
@@ -41,8 +44,7 @@ function agentsCanvas(): ProjectView {
 
 /* What `extension.contextRead` answers over three canvases, by source id, with every source it read in `reads`. */
 function contextRead(reads: string[] = []): (of: { nodeIds?: string[]; viewId?: string; kind?: string }) => Promise<string[]> {
-    const handlers = new Map<string, Handler>();
-    const dispatcher = { register: (type: string, handler: Handler) => void handlers.set(type, handler) } as unknown as Dispatcher;
+    const dispatcher = new Dispatcher();
     const deps = {
         viewsOf: () => [canvas('plan', 'a1', 'a2'), canvas('notes', 'b1'), agentsCanvas()],
         folderOf: () => '/work',
@@ -61,9 +63,11 @@ function contextRead(reads: string[] = []): (of: { nodeIds?: string[]; viewId?: 
     }).handlers?.(dispatcher);
 
     return async (of) => {
-        const { sources } = (await (handlers.get('extension.contextRead') as Handler)({ projectId: 'project-1', ...of }, {})) as { sources: { id: string }[] };
+        const { result } = (await askOnce(dispatcher, CLIENT, 'extension.contextRead', { projectId: 'project-1', ...of })) as {
+            result: { sources: { id: string }[] };
+        };
 
-        return sources.map((source) => source.id);
+        return result.sources.map((source) => source.id);
     };
 }
 
@@ -221,8 +225,7 @@ describe('a request about a project', () => {
 
 describe('extension.chatDocument', () => {
     test('answers a chat for an export, with the tail asked, and not-found for a chat this machine does not keep', async () => {
-        const handlers = new Map<string, Handler>();
-        const dispatcher = { register: (type: string, handler: Handler) => void handlers.set(type, handler) } as unknown as Dispatcher;
+        const dispatcher = new Dispatcher();
         const asked: [string, number | null][] = [];
         const chatDocument = async (chatId: string, tail: number | null) => {
             asked.push([chatId, tail]);
@@ -237,11 +240,11 @@ describe('extension.chatDocument', () => {
             chatDocument
         }).handlers?.(dispatcher);
 
-        const read = handlers.get('extension.chatDocument') as Handler;
+        const read = (payload: object) => askOnce(dispatcher, CLIENT, 'extension.chatDocument', payload);
 
-        expect(await read({ chatId: 'talk' }, {})).toEqual({ plans: [], items: [] });
-        expect(await read({ chatId: 'talk', tail: 40 }, {})).toEqual({ plans: [], items: [] });
-        await expect(read({ chatId: 'gone' }, {})).rejects.toMatchObject({ code: 'not-found' });
+        expect(await read({ chatId: 'talk' })).toEqual({ id: 'request', ok: true, result: { plans: [], items: [] } });
+        expect(await read({ chatId: 'talk', tail: 40 })).toEqual({ id: 'request', ok: true, result: { plans: [], items: [] } });
+        expect(await read({ chatId: 'gone' })).toMatchObject({ ok: false, error: { code: 'not-found' } });
         expect(asked).toEqual([
             ['talk', null],
             ['talk', 40],
@@ -278,8 +281,7 @@ describe('a run of an agent in a project this machine does not know', () => {
 
 describe('extension.agentStream', () => {
     test('starts no CLI for a run stopped while its provider was looked up', async () => {
-        const handlers = new Map<string, Handler>();
-        const dispatcher = { register: (type: string, handler: Handler) => void handlers.set(type, handler) } as unknown as Dispatcher;
+        const dispatcher = new Dispatcher();
         const { promise: looked, resolve: lookUp } = Promise.withResolvers<unknown>();
         const provider = { kind: 'claude', name: 'Probe', command: ['ruimte-no-such-cli'], oneShotArgs: (prompt: string) => [prompt] };
         const deps = { providers: { oneShotProvider: () => looked }, folderOf: () => '/work' } as unknown as ExtensionHandlerDeps;
@@ -291,11 +293,11 @@ describe('extension.agentStream', () => {
             chatDocument: async () => null
         }).handlers?.(dispatcher);
 
-        const stream = (handlers.get('extension.agentStream') as Handler)({ runId: 'run-1', prompt: 'Hi', projectId: 'project-1' }, {});
+        const stream = askOnce(dispatcher, CLIENT, 'extension.agentStream', { runId: 'run-1', prompt: 'Hi', projectId: 'project-1' });
 
-        await (handlers.get('extension.agentStop') as Handler)({ runId: 'run-1' }, {});
+        await askOnce(dispatcher, CLIENT, 'extension.agentStop', { runId: 'run-1' });
         lookUp(provider);
 
-        expect(await stream).toEqual({});
+        expect(await stream).toEqual({ id: 'request', ok: true, result: {} });
     });
 });

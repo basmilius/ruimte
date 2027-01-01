@@ -15,6 +15,7 @@ import { dropMachine } from '@/workspace/connections';
 import { startSessionLifecycle } from '@/workspace/session-lifecycle';
 import { chatInfoOf } from '../../testing/chat-info';
 import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { claudeProvider } from '../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -55,7 +56,7 @@ async function focus(id: string): Promise<void> {
 
 beforeEach(async () => {
     useChatTextSizes.setState({ byKey: {} });
-    useDesignChat.setState({ picked: {}, pages: {} });
+    useDesignChat.setState({ picked: {}, pages: {}, listing: {} });
     machine = new FakeMachine();
     machine.answer('provider.list', () => ({ providers: [claudeProvider({ chat: true, terminal: true })] }));
     machine.answer('chat.attach', ({ chatId }) => ({ info: chatInfoOf(chatId), items: [] }));
@@ -215,6 +216,13 @@ describe('focused chat text', () => {
         await key('=');
         expect(reading(DESIGN.id)!.dataset.chatTextSize).toBe('3');
         expect(useChatTextSizes.getState().byKey).toEqual({ [endpointKey('fake-machine', 'text-design-later')]: 3 });
+
+        // The list of its chats has no text to size.
+        await clickOn(page.host.querySelector(`[data-node-id="${DESIGN.id}"] [aria-label="All chats"]`));
+        await act(async () => focusedCanvas().getState().setBodyFocus(null));
+        await key('=');
+        expect(useChatTextSizes.getState().byKey).toEqual({ [endpointKey('fake-machine', 'text-design-later')]: 3 });
+
         await act(async () => focusedCanvas().getState().deleteSelected());
         await until(() => reading(DESIGN.id) === null);
         expect(useChatTextSizes.getState().byKey).toEqual({});
@@ -226,15 +234,7 @@ describe('focused chat text', () => {
         there.answer('provider.list', () => ({ providers: [claudeProvider({ chat: true })] }));
         there.answer('chat.attach', ({ chatId }) => ({ info: chatInfoOf(chatId), items: [] }));
         const disconnect = await act(async () => {
-            useEndpoints.getState().add({
-                id: remote,
-                label: 'Remote',
-                httpBaseUrl: 'http://127.0.0.1:2',
-                wsBaseUrl: 'ws://127.0.0.1:2',
-                reachability: 'lan',
-                daemonId: null,
-                daemonPublicKey: null
-            });
+            useEndpoints.getState().add(remoteEndpoint(remote, 'Remote'));
 
             return connectFakeMachine(there, remote);
         });

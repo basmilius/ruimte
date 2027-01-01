@@ -7,6 +7,7 @@ import { agentServersArea } from '../handlers/agent-servers.ts';
 import { archiveArea } from '../handlers/archive.ts';
 import { artifactArea } from '../handlers/artifact.ts';
 import { authArea } from '../handlers/auth.ts';
+import { browserRunsArea } from '../handlers/browser-runs.ts';
 import { browserArea } from '../handlers/browser.ts';
 import { bytesArea } from '../handlers/bytes.ts';
 import { chatImageArea } from '../handlers/chat-image.ts';
@@ -19,11 +20,14 @@ import { designArea } from '../handlers/design.ts';
 import { deviceArea } from '../handlers/device.ts';
 import { diagramArea } from '../handlers/diagram.ts';
 import { directArea } from '../handlers/direct.ts';
+import { draftArea } from '../handlers/draft.ts';
 import { drawingArea } from '../handlers/drawing.ts';
 import { editorAssistArea } from '../handlers/editor-assist.ts';
 import { extensionsArea } from '../handlers/extensions.ts';
 import { fsArea } from '../handlers/fs.ts';
 import { gitArea } from '../handlers/git.ts';
+import { homeArea } from '../handlers/home.ts';
+import { hostArea } from '../handlers/host.ts';
 import { languageArea } from '../handlers/language.ts';
 import { launchesArea } from '../handlers/launches.ts';
 import { machineSourcesArea } from '../handlers/machine-sources.ts';
@@ -68,6 +72,7 @@ import {
     chatImageDeps,
     chatSearchDeps,
     designDeps,
+    deviceNames,
     fsDeps,
     gitDeps,
     peerLinksDeps,
@@ -134,19 +139,21 @@ export function daemonAreas(input: AreaInput, later: AreaLater): Area[] {
         agentServersArea(),
         agentRegistryArea({ agents: providers.registryAgents, versions: providers.versions }),
         snoozeArea({ snoozes: work.snoozes, locate: (nodeId) => store.index.locate(nodeId) }),
+        draftArea({ drafts: work.drafts, deviceOf: deviceNames(input) }),
         skillArea({ skills: () => agents.skills.list() }),
         activityArea({ activity: work.activity }),
         gitArea(gitDeps(input)),
+        hostArea({ changes: input.git.shownChanges, machineHome: machine.machineHome, folderOf: (projectId) => store.index.folderOf(projectId) }),
         mergeProposalsArea({ proposals: input.git.mergeProposals }),
-        agentWorkLifecycle(work, stores.outbox),
+        agentWorkLifecycle(work, stores.outbox, stores.lifecycle),
         agentsLifecycle(agents),
         usageCountsLifecycle(stats),
-        usageArea({ usage: usage.usage, limits: usage.limits }),
+        usageArea({ usage: usage.usage, limits: usage.limits, agentUsage: usage.agentUsage }),
         accountsArea({ accounts: providers.accounts }),
         processesArea({ monitor: processes.processes }),
         sessionPortsArea({ ports: processes.sessionPorts }),
         terminalPrepareArea(terminalPrepareDeps(input)),
-        tasksArea({ tasks: stores.tasks, children: work.endChildren.children }),
+        tasksArea({ tasks: stores.tasks, movedTasks: stores.movedTasks, hiddenAgents: store.hiddenAgents, children: work.endChildren.children }),
         planArea({ plans: agents.plans }),
         chatImageArea(chatImageDeps(input)),
         chatSearchArea(chatSearchDeps(input)),
@@ -159,6 +166,7 @@ export function daemonAreas(input: AreaInput, later: AreaLater): Area[] {
         remoteArea(remoteDeps(input)),
         routineArea({ routines: routines.routines, watchers: routines.watchers, skills: (payload) => routines.skills(payload) }),
         browserArea({ browsers: devices.browsers, pages: devices.browserPages, streamingAllowed }),
+        browserRunsArea({ runs: input.browserRuns, streamingAllowed }),
         devicesLifecycle(devices),
         deviceArea({ devices: devices.devices, control: devices.deviceControl, watch: devices.deviceWatch, streamingAllowed, home: runtime.config.home }),
         projectArea(projectDeps(input)),
@@ -166,17 +174,24 @@ export function daemonAreas(input: AreaInput, later: AreaLater): Area[] {
         drawingArea({ store: projects.drawings }),
         diagramArea({ store: projects.diagrams }),
         machineSourcesArea({ sources: extensions.machineSources, folders: extensions.hostFolders }),
-        launchesArea({ store: launches.store, runner: launches.runner, approvals: launches.approvals }),
+        launchesArea({ store: launches.store, runner: launches.runner, approvals: launches.approvals, beforeStart: launches.beforeStart }),
         databaseConnectionsLifecycle(databases.connections),
         templateArea({ store: templates.store }),
-        databaseArea({ service: databases.service, connections: databases.connections, agents: databases.agents, sql: databases.sqlAnalysis }),
+        databaseArea({
+            service: databases.service,
+            connections: databases.connections,
+            agents: databases.agents,
+            changes: databases.changes,
+            sql: databases.sqlAnalysis
+        }),
         languageArea({ host: language.host, reported: extensions.problems }),
         editorAssistArea({ model: language.editorAssist }),
-        provenanceArea({ provenance: language.provenance, machineHome: machine.machineHome }),
+        provenanceArea({ provenance: language.provenance, origins: language.origins, machineHome: machine.machineHome }),
         fsArea(fsDeps(input)),
         archiveArea(archiveDeps(input)),
         bytesArea(bytesDeps(input)),
         designArea(designDeps(input)),
+        homeArea({ home: input.home.home }),
         chatArea(chatDeps(input)),
         computerArea({ computer }),
         sessionArea(sessionDeps(input)),

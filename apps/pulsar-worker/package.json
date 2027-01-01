@@ -7,20 +7,20 @@
         "dev": "WRANGLER_BUILD_CONDITIONS=source,workerd,worker,browser wrangler dev --local",
         "deploy": "bun ../../scripts/deploy-pulsar-worker.ts",
         "migrate:local": "wrangler d1 migrations apply ruimte-pulsar --local",
-        "typecheck": "bun check --no-script && bun check --no-script -p tsconfig.test.json"
+        "typecheck": "bun check --no-script --incremental && bun check --no-script --incremental -p tsconfig.test.json && bun check --no-script --incremental -p tsconfig.scripts.json"
     },
     "dependencies": {
         "@adecore/agents": "catalog:",
         "@ruimte/pulsar": "workspace:*",
         "@ruimte/telemetry": "workspace:*",
-        "@sentry/cloudflare": "11.28.0",
+        "@sentry/cloudflare": "11.29.0",
         "zod": "^4.6.7"
     },
     "devDependencies": {
-        "@cloudflare/workers-types": "^5.20261217.1",
-        "@types/bun": "^1.4.5",
-        "miniflare": "4.20260730.0",
+        "@cloudflare/workers-types": "^5.20261223.1",
+        "@types/bun": "^1.5.0",
+        "miniflare": "5.20261217.1",
         "typescript": "^7.1.2",
-        "wrangler": "^4.176.0"
+        "wrangler": "^4.177.0"
     }
 }

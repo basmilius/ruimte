@@ -136,7 +136,7 @@ async function named(
     );
 }
 
-function hookLines(hooks: readonly MergeHook[]): string[] {
+export function hookLines(hooks: readonly MergeHook[]): string[] {
     return hooks.map((hook) => ['hook', field(hook.name), hook.events.join(','), field(hook.command ?? '-')].join('\t'));
 }
 
@@ -158,9 +158,11 @@ async function mergeSet(
 
     for (const [index, member] of members.entries()) {
         const payload = payloads[index]!;
-        const planned = await merges.hooks(payload).catch((e: unknown) => {
+        const refuse = (e: unknown): never => {
             throw new ToolRefusal(e instanceof GitError ? e.code : 'failed', `${member.repo}: ${errorText(e)}; nothing of the set was merged`);
-        });
+        };
+
+        const planned = await merges.hooks(payload).catch(refuse);
         into ??= planned.into;
 
         if (!fullAccess && planned.hooks.length > 0) {
@@ -171,7 +173,7 @@ async function mergeSet(
             );
         }
 
-        const conflicts = await merges.predict(payload);
+        const conflicts = await merges.predict(payload).catch(refuse);
 
         if (conflicts.length > 0) {
             throw new ToolRefusal(
@@ -197,7 +199,12 @@ async function mergeSet(
         }
     }
 
-    return { branch: merge.branch, into, strategy: merge.strategy, summary: `Merged ${merge.branch} in ${merged.join(', ')}.` };
+    return { branch: merge.branch, into, strategy: merge.strategy, summary: `Merged ${merge.branch} in ${merged.join(', ')}.`, tests: testsOf(members) };
+}
+
+/* How the tests in the worktrees of a merge stood before it, so an agent that merges untested work reads that it did. */
+function testsOf(worktrees: readonly RepoWorktree[]): ActionOutput<'worktree.merge'>['tests'] {
+    return worktrees.map(({ repo, tests }) => ({ repo, ...(tests === undefined ? {} : { tests }) }));
 }
 
 // Only the caller's own child: a grandchild's worktree is its own parent's to merge, as a grandchild is its parent's to read.
@@ -230,7 +237,9 @@ export const worktreeActions: ActionHandlers<ServerActionContext> = {
                     from: worktree.from?.branch ?? null,
                     changed: worktree.work?.changed ?? 0,
                     untracked: worktree.work?.untracked ?? 0,
-                    ahead: worktree.work?.ahead ?? 0
+                    ahead: worktree.work?.ahead ?? 0,
+                    ...(worktree.tests === undefined ? {} : { tests: worktree.tests }),
+                    ...(worktree.size === undefined ? {} : { size: worktree.size })
                 }))
             }
         };
@@ -309,7 +318,7 @@ export const worktreeActions: ActionHandlers<ServerActionContext> = {
                         )
                 );
 
-                const answer = merges.propose(actor.id, merge, hooks);
+                const answer = await merges.propose(actor.id, merge, hooks);
 
                 return {
                     output: {
@@ -317,6 +326,7 @@ export const worktreeActions: ActionHandlers<ServerActionContext> = {
                         into: hooks.into,
                         strategy,
                         summary: `Waiting for the person to let the merge run ${hooks.hooks.length === 1 ? 'a hook' : `${hooks.hooks.length} hooks`} of the repository.`,
+                        tests: testsOf(found),
                         waiting: {
                             proposalId: answer.proposalId,
                             hooks: hooks.hooks.map(({ name, events, command }) => ({ name, events, ...(command === undefined ? {} : { command }) }))
@@ -327,6 +337,6 @@ export const worktreeActions: ActionHandlers<ServerActionContext> = {
         }
 
         const result = await merges.merge(merge);
-        return { output: { branch, into: result.into ?? null, strategy, summary: result.summary } };
+        return { output: { branch, into: result.into ?? null, strategy, summary: result.summary, tests: testsOf(found) } };
     }
 };

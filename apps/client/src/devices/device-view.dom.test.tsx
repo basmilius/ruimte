@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
-import type { ProjectView } from '@ruimte/contracts';
+import { deviceReferenceOf, type ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
 import { useEndpoints } from '@/state/endpoints';
-import { mount, until, type Mounted } from '../../testing/dom';
-import { answerDevices, FAKE_SIMULATOR, referenceOf, type FakeDevices } from '../../testing/fake-devices';
+import { useToasts } from '@/state/toasts';
+import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { buttonWithText } from '../../testing/dom-helpers';
+import { answerDevices, FAKE_SIMULATOR, type FakeDevices } from '../../testing/fake-devices';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
-const PHONE: ProjectView = { kind: 'device', id: 'phone', name: FAKE_SIMULATOR.name, device: referenceOf(FAKE_SIMULATOR) };
+const PHONE: ProjectView = { kind: 'device', id: 'phone', name: FAKE_SIMULATOR.name, device: deviceReferenceOf(FAKE_SIMULATOR) };
 
 let machine: FakeMachine;
 let devices: FakeDevices;
@@ -74,5 +76,44 @@ describe('a device view', () => {
                 Reflect.deleteProperty(globalThis, 'createImageBitmap');
             }
         }
+    });
+
+    test('says why the machine refused to start the device, and offers the start again', async () => {
+        machine.answer('device.list', () => ({ devices: [{ ...FAKE_SIMULATOR, state: 'shutdown' as const }] }));
+        machine.answer('device.boot', () => {
+            throw new Error('The runtime is gone');
+        });
+        await act(async () => machine.emit('device.changed', {}));
+        await until(() => buttonWithText('Start device') !== null);
+
+        await clickOn(buttonWithText('Start device'));
+        await until(() => useToasts.getState().toasts.length > 0);
+
+        expect(useToasts.getState().toasts).toMatchObject([
+            { kind: 'error', title: `Could not start ${FAKE_SIMULATOR.name}`, description: 'The runtime is gone' }
+        ]);
+        expect(buttonWithText('Start device')?.disabled).toBe(false);
+    });
+
+    test.each([
+        ['a trackpad scroll', { deltaY: 40, ctrlKey: false }, 'pointer'],
+        ['a pinch', { deltaY: 10, ctrlKey: true }, 'multiPointer']
+    ])('lifts the fingers of %s before it lets go of the device', async (_what, wheel, kind) => {
+        await until(() => machine.requests('device.open').length > 0 && page.host.querySelector('canvas') !== null);
+        const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: wheel.deltaY });
+        // The page of the tests reads none of these off the init of a wheel event.
+        for (const [name, value] of Object.entries({ clientX: 100, clientY: 100, ctrlKey: wheel.ctrlKey })) {
+            Object.defineProperty(event, name, { value });
+        }
+        await act(async () => {
+            page.host.querySelector('canvas')!.dispatchEvent(event);
+        });
+
+        await page.unmount();
+
+        const sent = machine.sent.filter(({ type }) => type === 'device.input' || type === 'device.detach');
+        expect(sent.at(0)?.payload).toMatchObject({ input: { kind, phase: 'down' } });
+        expect(sent.at(-2)?.payload).toMatchObject({ input: { kind, phase: 'up' } });
+        expect(sent.at(-1)?.type).toBe('device.detach');
     });
 });

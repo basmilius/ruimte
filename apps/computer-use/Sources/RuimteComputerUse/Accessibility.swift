@@ -141,6 +141,11 @@ enum AX {
         return (nil, sheet)
     }
 
+    /// Where the tree and the picture start: a sheet is its own AX element and its own window on screen, so for one this is its parent.
+    static func rootWindow(of key: AXUIElement) -> AXUIElement {
+        container(of: key).window ?? key
+    }
+
     static func isSameOrDescendant(_ candidate: AXUIElement, of element: AXUIElement) -> Bool {
         if CFEqual(candidate, element) {
             return true
@@ -171,6 +176,15 @@ enum AX {
             result["sheet"] = sheetLabel(sheet)
         }
         return result
+    }
+
+    /// How an error message names an element, from its `summary`.
+    static func roleAndLabel(_ summary: [String: Any]) -> String {
+        let role = summary["role"] as? String ?? "an element"
+        guard let label = summary["label"] as? String else {
+            return role
+        }
+        return "\(role) \"\(label)\""
     }
 
     static func sheetLabel(_ sheet: AXUIElement) -> String {
@@ -291,6 +305,11 @@ struct HandleTable {
         buckets[CFHash(element)]?.first { CFEqual($0.element, element) }?.index
     }
 
+    /// Whether a web page of this state shows something at the point.
+    func isWeb(at point: CGPoint) -> Bool {
+        webIndices.contains { frames[$0]?.contains(point) == true }
+    }
+
     /// Keeps what an older table knew and this one did not reach, for a state that read only part of the window.
     mutating func keep(_ older: HandleTable) {
         for (index, element) in older.byIndex where byIndex[index] == nil && self.index(of: element) == nil {
@@ -378,10 +397,11 @@ struct TreeWalker {
     /// AXColumn repeats the cells its table already lists under rows; scroll bars only add noise.
     static let skippedRoles: Set<String> = ["AXColumn", "AXScrollBar", "AXGrowArea", "AXMatte"]
 
+    static let maxVisits = 8000
+
     let maxDepth: Int
     let maxElements: Int
     let maxText: Int
-    let maxVisits: Int
     let previous: HandleTable
 
     private(set) var lines: [String] = []
@@ -400,12 +420,12 @@ struct TreeWalker {
     private var depthCutoffs = 0
     private var hitElementLimit = false
     private var hitVisitLimit = false
+    private var lostApp = false
 
-    init(maxDepth: Int, maxElements: Int, maxText: Int, previous: HandleTable, maxVisits: Int = 8000) {
+    init(maxDepth: Int, maxElements: Int, maxText: Int, previous: HandleTable) {
         self.maxDepth = maxDepth
         self.maxElements = maxElements
         self.maxText = maxText
-        self.maxVisits = maxVisits
         self.previous = previous
         self.handles = HandleTable(startingAt: previous.nextIndex)
     }
@@ -416,7 +436,10 @@ struct TreeWalker {
             reasons.append("stopped at \(maxElements) elements (raise with max_elements)")
         }
         if hitVisitLimit {
-            reasons.append("stopped after visiting \(maxVisits) accessibility nodes")
+            reasons.append("stopped after visiting \(Self.maxVisits) accessibility nodes")
+        }
+        if lostApp {
+            reasons.append("the app stopped answering halfway, so the rest of the window is missing")
         }
         if offscreenLeftOut > 0 {
             reasons.append("\(offscreenLeftOut) elements out of view left out after \(Clipping.offscreenLines(of: maxElements)) (raise with max_elements, or find them with find)")
@@ -434,19 +457,22 @@ struct TreeWalker {
     }
 
     private mutating func walk(_ element: AXUIElement, depth: Int, indent: Int, parentLabel: String?, inWebArea: Bool) {
-        guard !hitElementLimit, !hitVisitLimit else {
+        guard !hitElementLimit, !hitVisitLimit, !lostApp else {
             return
         }
         if lines.count >= maxElements {
             hitElementLimit = true
             return
         }
-        if visits >= maxVisits {
+        if visits >= Self.maxVisits {
             hitVisitLimit = true
             return
         }
         visits += 1
+        let asked = ContinuousClock.now
         guard let info = ElementInfo.read(element) else {
+            // Every further element would cost the same timeout.
+            lostApp = ContinuousClock.now - asked > AX.timedOut
             return
         }
         if info.role == kAXSheetRole || info.subrole == kAXDialogSubrole || info.subrole == kAXSystemDialogSubrole {
@@ -500,7 +526,7 @@ struct TreeWalker {
         }
         for child in info.children {
             walk(child, depth: depth + 1, indent: childIndent, parentLabel: childParentLabel, inWebArea: inWebArea || info.role == "AXWebArea")
-            if hitElementLimit || hitVisitLimit {
+            if hitElementLimit || hitVisitLimit || lostApp {
                 return
             }
         }

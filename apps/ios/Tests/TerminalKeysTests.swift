@@ -19,6 +19,15 @@ import Testing
         #expect(TerminalKeys.control("") == nil)
     }
 
+    @Test func shiftTabAndControlCSendWhatAKeyboardSends() {
+        #expect(TerminalKeys.backTab == "\u{1b}[Z")
+        #expect(TerminalKeys.interrupt == TerminalKeys.control("c"))
+    }
+
+    @MainActor @Test func onlyRuimtesKeysStandAboveTheKeyboard() {
+        #expect(TerminalContainer().terminal.inputAccessoryView == nil)
+    }
+
     @Test func arrowsFollowTheCursorModeTheProgramAskedFor() {
         #expect(TerminalKeys.arrow(up: true, applicationCursor: false) == "\u{1b}[A")
         #expect(TerminalKeys.arrow(up: false, applicationCursor: false) == "\u{1b}[B")

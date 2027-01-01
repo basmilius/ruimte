@@ -25,6 +25,9 @@ const LANGUAGE_NAMES: Record<string, string> = {
     swift: 'Swift',
     csharp: 'C#',
     cpp: 'C++',
+    wgsl: 'WGSL',
+    glsl: 'GLSL',
+    hlsl: 'HLSL',
     c: 'C',
     sql: 'SQL',
     shellscript: 'Shell Script',
@@ -48,10 +51,6 @@ export function languageNameOf(language: string | undefined): string | null {
 export function lineEndingOf(text: string): 'LF' | 'CRLF' | 'CR' {
     const match = /\r\n|\r|\n/.exec(text);
     return match?.[0] === '\r\n' ? 'CRLF' : match?.[0] === '\r' ? 'CR' : 'LF';
-}
-
-export function encodingLabelOf(encoding: string): string {
-    return encoding.toUpperCase();
 }
 
 export function symbolBadgeOf(kind: string | undefined): string {

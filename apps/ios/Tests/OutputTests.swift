@@ -5,14 +5,10 @@ import Testing
 
 @testable import Ruimte
 
-@Suite @MainActor struct OutputTests {
+@Suite(.serialized) @MainActor struct OutputTests {
     private static let now = Date(timeIntervalSince1970: 1_792_000_000)
 
-    private static var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
-        return calendar
-    }
+    private static let calendar = Calendar.gregorian(in: "UTC")
 
     @Test func theListRunsNewestFirstUnderTodayThisWeekAndEarlier() {
         let today = Self.calendar.startOfDay(for: Self.now)
@@ -131,12 +127,153 @@ import Testing
             .object(["id": .string("chat-1"), "kind": .string("chat"), "name": .string("Release")]),
             .object([
                 "id": .string("canvas"), "kind": .string("canvas"),
-                "nodes": .array([.object(["id": .string("chat-2"), "kind": .string("chat"), "title": .string("Nightly")])]),
+                "nodes": .array([
+                    .object(["id": .string("chat-2"), "kind": .string("chat"), "title": .string("Nightly")])
+                ]),
             ]),
         ]
         #expect(OutputContext.chatName(ProjectWire.stored(views), chatID: "chat-1") == "Release")
         #expect(OutputContext.chatName(ProjectWire.stored(views), chatID: "chat-2") == "Nightly")
         #expect(OutputContext.chatName(ProjectWire.stored(views), chatID: "chat-3") == nil)
+    }
+
+    @Test func aVersionOpensOnItsOneFileItsImagesOrTheListOfItsFiles() {
+        #expect(OutputLayout(Self.files(["app.zip"]), kind: "build") == .file(0))
+        #expect(OutputLayout(Self.files(["a.png", "b.jpg"]), kind: "screenshots") == .images)
+        #expect(OutputLayout(Self.files(["report.md", "data.json"]), kind: "report") == .file(0))
+        #expect(OutputLayout(Self.files(["data.json", "report.md"]), kind: "report") == .file(1))
+        #expect(OutputLayout(Self.files(["appendix.md", "assets/a.png", "report.md"]), kind: "report") == .file(2))
+        #expect(OutputLayout(Self.files(["weekly.md", "README.md"]), kind: "report") == .file(0))
+        #expect(OutputLayout(Self.files(["README.md", "dashboard.html"]), kind: "page") == .file(1))
+        #expect(OutputLayout(Self.files(["data.json", "table.csv"]), kind: "report") == .list)
+        #expect(OutputLayout(Self.files(["a.png"]), kind: "image") == .images)
+        #expect(OutputLayout(Self.files(["CHANGELOG.md", "app.zip"]), kind: "build") == .list)
+    }
+
+    @Test func theFilesStandInTheirFoldersWithTheOnesAtTheTopFirst() {
+        let folders = OutputFolder.folders(Self.files(["src/a.ts", "app.bin", "assets/b.png", "src/c.ts"]).files)
+        #expect(folders.map(\.path) == ["", "assets", "src"])
+        #expect(folders.map(\.files) == [[1], [2], [0, 3]])
+    }
+
+    @Test func noFileOfAZipLeavesItsFolderOrTakesThePlaceOfAnother() {
+        let files = Self.files(["../../evil.sh", "docs/a.md", "docs/A.md", "/top.txt"]).files
+        #expect(OutputFiles.places(files) == ["evil.sh", "docs/a.md", "docs/A (2).md", "top.txt"])
+    }
+
+    @Test func theNamesInAZipAreTheOnesTheDesktopGives() {
+        let names = [
+            "..\\..\\evil.cmd", "C:/reports/result.csv", "logs/12:30?.txt", "data", "data/a.md", "docs", "Docs/a.md",
+            "a??.txt", "a_.txt", "aux.txt", "com1/auxiliary.md",
+        ]
+        #expect(
+            OutputFiles.places(Self.files(names).files) == [
+                "evil.cmd", "result.csv", "logs/12_30_.txt", "data (2)", "data/a.md", "docs (2)", "Docs/a.md",
+                "a_ (2).txt", "a_.txt", "_aux.txt", "_com1/auxiliary.md",
+            ])
+    }
+
+    @Test func aZipIsNamedAfterItsTitleAndVersion() {
+        #expect(OutputFiles.zipName(title: "Atlas 2.4: a/b", version: Self.files(["a.txt"])) == "Atlas 2.4 a b v2.zip")
+        #expect(OutputFiles.zipName(title: "..", version: Self.files(["a.txt"])).hasSuffix(" v2.zip"))
+        let long = OutputFiles.zipName(title: String(repeating: "報", count: 200), version: Self.files(["a.txt"]))
+        #expect(long == String(repeating: "報", count: 66) + " v2.zip")
+    }
+
+    @Test func aVersionIsWrittenAsOneZipWithEveryFileInIt() async throws {
+        let version = Self.files(["a.txt", "docs/b.txt"])
+        var read: [Int] = []
+        let url = try await OutputArchive.write(version, name: "Atlas v2.zip") { index, place in
+            read.append(index)
+            try Data("file \(index)".utf8).write(to: place)
+        }
+        let zip = try Data(contentsOf: url)
+        #expect(read == [0, 1])
+        #expect(url.lastPathComponent == "Atlas v2.zip")
+        #expect(zip.starts(with: Data("PK".utf8)))
+        #expect(zip.range(of: Data("Atlas v2/a.txt".utf8)) != nil)
+        #expect(zip.range(of: Data("Atlas v2/docs/b.txt".utf8)) != nil)
+    }
+
+    @Test func aZipThatFailsHalfwayLeavesNothingOnThePhone() async {
+        var work: URL?
+        await #expect(throws: MachineClientError.self) {
+            _ = try await OutputArchive.write(Self.files(["a.txt", "b.txt"]), name: "Halfway v2.zip") { index, place in
+                work = place.deletingLastPathComponent().deletingLastPathComponent()
+                guard index == 0 else { throw MachineClientError.server(code: "not-found", message: "Not found") }
+                try Data("a".utf8).write(to: place)
+            }
+        }
+        #expect(work.map { FileManager.default.fileExists(atPath: $0.path()) } == false)
+    }
+
+    @Test func oneShareLeavesTheFilesOfAnotherAloneUntilTheyAreOld() async throws {
+        let later = Date.now.addingTimeInterval(7_200)
+        let first = try await OutputExport.make(UUID().uuidString) { work in
+            let file = work.appending(path: "a")
+            try Data("a".utf8).write(to: file)
+            // Another window shares while this one is still being made, however long that takes.
+            _ = try await OutputExport.make(UUID().uuidString, now: later) { $0 }
+            return file
+        }
+        _ = try await OutputExport.make(UUID().uuidString) { $0 }
+        #expect(FileManager.default.fileExists(atPath: first.path()))
+        _ = try await OutputExport.make(UUID().uuidString, now: later) { $0 }
+        #expect(!FileManager.default.fileExists(atPath: first.path()))
+    }
+
+    @Test func aShareThatIsAskedForAgainIsMadeOnce() async throws {
+        let key = UUID().uuidString
+        var builds = 0
+        let build: @MainActor (URL) async throws -> URL = { work in
+            builds += 1
+            await Task.yield()
+            return work
+        }
+        async let one = OutputExport.make(key, build)
+        async let two = OutputExport.make(key, build)
+        let (first, second) = try await (one, two)
+        let third = try await OutputExport.make(key, build)
+        #expect(first == second && second == third)
+        #expect(builds == 1)
+    }
+
+    @Test func aShareEveryoneLeftStopsAndLeavesNothing() async throws {
+        let key = UUID().uuidString
+        let (started, start) = AsyncStream.makeStream(of: URL.self)
+        let share = Task {
+            try await OutputExport.make(key) { work in
+                start.yield(work)
+                while true {
+                    try Task.checkCancellation()
+                    await Task.yield()
+                }
+            }
+        }
+        var arrived = started.makeAsyncIterator()
+        let work = try #require(await arrived.next())
+        share.cancel()
+        await #expect(throws: CancellationError.self) { _ = try await share.value }
+        #expect(!FileManager.default.fileExists(atPath: work.path()))
+    }
+
+    @Test func longTextIsCutAtItsLinesAndInsideOneTooLong() {
+        #expect(OutputPlainText.blocks("ab\ncd\nef", size: 5) == ["ab", "cd\nef"])
+        #expect(OutputPlainText.blocks("abcdefg", size: 3) == ["abc", "def", "g"])
+    }
+
+    private static func files(_ names: [String]) -> OutputVersion {
+        let mimes = [
+            "md": "text/markdown", "html": "text/html", "png": "image/png", "jpg": "image/jpeg",
+            "json": "application/json",
+        ]
+        return OutputWire.version(
+            "v2", number: 2,
+            files: names.map { name in
+                let ending = (name as NSString).pathExtension
+                return OutputWire.file(name, mime: mimes[ending] ?? "application/octet-stream")
+            }
+        ).outputVersion
     }
 
     private func item(_ id: String, at date: Date) -> OutputItem {

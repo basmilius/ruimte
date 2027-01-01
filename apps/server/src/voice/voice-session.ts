@@ -15,9 +15,9 @@ import type {
     VoiceStartResult,
     VoiceStatusEvent
 } from '@ruimte/contracts';
-import { contextChunks, daemonVoiceTools, timeContext, VoiceCompletionDelivery, VoiceToolLoop, type LiveEvent } from '@ruimte/voice';
+import { contextChunks, daemonVoiceTools, timeContext, VoiceCompletionDelivery, VoiceToolLoop, type LiveEvent, type VoiceChatPlace } from '@ruimte/voice';
 import { voiceActionCall, type ServerActionContext, type VoiceCaller, type VoiceOpenProject } from '../actions/context.ts';
-import { openProjects } from '../actions/voice-project-reading.ts';
+import { chatsProject, openProjects, projectChat, readLooseChats } from '../actions/voice-project-reading.ts';
 import { type AgentHost } from '../agent-calls/host.ts';
 import type { IndexedPlace } from '../projects/project-index.ts';
 import { voicePolicy } from './action-policy.ts';
@@ -28,6 +28,7 @@ import { sessionContext } from './session-context.ts';
 import type { LiveSideband } from './sideband.ts';
 import { VoiceToolExecutor, type VoiceActionRunner, type VoiceToolQuestion } from './tool-executor.ts';
 import { VoiceFollower, type VoiceFollowActivity, type VoiceFollowChats } from './voice-follower.ts';
+import { VoiceWaits } from './voice-waits.ts';
 
 /* From the start request to the answer the phone connects with; past it the session runs on the person's audio alone. */
 export const VOICE_START_DEADLINE_MS = 20_000;
@@ -128,16 +129,17 @@ export class VoiceSession {
     #executor: VoiceToolExecutor<ServerActionContext> | null = null;
     #delivery: VoiceCompletionDelivery | null = null;
     #follower: VoiceFollower | null = null;
+    #waits: VoiceWaits | null = null;
+    /* When the person was last heard; the words themselves are not kept. */
+    #spokenAt: number | null = null;
     #cancelDeadline: (() => void) | null = null;
     #cancelClock: (() => void) | null = null;
     #cancelContext: (() => void) | null = null;
     #heardStart = false;
     #ending: Promise<void> | null = null;
-    #settle!: () => void;
+    readonly #settled = Promise.withResolvers<void>();
     /* Settles once the session is closed or failed, whatever ended it. */
-    readonly ended = new Promise<void>((resolve) => {
-        this.#settle = resolve;
-    });
+    readonly ended = this.#settled.promise;
 
     constructor(start: VoiceSessionStart, deps: VoiceSessionDeps) {
         this.id = start.sessionId;
@@ -147,13 +149,14 @@ export class VoiceSession {
         this.#holder = voiceHolder(start.sessionId);
     }
 
-    get phase(): VoicePhase {
-        return this.#phase;
-    }
-
     /* Starting or active: what a stop still ends and a channel that goes takes with it. */
     get running(): boolean {
         return this.#phase === 'starting' || this.#phase === 'active';
+    }
+
+    /* Only an active one: a start whose link went has nobody left to give its answer to. */
+    get outlivesLink(): boolean {
+        return this.#phase === 'active' && this.#start.payload.outlivesLink === true;
     }
 
     get status(): VoiceStatusEvent {
@@ -181,7 +184,7 @@ export class VoiceSession {
             if (this.#phase !== 'starting') {
                 throw this.#refusal(null);
             }
-            this.#focus(first?.place ?? null, first?.name ?? null);
+            this.#focus(first);
             const key = await this.#whileStarting(this.#deps.key());
             if (key === null) {
                 throw new LiveError('voice-no-key', 'No OpenAI key for Voice is set on this machine');
@@ -223,13 +226,22 @@ export class VoiceSession {
                 clock,
                 activity: (entry) => this.#followed(entry)
             });
+            const follower = this.#follower;
+            this.#waits = new VoiceWaits({
+                chats: this.#deps.chats,
+                delivery: this.#delivery,
+                follows: (chatId) => follower.follows(chatId),
+                placeOf: (chatId) => this.#chatPlace(chatId)
+            });
             this.#executor = new VoiceToolExecutor({
                 sessionId: this.id,
                 runner: this.#deps.runner,
                 policy: voicePolicy(),
                 tools,
-                call: () => voiceActionCall(this.#deps.host, this.#place, this.#caller()),
+                call: () => voiceActionCall(this.#deps.host, this.#place, this.#caller(follower)),
                 live: () => this.#phase === 'active',
+                now: () => clock.now(),
+                spokenAt: () => this.#spokenAt,
                 stateOf: async () => {
                     const place = this.#place;
                     return place === null ? 'none' : `${place.projectId}@${await this.#deps.host.projects.revision(place.projectId)}`;
@@ -318,7 +330,7 @@ export class VoiceSession {
         return true;
     }
 
-    #caller(): VoiceCaller {
+    #caller(follow: VoiceFollower): VoiceCaller {
         return {
             sessionId: this.id,
             owner: this.owner,
@@ -326,16 +338,17 @@ export class VoiceSession {
             projects: {
                 machine: this.#deps.machine,
                 open: async () => openProjects(await this.#deps.places.summaries()),
+                chats: async () => chatsProject(await this.#deps.places.summaries()),
                 switchTo: (projectId) => this.#switchTo(projectId)
             },
             timeZone: this.#start.payload.timeZone,
-            ...(this.#follower === null ? {} : { follow: this.#follower })
+            follow
         };
     }
 
     /* The project the phone named, or else the one opened last; null when the machine has none in use. */
     async #firstProject(): Promise<{ place: IndexedPlace; name: string } | null> {
-        const summaries = await this.#deps.places.summaries().catch((): ProjectSummary[] => []);
+        const summaries = await this.#deps.places.summaries();
         const named = this.#start.place;
         if (named !== null) {
             return { place: named, name: summaries.find((summary) => summary.projectId === named.projectId)?.name ?? named.projectId };
@@ -350,14 +363,14 @@ export class VoiceSession {
     }
 
     /* Lets go of the project the session worked in and holds this one; a holder holds one project at a time, so the old one goes first. */
-    #focus(place: IndexedPlace | null, name: string | null): void {
+    #focus(project: { place: IndexedPlace; name: string } | null): void {
         if (this.#place !== null) {
             this.#deps.holds.letGo(this.#holder, this.#place.projectId);
         }
-        this.#place = place;
-        this.#project = place === null ? null : { id: place.projectId, name: name ?? place.projectId };
-        if (place !== null) {
-            this.#deps.holds.hold(this.#holder, place.projectId, () => this.#projectChanged());
+        this.#place = project?.place ?? null;
+        this.#project = project === null ? null : { id: project.place.projectId, name: project.name };
+        if (project !== null) {
+            this.#deps.holds.hold(this.#holder, project.place.projectId, () => this.#projectChanged());
         }
     }
 
@@ -376,7 +389,7 @@ export class VoiceSession {
         if (this.#place?.projectId !== projectId) {
             this.#cancelContext?.();
             this.#cancelContext = null;
-            this.#focus(place, project.name);
+            this.#focus({ place, name: project.name });
             this.#announce();
             void this.#sendContext();
         }
@@ -412,6 +425,9 @@ export class VoiceSession {
             // As the desktop does once its peer is up; a sideband may hear it once the phone connects.
             this.#heardStart = true;
             void this.#sendContext();
+        }
+        if (event.type === 'session.input_transcript.delta') {
+            this.#spokenAt = this.#deps.clock.now();
         }
         this.#delivery?.handle(event);
         this.#loop?.handle(event);
@@ -454,8 +470,12 @@ export class VoiceSession {
     async #sendContext(): Promise<void> {
         const place = this.#place;
         try {
-            const open = openProjects(await this.#deps.places.summaries());
-            const context = await sessionContext(this.#deps.host, place, open, this.#deps.clock.now(), this.#start.payload.timeZone);
+            const { host, clock } = this.#deps;
+            const summaries = await this.#deps.places.summaries();
+            const waiting = (await this.#waits?.lines()) ?? [];
+            const outside = await readLooseChats(host, chatsProject(summaries), place?.projectId ?? null);
+            const loose = outside?.chats.map((chat) => chat.name) ?? [];
+            const context = await sessionContext(host, place, openProjects(summaries), waiting, loose, clock.now(), this.#start.payload.timeZone);
             // A switch while this was read sends the context of the project it moved to itself.
             if (this.#phase === 'active' && this.#place === place) {
                 this.#append(context);
@@ -463,6 +483,18 @@ export class VoiceSession {
         } catch {
             // A project that cannot be read now is read again on its next change; the session goes on without.
         }
+    }
+
+    /* A chat by the names a person reads; null for one of another machine or one no view shows. */
+    async #chatPlace(chatId: string): Promise<VoiceChatPlace | null> {
+        const { projects } = this.#deps.host;
+        const place = projects.machineOfNode(chatId) === null ? projects.locate(chatId) : null;
+        if (place === null) {
+            return null;
+        }
+        const content = await projects.read(place.projectId);
+        const chat = projectChat(content, chatId);
+        return chat === null ? null : { chat: chat.name, project: content.name ?? place.projectId };
     }
 
     #tick(): void {
@@ -525,6 +557,7 @@ export class VoiceSession {
             this.#loop?.reset();
             // What Voice started keeps running; only the telling of it ends with the session.
             this.#follower?.stop();
+            this.#waits?.stop();
             // A token the session was given ends with it, so nobody answers a question Voice asked after it went.
             this.#executor?.forget();
             this.#delivery?.clear();
@@ -537,7 +570,7 @@ export class VoiceSession {
                     this.#deps.holds.letGo(this.#holder, this.#place.projectId);
                 }
                 this.#phaseTo(outcome);
-                this.#settle();
+                this.#settled.resolve();
             }
         })();
         return this.#ending;

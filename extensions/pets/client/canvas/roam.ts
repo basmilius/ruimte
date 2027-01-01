@@ -1,4 +1,5 @@
-import type { PetMood } from '../pet-state';
+import { PET_WIDTH, WORLD_CELL, type PetMood } from '../pet-state';
+import { SPRITE_ROWS } from '../pixel';
 
 /* A box over the bottom of a canvas that a pet keeps out of, in pixels from the layer's left edge and up from its bottom. */
 export interface Obstacle {
@@ -12,13 +13,13 @@ export interface Obstacle {
 }
 
 /* A range of a figure's left edge. */
-export interface Span {
+interface Span {
     left: number;
     right: number;
 }
 
 /* Where pets may stand: stretches of the floor between what stands on it, and the top of the dock while there is room over it. */
-export interface Ground {
+interface Ground {
     floors: Span[];
     ledge: (Span & { level: number }) | null;
 
@@ -27,7 +28,7 @@ export interface Ground {
 }
 
 /* Where a pet stands and moves, in pixels: `x` its figure's left edge, `y` the bottom of its paint over the layer's bottom. */
-export interface RoamSpot {
+interface RoamSpot {
     x: number;
     y: number;
     facing: 1 | -1;
@@ -35,14 +36,14 @@ export interface RoamSpot {
 }
 
 /* The figure as it stands on the ground: its width, its height without the bubble, and its feet's middle from its left edge. */
-export const FIGURE = { w: 52, h: 36, feet: 20 } as const;
+export const FIGURE = { w: PET_WIDTH, h: SPRITE_ROWS * WORLD_CELL, feet: 20 } as const;
 
 /* Clear of the cell's rounded corners. */
 const EDGE = 8;
 /* The paint's bottom on the floor, which keeps the outline under its feet in sight. */
 export const FLOOR_LEVEL = 4;
 // The paint's bottom row is the outline under its feet, which lies on the dock's top edge.
-const FEET_ROW = 2;
+const FEET_ROW = WORLD_CELL;
 const LEDGE_INSET = 6;
 const WALK_STEP = 4;
 const HOP_TICKS = 5;
@@ -61,8 +62,6 @@ const LEDGE_CHANCE = 0.3;
 /* How far behind the one it follows a kid walks and comes to rest, and how far it walks on a beat: a little more than a pet, so it catches up after a jump. */
 const KID_GAP = 24;
 const KID_STEP = 6;
-/* How far up a row a kid looks for its pet, more than the kids a pet takes along. */
-const MAX_ROW = 8;
 
 export function groundOf(width: number, obstacles: readonly Obstacle[]): Ground {
     const reach = FLOOR_LEVEL + FIGURE.h;
@@ -211,6 +210,9 @@ export class Roam {
                 roamer.route = [];
             }
             if (still) {
+                if (roamer.hop !== null) {
+                    this.#land(roamer, roamer.hop);
+                }
                 this.#settle(roamer, true);
                 continue;
             }
@@ -234,7 +236,7 @@ export class Roam {
                 walking: true
             };
         }
-        return { x: Math.round(roamer.x), y: this.#levelOf(roamer.on), facing: roamer.facing, walking: roamer.route.length > 0 || roamer.stepped };
+        return { x: Math.round(roamer.x), y: this.#levelOf(roamer.on), facing: roamer.facing, walking: moving(roamer) };
     }
 
     #levelOf(on: 'floor' | 'ledge'): number {
@@ -339,7 +341,7 @@ export class Roam {
     #startHop(roamer: Roamer, on: 'floor' | 'ledge', x: number, leap = false): void {
         roamer.hop = {
             from: { x: roamer.x, y: this.#levelOf(roamer.on) },
-            to: { x, y: on === 'ledge' && this.#ground.ledge !== null ? this.#ground.ledge.level : FLOOR_LEVEL },
+            to: { x, y: this.#levelOf(on) },
             on,
             tick: 0,
             ticks: leap ? LEAP_TICKS : HOP_TICKS,
@@ -350,13 +352,17 @@ export class Roam {
         }
     }
 
+    #land(roamer: Roamer, hop: Hop): void {
+        roamer.on = hop.on;
+        roamer.x = hop.to.x;
+        roamer.hop = null;
+    }
+
     #move(roamer: Roamer): void {
         if (roamer.hop !== null) {
             roamer.hop.tick += 1;
             if (roamer.hop.tick >= roamer.hop.ticks) {
-                roamer.on = roamer.hop.on;
-                roamer.x = roamer.hop.to.x;
-                roamer.hop = null;
+                this.#land(roamer, roamer.hop);
             }
             return;
         }
@@ -470,12 +476,12 @@ export class Roam {
         let index = 0;
         let first = kid;
         let pet = kid.leader === null ? undefined : this.#roamers.get(kid.leader);
-        while (pet !== undefined && pet.leader !== null && index < MAX_ROW) {
+        while (pet !== undefined && pet.leader !== null) {
             first = pet;
             index += 1;
             pet = this.#roamers.get(pet.leader);
         }
-        if (pet === undefined || pet.leader !== null || moving(pet)) {
+        if (pet === undefined || moving(pet)) {
             return null;
         }
         const span = this.#spanAt(pet.on, pet.x);

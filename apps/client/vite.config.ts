@@ -2,17 +2,23 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, normalize, sep } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
-import babel from '@rolldown/plugin-babel';
-import { CLIENT_DEV_PORT, DEV_PORT } from '@ruimte/service/runtime';
+import { CLIENT_DEV_PORT, DEV_PORT, EXTENSION_FILES_DEV_PORT } from '@ruimte/service/runtime';
 import tailwindcss from '@tailwindcss/vite';
-import react, { reactCompilerPreset } from '@vitejs/plugin-react';
-import { build, defaultClientConditions, defineConfig, searchForWorkspaceRoot, type Plugin, type PluginOption } from 'vite';
+import react from '@vitejs/plugin-react';
+import { build, defaultClientConditions, defineConfig, searchForWorkspaceRoot, type Plugin } from 'vite';
 import { adecoreSources } from './adecore-sources.ts';
 import { builtInExtensions } from './built-ins.ts';
 import { scriptFilesGuard } from './inline-scripts.ts';
-import { compiledThroughCache } from './react-compiler-vite.ts';
-import { COMPILER_RUNTIME, REACT_COMPILED, REACT_COMPILED_PACKAGES, REACT_COMPILER_LEFT_OUT, REACT_COMPILER_OPTIONS } from './react-compiler.ts';
+import {
+    COMPILER_RUNTIME,
+    REACT_COMPILED,
+    REACT_COMPILED_PACKAGES,
+    REACT_COMPILER_LEFT_OUT,
+    REACT_COMPILER_OPTIONS,
+    REACT_DEV_SOURCES
+} from './react-compiler.ts';
 import { shikiModules, shikiOnce } from './shiki-once.ts';
+import { splashPage } from './splash-page.ts';
 import { startChunkGuard } from './start-chunk.ts';
 import { visualHostPage } from './visual-host.ts';
 
@@ -52,13 +58,10 @@ function stationHead(): Plugin {
     return {
         name: 'ruimte-station-head',
         transformIndexHtml: (html) => ({
-            // A browser prefers an SVG icon over any PNG, so the page's own mark would win over the app icon.
-            html: html.replace(/\s*<link rel="icon" href="\/favicon\.svg"[^>]*>/, ''),
+            html,
             tags: [
                 { tag: 'link', attrs: { rel: 'manifest', href: '/manifest.webmanifest' }, injectTo: 'head' },
                 { tag: 'link', attrs: { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' }, injectTo: 'head' },
-                { tag: 'link', attrs: { rel: 'icon', type: 'image/png', sizes: '32x32', href: '/favicon-32.png' }, injectTo: 'head' },
-                { tag: 'link', attrs: { rel: 'icon', type: 'image/png', sizes: '16x16', href: '/favicon-16.png' }, injectTo: 'head' },
                 { tag: 'meta', attrs: { name: 'apple-mobile-web-app-capable', content: 'yes' }, injectTo: 'head' },
                 { tag: 'meta', attrs: { name: 'apple-mobile-web-app-title', content: 'Ruimte' }, injectTo: 'head' },
                 // The page runs under the status bar either way on iPadOS; saying so keeps it that way, and `#root` keeps clear of it.
@@ -129,7 +132,8 @@ function pdfjsAssets(): Plugin {
         configureServer: (server) => {
             server.middlewares.use(`/${base}`, (request, response, next) => {
                 const relative = normalize(decodeURIComponent((request.url ?? '').split('?')[0] ?? '')).replace(/^[/\\]+/, '');
-                const [folder = '', name = '', ...rest] = relative.split('/');
+                // `normalize` writes the separator of the system it runs on.
+                const [folder = '', name = '', ...rest] = relative.split(sep);
                 const file = join(root, folder, name);
                 if (rest.length > 0 || !folders.includes(folder) || name === '' || !shipped(name) || !existsSync(file)) {
                     next();
@@ -150,20 +154,8 @@ function pdfjsAssets(): Plugin {
     };
 }
 
-/*
- * The React Compiler (`react-compiler.ts` says over what). The Babel plugin, since the native compiler
- * of the Vite React plugin is still experimental; Babel 7, since 8 bails on every destructuring default.
- */
-function reactCompiler(): PluginOption[] {
-    const compiler = compiledThroughCache(
-        babel({
-            presets: [reactCompilerPreset(REACT_COMPILER_OPTIONS)],
-            include: REACT_COMPILED,
-            // In place of the default, which leaves out everything under `node_modules`, where the packages sit when they come from npm.
-            exclude: [...REACT_COMPILER_LEFT_OUT, /^\0rolldown\/runtime\.js$/]
-        })
-    );
-    const runtime: Plugin = {
+function compilerRuntime(): Plugin {
+    return {
         name: 'ruimte-compiler-runtime',
         enforce: 'pre',
         resolveId: {
@@ -171,7 +163,6 @@ function reactCompiler(): PluginOption[] {
             handler: (_source, importer) => (importer === COMPILER_RUNTIME ? null : COMPILER_RUNTIME)
         }
     };
-    return [compiler, runtime];
 }
 
 const shiki = shikiModules();
@@ -187,10 +178,14 @@ export default defineConfig(({ command, mode }) => ({
     plugins: [
         adecoreSources(),
         builtInExtensions(),
-        react(),
-        ...reactCompiler(),
+        react({
+            include: command === 'serve' ? REACT_DEV_SOURCES : REACT_COMPILED,
+            exclude: REACT_COMPILER_LEFT_OUT,
+            compiler: REACT_COMPILER_OPTIONS
+        }),
+        compilerRuntime(),
         tailwindcss(),
-        ...(mode === 'bench' ? [] : [bytesWorker(), pdfjsAssets(), visualHostPage()]),
+        ...(mode === 'bench' ? [] : [bytesWorker(), pdfjsAssets(), visualHostPage(), splashPage()]),
         shikiOnce(shiki, true),
         ...(mode === 'bench' ? [] : [startChunkGuard()]),
         scriptFilesGuard(),
@@ -235,8 +230,6 @@ export default defineConfig(({ command, mode }) => ({
         dedupe: [
             'react',
             'react-dom',
-            // The chat map and the worker URL supplied by the client must come from the same MapLibre build.
-            'maplibre-gl',
             'i18next',
             'react-i18next',
             'zod',
@@ -284,7 +277,7 @@ export default defineConfig(({ command, mode }) => ({
         proxy: {
             '/ws': { target: daemon, ws: true },
             // The shell keeps these (`apps/desktop/src/main/dev-extension-files.ts`).
-            '/__extensions': { target: 'http://127.0.0.1:4213' },
+            '/__extensions': { target: `http://127.0.0.1:${EXTENSION_FILES_DEV_PORT}` },
             // Signing in, and bytes that stay off the JSON socket: project icons, files, attachments, live pixels.
             ...Object.fromEntries(
                 ['/auth', '/projects', '/fs', '/attachments', '/live-stream'].map((path) => [path, { target: daemon.replace(/^ws/, 'http') }])

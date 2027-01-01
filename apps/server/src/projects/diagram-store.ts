@@ -28,9 +28,9 @@ const DIAGRAM_FILES: ViewFileKind<DiagramDocument, DiagramContent> = {
 };
 
 /*
- * The diagrams of every project, one file per diagram view under `.ruimte/diagrams`. Unlike a
- * drawing, `write` lands a whole diagram in a project nobody has open, because an agent keeps working
- * after the person switched away: it writes under the store's lock and keeps nothing open afterwards.
+ * The diagrams of every project, one file per diagram view, under `.ruimte/diagrams` when it is shared and
+ * `.ruimte/private/diagrams` otherwise. `write` lands a whole diagram in a project nobody has open too,
+ * because an agent keeps working after the person switched away: it keeps nothing open afterwards.
  */
 export class DiagramStore extends ProjectViewFileStore<DiagramDocument, DiagramContent> {
     constructor(projects: ProjectStore, seams?: WatchSeams) {
@@ -55,7 +55,7 @@ export class DiagramStore extends ProjectViewFileStore<DiagramDocument, DiagramC
                 throw new DiagramError('diagram-invalid', `The file of ${viewId} is not a diagram Ruimte will write over: ${outcome.message}`);
             }
             if (outcome.kind === 'too-new') {
-                throw new DiagramError('diagram-invalid', tooNewMessage('diagram', outcome.version, DIAGRAM_VERSION));
+                throw new DiagramError('diagram-invalid', tooNewMessage('diagram'));
             }
             const rev = outcome.kind === 'ok' ? outcome.document.rev : 0;
             if (baseRev !== undefined && baseRev !== rev) {

@@ -3,25 +3,39 @@ import Foundation
 
 public enum WireConstants {
     public static let protocolVersion: Int64 = 1
+    public static let leanChatsFeature: String = "leanChats"
     public static let bytesChunkMax: Double = 262144
     public static let pushMaxAgeMs: Double = 120000
     public static let pushMaxClockSkewMs: Double = 30000
     public static let pushHKDFSalt: String = "pulsar-push-encryption-v1"
     public static let bytesReadMaxBytes: Double = 33554432
     public static let chatModelMaxBytes: Int = 52428800
+    public static let chatRequestsPerChat: Int = 8
+    public static let chatAttachmentsMaxCount: Int = 8
+    public static let chatAttachmentsMaxBytes: Int = 10485760
+    public static let toolOutputTail: Int = 65536
     public static let bytesReplyKind: Int = 1
     public static let bytesReplyMaxBytes: Int = 278528
+    public static let liveFrameKind: Int = 2
+    public static let liveFrameMaxBytes: Int = 8404992
     public static let directChannelLabel: String = "ruimte"
+    public static let directBulkChannelLabel: String = "ruimte-bulk"
+    public static let directBulk: String = "bulk"
+    public static let directRestart: String = "reroute"
     public static let directPieceChars: Int = 16000
-    public static let directBinaryPieceBytes: Int = 65536
     public static let directCompression: String = "deflate-raw"
+    public static let directStreamCompression: String = "deflate-raw-stream"
+    public static let directWindowsCompression: String = "deflate-raw-windows"
+    public static let directWindows: Int = 8
+    public static let directStreamMaxBytes: Int = 65536
+    public static let directStreamPayloadMaxBytes: Int = 196608
+    public static let directClientDeflateMinBytes: Int = 256
     public static let directPingIdleMs: Double = 2000
     public static let directPingTimeoutMs: Double = 10000
     public static let directPingTickMs: Double = 1000
     public static let addressBookURL: String = "https://pulsar.ruimte.app"
     public static let appRedirectURI: String = "ruimte://pulsar/callback"
     public static let accountDeleteWord: String = "DELETE"
-    public static let statementPublicKeys: [String] = ["8Z2XUxof6KwRqMW-QjvpONNclpj_5bn811INsr_Lb9k"]
 }
 
 public struct AccessRequestPayload: Codable, Sendable, Equatable {
@@ -2469,13 +2483,15 @@ public struct DirectChallengeFrame: Codable, Sendable, Equatable {
     public let `challenge`: String
     public let `daemon`: DirectChallengeFrameDaemon
     public let `compression`: [String]?
+    public let `abilities`: [String]?
 
-    public init(`type`: String = "direct.challenge", `protocol`: Int64? = nil, `challenge`: String, `daemon`: DirectChallengeFrameDaemon, `compression`: [String]? = nil) {
+    public init(`type`: String = "direct.challenge", `protocol`: Int64? = nil, `challenge`: String, `daemon`: DirectChallengeFrameDaemon, `compression`: [String]? = nil, `abilities`: [String]? = nil) {
         self.`type` = `type`
         self.`protocol` = `protocol`
         self.`challenge` = `challenge`
         self.`daemon` = `daemon`
         self.`compression` = `compression`
+        self.`abilities` = `abilities`
     }
 
     public init(from decoder: Decoder) throws {
@@ -2486,6 +2502,7 @@ public struct DirectChallengeFrame: Codable, Sendable, Equatable {
         `challenge` = try container.decode(String.self, forKey: .`challenge`)
         `daemon` = try container.decode(DirectChallengeFrameDaemon.self, forKey: .`daemon`)
         `compression` = try container.decodeIfPresent([String].self, forKey: .`compression`)
+        `abilities` = try container.decodeIfPresent([String].self, forKey: .`abilities`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -2495,6 +2512,7 @@ public struct DirectChallengeFrame: Codable, Sendable, Equatable {
         try container.encode(`challenge`, forKey: .`challenge`)
         try container.encode(`daemon`, forKey: .`daemon`)
         try container.encodeIfPresent(`compression`, forKey: .`compression`)
+        try container.encodeIfPresent(`abilities`, forKey: .`abilities`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -2503,6 +2521,7 @@ public struct DirectChallengeFrame: Codable, Sendable, Equatable {
         case `challenge` = "challenge"
         case `daemon` = "daemon"
         case `compression` = "compression"
+        case `abilities` = "abilities"
     }
 }
 
@@ -2735,31 +2754,6 @@ public enum DirectVerdictFrame: Codable, Sendable, Equatable {
 
     private enum Tag: String, CodingKey { case value = "type" }
 }
-
-public struct ServerPingPayload: Codable, Sendable, Equatable {
-
-
-    public init() {
-
-    }
-
-    public init(from decoder: Decoder) throws {
-        _ = try WireSchema.validate("ServerHelloPayloadSchema", JSONValue(from: decoder))
-        _ = try decoder.container(keyedBy: CodingKeys.self)
-
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        _ = encoder.container(keyedBy: CodingKeys.self)
-
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case unused
-    }
-}
-
-public typealias ServerHelloPayload = ServerPingPayload
 
 public struct ServerHelloResult: Codable, Sendable, Equatable {
     public let `version`: String
@@ -3081,14 +3075,16 @@ public struct PushActivityContent: Codable, Sendable, Equatable {
     public let `startedAt`: Int64
     public let `runningCount`: Int64?
     public let `attentionCount`: Int64?
+    public let `failedCount`: Int64?
     public let `agents`: [PushActivityAgent]?
 
-    public init(`title`: String, `phase`: PushActivityContentPhase, `startedAt`: Int64, `runningCount`: Int64? = nil, `attentionCount`: Int64? = nil, `agents`: [PushActivityAgent]? = nil) {
+    public init(`title`: String, `phase`: PushActivityContentPhase, `startedAt`: Int64, `runningCount`: Int64? = nil, `attentionCount`: Int64? = nil, `failedCount`: Int64? = nil, `agents`: [PushActivityAgent]? = nil) {
         self.`title` = `title`
         self.`phase` = `phase`
         self.`startedAt` = `startedAt`
         self.`runningCount` = `runningCount`
         self.`attentionCount` = `attentionCount`
+        self.`failedCount` = `failedCount`
         self.`agents` = `agents`
     }
 
@@ -3100,6 +3096,7 @@ public struct PushActivityContent: Codable, Sendable, Equatable {
         `startedAt` = try container.decode(Int64.self, forKey: .`startedAt`)
         `runningCount` = try container.decodeIfPresent(Int64.self, forKey: .`runningCount`)
         `attentionCount` = try container.decodeIfPresent(Int64.self, forKey: .`attentionCount`)
+        `failedCount` = try container.decodeIfPresent(Int64.self, forKey: .`failedCount`)
         `agents` = try container.decodeIfPresent([PushActivityAgent].self, forKey: .`agents`)
     }
 
@@ -3110,6 +3107,7 @@ public struct PushActivityContent: Codable, Sendable, Equatable {
         try container.encode(`startedAt`, forKey: .`startedAt`)
         try container.encodeIfPresent(`runningCount`, forKey: .`runningCount`)
         try container.encodeIfPresent(`attentionCount`, forKey: .`attentionCount`)
+        try container.encodeIfPresent(`failedCount`, forKey: .`failedCount`)
         try container.encodeIfPresent(`agents`, forKey: .`agents`)
     }
 
@@ -3119,6 +3117,7 @@ public struct PushActivityContent: Codable, Sendable, Equatable {
         case `startedAt` = "startedAt"
         case `runningCount` = "runningCount"
         case `attentionCount` = "attentionCount"
+        case `failedCount` = "failedCount"
         case `agents` = "agents"
     }
 }
@@ -3189,8 +3188,9 @@ public struct PushAlertContent: Codable, Sendable, Equatable {
     public let `expiresAt`: Int64
     public let `timeSensitive`: Bool?
     public let `resetsAt`: Int64?
+    public let `event`: PushAlertContentEvent?
 
-    public init(`kind`: PushAlertContentKind, `target`: PushAlertContentTarget, `nodeId`: String, `title`: String, `body`: String, `requestId`: String? = nil, `choices`: [PushAlertContentChoicesItem]? = nil, `expiresAt`: Int64, `timeSensitive`: Bool? = nil, `resetsAt`: Int64? = nil) {
+    public init(`kind`: PushAlertContentKind, `target`: PushAlertContentTarget, `nodeId`: String, `title`: String, `body`: String, `requestId`: String? = nil, `choices`: [PushAlertContentChoicesItem]? = nil, `expiresAt`: Int64, `timeSensitive`: Bool? = nil, `resetsAt`: Int64? = nil, `event`: PushAlertContentEvent? = nil) {
         self.`kind` = `kind`
         self.`target` = `target`
         self.`nodeId` = `nodeId`
@@ -3201,6 +3201,7 @@ public struct PushAlertContent: Codable, Sendable, Equatable {
         self.`expiresAt` = `expiresAt`
         self.`timeSensitive` = `timeSensitive`
         self.`resetsAt` = `resetsAt`
+        self.`event` = `event`
     }
 
     public init(from decoder: Decoder) throws {
@@ -3216,6 +3217,7 @@ public struct PushAlertContent: Codable, Sendable, Equatable {
         `expiresAt` = try container.decode(Int64.self, forKey: .`expiresAt`)
         `timeSensitive` = try container.decodeIfPresent(Bool.self, forKey: .`timeSensitive`)
         `resetsAt` = try container.decodeIfPresent(Int64.self, forKey: .`resetsAt`)
+        `event` = try container.decodeIfPresent(PushAlertContentEvent.self, forKey: .`event`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -3230,6 +3232,7 @@ public struct PushAlertContent: Codable, Sendable, Equatable {
         try container.encode(`expiresAt`, forKey: .`expiresAt`)
         try container.encodeIfPresent(`timeSensitive`, forKey: .`timeSensitive`)
         try container.encodeIfPresent(`resetsAt`, forKey: .`resetsAt`)
+        try container.encodeIfPresent(`event`, forKey: .`event`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -3243,6 +3246,7 @@ public struct PushAlertContent: Codable, Sendable, Equatable {
         case `expiresAt` = "expiresAt"
         case `timeSensitive` = "timeSensitive"
         case `resetsAt` = "resetsAt"
+        case `event` = "event"
     }
 }
 
@@ -3293,6 +3297,14 @@ public enum PushAlertContentChoicesItemKind: String, CaseIterable, Codable, Send
     case `allow` = "allow"
     case `remember` = "remember"
     case `deny` = "deny"
+}
+
+public enum PushAlertContentEvent: String, CaseIterable, Codable, Sendable, Equatable {
+    case `question` = "question"
+    case `alert` = "alert"
+    case `limit` = "limit"
+    case `error` = "error"
+    case `finished` = "finished"
 }
 
 public enum PushEnvelope: Codable, Sendable, Equatable {
@@ -3474,9 +3486,10 @@ public struct PushEnvelopeVariant2: Codable, Sendable, Equatable {
     public let `collapseId`: String
     public let `pushType`: String
     public let `activity`: PushActivityContent
+    public let `updateOnly`: Bool?
     public let `signature`: String
 
-    public init(`machineId`: String, `handle`: String, `id`: String, `issuedAt`: Int64, `expiresAt`: Int64, `collapseId`: String, `pushType`: String = "liveactivity", `activity`: PushActivityContent, `signature`: String) {
+    public init(`machineId`: String, `handle`: String, `id`: String, `issuedAt`: Int64, `expiresAt`: Int64, `collapseId`: String, `pushType`: String = "liveactivity", `activity`: PushActivityContent, `updateOnly`: Bool? = nil, `signature`: String) {
         self.`machineId` = `machineId`
         self.`handle` = `handle`
         self.`id` = `id`
@@ -3485,6 +3498,7 @@ public struct PushEnvelopeVariant2: Codable, Sendable, Equatable {
         self.`collapseId` = `collapseId`
         self.`pushType` = `pushType`
         self.`activity` = `activity`
+        self.`updateOnly` = `updateOnly`
         self.`signature` = `signature`
     }
 
@@ -3498,6 +3512,7 @@ public struct PushEnvelopeVariant2: Codable, Sendable, Equatable {
         `collapseId` = try container.decode(String.self, forKey: .`collapseId`)
         `pushType` = try container.decode(String.self, forKey: .`pushType`)
         `activity` = try container.decode(PushActivityContent.self, forKey: .`activity`)
+        `updateOnly` = try container.decodeIfPresent(Bool.self, forKey: .`updateOnly`)
         `signature` = try container.decode(String.self, forKey: .`signature`)
     }
 
@@ -3511,6 +3526,7 @@ public struct PushEnvelopeVariant2: Codable, Sendable, Equatable {
         try container.encode(`collapseId`, forKey: .`collapseId`)
         try container.encode(`pushType`, forKey: .`pushType`)
         try container.encode(`activity`, forKey: .`activity`)
+        try container.encodeIfPresent(`updateOnly`, forKey: .`updateOnly`)
         try container.encode(`signature`, forKey: .`signature`)
     }
 
@@ -3523,6 +3539,7 @@ public struct PushEnvelopeVariant2: Codable, Sendable, Equatable {
         case `collapseId` = "collapseId"
         case `pushType` = "pushType"
         case `activity` = "activity"
+        case `updateOnly` = "updateOnly"
         case `signature` = "signature"
     }
 }
@@ -3985,11 +4002,12 @@ public struct ChatUserItem: Codable, Sendable, Equatable {
     public let `chats`: [String]?
     public let `attachments`: [ChatUserItemAttachmentsItem]?
     public let `uiChoice`: ChatUserItemUiChoice?
-    public let `quoteSource`: ChatUserItemQuoteSource?
+    public let `quotes`: [ChatUserItemQuotesItem]?
     public let `references`: [String]?
     public let `referenceNames`: [String: String]?
+    public let `requestId`: String?
 
-    public init(`id`: String, `createdAt`: Double, `turnId`: String?, `kind`: String = "user", `text`: String, `mentions`: [String]? = nil, `skills`: [String]? = nil, `chats`: [String]? = nil, `attachments`: [ChatUserItemAttachmentsItem]? = nil, `uiChoice`: ChatUserItemUiChoice? = nil, `quoteSource`: ChatUserItemQuoteSource? = nil, `references`: [String]? = nil, `referenceNames`: [String: String]? = nil) {
+    public init(`id`: String, `createdAt`: Double, `turnId`: String?, `kind`: String = "user", `text`: String, `mentions`: [String]? = nil, `skills`: [String]? = nil, `chats`: [String]? = nil, `attachments`: [ChatUserItemAttachmentsItem]? = nil, `uiChoice`: ChatUserItemUiChoice? = nil, `quotes`: [ChatUserItemQuotesItem]? = nil, `references`: [String]? = nil, `referenceNames`: [String: String]? = nil, `requestId`: String? = nil) {
         self.`id` = `id`
         self.`createdAt` = `createdAt`
         self.`turnId` = `turnId`
@@ -4000,9 +4018,10 @@ public struct ChatUserItem: Codable, Sendable, Equatable {
         self.`chats` = `chats`
         self.`attachments` = `attachments`
         self.`uiChoice` = `uiChoice`
-        self.`quoteSource` = `quoteSource`
+        self.`quotes` = `quotes`
         self.`references` = `references`
         self.`referenceNames` = `referenceNames`
+        self.`requestId` = `requestId`
     }
 
     public init(from decoder: Decoder) throws {
@@ -4017,9 +4036,10 @@ public struct ChatUserItem: Codable, Sendable, Equatable {
         `chats` = try container.decodeIfPresent([String].self, forKey: .`chats`)
         `attachments` = try container.decodeIfPresent([ChatUserItemAttachmentsItem].self, forKey: .`attachments`)
         `uiChoice` = try container.decodeIfPresent(ChatUserItemUiChoice.self, forKey: .`uiChoice`)
-        `quoteSource` = try container.decodeIfPresent(ChatUserItemQuoteSource.self, forKey: .`quoteSource`)
+        `quotes` = try container.decodeIfPresent([ChatUserItemQuotesItem].self, forKey: .`quotes`)
         `references` = try container.decodeIfPresent([String].self, forKey: .`references`)
         `referenceNames` = try container.decodeIfPresent([String: String].self, forKey: .`referenceNames`)
+        `requestId` = try container.decodeIfPresent(String.self, forKey: .`requestId`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -4034,9 +4054,10 @@ public struct ChatUserItem: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`chats`, forKey: .`chats`)
         try container.encodeIfPresent(`attachments`, forKey: .`attachments`)
         try container.encodeIfPresent(`uiChoice`, forKey: .`uiChoice`)
-        try container.encodeIfPresent(`quoteSource`, forKey: .`quoteSource`)
+        try container.encodeIfPresent(`quotes`, forKey: .`quotes`)
         try container.encodeIfPresent(`references`, forKey: .`references`)
         try container.encodeIfPresent(`referenceNames`, forKey: .`referenceNames`)
+        try container.encodeIfPresent(`requestId`, forKey: .`requestId`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -4050,9 +4071,10 @@ public struct ChatUserItem: Codable, Sendable, Equatable {
         case `chats` = "chats"
         case `attachments` = "attachments"
         case `uiChoice` = "uiChoice"
-        case `quoteSource` = "quoteSource"
+        case `quotes` = "quotes"
         case `references` = "references"
         case `referenceNames` = "referenceNames"
+        case `requestId` = "requestId"
     }
 }
 
@@ -4170,24 +4192,93 @@ public struct ChatUserItemUiChoice: Codable, Sendable, Equatable {
     }
 }
 
-public struct ChatUserItemQuoteSource: Codable, Sendable, Equatable {
+public struct ChatUserItemQuotesItem: Codable, Sendable, Equatable {
+    public let `from`: Int64
+    public let `to`: Int64
+    public let `answer`: ChatUserItemQuotesItemAnswer?
+    public let `source`: ChatUserItemQuotesItemSource?
+
+    public init(`from`: Int64, `to`: Int64, `answer`: ChatUserItemQuotesItemAnswer? = nil, `source`: ChatUserItemQuotesItemSource? = nil) {
+        self.`from` = `from`
+        self.`to` = `to`
+        self.`answer` = `answer`
+        self.`source` = `source`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `from` = try container.decode(Int64.self, forKey: .`from`)
+        `to` = try container.decode(Int64.self, forKey: .`to`)
+        `answer` = try container.decodeIfPresent(ChatUserItemQuotesItemAnswer.self, forKey: .`answer`)
+        `source` = try container.decodeIfPresent(ChatUserItemQuotesItemSource.self, forKey: .`source`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`from`, forKey: .`from`)
+        try container.encode(`to`, forKey: .`to`)
+        try container.encodeIfPresent(`answer`, forKey: .`answer`)
+        try container.encodeIfPresent(`source`, forKey: .`source`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `from` = "from"
+        case `to` = "to"
+        case `answer` = "answer"
+        case `source` = "source"
+    }
+}
+
+public struct ChatUserItemQuotesItemAnswer: Codable, Sendable, Equatable {
+    public let `from`: Int64
+    public let `to`: Int64
+
+    public init(`from`: Int64, `to`: Int64) {
+        self.`from` = `from`
+        self.`to` = `to`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `from` = try container.decode(Int64.self, forKey: .`from`)
+        `to` = try container.decode(Int64.self, forKey: .`to`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`from`, forKey: .`from`)
+        try container.encode(`to`, forKey: .`to`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `from` = "from"
+        case `to` = "to"
+    }
+}
+
+public struct ChatUserItemQuotesItemSource: Codable, Sendable, Equatable {
+    public let `kind`: String
     public let `itemId`: String
 
-    public init(`itemId`: String) {
+    public init(`kind`: String = "reply", `itemId`: String) {
+        self.`kind` = `kind`
         self.`itemId` = `itemId`
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        `kind` = try container.decode(String.self, forKey: .`kind`)
         `itemId` = try container.decode(String.self, forKey: .`itemId`)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`kind`, forKey: .`kind`)
         try container.encode(`itemId`, forKey: .`itemId`)
     }
 
     private enum CodingKeys: String, CodingKey {
+        case `kind` = "kind"
         case `itemId` = "itemId"
     }
 }
@@ -4533,14 +4624,12 @@ public struct ChatUiQueryStateBlocksValue: Codable, Sendable, Equatable {
     public let `readings`: [String: ChatUiQueryStateBlocksValueReadingsValue]
     public let `fallback`: String
     public let `links`: [String: ChatUiQueryStateBlocksValueLinksValue]?
-    public let `places`: [String: ChatUiQueryStateBlocksValuePlacesValue]?
 
-    public init(`revision`: String, `readings`: [String: ChatUiQueryStateBlocksValueReadingsValue], `fallback`: String, `links`: [String: ChatUiQueryStateBlocksValueLinksValue]? = nil, `places`: [String: ChatUiQueryStateBlocksValuePlacesValue]? = nil) {
+    public init(`revision`: String, `readings`: [String: ChatUiQueryStateBlocksValueReadingsValue], `fallback`: String, `links`: [String: ChatUiQueryStateBlocksValueLinksValue]? = nil) {
         self.`revision` = `revision`
         self.`readings` = `readings`
         self.`fallback` = `fallback`
         self.`links` = `links`
-        self.`places` = `places`
     }
 
     public init(from decoder: Decoder) throws {
@@ -4549,7 +4638,6 @@ public struct ChatUiQueryStateBlocksValue: Codable, Sendable, Equatable {
         `readings` = try container.decode([String: ChatUiQueryStateBlocksValueReadingsValue].self, forKey: .`readings`)
         `fallback` = try container.decode(String.self, forKey: .`fallback`)
         `links` = try container.decodeIfPresent([String: ChatUiQueryStateBlocksValueLinksValue].self, forKey: .`links`)
-        `places` = try container.decodeIfPresent([String: ChatUiQueryStateBlocksValuePlacesValue].self, forKey: .`places`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -4558,7 +4646,6 @@ public struct ChatUiQueryStateBlocksValue: Codable, Sendable, Equatable {
         try container.encode(`readings`, forKey: .`readings`)
         try container.encode(`fallback`, forKey: .`fallback`)
         try container.encodeIfPresent(`links`, forKey: .`links`)
-        try container.encodeIfPresent(`places`, forKey: .`places`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -4566,7 +4653,6 @@ public struct ChatUiQueryStateBlocksValue: Codable, Sendable, Equatable {
         case `readings` = "readings"
         case `fallback` = "fallback"
         case `links` = "links"
-        case `places` = "places"
     }
 }
 
@@ -4852,63 +4938,6 @@ public struct ChatUiQueryStateBlocksValueLinksValueTargetVariant3: Codable, Send
     }
 }
 
-public struct ChatUiQueryStateBlocksValuePlacesValue: Codable, Sendable, Equatable {
-    public let `state`: ChatUiQueryStateBlocksValuePlacesValueState
-    public let `address`: String
-    public let `lat`: Double?
-    public let `lon`: Double?
-    public let `label`: String?
-    public let `code`: String?
-    public let `reason`: String?
-
-    public init(`state`: ChatUiQueryStateBlocksValuePlacesValueState, `address`: String, `lat`: Double? = nil, `lon`: Double? = nil, `label`: String? = nil, `code`: String? = nil, `reason`: String? = nil) {
-        self.`state` = `state`
-        self.`address` = `address`
-        self.`lat` = `lat`
-        self.`lon` = `lon`
-        self.`label` = `label`
-        self.`code` = `code`
-        self.`reason` = `reason`
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        `state` = try container.decode(ChatUiQueryStateBlocksValuePlacesValueState.self, forKey: .`state`)
-        `address` = try container.decode(String.self, forKey: .`address`)
-        `lat` = try container.decodeIfPresent(Double.self, forKey: .`lat`)
-        `lon` = try container.decodeIfPresent(Double.self, forKey: .`lon`)
-        `label` = try container.decodeIfPresent(String.self, forKey: .`label`)
-        `code` = try container.decodeIfPresent(String.self, forKey: .`code`)
-        `reason` = try container.decodeIfPresent(String.self, forKey: .`reason`)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(`state`, forKey: .`state`)
-        try container.encode(`address`, forKey: .`address`)
-        try container.encodeIfPresent(`lat`, forKey: .`lat`)
-        try container.encodeIfPresent(`lon`, forKey: .`lon`)
-        try container.encodeIfPresent(`label`, forKey: .`label`)
-        try container.encodeIfPresent(`code`, forKey: .`code`)
-        try container.encodeIfPresent(`reason`, forKey: .`reason`)
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case `state` = "state"
-        case `address` = "address"
-        case `lat` = "lat"
-        case `lon` = "lon"
-        case `label` = "label"
-        case `code` = "code"
-        case `reason` = "reason"
-    }
-}
-
-public enum ChatUiQueryStateBlocksValuePlacesValueState: String, CaseIterable, Codable, Sendable, Equatable {
-    case `found` = "found"
-    case `missing` = "missing"
-}
-
 public struct ChatThinkingItem: Codable, Sendable, Equatable {
     public let `id`: String
     public let `createdAt`: Double
@@ -4977,13 +5006,14 @@ public struct ChatToolItem: Codable, Sendable, Equatable {
     public let `output`: String?
     public let `state`: ChatToolState
     public let `stopped`: Bool?
+    public let `outcomeUnknown`: Bool?
     public let `parentToolUseId`: String?
     public let `progress`: ChatToolItemProgress?
     public let `changes`: [ChatToolItemChangesItem]?
     public let `workflow`: ChatToolItemWorkflow?
     public let `outputRef`: ChatToolItemOutputRef?
 
-    public init(`id`: String, `createdAt`: Double, `turnId`: String?, `kind`: String = "tool", `toolUseId`: String, `name`: String, `input`: JSONValue, `output`: String?, `state`: ChatToolState, `stopped`: Bool? = nil, `parentToolUseId`: String?, `progress`: ChatToolItemProgress? = nil, `changes`: [ChatToolItemChangesItem]? = nil, `workflow`: ChatToolItemWorkflow? = nil, `outputRef`: ChatToolItemOutputRef? = nil) {
+    public init(`id`: String, `createdAt`: Double, `turnId`: String?, `kind`: String = "tool", `toolUseId`: String, `name`: String, `input`: JSONValue, `output`: String?, `state`: ChatToolState, `stopped`: Bool? = nil, `outcomeUnknown`: Bool? = nil, `parentToolUseId`: String?, `progress`: ChatToolItemProgress? = nil, `changes`: [ChatToolItemChangesItem]? = nil, `workflow`: ChatToolItemWorkflow? = nil, `outputRef`: ChatToolItemOutputRef? = nil) {
         self.`id` = `id`
         self.`createdAt` = `createdAt`
         self.`turnId` = `turnId`
@@ -4994,6 +5024,7 @@ public struct ChatToolItem: Codable, Sendable, Equatable {
         self.`output` = `output`
         self.`state` = `state`
         self.`stopped` = `stopped`
+        self.`outcomeUnknown` = `outcomeUnknown`
         self.`parentToolUseId` = `parentToolUseId`
         self.`progress` = `progress`
         self.`changes` = `changes`
@@ -5013,6 +5044,7 @@ public struct ChatToolItem: Codable, Sendable, Equatable {
         `output` = try container.decode(String?.self, forKey: .`output`)
         `state` = try container.decode(ChatToolState.self, forKey: .`state`)
         `stopped` = try container.decodeIfPresent(Bool.self, forKey: .`stopped`)
+        `outcomeUnknown` = try container.decodeIfPresent(Bool.self, forKey: .`outcomeUnknown`)
         `parentToolUseId` = try container.decode(String?.self, forKey: .`parentToolUseId`)
         `progress` = try container.decodeIfPresent(ChatToolItemProgress.self, forKey: .`progress`)
         `changes` = try container.decodeIfPresent([ChatToolItemChangesItem].self, forKey: .`changes`)
@@ -5032,6 +5064,7 @@ public struct ChatToolItem: Codable, Sendable, Equatable {
         try container.encode(`output`, forKey: .`output`)
         try container.encode(`state`, forKey: .`state`)
         try container.encodeIfPresent(`stopped`, forKey: .`stopped`)
+        try container.encodeIfPresent(`outcomeUnknown`, forKey: .`outcomeUnknown`)
         try container.encode(`parentToolUseId`, forKey: .`parentToolUseId`)
         try container.encodeIfPresent(`progress`, forKey: .`progress`)
         try container.encodeIfPresent(`changes`, forKey: .`changes`)
@@ -5050,6 +5083,7 @@ public struct ChatToolItem: Codable, Sendable, Equatable {
         case `output` = "output"
         case `state` = "state"
         case `stopped` = "stopped"
+        case `outcomeUnknown` = "outcomeUnknown"
         case `parentToolUseId` = "parentToolUseId"
         case `progress` = "progress"
         case `changes` = "changes"
@@ -5323,6 +5357,7 @@ public struct ChatSubagentItem: Codable, Sendable, Equatable {
     public let `prompt`: String?
     public let `background`: Bool
     public let `status`: ChatSubagentStatus
+    public let `stopped`: Bool?
     public let `startedAt`: Double
     public let `finishedAt`: Double?
     public let `summary`: String?
@@ -5336,7 +5371,7 @@ public struct ChatSubagentItem: Codable, Sendable, Equatable {
     public let `childId`: String?
     public let `parentToolUseId`: String?
 
-    public init(`id`: String, `createdAt`: Double, `turnId`: String?, `kind`: String = "subagent", `toolUseId`: String, `description`: String, `subagentType`: String?, `model`: String? = nil, `prompt`: String?, `background`: Bool, `status`: ChatSubagentStatus, `startedAt`: Double, `finishedAt`: Double?, `summary`: String?, `result`: String?, `usage`: ChatSubagentItemUsage?, `lastTool`: String?, `outputFile`: String? = nil, `itemsTruncated`: Bool, `native`: ChatSubagentItemNative? = nil, `origin`: ChatSubagentItemOrigin? = nil, `childId`: String? = nil, `parentToolUseId`: String? = nil) {
+    public init(`id`: String, `createdAt`: Double, `turnId`: String?, `kind`: String = "subagent", `toolUseId`: String, `description`: String, `subagentType`: String?, `model`: String? = nil, `prompt`: String?, `background`: Bool, `status`: ChatSubagentStatus, `stopped`: Bool? = nil, `startedAt`: Double, `finishedAt`: Double?, `summary`: String?, `result`: String?, `usage`: ChatSubagentItemUsage?, `lastTool`: String?, `outputFile`: String? = nil, `itemsTruncated`: Bool, `native`: ChatSubagentItemNative? = nil, `origin`: ChatSubagentItemOrigin? = nil, `childId`: String? = nil, `parentToolUseId`: String? = nil) {
         self.`id` = `id`
         self.`createdAt` = `createdAt`
         self.`turnId` = `turnId`
@@ -5348,6 +5383,7 @@ public struct ChatSubagentItem: Codable, Sendable, Equatable {
         self.`prompt` = `prompt`
         self.`background` = `background`
         self.`status` = `status`
+        self.`stopped` = `stopped`
         self.`startedAt` = `startedAt`
         self.`finishedAt` = `finishedAt`
         self.`summary` = `summary`
@@ -5375,6 +5411,7 @@ public struct ChatSubagentItem: Codable, Sendable, Equatable {
         `prompt` = try container.decode(String?.self, forKey: .`prompt`)
         `background` = try container.decode(Bool.self, forKey: .`background`)
         `status` = try container.decode(ChatSubagentStatus.self, forKey: .`status`)
+        `stopped` = try container.decodeIfPresent(Bool.self, forKey: .`stopped`)
         `startedAt` = try container.decode(Double.self, forKey: .`startedAt`)
         `finishedAt` = try container.decode(Double?.self, forKey: .`finishedAt`)
         `summary` = try container.decode(String?.self, forKey: .`summary`)
@@ -5402,6 +5439,7 @@ public struct ChatSubagentItem: Codable, Sendable, Equatable {
         try container.encode(`prompt`, forKey: .`prompt`)
         try container.encode(`background`, forKey: .`background`)
         try container.encode(`status`, forKey: .`status`)
+        try container.encodeIfPresent(`stopped`, forKey: .`stopped`)
         try container.encode(`startedAt`, forKey: .`startedAt`)
         try container.encode(`finishedAt`, forKey: .`finishedAt`)
         try container.encode(`summary`, forKey: .`summary`)
@@ -5428,6 +5466,7 @@ public struct ChatSubagentItem: Codable, Sendable, Equatable {
         case `prompt` = "prompt"
         case `background` = "background"
         case `status` = "status"
+        case `stopped` = "stopped"
         case `startedAt` = "startedAt"
         case `finishedAt` = "finishedAt"
         case `summary` = "summary"
@@ -5517,11 +5556,12 @@ public struct ChatApprovalItem: Codable, Sendable, Equatable {
     public let `toolName`: String
     public let `input`: JSONValue
     public let `description`: String?
+    public let `reason`: String?
     public let `canAllowAlways`: Bool
     public let `allowAlways`: ChatApprovalItemAllowAlways?
     public let `decision`: ChatApprovalDecision
 
-    public init(`id`: String, `createdAt`: Double, `turnId`: String?, `kind`: String = "approval", `requestId`: String, `toolUseId`: String?, `toolName`: String, `input`: JSONValue, `description`: String?, `canAllowAlways`: Bool, `allowAlways`: ChatApprovalItemAllowAlways? = nil, `decision`: ChatApprovalDecision) {
+    public init(`id`: String, `createdAt`: Double, `turnId`: String?, `kind`: String = "approval", `requestId`: String, `toolUseId`: String?, `toolName`: String, `input`: JSONValue, `description`: String?, `reason`: String? = nil, `canAllowAlways`: Bool, `allowAlways`: ChatApprovalItemAllowAlways? = nil, `decision`: ChatApprovalDecision) {
         self.`id` = `id`
         self.`createdAt` = `createdAt`
         self.`turnId` = `turnId`
@@ -5531,6 +5571,7 @@ public struct ChatApprovalItem: Codable, Sendable, Equatable {
         self.`toolName` = `toolName`
         self.`input` = `input`
         self.`description` = `description`
+        self.`reason` = `reason`
         self.`canAllowAlways` = `canAllowAlways`
         self.`allowAlways` = `allowAlways`
         self.`decision` = `decision`
@@ -5547,6 +5588,7 @@ public struct ChatApprovalItem: Codable, Sendable, Equatable {
         `toolName` = try container.decode(String.self, forKey: .`toolName`)
         `input` = try container.decode(JSONValue.self, forKey: .`input`)
         `description` = try container.decode(String?.self, forKey: .`description`)
+        `reason` = try container.decodeIfPresent(String.self, forKey: .`reason`)
         `canAllowAlways` = try container.decode(Bool.self, forKey: .`canAllowAlways`)
         `allowAlways` = try container.decodeIfPresent(ChatApprovalItemAllowAlways.self, forKey: .`allowAlways`)
         `decision` = try container.decode(ChatApprovalDecision.self, forKey: .`decision`)
@@ -5563,6 +5605,7 @@ public struct ChatApprovalItem: Codable, Sendable, Equatable {
         try container.encode(`toolName`, forKey: .`toolName`)
         try container.encode(`input`, forKey: .`input`)
         try container.encode(`description`, forKey: .`description`)
+        try container.encodeIfPresent(`reason`, forKey: .`reason`)
         try container.encode(`canAllowAlways`, forKey: .`canAllowAlways`)
         try container.encodeIfPresent(`allowAlways`, forKey: .`allowAlways`)
         try container.encode(`decision`, forKey: .`decision`)
@@ -5578,6 +5621,7 @@ public struct ChatApprovalItem: Codable, Sendable, Equatable {
         case `toolName` = "toolName"
         case `input` = "input"
         case `description` = "description"
+        case `reason` = "reason"
         case `canAllowAlways` = "canAllowAlways"
         case `allowAlways` = "allowAlways"
         case `decision` = "decision"
@@ -5759,6 +5803,7 @@ public struct ChatTurnItem: Codable, Sendable, Equatable {
     public let `selection`: ChatTurnItemSelection?
     public let `label`: String?
     public let `taskToolUseId`: String?
+    public let `taskFailed`: Bool?
     public let `wakeup`: Bool?
     public let `endedAt`: Double?
     public let `costUsd`: Double
@@ -5778,7 +5823,7 @@ public struct ChatTurnItem: Codable, Sendable, Equatable {
     public let `limit`: ChatTurnItemLimit?
     public let `checkpointDiffRef`: ChatTurnItemCheckpointDiffRef?
 
-    public init(`id`: String, `createdAt`: Double, `turnId`: String?, `kind`: String = "turn", `state`: ChatTurnItemState, `origin`: ChatTurnItemOrigin? = nil, `selection`: ChatTurnItemSelection? = nil, `label`: String? = nil, `taskToolUseId`: String? = nil, `wakeup`: Bool? = nil, `endedAt`: Double?, `costUsd`: Double, `checkpoint`: String? = nil, `checkpointHead`: String? = nil, `checkpointHeadAfter`: String? = nil, `checkpointDiff`: ChatTurnItemCheckpointDiff? = nil, `attempt`: Int64? = nil, `resumePending`: Bool? = nil, `deliveryPending`: Bool? = nil, `taskIds`: [String]? = nil, `messageFrom`: [String]? = nil, `messageHop`: Double? = nil, `native`: ChatTurnItemNative? = nil, `checkpointAfter`: String? = nil, `summaryFor`: String? = nil, `limit`: ChatTurnItemLimit? = nil, `checkpointDiffRef`: ChatTurnItemCheckpointDiffRef? = nil) {
+    public init(`id`: String, `createdAt`: Double, `turnId`: String?, `kind`: String = "turn", `state`: ChatTurnItemState, `origin`: ChatTurnItemOrigin? = nil, `selection`: ChatTurnItemSelection? = nil, `label`: String? = nil, `taskToolUseId`: String? = nil, `taskFailed`: Bool? = nil, `wakeup`: Bool? = nil, `endedAt`: Double?, `costUsd`: Double, `checkpoint`: String? = nil, `checkpointHead`: String? = nil, `checkpointHeadAfter`: String? = nil, `checkpointDiff`: ChatTurnItemCheckpointDiff? = nil, `attempt`: Int64? = nil, `resumePending`: Bool? = nil, `deliveryPending`: Bool? = nil, `taskIds`: [String]? = nil, `messageFrom`: [String]? = nil, `messageHop`: Double? = nil, `native`: ChatTurnItemNative? = nil, `checkpointAfter`: String? = nil, `summaryFor`: String? = nil, `limit`: ChatTurnItemLimit? = nil, `checkpointDiffRef`: ChatTurnItemCheckpointDiffRef? = nil) {
         self.`id` = `id`
         self.`createdAt` = `createdAt`
         self.`turnId` = `turnId`
@@ -5788,6 +5833,7 @@ public struct ChatTurnItem: Codable, Sendable, Equatable {
         self.`selection` = `selection`
         self.`label` = `label`
         self.`taskToolUseId` = `taskToolUseId`
+        self.`taskFailed` = `taskFailed`
         self.`wakeup` = `wakeup`
         self.`endedAt` = `endedAt`
         self.`costUsd` = `costUsd`
@@ -5819,6 +5865,7 @@ public struct ChatTurnItem: Codable, Sendable, Equatable {
         `selection` = try container.decodeIfPresent(ChatTurnItemSelection.self, forKey: .`selection`)
         `label` = try container.decodeIfPresent(String.self, forKey: .`label`)
         `taskToolUseId` = try container.decodeIfPresent(String.self, forKey: .`taskToolUseId`)
+        `taskFailed` = try container.decodeIfPresent(Bool.self, forKey: .`taskFailed`)
         `wakeup` = try container.decodeIfPresent(Bool.self, forKey: .`wakeup`)
         `endedAt` = try container.decode(Double?.self, forKey: .`endedAt`)
         `costUsd` = try container.decode(Double.self, forKey: .`costUsd`)
@@ -5850,6 +5897,7 @@ public struct ChatTurnItem: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`selection`, forKey: .`selection`)
         try container.encodeIfPresent(`label`, forKey: .`label`)
         try container.encodeIfPresent(`taskToolUseId`, forKey: .`taskToolUseId`)
+        try container.encodeIfPresent(`taskFailed`, forKey: .`taskFailed`)
         try container.encodeIfPresent(`wakeup`, forKey: .`wakeup`)
         try container.encode(`endedAt`, forKey: .`endedAt`)
         try container.encode(`costUsd`, forKey: .`costUsd`)
@@ -5880,6 +5928,7 @@ public struct ChatTurnItem: Codable, Sendable, Equatable {
         case `selection` = "selection"
         case `label` = "label"
         case `taskToolUseId` = "taskToolUseId"
+        case `taskFailed` = "taskFailed"
         case `wakeup` = "wakeup"
         case `endedAt` = "endedAt"
         case `costUsd` = "costUsd"
@@ -6143,8 +6192,12 @@ public struct ChatNoteItem: Codable, Sendable, Equatable {
     public let `message`: ChatNoteItemMessage?
     public let `said`: Bool?
     public let `stops`: String?
+    public let `signIn`: ChatNoteItemSignIn?
+    public let `mcpServers`: [String]?
+    public let `limit`: ChatNoteItemLimit?
+    public let `parentToolUseId`: String?
 
-    public init(`id`: String, `createdAt`: Double, `turnId`: String?, `kind`: String = "note", `level`: ChatNoteItemLevel, `text`: String, `from`: String? = nil, `message`: ChatNoteItemMessage? = nil, `said`: Bool? = nil, `stops`: String? = nil) {
+    public init(`id`: String, `createdAt`: Double, `turnId`: String?, `kind`: String = "note", `level`: ChatNoteItemLevel, `text`: String, `from`: String? = nil, `message`: ChatNoteItemMessage? = nil, `said`: Bool? = nil, `stops`: String? = nil, `signIn`: ChatNoteItemSignIn? = nil, `mcpServers`: [String]? = nil, `limit`: ChatNoteItemLimit? = nil, `parentToolUseId`: String? = nil) {
         self.`id` = `id`
         self.`createdAt` = `createdAt`
         self.`turnId` = `turnId`
@@ -6155,6 +6208,10 @@ public struct ChatNoteItem: Codable, Sendable, Equatable {
         self.`message` = `message`
         self.`said` = `said`
         self.`stops` = `stops`
+        self.`signIn` = `signIn`
+        self.`mcpServers` = `mcpServers`
+        self.`limit` = `limit`
+        self.`parentToolUseId` = `parentToolUseId`
     }
 
     public init(from decoder: Decoder) throws {
@@ -6169,6 +6226,10 @@ public struct ChatNoteItem: Codable, Sendable, Equatable {
         `message` = try container.decodeIfPresent(ChatNoteItemMessage.self, forKey: .`message`)
         `said` = try container.decodeIfPresent(Bool.self, forKey: .`said`)
         `stops` = try container.decodeIfPresent(String.self, forKey: .`stops`)
+        `signIn` = try container.decodeIfPresent(ChatNoteItemSignIn.self, forKey: .`signIn`)
+        `mcpServers` = try container.decodeIfPresent([String].self, forKey: .`mcpServers`)
+        `limit` = try container.decodeIfPresent(ChatNoteItemLimit.self, forKey: .`limit`)
+        `parentToolUseId` = try container.decodeIfPresent(String.self, forKey: .`parentToolUseId`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -6183,6 +6244,10 @@ public struct ChatNoteItem: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`message`, forKey: .`message`)
         try container.encodeIfPresent(`said`, forKey: .`said`)
         try container.encodeIfPresent(`stops`, forKey: .`stops`)
+        try container.encodeIfPresent(`signIn`, forKey: .`signIn`)
+        try container.encodeIfPresent(`mcpServers`, forKey: .`mcpServers`)
+        try container.encodeIfPresent(`limit`, forKey: .`limit`)
+        try container.encodeIfPresent(`parentToolUseId`, forKey: .`parentToolUseId`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -6196,6 +6261,10 @@ public struct ChatNoteItem: Codable, Sendable, Equatable {
         case `message` = "message"
         case `said` = "said"
         case `stops` = "stops"
+        case `signIn` = "signIn"
+        case `mcpServers` = "mcpServers"
+        case `limit` = "limit"
+        case `parentToolUseId` = "parentToolUseId"
     }
 }
 
@@ -6250,6 +6319,87 @@ public struct ChatNoteItemMessage: Codable, Sendable, Equatable {
 public enum ChatNoteItemMessageState: String, CaseIterable, Codable, Sendable, Equatable {
     case `waiting` = "waiting"
     case `dropped` = "dropped"
+}
+
+public struct ChatNoteItemSignIn: Codable, Sendable, Equatable {
+    public let `account`: String
+
+    public init(`account`: String) {
+        self.`account` = `account`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `account` = try container.decode(String.self, forKey: .`account`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`account`, forKey: .`account`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `account` = "account"
+    }
+}
+
+public struct ChatNoteItemLimit: Codable, Sendable, Equatable {
+    public let `kind`: ChatNoteItemLimitKind
+    public let `resetsAt`: Double?
+
+    public init(`kind`: ChatNoteItemLimitKind, `resetsAt`: Double? = nil) {
+        self.`kind` = `kind`
+        self.`resetsAt` = `resetsAt`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `kind` = try container.decode(ChatNoteItemLimitKind.self, forKey: .`kind`)
+        `resetsAt` = try container.decodeIfPresent(Double.self, forKey: .`resetsAt`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`kind`, forKey: .`kind`)
+        try container.encodeIfPresent(`resetsAt`, forKey: .`resetsAt`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `kind` = "kind"
+        case `resetsAt` = "resetsAt"
+    }
+}
+
+public enum ChatNoteItemLimitKind: RawRepresentable, Codable, Sendable, Equatable, Hashable {
+    case `usage`
+    case `overload`
+    /// A word of a newer machine.
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "usage": self = .`usage`
+        case "overload": self = .`overload`
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .`usage`: "usage"
+        case .`overload`: "overload"
+        case .unknown(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
 }
 
 public struct ChatCompactionItem: Codable, Sendable, Equatable {
@@ -6412,21 +6562,26 @@ public struct ChatInfo: Codable, Sendable, Equatable {
     public let `queue`: [ChatInfoQueueItem]?
     public let `queuePaused`: Bool?
     public let `queueHeld`: ChatInfoQueueHeld?
+    public let `queueStarted`: [ChatInfoQueueStartedItem]?
+    public let `queueStops`: Bool?
+    public let `queueAsked`: ChatInfoQueueAsked?
     public let `background`: [ChatInfoBackgroundItem]?
     public let `delegating`: Bool?
+    public let `subagents`: [ChatInfoSubagentsItem]?
     public let `usage`: ChatInfoUsage
     public let `suggestedTitle`: String?
     public let `hidden`: Bool?
     public let `forkOf`: ChatInfoForkOf?
     public let `resumeAtReset`: Bool?
     public let `limit`: ChatInfoLimit?
+    public let `failure`: ChatInfoFailure?
     public let `resumeAt`: Double?
     public let `requests`: [ChatInfoRequestsItem]?
     public let `goal`: ChatInfoGoal?
     public let `thinking`: ChatInfoThinking?
     public let `createdAt`: Double
 
-    public init(`chatId`: String, `provider`: String, `account`: String? = nil, `cwd`: String, `workdir`: String? = nil, `agentSessionId`: String?, `model`: String?, `selection`: ChatInfoSelection, `runtimeMode`: String, `effectiveRuntimeMode`: String? = nil, `permissionMode`: String? = nil, `status`: String, `running`: Bool, `activeTurnId`: String?, `slashCommands`: [String], `skills`: [String]? = nil, `queue`: [ChatInfoQueueItem]? = nil, `queuePaused`: Bool? = nil, `queueHeld`: ChatInfoQueueHeld? = nil, `background`: [ChatInfoBackgroundItem]? = nil, `delegating`: Bool? = nil, `usage`: ChatInfoUsage, `suggestedTitle`: String? = nil, `hidden`: Bool? = nil, `forkOf`: ChatInfoForkOf? = nil, `resumeAtReset`: Bool? = nil, `limit`: ChatInfoLimit? = nil, `resumeAt`: Double? = nil, `requests`: [ChatInfoRequestsItem]? = nil, `goal`: ChatInfoGoal? = nil, `thinking`: ChatInfoThinking? = nil, `createdAt`: Double) {
+    public init(`chatId`: String, `provider`: String, `account`: String? = nil, `cwd`: String, `workdir`: String? = nil, `agentSessionId`: String?, `model`: String?, `selection`: ChatInfoSelection, `runtimeMode`: String, `effectiveRuntimeMode`: String? = nil, `permissionMode`: String? = nil, `status`: String, `running`: Bool, `activeTurnId`: String?, `slashCommands`: [String], `skills`: [String]? = nil, `queue`: [ChatInfoQueueItem]? = nil, `queuePaused`: Bool? = nil, `queueHeld`: ChatInfoQueueHeld? = nil, `queueStarted`: [ChatInfoQueueStartedItem]? = nil, `queueStops`: Bool? = nil, `queueAsked`: ChatInfoQueueAsked? = nil, `background`: [ChatInfoBackgroundItem]? = nil, `delegating`: Bool? = nil, `subagents`: [ChatInfoSubagentsItem]? = nil, `usage`: ChatInfoUsage, `suggestedTitle`: String? = nil, `hidden`: Bool? = nil, `forkOf`: ChatInfoForkOf? = nil, `resumeAtReset`: Bool? = nil, `limit`: ChatInfoLimit? = nil, `failure`: ChatInfoFailure? = nil, `resumeAt`: Double? = nil, `requests`: [ChatInfoRequestsItem]? = nil, `goal`: ChatInfoGoal? = nil, `thinking`: ChatInfoThinking? = nil, `createdAt`: Double) {
         self.`chatId` = `chatId`
         self.`provider` = `provider`
         self.`account` = `account`
@@ -6446,14 +6601,19 @@ public struct ChatInfo: Codable, Sendable, Equatable {
         self.`queue` = `queue`
         self.`queuePaused` = `queuePaused`
         self.`queueHeld` = `queueHeld`
+        self.`queueStarted` = `queueStarted`
+        self.`queueStops` = `queueStops`
+        self.`queueAsked` = `queueAsked`
         self.`background` = `background`
         self.`delegating` = `delegating`
+        self.`subagents` = `subagents`
         self.`usage` = `usage`
         self.`suggestedTitle` = `suggestedTitle`
         self.`hidden` = `hidden`
         self.`forkOf` = `forkOf`
         self.`resumeAtReset` = `resumeAtReset`
         self.`limit` = `limit`
+        self.`failure` = `failure`
         self.`resumeAt` = `resumeAt`
         self.`requests` = `requests`
         self.`goal` = `goal`
@@ -6482,14 +6642,19 @@ public struct ChatInfo: Codable, Sendable, Equatable {
         `queue` = try container.decodeIfPresent([ChatInfoQueueItem].self, forKey: .`queue`)
         `queuePaused` = try container.decodeIfPresent(Bool.self, forKey: .`queuePaused`)
         `queueHeld` = try container.decodeIfPresent(ChatInfoQueueHeld.self, forKey: .`queueHeld`)
+        `queueStarted` = try container.decodeIfPresent([ChatInfoQueueStartedItem].self, forKey: .`queueStarted`)
+        `queueStops` = try container.decodeIfPresent(Bool.self, forKey: .`queueStops`)
+        `queueAsked` = try container.decodeIfPresent(ChatInfoQueueAsked.self, forKey: .`queueAsked`)
         `background` = try container.decodeIfPresent([ChatInfoBackgroundItem].self, forKey: .`background`)
         `delegating` = try container.decodeIfPresent(Bool.self, forKey: .`delegating`)
+        `subagents` = try container.decodeIfPresent([ChatInfoSubagentsItem].self, forKey: .`subagents`)
         `usage` = try container.decode(ChatInfoUsage.self, forKey: .`usage`)
         `suggestedTitle` = try container.decodeIfPresent(String.self, forKey: .`suggestedTitle`)
         `hidden` = try container.decodeIfPresent(Bool.self, forKey: .`hidden`)
         `forkOf` = try container.decodeIfPresent(ChatInfoForkOf.self, forKey: .`forkOf`)
         `resumeAtReset` = try container.decodeIfPresent(Bool.self, forKey: .`resumeAtReset`)
         `limit` = try container.decodeIfPresent(ChatInfoLimit.self, forKey: .`limit`)
+        `failure` = try container.decodeIfPresent(ChatInfoFailure.self, forKey: .`failure`)
         `resumeAt` = try container.decodeIfPresent(Double.self, forKey: .`resumeAt`)
         `requests` = try container.decodeIfPresent([ChatInfoRequestsItem].self, forKey: .`requests`)
         `goal` = try container.decodeIfPresent(ChatInfoGoal.self, forKey: .`goal`)
@@ -6518,14 +6683,19 @@ public struct ChatInfo: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`queue`, forKey: .`queue`)
         try container.encodeIfPresent(`queuePaused`, forKey: .`queuePaused`)
         try container.encodeIfPresent(`queueHeld`, forKey: .`queueHeld`)
+        try container.encodeIfPresent(`queueStarted`, forKey: .`queueStarted`)
+        try container.encodeIfPresent(`queueStops`, forKey: .`queueStops`)
+        try container.encodeIfPresent(`queueAsked`, forKey: .`queueAsked`)
         try container.encodeIfPresent(`background`, forKey: .`background`)
         try container.encodeIfPresent(`delegating`, forKey: .`delegating`)
+        try container.encodeIfPresent(`subagents`, forKey: .`subagents`)
         try container.encode(`usage`, forKey: .`usage`)
         try container.encodeIfPresent(`suggestedTitle`, forKey: .`suggestedTitle`)
         try container.encodeIfPresent(`hidden`, forKey: .`hidden`)
         try container.encodeIfPresent(`forkOf`, forKey: .`forkOf`)
         try container.encodeIfPresent(`resumeAtReset`, forKey: .`resumeAtReset`)
         try container.encodeIfPresent(`limit`, forKey: .`limit`)
+        try container.encodeIfPresent(`failure`, forKey: .`failure`)
         try container.encodeIfPresent(`resumeAt`, forKey: .`resumeAt`)
         try container.encodeIfPresent(`requests`, forKey: .`requests`)
         try container.encodeIfPresent(`goal`, forKey: .`goal`)
@@ -6553,14 +6723,19 @@ public struct ChatInfo: Codable, Sendable, Equatable {
         case `queue` = "queue"
         case `queuePaused` = "queuePaused"
         case `queueHeld` = "queueHeld"
+        case `queueStarted` = "queueStarted"
+        case `queueStops` = "queueStops"
+        case `queueAsked` = "queueAsked"
         case `background` = "background"
         case `delegating` = "delegating"
+        case `subagents` = "subagents"
         case `usage` = "usage"
         case `suggestedTitle` = "suggestedTitle"
         case `hidden` = "hidden"
         case `forkOf` = "forkOf"
         case `resumeAtReset` = "resumeAtReset"
         case `limit` = "limit"
+        case `failure` = "failure"
         case `resumeAt` = "resumeAt"
         case `requests` = "requests"
         case `goal` = "goal"
@@ -6606,10 +6781,14 @@ public struct ChatInfoQueueItem: Codable, Sendable, Equatable {
     public let `attachments`: [ChatInfoQueueItemAttachmentsItem]?
     public let `createdAt`: Double
     public let `uiChoice`: ChatInfoQueueItemUiChoice?
-    public let `quoteSource`: ChatInfoQueueItemQuoteSource?
+    public let `quotes`: [ChatInfoQueueItemQuotesItem]?
     public let `references`: [String]?
+    public let `referenceNames`: [String: String]?
+    public let `requestId`: String?
+    public let `steering`: Bool?
+    public let `undelivered`: ChatInfoQueueItemUndelivered?
 
-    public init(`id`: String, `turnId`: String? = nil, `text`: String, `mentions`: [String]? = nil, `skills`: [String]? = nil, `chats`: [String]? = nil, `attachments`: [ChatInfoQueueItemAttachmentsItem]? = nil, `createdAt`: Double, `uiChoice`: ChatInfoQueueItemUiChoice? = nil, `quoteSource`: ChatInfoQueueItemQuoteSource? = nil, `references`: [String]? = nil) {
+    public init(`id`: String, `turnId`: String? = nil, `text`: String, `mentions`: [String]? = nil, `skills`: [String]? = nil, `chats`: [String]? = nil, `attachments`: [ChatInfoQueueItemAttachmentsItem]? = nil, `createdAt`: Double, `uiChoice`: ChatInfoQueueItemUiChoice? = nil, `quotes`: [ChatInfoQueueItemQuotesItem]? = nil, `references`: [String]? = nil, `referenceNames`: [String: String]? = nil, `requestId`: String? = nil, `steering`: Bool? = nil, `undelivered`: ChatInfoQueueItemUndelivered? = nil) {
         self.`id` = `id`
         self.`turnId` = `turnId`
         self.`text` = `text`
@@ -6619,8 +6798,12 @@ public struct ChatInfoQueueItem: Codable, Sendable, Equatable {
         self.`attachments` = `attachments`
         self.`createdAt` = `createdAt`
         self.`uiChoice` = `uiChoice`
-        self.`quoteSource` = `quoteSource`
+        self.`quotes` = `quotes`
         self.`references` = `references`
+        self.`referenceNames` = `referenceNames`
+        self.`requestId` = `requestId`
+        self.`steering` = `steering`
+        self.`undelivered` = `undelivered`
     }
 
     public init(from decoder: Decoder) throws {
@@ -6634,8 +6817,12 @@ public struct ChatInfoQueueItem: Codable, Sendable, Equatable {
         `attachments` = try container.decodeIfPresent([ChatInfoQueueItemAttachmentsItem].self, forKey: .`attachments`)
         `createdAt` = try container.decode(Double.self, forKey: .`createdAt`)
         `uiChoice` = try container.decodeIfPresent(ChatInfoQueueItemUiChoice.self, forKey: .`uiChoice`)
-        `quoteSource` = try container.decodeIfPresent(ChatInfoQueueItemQuoteSource.self, forKey: .`quoteSource`)
+        `quotes` = try container.decodeIfPresent([ChatInfoQueueItemQuotesItem].self, forKey: .`quotes`)
         `references` = try container.decodeIfPresent([String].self, forKey: .`references`)
+        `referenceNames` = try container.decodeIfPresent([String: String].self, forKey: .`referenceNames`)
+        `requestId` = try container.decodeIfPresent(String.self, forKey: .`requestId`)
+        `steering` = try container.decodeIfPresent(Bool.self, forKey: .`steering`)
+        `undelivered` = try container.decodeIfPresent(ChatInfoQueueItemUndelivered.self, forKey: .`undelivered`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -6649,8 +6836,12 @@ public struct ChatInfoQueueItem: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`attachments`, forKey: .`attachments`)
         try container.encode(`createdAt`, forKey: .`createdAt`)
         try container.encodeIfPresent(`uiChoice`, forKey: .`uiChoice`)
-        try container.encodeIfPresent(`quoteSource`, forKey: .`quoteSource`)
+        try container.encodeIfPresent(`quotes`, forKey: .`quotes`)
         try container.encodeIfPresent(`references`, forKey: .`references`)
+        try container.encodeIfPresent(`referenceNames`, forKey: .`referenceNames`)
+        try container.encodeIfPresent(`requestId`, forKey: .`requestId`)
+        try container.encodeIfPresent(`steering`, forKey: .`steering`)
+        try container.encodeIfPresent(`undelivered`, forKey: .`undelivered`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -6663,8 +6854,12 @@ public struct ChatInfoQueueItem: Codable, Sendable, Equatable {
         case `attachments` = "attachments"
         case `createdAt` = "createdAt"
         case `uiChoice` = "uiChoice"
-        case `quoteSource` = "quoteSource"
+        case `quotes` = "quotes"
         case `references` = "references"
+        case `referenceNames` = "referenceNames"
+        case `requestId` = "requestId"
+        case `steering` = "steering"
+        case `undelivered` = "undelivered"
     }
 }
 
@@ -6782,26 +6977,100 @@ public struct ChatInfoQueueItemUiChoice: Codable, Sendable, Equatable {
     }
 }
 
-public struct ChatInfoQueueItemQuoteSource: Codable, Sendable, Equatable {
+public struct ChatInfoQueueItemQuotesItem: Codable, Sendable, Equatable {
+    public let `from`: Int64
+    public let `to`: Int64
+    public let `answer`: ChatInfoQueueItemQuotesItemAnswer?
+    public let `source`: ChatInfoQueueItemQuotesItemSource?
+
+    public init(`from`: Int64, `to`: Int64, `answer`: ChatInfoQueueItemQuotesItemAnswer? = nil, `source`: ChatInfoQueueItemQuotesItemSource? = nil) {
+        self.`from` = `from`
+        self.`to` = `to`
+        self.`answer` = `answer`
+        self.`source` = `source`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `from` = try container.decode(Int64.self, forKey: .`from`)
+        `to` = try container.decode(Int64.self, forKey: .`to`)
+        `answer` = try container.decodeIfPresent(ChatInfoQueueItemQuotesItemAnswer.self, forKey: .`answer`)
+        `source` = try container.decodeIfPresent(ChatInfoQueueItemQuotesItemSource.self, forKey: .`source`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`from`, forKey: .`from`)
+        try container.encode(`to`, forKey: .`to`)
+        try container.encodeIfPresent(`answer`, forKey: .`answer`)
+        try container.encodeIfPresent(`source`, forKey: .`source`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `from` = "from"
+        case `to` = "to"
+        case `answer` = "answer"
+        case `source` = "source"
+    }
+}
+
+public struct ChatInfoQueueItemQuotesItemAnswer: Codable, Sendable, Equatable {
+    public let `from`: Int64
+    public let `to`: Int64
+
+    public init(`from`: Int64, `to`: Int64) {
+        self.`from` = `from`
+        self.`to` = `to`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `from` = try container.decode(Int64.self, forKey: .`from`)
+        `to` = try container.decode(Int64.self, forKey: .`to`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`from`, forKey: .`from`)
+        try container.encode(`to`, forKey: .`to`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `from` = "from"
+        case `to` = "to"
+    }
+}
+
+public struct ChatInfoQueueItemQuotesItemSource: Codable, Sendable, Equatable {
+    public let `kind`: String
     public let `itemId`: String
 
-    public init(`itemId`: String) {
+    public init(`kind`: String = "reply", `itemId`: String) {
+        self.`kind` = `kind`
         self.`itemId` = `itemId`
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        `kind` = try container.decode(String.self, forKey: .`kind`)
         `itemId` = try container.decode(String.self, forKey: .`itemId`)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`kind`, forKey: .`kind`)
         try container.encode(`itemId`, forKey: .`itemId`)
     }
 
     private enum CodingKeys: String, CodingKey {
+        case `kind` = "kind"
         case `itemId` = "itemId"
     }
+}
+
+public enum ChatInfoQueueItemUndelivered: String, CaseIterable, Codable, Sendable, Equatable {
+    case `unsent` = "unsent"
+    case `unsure` = "unsure"
 }
 
 public struct ChatInfoQueueHeld: Codable, Sendable, Equatable {
@@ -6823,6 +7092,129 @@ public struct ChatInfoQueueHeld: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case `task` = "task"
+    }
+}
+
+public struct ChatInfoQueueStartedItem: Codable, Sendable, Equatable {
+    public let `id`: String
+    public let `turnId`: String
+    public let `text`: String
+    public let `attachments`: [ChatInfoQueueStartedItemAttachmentsItem]?
+    public let `state`: ChatInfoQueueStartedItemState
+
+    public init(`id`: String, `turnId`: String, `text`: String, `attachments`: [ChatInfoQueueStartedItemAttachmentsItem]? = nil, `state`: ChatInfoQueueStartedItemState) {
+        self.`id` = `id`
+        self.`turnId` = `turnId`
+        self.`text` = `text`
+        self.`attachments` = `attachments`
+        self.`state` = `state`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `id` = try container.decode(String.self, forKey: .`id`)
+        `turnId` = try container.decode(String.self, forKey: .`turnId`)
+        `text` = try container.decode(String.self, forKey: .`text`)
+        `attachments` = try container.decodeIfPresent([ChatInfoQueueStartedItemAttachmentsItem].self, forKey: .`attachments`)
+        `state` = try container.decode(ChatInfoQueueStartedItemState.self, forKey: .`state`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`id`, forKey: .`id`)
+        try container.encode(`turnId`, forKey: .`turnId`)
+        try container.encode(`text`, forKey: .`text`)
+        try container.encodeIfPresent(`attachments`, forKey: .`attachments`)
+        try container.encode(`state`, forKey: .`state`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `id` = "id"
+        case `turnId` = "turnId"
+        case `text` = "text"
+        case `attachments` = "attachments"
+        case `state` = "state"
+    }
+}
+
+public struct ChatInfoQueueStartedItemAttachmentsItem: Codable, Sendable, Equatable {
+    public let `id`: String
+    public let `name`: String
+    public let `mime`: String
+    public let `size`: Int64
+    public let `path`: String
+    public let `width`: Int64?
+    public let `height`: Int64?
+
+    public init(`id`: String, `name`: String, `mime`: String, `size`: Int64, `path`: String, `width`: Int64? = nil, `height`: Int64? = nil) {
+        self.`id` = `id`
+        self.`name` = `name`
+        self.`mime` = `mime`
+        self.`size` = `size`
+        self.`path` = `path`
+        self.`width` = `width`
+        self.`height` = `height`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `id` = try container.decode(String.self, forKey: .`id`)
+        `name` = try container.decode(String.self, forKey: .`name`)
+        `mime` = try container.decode(String.self, forKey: .`mime`)
+        `size` = try container.decode(Int64.self, forKey: .`size`)
+        `path` = try container.decode(String.self, forKey: .`path`)
+        `width` = try container.decodeIfPresent(Int64.self, forKey: .`width`)
+        `height` = try container.decodeIfPresent(Int64.self, forKey: .`height`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`id`, forKey: .`id`)
+        try container.encode(`name`, forKey: .`name`)
+        try container.encode(`mime`, forKey: .`mime`)
+        try container.encode(`size`, forKey: .`size`)
+        try container.encode(`path`, forKey: .`path`)
+        try container.encodeIfPresent(`width`, forKey: .`width`)
+        try container.encodeIfPresent(`height`, forKey: .`height`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `id` = "id"
+        case `name` = "name"
+        case `mime` = "mime"
+        case `size` = "size"
+        case `path` = "path"
+        case `width` = "width"
+        case `height` = "height"
+    }
+}
+
+public enum ChatInfoQueueStartedItemState: String, CaseIterable, Codable, Sendable, Equatable {
+    case `running` = "running"
+    case `done` = "done"
+    case `stopped` = "stopped"
+    case `failed` = "failed"
+}
+
+public struct ChatInfoQueueAsked: Codable, Sendable, Equatable {
+    public let `turnId`: String
+
+    public init(`turnId`: String) {
+        self.`turnId` = `turnId`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `turnId` = try container.decode(String.self, forKey: .`turnId`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`turnId`, forKey: .`turnId`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `turnId` = "turnId"
     }
 }
 
@@ -6897,6 +7289,95 @@ public enum ChatInfoBackgroundItemKind: RawRepresentable, Codable, Sendable, Equ
     public func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
         try container.encode(rawValue)
+    }
+}
+
+public struct ChatInfoSubagentsItem: Codable, Sendable, Equatable {
+    public let `id`: String
+    public let `toolUseId`: String
+    public let `title`: String
+    public let `status`: ChatSubagentStatus
+    public let `stopped`: Bool?
+    public let `origin`: ChatInfoSubagentsItemOrigin?
+    public let `childId`: String?
+    public let `parentToolUseId`: String?
+    public let `native`: ChatInfoSubagentsItemNative?
+
+    public init(`id`: String, `toolUseId`: String, `title`: String, `status`: ChatSubagentStatus, `stopped`: Bool? = nil, `origin`: ChatInfoSubagentsItemOrigin? = nil, `childId`: String? = nil, `parentToolUseId`: String? = nil, `native`: ChatInfoSubagentsItemNative? = nil) {
+        self.`id` = `id`
+        self.`toolUseId` = `toolUseId`
+        self.`title` = `title`
+        self.`status` = `status`
+        self.`stopped` = `stopped`
+        self.`origin` = `origin`
+        self.`childId` = `childId`
+        self.`parentToolUseId` = `parentToolUseId`
+        self.`native` = `native`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `id` = try container.decode(String.self, forKey: .`id`)
+        `toolUseId` = try container.decode(String.self, forKey: .`toolUseId`)
+        `title` = try container.decode(String.self, forKey: .`title`)
+        `status` = try container.decode(ChatSubagentStatus.self, forKey: .`status`)
+        `stopped` = try container.decodeIfPresent(Bool.self, forKey: .`stopped`)
+        `origin` = try container.decodeIfPresent(ChatInfoSubagentsItemOrigin.self, forKey: .`origin`)
+        `childId` = try container.decodeIfPresent(String.self, forKey: .`childId`)
+        `parentToolUseId` = try container.decodeIfPresent(String.self, forKey: .`parentToolUseId`)
+        `native` = try container.decodeIfPresent(ChatInfoSubagentsItemNative.self, forKey: .`native`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`id`, forKey: .`id`)
+        try container.encode(`toolUseId`, forKey: .`toolUseId`)
+        try container.encode(`title`, forKey: .`title`)
+        try container.encode(`status`, forKey: .`status`)
+        try container.encodeIfPresent(`stopped`, forKey: .`stopped`)
+        try container.encodeIfPresent(`origin`, forKey: .`origin`)
+        try container.encodeIfPresent(`childId`, forKey: .`childId`)
+        try container.encodeIfPresent(`parentToolUseId`, forKey: .`parentToolUseId`)
+        try container.encodeIfPresent(`native`, forKey: .`native`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `id` = "id"
+        case `toolUseId` = "toolUseId"
+        case `title` = "title"
+        case `status` = "status"
+        case `stopped` = "stopped"
+        case `origin` = "origin"
+        case `childId` = "childId"
+        case `parentToolUseId` = "parentToolUseId"
+        case `native` = "native"
+    }
+}
+
+public enum ChatInfoSubagentsItemOrigin: String, CaseIterable, Codable, Sendable, Equatable {
+    case `native` = "native"
+    case `ruimte` = "ruimte"
+}
+
+public struct ChatInfoSubagentsItemNative: Codable, Sendable, Equatable {
+    public let `agentId`: String
+
+    public init(`agentId`: String) {
+        self.`agentId` = `agentId`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `agentId` = try container.decode(String.self, forKey: .`agentId`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`agentId`, forKey: .`agentId`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `agentId` = "agentId"
     }
 }
 
@@ -7085,6 +7566,68 @@ public enum ChatInfoLimitKind: RawRepresentable, Codable, Sendable, Equatable, H
     }
 }
 
+public struct ChatInfoFailure: Codable, Sendable, Equatable {
+    public let `at`: Double
+    public let `kind`: ChatInfoFailureKind
+
+    public init(`at`: Double, `kind`: ChatInfoFailureKind) {
+        self.`at` = `at`
+        self.`kind` = `kind`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `at` = try container.decode(Double.self, forKey: .`at`)
+        `kind` = try container.decode(ChatInfoFailureKind.self, forKey: .`kind`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`at`, forKey: .`at`)
+        try container.encode(`kind`, forKey: .`kind`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `at` = "at"
+        case `kind` = "kind"
+    }
+}
+
+public enum ChatInfoFailureKind: RawRepresentable, Codable, Sendable, Equatable, Hashable {
+    case `error`
+    case `usage`
+    case `overload`
+    /// A word of a newer machine.
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "error": self = .`error`
+        case "usage": self = .`usage`
+        case "overload": self = .`overload`
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .`error`: "error"
+        case .`usage`: "usage"
+        case .`overload`: "overload"
+        case .unknown(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
 public struct ChatInfoRequestsItem: Codable, Sendable, Equatable {
     public let `requestId`: String
     public let `itemId`: String
@@ -7136,6 +7679,7 @@ public struct ChatInfoRequestsItemApproval: Codable, Sendable, Equatable {
     public let `toolName`: String
     public let `subject`: String
     public let `description`: String?
+    public let `reason`: String?
     public let `path`: String?
     public let `files`: Int64?
     public let `diff`: String?
@@ -7144,10 +7688,11 @@ public struct ChatInfoRequestsItemApproval: Codable, Sendable, Equatable {
     public let `canAllowAlways`: Bool
     public let `allowAlways`: ChatInfoRequestsItemApprovalAllowAlways?
 
-    public init(`toolName`: String, `subject`: String, `description`: String?, `path`: String? = nil, `files`: Int64? = nil, `diff`: String? = nil, `command`: String? = nil, `truncated`: Bool? = nil, `canAllowAlways`: Bool, `allowAlways`: ChatInfoRequestsItemApprovalAllowAlways? = nil) {
+    public init(`toolName`: String, `subject`: String, `description`: String?, `reason`: String? = nil, `path`: String? = nil, `files`: Int64? = nil, `diff`: String? = nil, `command`: String? = nil, `truncated`: Bool? = nil, `canAllowAlways`: Bool, `allowAlways`: ChatInfoRequestsItemApprovalAllowAlways? = nil) {
         self.`toolName` = `toolName`
         self.`subject` = `subject`
         self.`description` = `description`
+        self.`reason` = `reason`
         self.`path` = `path`
         self.`files` = `files`
         self.`diff` = `diff`
@@ -7162,6 +7707,7 @@ public struct ChatInfoRequestsItemApproval: Codable, Sendable, Equatable {
         `toolName` = try container.decode(String.self, forKey: .`toolName`)
         `subject` = try container.decode(String.self, forKey: .`subject`)
         `description` = try container.decode(String?.self, forKey: .`description`)
+        `reason` = try container.decodeIfPresent(String.self, forKey: .`reason`)
         `path` = try container.decodeIfPresent(String.self, forKey: .`path`)
         `files` = try container.decodeIfPresent(Int64.self, forKey: .`files`)
         `diff` = try container.decodeIfPresent(String.self, forKey: .`diff`)
@@ -7176,6 +7722,7 @@ public struct ChatInfoRequestsItemApproval: Codable, Sendable, Equatable {
         try container.encode(`toolName`, forKey: .`toolName`)
         try container.encode(`subject`, forKey: .`subject`)
         try container.encode(`description`, forKey: .`description`)
+        try container.encodeIfPresent(`reason`, forKey: .`reason`)
         try container.encodeIfPresent(`path`, forKey: .`path`)
         try container.encodeIfPresent(`files`, forKey: .`files`)
         try container.encodeIfPresent(`diff`, forKey: .`diff`)
@@ -7189,6 +7736,7 @@ public struct ChatInfoRequestsItemApproval: Codable, Sendable, Equatable {
         case `toolName` = "toolName"
         case `subject` = "subject"
         case `description` = "description"
+        case `reason` = "reason"
         case `path` = "path"
         case `files` = "files"
         case `diff` = "diff"
@@ -8381,11 +8929,13 @@ public struct EndpointInfo: Codable, Sendable, Equatable {
     public let `agentsDeleteAnyView`: Bool?
     public let `reachOpenProjects`: Bool?
     public let `steerMessages`: Bool?
+    public let `agentsUseBrowsers`: Bool?
     public let `streamingAllowed`: Bool?
     public let `devicesOpenLocalServers`: Bool?
     public let `resumeAtReset`: Bool?
     public let `visualReplies`: Bool?
     public let `promptSuggestions`: Bool?
+    public let `shareClaudeMemory`: Bool?
     public let `textModel`: Presence<EndpointInfoTextModel>
     public let `keepAwake`: KeepAwakeMode?
     public let `keepAwakeOnBattery`: Bool?
@@ -8417,8 +8967,9 @@ public struct EndpointInfo: Codable, Sendable, Equatable {
     public let `gitBashMissing`: Bool?
     public let `features`: [String]?
     public let `viewReferences`: Bool?
+    public let `outputReferences`: Bool?
 
-    public init(`id`: String, `label`: String, `nameSource`: EndpointNameSource? = nil, `icon`: Presence<MachineIcon> = .missing, `agentsDeleteAnyView`: Bool? = nil, `reachOpenProjects`: Bool? = nil, `steerMessages`: Bool? = nil, `streamingAllowed`: Bool? = nil, `devicesOpenLocalServers`: Bool? = nil, `resumeAtReset`: Bool? = nil, `visualReplies`: Bool? = nil, `promptSuggestions`: Bool? = nil, `textModel`: Presence<EndpointInfoTextModel> = .missing, `keepAwake`: KeepAwakeMode? = nil, `keepAwakeOnBattery`: Bool? = nil, `keepAwakeDisplay`: Bool? = nil, `keepAwakeLidClosed`: Bool? = nil, `broker`: EndpointBroker? = nil, `lanDoor`: Bool? = nil, `worktreeRoot`: Presence<String> = .missing, `terminalShell`: EndpointTerminalShell? = nil, `nodeSizes`: [String: EndpointNodeSize]? = nil, `usageStats`: Bool? = nil, `startFolder`: String? = nil, `keepAwakeAvailable`: Bool? = nil, `keepAwakeLidAvailable`: Bool? = nil, `keepAwakeLidRule`: Bool? = nil, `update`: EndpointUpdate? = nil, `platform`: String, `version`: String, `protocol`: Int64? = nil, `reachability`: EndpointInfoReachability, `authenticated`: Bool, `publicKey`: String? = nil, `brokerUrl`: Presence<String> = .missing, `brokerFixed`: Bool? = nil, `lan`: Presence<LanDoor> = .missing, `lanDoorFixed`: Bool? = nil, `accountId`: Presence<String> = .missing, `agentIntegrations`: EndpointAgentIntegrations? = nil, `gitBashMissing`: Bool? = nil, `features`: [String]? = nil, `viewReferences`: Bool? = nil) {
+    public init(`id`: String, `label`: String, `nameSource`: EndpointNameSource? = nil, `icon`: Presence<MachineIcon> = .missing, `agentsDeleteAnyView`: Bool? = nil, `reachOpenProjects`: Bool? = nil, `steerMessages`: Bool? = nil, `agentsUseBrowsers`: Bool? = nil, `streamingAllowed`: Bool? = nil, `devicesOpenLocalServers`: Bool? = nil, `resumeAtReset`: Bool? = nil, `visualReplies`: Bool? = nil, `promptSuggestions`: Bool? = nil, `shareClaudeMemory`: Bool? = nil, `textModel`: Presence<EndpointInfoTextModel> = .missing, `keepAwake`: KeepAwakeMode? = nil, `keepAwakeOnBattery`: Bool? = nil, `keepAwakeDisplay`: Bool? = nil, `keepAwakeLidClosed`: Bool? = nil, `broker`: EndpointBroker? = nil, `lanDoor`: Bool? = nil, `worktreeRoot`: Presence<String> = .missing, `terminalShell`: EndpointTerminalShell? = nil, `nodeSizes`: [String: EndpointNodeSize]? = nil, `usageStats`: Bool? = nil, `startFolder`: String? = nil, `keepAwakeAvailable`: Bool? = nil, `keepAwakeLidAvailable`: Bool? = nil, `keepAwakeLidRule`: Bool? = nil, `update`: EndpointUpdate? = nil, `platform`: String, `version`: String, `protocol`: Int64? = nil, `reachability`: EndpointInfoReachability, `authenticated`: Bool, `publicKey`: String? = nil, `brokerUrl`: Presence<String> = .missing, `brokerFixed`: Bool? = nil, `lan`: Presence<LanDoor> = .missing, `lanDoorFixed`: Bool? = nil, `accountId`: Presence<String> = .missing, `agentIntegrations`: EndpointAgentIntegrations? = nil, `gitBashMissing`: Bool? = nil, `features`: [String]? = nil, `viewReferences`: Bool? = nil, `outputReferences`: Bool? = nil) {
         self.`id` = `id`
         self.`label` = `label`
         self.`nameSource` = `nameSource`
@@ -8426,11 +8977,13 @@ public struct EndpointInfo: Codable, Sendable, Equatable {
         self.`agentsDeleteAnyView` = `agentsDeleteAnyView`
         self.`reachOpenProjects` = `reachOpenProjects`
         self.`steerMessages` = `steerMessages`
+        self.`agentsUseBrowsers` = `agentsUseBrowsers`
         self.`streamingAllowed` = `streamingAllowed`
         self.`devicesOpenLocalServers` = `devicesOpenLocalServers`
         self.`resumeAtReset` = `resumeAtReset`
         self.`visualReplies` = `visualReplies`
         self.`promptSuggestions` = `promptSuggestions`
+        self.`shareClaudeMemory` = `shareClaudeMemory`
         self.`textModel` = `textModel`
         self.`keepAwake` = `keepAwake`
         self.`keepAwakeOnBattery` = `keepAwakeOnBattery`
@@ -8462,6 +9015,7 @@ public struct EndpointInfo: Codable, Sendable, Equatable {
         self.`gitBashMissing` = `gitBashMissing`
         self.`features` = `features`
         self.`viewReferences` = `viewReferences`
+        self.`outputReferences` = `outputReferences`
     }
 
     public init(from decoder: Decoder) throws {
@@ -8473,11 +9027,13 @@ public struct EndpointInfo: Codable, Sendable, Equatable {
         `agentsDeleteAnyView` = try container.decodeIfPresent(Bool.self, forKey: .`agentsDeleteAnyView`)
         `reachOpenProjects` = try container.decodeIfPresent(Bool.self, forKey: .`reachOpenProjects`)
         `steerMessages` = try container.decodeIfPresent(Bool.self, forKey: .`steerMessages`)
+        `agentsUseBrowsers` = try container.decodeIfPresent(Bool.self, forKey: .`agentsUseBrowsers`)
         `streamingAllowed` = try container.decodeIfPresent(Bool.self, forKey: .`streamingAllowed`)
         `devicesOpenLocalServers` = try container.decodeIfPresent(Bool.self, forKey: .`devicesOpenLocalServers`)
         `resumeAtReset` = try container.decodeIfPresent(Bool.self, forKey: .`resumeAtReset`)
         `visualReplies` = try container.decodeIfPresent(Bool.self, forKey: .`visualReplies`)
         `promptSuggestions` = try container.decodeIfPresent(Bool.self, forKey: .`promptSuggestions`)
+        `shareClaudeMemory` = try container.decodeIfPresent(Bool.self, forKey: .`shareClaudeMemory`)
         `textModel` = try container.contains(.`textModel`) ? (container.decodeNil(forKey: .`textModel`) ? .null : .value(container.decode(EndpointInfoTextModel.self, forKey: .`textModel`))) : .missing
         `keepAwake` = try container.decodeIfPresent(KeepAwakeMode.self, forKey: .`keepAwake`)
         `keepAwakeOnBattery` = try container.decodeIfPresent(Bool.self, forKey: .`keepAwakeOnBattery`)
@@ -8509,6 +9065,7 @@ public struct EndpointInfo: Codable, Sendable, Equatable {
         `gitBashMissing` = try container.decodeIfPresent(Bool.self, forKey: .`gitBashMissing`)
         `features` = try container.decodeIfPresent([String].self, forKey: .`features`)
         `viewReferences` = try container.decodeIfPresent(Bool.self, forKey: .`viewReferences`)
+        `outputReferences` = try container.decodeIfPresent(Bool.self, forKey: .`outputReferences`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -8524,11 +9081,13 @@ public struct EndpointInfo: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`agentsDeleteAnyView`, forKey: .`agentsDeleteAnyView`)
         try container.encodeIfPresent(`reachOpenProjects`, forKey: .`reachOpenProjects`)
         try container.encodeIfPresent(`steerMessages`, forKey: .`steerMessages`)
+        try container.encodeIfPresent(`agentsUseBrowsers`, forKey: .`agentsUseBrowsers`)
         try container.encodeIfPresent(`streamingAllowed`, forKey: .`streamingAllowed`)
         try container.encodeIfPresent(`devicesOpenLocalServers`, forKey: .`devicesOpenLocalServers`)
         try container.encodeIfPresent(`resumeAtReset`, forKey: .`resumeAtReset`)
         try container.encodeIfPresent(`visualReplies`, forKey: .`visualReplies`)
         try container.encodeIfPresent(`promptSuggestions`, forKey: .`promptSuggestions`)
+        try container.encodeIfPresent(`shareClaudeMemory`, forKey: .`shareClaudeMemory`)
         switch `textModel` {
         case .missing: break
         case .null: try container.encodeNil(forKey: .`textModel`)
@@ -8580,6 +9139,7 @@ public struct EndpointInfo: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`gitBashMissing`, forKey: .`gitBashMissing`)
         try container.encodeIfPresent(`features`, forKey: .`features`)
         try container.encodeIfPresent(`viewReferences`, forKey: .`viewReferences`)
+        try container.encodeIfPresent(`outputReferences`, forKey: .`outputReferences`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -8590,11 +9150,13 @@ public struct EndpointInfo: Codable, Sendable, Equatable {
         case `agentsDeleteAnyView` = "agentsDeleteAnyView"
         case `reachOpenProjects` = "reachOpenProjects"
         case `steerMessages` = "steerMessages"
+        case `agentsUseBrowsers` = "agentsUseBrowsers"
         case `streamingAllowed` = "streamingAllowed"
         case `devicesOpenLocalServers` = "devicesOpenLocalServers"
         case `resumeAtReset` = "resumeAtReset"
         case `visualReplies` = "visualReplies"
         case `promptSuggestions` = "promptSuggestions"
+        case `shareClaudeMemory` = "shareClaudeMemory"
         case `textModel` = "textModel"
         case `keepAwake` = "keepAwake"
         case `keepAwakeOnBattery` = "keepAwakeOnBattery"
@@ -8626,6 +9188,7 @@ public struct EndpointInfo: Codable, Sendable, Equatable {
         case `gitBashMissing` = "gitBashMissing"
         case `features` = "features"
         case `viewReferences` = "viewReferences"
+        case `outputReferences` = "outputReferences"
     }
 }
 
@@ -9108,11 +9671,13 @@ public struct EndpointChangedEvent: Codable, Sendable, Equatable {
     public let `agentsDeleteAnyView`: Bool?
     public let `reachOpenProjects`: Bool?
     public let `steerMessages`: Bool?
+    public let `agentsUseBrowsers`: Bool?
     public let `streamingAllowed`: Bool?
     public let `devicesOpenLocalServers`: Bool?
     public let `resumeAtReset`: Bool?
     public let `visualReplies`: Bool?
     public let `promptSuggestions`: Bool?
+    public let `shareClaudeMemory`: Bool?
     public let `textModel`: Presence<EndpointChangedEventTextModel>
     public let `keepAwake`: KeepAwakeMode?
     public let `keepAwakeOnBattery`: Bool?
@@ -9130,7 +9695,7 @@ public struct EndpointChangedEvent: Codable, Sendable, Equatable {
     public let `lanDoorFixed`: Bool?
     public let `agentIntegrations`: EndpointAgentIntegrations?
 
-    public init(`id`: String, `label`: String, `nameSource`: EndpointNameSource, `icon`: MachineIcon?, `agentsDeleteAnyView`: Bool? = nil, `reachOpenProjects`: Bool? = nil, `steerMessages`: Bool? = nil, `streamingAllowed`: Bool? = nil, `devicesOpenLocalServers`: Bool? = nil, `resumeAtReset`: Bool? = nil, `visualReplies`: Bool? = nil, `promptSuggestions`: Bool? = nil, `textModel`: Presence<EndpointChangedEventTextModel> = .missing, `keepAwake`: KeepAwakeMode? = nil, `keepAwakeOnBattery`: Bool? = nil, `keepAwakeDisplay`: Bool? = nil, `keepAwakeLidClosed`: Bool? = nil, `broker`: EndpointBroker? = nil, `lanDoor`: Bool? = nil, `nodeSizes`: [String: EndpointNodeSize]? = nil, `usageStats`: Bool? = nil, `startFolder`: String? = nil, `keepAwakeLidRule`: Bool? = nil, `brokerUrl`: Presence<String> = .missing, `brokerFixed`: Bool? = nil, `lan`: Presence<LanDoor> = .missing, `lanDoorFixed`: Bool? = nil, `agentIntegrations`: EndpointAgentIntegrations? = nil) {
+    public init(`id`: String, `label`: String, `nameSource`: EndpointNameSource, `icon`: MachineIcon?, `agentsDeleteAnyView`: Bool? = nil, `reachOpenProjects`: Bool? = nil, `steerMessages`: Bool? = nil, `agentsUseBrowsers`: Bool? = nil, `streamingAllowed`: Bool? = nil, `devicesOpenLocalServers`: Bool? = nil, `resumeAtReset`: Bool? = nil, `visualReplies`: Bool? = nil, `promptSuggestions`: Bool? = nil, `shareClaudeMemory`: Bool? = nil, `textModel`: Presence<EndpointChangedEventTextModel> = .missing, `keepAwake`: KeepAwakeMode? = nil, `keepAwakeOnBattery`: Bool? = nil, `keepAwakeDisplay`: Bool? = nil, `keepAwakeLidClosed`: Bool? = nil, `broker`: EndpointBroker? = nil, `lanDoor`: Bool? = nil, `nodeSizes`: [String: EndpointNodeSize]? = nil, `usageStats`: Bool? = nil, `startFolder`: String? = nil, `keepAwakeLidRule`: Bool? = nil, `brokerUrl`: Presence<String> = .missing, `brokerFixed`: Bool? = nil, `lan`: Presence<LanDoor> = .missing, `lanDoorFixed`: Bool? = nil, `agentIntegrations`: EndpointAgentIntegrations? = nil) {
         self.`id` = `id`
         self.`label` = `label`
         self.`nameSource` = `nameSource`
@@ -9138,11 +9703,13 @@ public struct EndpointChangedEvent: Codable, Sendable, Equatable {
         self.`agentsDeleteAnyView` = `agentsDeleteAnyView`
         self.`reachOpenProjects` = `reachOpenProjects`
         self.`steerMessages` = `steerMessages`
+        self.`agentsUseBrowsers` = `agentsUseBrowsers`
         self.`streamingAllowed` = `streamingAllowed`
         self.`devicesOpenLocalServers` = `devicesOpenLocalServers`
         self.`resumeAtReset` = `resumeAtReset`
         self.`visualReplies` = `visualReplies`
         self.`promptSuggestions` = `promptSuggestions`
+        self.`shareClaudeMemory` = `shareClaudeMemory`
         self.`textModel` = `textModel`
         self.`keepAwake` = `keepAwake`
         self.`keepAwakeOnBattery` = `keepAwakeOnBattery`
@@ -9170,11 +9737,13 @@ public struct EndpointChangedEvent: Codable, Sendable, Equatable {
         `agentsDeleteAnyView` = try container.decodeIfPresent(Bool.self, forKey: .`agentsDeleteAnyView`)
         `reachOpenProjects` = try container.decodeIfPresent(Bool.self, forKey: .`reachOpenProjects`)
         `steerMessages` = try container.decodeIfPresent(Bool.self, forKey: .`steerMessages`)
+        `agentsUseBrowsers` = try container.decodeIfPresent(Bool.self, forKey: .`agentsUseBrowsers`)
         `streamingAllowed` = try container.decodeIfPresent(Bool.self, forKey: .`streamingAllowed`)
         `devicesOpenLocalServers` = try container.decodeIfPresent(Bool.self, forKey: .`devicesOpenLocalServers`)
         `resumeAtReset` = try container.decodeIfPresent(Bool.self, forKey: .`resumeAtReset`)
         `visualReplies` = try container.decodeIfPresent(Bool.self, forKey: .`visualReplies`)
         `promptSuggestions` = try container.decodeIfPresent(Bool.self, forKey: .`promptSuggestions`)
+        `shareClaudeMemory` = try container.decodeIfPresent(Bool.self, forKey: .`shareClaudeMemory`)
         `textModel` = try container.contains(.`textModel`) ? (container.decodeNil(forKey: .`textModel`) ? .null : .value(container.decode(EndpointChangedEventTextModel.self, forKey: .`textModel`))) : .missing
         `keepAwake` = try container.decodeIfPresent(KeepAwakeMode.self, forKey: .`keepAwake`)
         `keepAwakeOnBattery` = try container.decodeIfPresent(Bool.self, forKey: .`keepAwakeOnBattery`)
@@ -9202,11 +9771,13 @@ public struct EndpointChangedEvent: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`agentsDeleteAnyView`, forKey: .`agentsDeleteAnyView`)
         try container.encodeIfPresent(`reachOpenProjects`, forKey: .`reachOpenProjects`)
         try container.encodeIfPresent(`steerMessages`, forKey: .`steerMessages`)
+        try container.encodeIfPresent(`agentsUseBrowsers`, forKey: .`agentsUseBrowsers`)
         try container.encodeIfPresent(`streamingAllowed`, forKey: .`streamingAllowed`)
         try container.encodeIfPresent(`devicesOpenLocalServers`, forKey: .`devicesOpenLocalServers`)
         try container.encodeIfPresent(`resumeAtReset`, forKey: .`resumeAtReset`)
         try container.encodeIfPresent(`visualReplies`, forKey: .`visualReplies`)
         try container.encodeIfPresent(`promptSuggestions`, forKey: .`promptSuggestions`)
+        try container.encodeIfPresent(`shareClaudeMemory`, forKey: .`shareClaudeMemory`)
         switch `textModel` {
         case .missing: break
         case .null: try container.encodeNil(forKey: .`textModel`)
@@ -9245,11 +9816,13 @@ public struct EndpointChangedEvent: Codable, Sendable, Equatable {
         case `agentsDeleteAnyView` = "agentsDeleteAnyView"
         case `reachOpenProjects` = "reachOpenProjects"
         case `steerMessages` = "steerMessages"
+        case `agentsUseBrowsers` = "agentsUseBrowsers"
         case `streamingAllowed` = "streamingAllowed"
         case `devicesOpenLocalServers` = "devicesOpenLocalServers"
         case `resumeAtReset` = "resumeAtReset"
         case `visualReplies` = "visualReplies"
         case `promptSuggestions` = "promptSuggestions"
+        case `shareClaudeMemory` = "shareClaudeMemory"
         case `textModel` = "textModel"
         case `keepAwake` = "keepAwake"
         case `keepAwakeOnBattery` = "keepAwakeOnBattery"
@@ -9749,23 +10322,28 @@ public struct ProcessRow: Codable, Sendable, Equatable {
 
 public struct ProcessesAlerts: Codable, Sendable, Equatable {
     public let `alerts`: [ProcessAlert]
+    public let `volumes`: [VolumeAlert]?
 
-    public init(`alerts`: [ProcessAlert]) {
+    public init(`alerts`: [ProcessAlert], `volumes`: [VolumeAlert]? = nil) {
         self.`alerts` = `alerts`
+        self.`volumes` = `volumes`
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         `alerts` = try container.decode([ProcessAlert].self, forKey: .`alerts`)
+        `volumes` = try container.decodeIfPresent([VolumeAlert].self, forKey: .`volumes`)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(`alerts`, forKey: .`alerts`)
+        try container.encodeIfPresent(`volumes`, forKey: .`volumes`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `alerts` = "alerts"
+        case `volumes` = "volumes"
     }
 }
 
@@ -9835,19 +10413,65 @@ public enum ProcessAlertKind: String, CaseIterable, Codable, Sendable, Equatable
     case `probeHung` = "probe-hung"
 }
 
+public struct VolumeAlert: Codable, Sendable, Equatable {
+    public let `id`: String
+    public let `folder`: String
+    public let `free`: Double
+    public let `total`: Double
+    public let `since`: Double
+
+    public init(`id`: String, `folder`: String, `free`: Double, `total`: Double, `since`: Double) {
+        self.`id` = `id`
+        self.`folder` = `folder`
+        self.`free` = `free`
+        self.`total` = `total`
+        self.`since` = `since`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `id` = try container.decode(String.self, forKey: .`id`)
+        `folder` = try container.decode(String.self, forKey: .`folder`)
+        `free` = try container.decode(Double.self, forKey: .`free`)
+        `total` = try container.decode(Double.self, forKey: .`total`)
+        `since` = try container.decode(Double.self, forKey: .`since`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`id`, forKey: .`id`)
+        try container.encode(`folder`, forKey: .`folder`)
+        try container.encode(`free`, forKey: .`free`)
+        try container.encode(`total`, forKey: .`total`)
+        try container.encode(`since`, forKey: .`since`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `id` = "id"
+        case `folder` = "folder"
+        case `free` = "free"
+        case `total` = "total"
+        case `since` = "since"
+    }
+}
+
 public struct LaunchesDocument: Codable, Sendable, Equatable {
     public let `rev`: Int64
     public let `launches`: [LaunchConfigEntry]
     public let `approved`: [String]
     public let `afterSettle`: LaunchesDocumentAfterSettle?
+    public let `beforeStart`: LaunchesDocumentBeforeStart?
+    public let `worktrees`: [String]?
     public let `sourced`: [LaunchesDocumentSourcedItem]?
     public let `sourceFailures`: [LaunchesDocumentSourceFailuresItem]?
 
-    public init(`rev`: Int64, `launches`: [LaunchConfigEntry], `approved`: [String], `afterSettle`: LaunchesDocumentAfterSettle? = nil, `sourced`: [LaunchesDocumentSourcedItem]? = nil, `sourceFailures`: [LaunchesDocumentSourceFailuresItem]? = nil) {
+    public init(`rev`: Int64, `launches`: [LaunchConfigEntry], `approved`: [String], `afterSettle`: LaunchesDocumentAfterSettle? = nil, `beforeStart`: LaunchesDocumentBeforeStart? = nil, `worktrees`: [String]? = nil, `sourced`: [LaunchesDocumentSourcedItem]? = nil, `sourceFailures`: [LaunchesDocumentSourceFailuresItem]? = nil) {
         self.`rev` = `rev`
         self.`launches` = `launches`
         self.`approved` = `approved`
         self.`afterSettle` = `afterSettle`
+        self.`beforeStart` = `beforeStart`
+        self.`worktrees` = `worktrees`
         self.`sourced` = `sourced`
         self.`sourceFailures` = `sourceFailures`
     }
@@ -9858,6 +10482,8 @@ public struct LaunchesDocument: Codable, Sendable, Equatable {
         `launches` = try container.decode([LaunchConfigEntry].self, forKey: .`launches`)
         `approved` = try container.decode([String].self, forKey: .`approved`)
         `afterSettle` = try container.decodeIfPresent(LaunchesDocumentAfterSettle.self, forKey: .`afterSettle`)
+        `beforeStart` = try container.decodeIfPresent(LaunchesDocumentBeforeStart.self, forKey: .`beforeStart`)
+        `worktrees` = try container.decodeIfPresent([String].self, forKey: .`worktrees`)
         `sourced` = try container.decodeIfPresent([LaunchesDocumentSourcedItem].self, forKey: .`sourced`)
         `sourceFailures` = try container.decodeIfPresent([LaunchesDocumentSourceFailuresItem].self, forKey: .`sourceFailures`)
     }
@@ -9868,6 +10494,8 @@ public struct LaunchesDocument: Codable, Sendable, Equatable {
         try container.encode(`launches`, forKey: .`launches`)
         try container.encode(`approved`, forKey: .`approved`)
         try container.encodeIfPresent(`afterSettle`, forKey: .`afterSettle`)
+        try container.encodeIfPresent(`beforeStart`, forKey: .`beforeStart`)
+        try container.encodeIfPresent(`worktrees`, forKey: .`worktrees`)
         try container.encodeIfPresent(`sourced`, forKey: .`sourced`)
         try container.encodeIfPresent(`sourceFailures`, forKey: .`sourceFailures`)
     }
@@ -9877,6 +10505,8 @@ public struct LaunchesDocument: Codable, Sendable, Equatable {
         case `launches` = "launches"
         case `approved` = "approved"
         case `afterSettle` = "afterSettle"
+        case `beforeStart` = "beforeStart"
+        case `worktrees` = "worktrees"
         case `sourced` = "sourced"
         case `sourceFailures` = "sourceFailures"
     }
@@ -10025,6 +10655,33 @@ public struct LaunchConfigOverlay: Codable, Sendable, Equatable {
 }
 
 public struct LaunchesDocumentAfterSettle: Codable, Sendable, Equatable {
+    public let `launchId`: String
+    public let `approved`: Bool
+
+    public init(`launchId`: String, `approved`: Bool) {
+        self.`launchId` = `launchId`
+        self.`approved` = `approved`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `launchId` = try container.decode(String.self, forKey: .`launchId`)
+        `approved` = try container.decode(Bool.self, forKey: .`approved`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`launchId`, forKey: .`launchId`)
+        try container.encode(`approved`, forKey: .`approved`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `launchId` = "launchId"
+        case `approved` = "approved"
+    }
+}
+
+public struct LaunchesDocumentBeforeStart: Codable, Sendable, Equatable {
     public let `launchId`: String
     public let `approved`: Bool
 
@@ -10300,23 +10957,28 @@ public enum LaunchState: String, CaseIterable, Codable, Sendable, Equatable {
 
 public struct LaunchListResult: Codable, Sendable, Equatable {
     public let `launches`: [LaunchStatus]
+    public let `worktrees`: [LaunchStatus]?
 
-    public init(`launches`: [LaunchStatus]) {
+    public init(`launches`: [LaunchStatus], `worktrees`: [LaunchStatus]? = nil) {
         self.`launches` = `launches`
+        self.`worktrees` = `worktrees`
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         `launches` = try container.decode([LaunchStatus].self, forKey: .`launches`)
+        `worktrees` = try container.decodeIfPresent([LaunchStatus].self, forKey: .`worktrees`)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(`launches`, forKey: .`launches`)
+        try container.encodeIfPresent(`worktrees`, forKey: .`worktrees`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `launches` = "launches"
+        case `worktrees` = "worktrees"
     }
 }
 
@@ -10370,14 +11032,16 @@ public struct LaunchHeld: Codable, Sendable, Equatable {
     public let `env`: [String: String]?
     public let `source`: LaunchHeldSource?
     public let `name`: String?
+    public let `worktreePort`: LaunchHeldWorktreePort?
 
-    public init(`launchId`: String, `command`: String, `cwd`: String, `env`: [String: String]? = nil, `source`: LaunchHeldSource? = nil, `name`: String? = nil) {
+    public init(`launchId`: String, `command`: String, `cwd`: String, `env`: [String: String]? = nil, `source`: LaunchHeldSource? = nil, `name`: String? = nil, `worktreePort`: LaunchHeldWorktreePort? = nil) {
         self.`launchId` = `launchId`
         self.`command` = `command`
         self.`cwd` = `cwd`
         self.`env` = `env`
         self.`source` = `source`
         self.`name` = `name`
+        self.`worktreePort` = `worktreePort`
     }
 
     public init(from decoder: Decoder) throws {
@@ -10388,6 +11052,7 @@ public struct LaunchHeld: Codable, Sendable, Equatable {
         `env` = try container.decodeIfPresent([String: String].self, forKey: .`env`)
         `source` = try container.decodeIfPresent(LaunchHeldSource.self, forKey: .`source`)
         `name` = try container.decodeIfPresent(String.self, forKey: .`name`)
+        `worktreePort` = try container.decodeIfPresent(LaunchHeldWorktreePort.self, forKey: .`worktreePort`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -10398,6 +11063,7 @@ public struct LaunchHeld: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`env`, forKey: .`env`)
         try container.encodeIfPresent(`source`, forKey: .`source`)
         try container.encodeIfPresent(`name`, forKey: .`name`)
+        try container.encodeIfPresent(`worktreePort`, forKey: .`worktreePort`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -10407,6 +11073,7 @@ public struct LaunchHeld: Codable, Sendable, Equatable {
         case `env` = "env"
         case `source` = "source"
         case `name` = "name"
+        case `worktreePort` = "worktreePort"
     }
 }
 
@@ -10447,6 +11114,33 @@ public struct LaunchHeldSource: Codable, Sendable, Equatable {
     }
 }
 
+public struct LaunchHeldWorktreePort: Codable, Sendable, Equatable {
+    public let `port`: Int64
+    public let `variable`: String
+
+    public init(`port`: Int64, `variable`: String) {
+        self.`port` = `port`
+        self.`variable` = `variable`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `port` = try container.decode(Int64.self, forKey: .`port`)
+        `variable` = try container.decode(String.self, forKey: .`variable`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`port`, forKey: .`port`)
+        try container.encode(`variable`, forKey: .`variable`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `port` = "port"
+        case `variable` = "variable"
+    }
+}
+
 public struct LaunchBusy: Codable, Sendable, Equatable {
     public let `projectId`: String
     public let `launchId`: String
@@ -10479,7 +11173,7 @@ public struct LaunchBusy: Codable, Sendable, Equatable {
     }
 }
 
-public struct LaunchApprovals: Codable, Sendable, Equatable {
+public struct ComputerApprovals: Codable, Sendable, Equatable {
     public let `approvals`: JSONValue
 
     public init(`approvals`: JSONValue) {
@@ -10501,6 +11195,8 @@ public struct LaunchApprovals: Codable, Sendable, Equatable {
     }
 }
 
+public typealias LaunchApprovals = ComputerApprovals
+
 public struct LaunchApproval: Codable, Sendable, Equatable {
     public let `requestId`: String
     public let `projectId`: String
@@ -10511,10 +11207,11 @@ public struct LaunchApproval: Codable, Sendable, Equatable {
     public let `sourceWaiting`: Int64?
     public let `restart`: Bool
     public let `changed`: Bool
+    public let `worktree`: String?
     public let `createdAt`: Double
     public let `expiresAt`: Double
 
-    public init(`requestId`: String, `projectId`: String, `launchId`: String, `name`: String, `chatId`: String? = nil, `held`: [LaunchHeld], `sourceWaiting`: Int64? = nil, `restart`: Bool, `changed`: Bool, `createdAt`: Double, `expiresAt`: Double) {
+    public init(`requestId`: String, `projectId`: String, `launchId`: String, `name`: String, `chatId`: String? = nil, `held`: [LaunchHeld], `sourceWaiting`: Int64? = nil, `restart`: Bool, `changed`: Bool, `worktree`: String? = nil, `createdAt`: Double, `expiresAt`: Double) {
         self.`requestId` = `requestId`
         self.`projectId` = `projectId`
         self.`launchId` = `launchId`
@@ -10524,6 +11221,7 @@ public struct LaunchApproval: Codable, Sendable, Equatable {
         self.`sourceWaiting` = `sourceWaiting`
         self.`restart` = `restart`
         self.`changed` = `changed`
+        self.`worktree` = `worktree`
         self.`createdAt` = `createdAt`
         self.`expiresAt` = `expiresAt`
     }
@@ -10539,6 +11237,7 @@ public struct LaunchApproval: Codable, Sendable, Equatable {
         `sourceWaiting` = try container.decodeIfPresent(Int64.self, forKey: .`sourceWaiting`)
         `restart` = try container.decode(Bool.self, forKey: .`restart`)
         `changed` = try container.decode(Bool.self, forKey: .`changed`)
+        `worktree` = try container.decodeIfPresent(String.self, forKey: .`worktree`)
         `createdAt` = try container.decode(Double.self, forKey: .`createdAt`)
         `expiresAt` = try container.decode(Double.self, forKey: .`expiresAt`)
     }
@@ -10554,6 +11253,7 @@ public struct LaunchApproval: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`sourceWaiting`, forKey: .`sourceWaiting`)
         try container.encode(`restart`, forKey: .`restart`)
         try container.encode(`changed`, forKey: .`changed`)
+        try container.encodeIfPresent(`worktree`, forKey: .`worktree`)
         try container.encode(`createdAt`, forKey: .`createdAt`)
         try container.encode(`expiresAt`, forKey: .`expiresAt`)
     }
@@ -10568,6 +11268,7 @@ public struct LaunchApproval: Codable, Sendable, Equatable {
         case `sourceWaiting` = "sourceWaiting"
         case `restart` = "restart"
         case `changed` = "changed"
+        case `worktree` = "worktree"
         case `createdAt` = "createdAt"
         case `expiresAt` = "expiresAt"
     }
@@ -10856,8 +11557,11 @@ public struct Worktree: Codable, Sendable, Equatable {
     public let `missing`: Bool?
     public let `locked`: Bool?
     public let `work`: WorktreeWork?
+    public let `tests`: WorktreeTests?
+    public let `size`: WorktreeSize?
+    public let `port`: Int64?
 
-    public init(`path`: String, `branch`: String, `from`: WorktreeFrom? = nil, `projectId`: String? = nil, `nodeId`: String? = nil, `madeAt`: Double? = nil, `missing`: Bool? = nil, `locked`: Bool? = nil, `work`: WorktreeWork? = nil) {
+    public init(`path`: String, `branch`: String, `from`: WorktreeFrom? = nil, `projectId`: String? = nil, `nodeId`: String? = nil, `madeAt`: Double? = nil, `missing`: Bool? = nil, `locked`: Bool? = nil, `work`: WorktreeWork? = nil, `tests`: WorktreeTests? = nil, `size`: WorktreeSize? = nil, `port`: Int64? = nil) {
         self.`path` = `path`
         self.`branch` = `branch`
         self.`from` = `from`
@@ -10867,6 +11571,9 @@ public struct Worktree: Codable, Sendable, Equatable {
         self.`missing` = `missing`
         self.`locked` = `locked`
         self.`work` = `work`
+        self.`tests` = `tests`
+        self.`size` = `size`
+        self.`port` = `port`
     }
 
     public init(from decoder: Decoder) throws {
@@ -10880,6 +11587,9 @@ public struct Worktree: Codable, Sendable, Equatable {
         `missing` = try container.decodeIfPresent(Bool.self, forKey: .`missing`)
         `locked` = try container.decodeIfPresent(Bool.self, forKey: .`locked`)
         `work` = try container.decodeIfPresent(WorktreeWork.self, forKey: .`work`)
+        `tests` = try container.decodeIfPresent(WorktreeTests.self, forKey: .`tests`)
+        `size` = try container.decodeIfPresent(WorktreeSize.self, forKey: .`size`)
+        `port` = try container.decodeIfPresent(Int64.self, forKey: .`port`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -10893,6 +11603,9 @@ public struct Worktree: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`missing`, forKey: .`missing`)
         try container.encodeIfPresent(`locked`, forKey: .`locked`)
         try container.encodeIfPresent(`work`, forKey: .`work`)
+        try container.encodeIfPresent(`tests`, forKey: .`tests`)
+        try container.encodeIfPresent(`size`, forKey: .`size`)
+        try container.encodeIfPresent(`port`, forKey: .`port`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -10905,6 +11618,9 @@ public struct Worktree: Codable, Sendable, Equatable {
         case `missing` = "missing"
         case `locked` = "locked"
         case `work` = "work"
+        case `tests` = "tests"
+        case `size` = "size"
+        case `port` = "port"
     }
 }
 
@@ -10977,15 +11693,166 @@ public struct WorktreeWork: Codable, Sendable, Equatable {
     }
 }
 
+public struct WorktreeTests: Codable, Sendable, Equatable {
+    public let `pending`: WorktreeTestsPending?
+    public let `result`: WorktreeTestsResult?
+
+    public init(`pending`: WorktreeTestsPending? = nil, `result`: WorktreeTestsResult? = nil) {
+        self.`pending` = `pending`
+        self.`result` = `result`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `pending` = try container.decodeIfPresent(WorktreeTestsPending.self, forKey: .`pending`)
+        `result` = try container.decodeIfPresent(WorktreeTestsResult.self, forKey: .`result`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(`pending`, forKey: .`pending`)
+        try container.encodeIfPresent(`result`, forKey: .`result`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `pending` = "pending"
+        case `result` = "result"
+    }
+}
+
+public struct WorktreeTestsPending: Codable, Sendable, Equatable {
+    public let `state`: WorktreeTestsPendingState
+    public let `launchId`: String
+    public let `name`: String
+
+    public init(`state`: WorktreeTestsPendingState, `launchId`: String, `name`: String) {
+        self.`state` = `state`
+        self.`launchId` = `launchId`
+        self.`name` = `name`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `state` = try container.decode(WorktreeTestsPendingState.self, forKey: .`state`)
+        `launchId` = try container.decode(String.self, forKey: .`launchId`)
+        `name` = try container.decode(String.self, forKey: .`name`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`state`, forKey: .`state`)
+        try container.encode(`launchId`, forKey: .`launchId`)
+        try container.encode(`name`, forKey: .`name`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `state` = "state"
+        case `launchId` = "launchId"
+        case `name` = "name"
+    }
+}
+
+public enum WorktreeTestsPendingState: String, CaseIterable, Codable, Sendable, Equatable {
+    case `running` = "running"
+    case `waiting` = "waiting"
+    case `approval` = "approval"
+}
+
+public struct WorktreeTestsResult: Codable, Sendable, Equatable {
+    public let `launchId`: String
+    public let `name`: String
+    public let `exitCode`: Int64
+    public let `endedAt`: Double
+    public let `commit`: String
+    public let `changed`: Bool
+    public let `commitsSince`: Int64?
+
+    public init(`launchId`: String, `name`: String, `exitCode`: Int64, `endedAt`: Double, `commit`: String, `changed`: Bool, `commitsSince`: Int64? = nil) {
+        self.`launchId` = `launchId`
+        self.`name` = `name`
+        self.`exitCode` = `exitCode`
+        self.`endedAt` = `endedAt`
+        self.`commit` = `commit`
+        self.`changed` = `changed`
+        self.`commitsSince` = `commitsSince`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `launchId` = try container.decode(String.self, forKey: .`launchId`)
+        `name` = try container.decode(String.self, forKey: .`name`)
+        `exitCode` = try container.decode(Int64.self, forKey: .`exitCode`)
+        `endedAt` = try container.decode(Double.self, forKey: .`endedAt`)
+        `commit` = try container.decode(String.self, forKey: .`commit`)
+        `changed` = try container.decode(Bool.self, forKey: .`changed`)
+        `commitsSince` = try container.decodeIfPresent(Int64.self, forKey: .`commitsSince`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`launchId`, forKey: .`launchId`)
+        try container.encode(`name`, forKey: .`name`)
+        try container.encode(`exitCode`, forKey: .`exitCode`)
+        try container.encode(`endedAt`, forKey: .`endedAt`)
+        try container.encode(`commit`, forKey: .`commit`)
+        try container.encode(`changed`, forKey: .`changed`)
+        try container.encodeIfPresent(`commitsSince`, forKey: .`commitsSince`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `launchId` = "launchId"
+        case `name` = "name"
+        case `exitCode` = "exitCode"
+        case `endedAt` = "endedAt"
+        case `commit` = "commit"
+        case `changed` = "changed"
+        case `commitsSince` = "commitsSince"
+    }
+}
+
+public struct WorktreeSize: Codable, Sendable, Equatable {
+    public let `files`: Int64
+    public let `added`: Int64
+    public let `deleted`: Int64
+
+    public init(`files`: Int64, `added`: Int64, `deleted`: Int64) {
+        self.`files` = `files`
+        self.`added` = `added`
+        self.`deleted` = `deleted`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `files` = try container.decode(Int64.self, forKey: .`files`)
+        `added` = try container.decode(Int64.self, forKey: .`added`)
+        `deleted` = try container.decode(Int64.self, forKey: .`deleted`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`files`, forKey: .`files`)
+        try container.encode(`added`, forKey: .`added`)
+        try container.encode(`deleted`, forKey: .`deleted`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `files` = "files"
+        case `added` = "added"
+        case `deleted` = "deleted"
+    }
+}
+
 public struct WorktreeAddResult: Codable, Sendable, Equatable {
     public let `worktree`: Worktree
     public let `created`: Bool
     public let `skipped`: [String]?
+    public let `uncopied`: [WorktreeAddResultUncopiedItem]?
 
-    public init(`worktree`: Worktree, `created`: Bool, `skipped`: [String]? = nil) {
+    public init(`worktree`: Worktree, `created`: Bool, `skipped`: [String]? = nil, `uncopied`: [WorktreeAddResultUncopiedItem]? = nil) {
         self.`worktree` = `worktree`
         self.`created` = `created`
         self.`skipped` = `skipped`
+        self.`uncopied` = `uncopied`
     }
 
     public init(from decoder: Decoder) throws {
@@ -10993,6 +11860,7 @@ public struct WorktreeAddResult: Codable, Sendable, Equatable {
         `worktree` = try container.decode(Worktree.self, forKey: .`worktree`)
         `created` = try container.decode(Bool.self, forKey: .`created`)
         `skipped` = try container.decodeIfPresent([String].self, forKey: .`skipped`)
+        `uncopied` = try container.decodeIfPresent([WorktreeAddResultUncopiedItem].self, forKey: .`uncopied`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -11000,12 +11868,41 @@ public struct WorktreeAddResult: Codable, Sendable, Equatable {
         try container.encode(`worktree`, forKey: .`worktree`)
         try container.encode(`created`, forKey: .`created`)
         try container.encodeIfPresent(`skipped`, forKey: .`skipped`)
+        try container.encodeIfPresent(`uncopied`, forKey: .`uncopied`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `worktree` = "worktree"
         case `created` = "created"
         case `skipped` = "skipped"
+        case `uncopied` = "uncopied"
+    }
+}
+
+public struct WorktreeAddResultUncopiedItem: Codable, Sendable, Equatable {
+    public let `path`: String
+    public let `message`: String
+
+    public init(`path`: String, `message`: String) {
+        self.`path` = `path`
+        self.`message` = `message`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `path` = try container.decode(String.self, forKey: .`path`)
+        `message` = try container.decode(String.self, forKey: .`message`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`path`, forKey: .`path`)
+        try container.encode(`message`, forKey: .`message`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `path` = "path"
+        case `message` = "message"
     }
 }
 
@@ -11186,11 +12083,13 @@ public struct RoutineListResult: Codable, Sendable, Equatable {
     public let `routines`: [RoutineEntry]
     public let `revs`: [String: Int64]
     public let `timeZone`: String
+    public let `accounts`: [String: [String: RoutineListResultAccountsValueValue]]?
 
-    public init(`routines`: [RoutineEntry], `revs`: [String: Int64], `timeZone`: String) {
+    public init(`routines`: [RoutineEntry], `revs`: [String: Int64], `timeZone`: String, `accounts`: [String: [String: RoutineListResultAccountsValueValue]]? = nil) {
         self.`routines` = `routines`
         self.`revs` = `revs`
         self.`timeZone` = `timeZone`
+        self.`accounts` = `accounts`
     }
 
     public init(from decoder: Decoder) throws {
@@ -11198,6 +12097,7 @@ public struct RoutineListResult: Codable, Sendable, Equatable {
         `routines` = try container.decode([RoutineEntry].self, forKey: .`routines`)
         `revs` = try container.decode([String: Int64].self, forKey: .`revs`)
         `timeZone` = try container.decode(String.self, forKey: .`timeZone`)
+        `accounts` = try container.decodeIfPresent([String: [String: RoutineListResultAccountsValueValue]].self, forKey: .`accounts`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -11205,12 +12105,14 @@ public struct RoutineListResult: Codable, Sendable, Equatable {
         try container.encode(`routines`, forKey: .`routines`)
         try container.encode(`revs`, forKey: .`revs`)
         try container.encode(`timeZone`, forKey: .`timeZone`)
+        try container.encodeIfPresent(`accounts`, forKey: .`accounts`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `routines` = "routines"
         case `revs` = "revs"
         case `timeZone` = "timeZone"
+        case `accounts` = "accounts"
     }
 }
 
@@ -11922,6 +12824,33 @@ public enum RoutineSkip: String, CaseIterable, Codable, Sendable, Equatable {
     case `paused` = "paused"
 }
 
+public struct RoutineListResultAccountsValueValue: Codable, Sendable, Equatable {
+    public let `default`: String?
+    public let `off`: [String]?
+
+    public init(`default`: String? = nil, `off`: [String]? = nil) {
+        self.`default` = `default`
+        self.`off` = `off`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `default` = try container.decodeIfPresent(String.self, forKey: .`default`)
+        `off` = try container.decodeIfPresent([String].self, forKey: .`off`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(`default`, forKey: .`default`)
+        try container.encodeIfPresent(`off`, forKey: .`off`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `default` = "default"
+        case `off` = "off"
+    }
+}
+
 public struct RoutineRunNowResult: Codable, Sendable, Equatable {
     public let `outcome`: RoutineRunNowResultOutcome
     public let `runId`: String?
@@ -11957,23 +12886,28 @@ public enum RoutineRunNowResultOutcome: String, CaseIterable, Codable, Sendable,
 
 public struct ArtifactListResult: Codable, Sendable, Equatable {
     public let `artifacts`: [ArtifactSummary]
+    public let `elsewhere`: [ArtifactSummary]?
 
-    public init(`artifacts`: [ArtifactSummary]) {
+    public init(`artifacts`: [ArtifactSummary], `elsewhere`: [ArtifactSummary]? = nil) {
         self.`artifacts` = `artifacts`
+        self.`elsewhere` = `elsewhere`
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         `artifacts` = try container.decode([ArtifactSummary].self, forKey: .`artifacts`)
+        `elsewhere` = try container.decodeIfPresent([ArtifactSummary].self, forKey: .`elsewhere`)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(`artifacts`, forKey: .`artifacts`)
+        try container.encodeIfPresent(`elsewhere`, forKey: .`elsewhere`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `artifacts` = "artifacts"
+        case `elsewhere` = "elsewhere"
     }
 }
 
@@ -11988,8 +12922,9 @@ public struct ArtifactSummary: Codable, Sendable, Equatable {
     public let `latest`: ArtifactVersion
     public let `versionCount`: Int64
     public let `totalBytes`: Int64
+    public let `chatIds`: [String]?
 
-    public init(`artifactId`: String, `projectId`: String, `projectName`: String, `title`: String, `kind`: String, `key`: String? = nil, `createdAt`: Int64, `latest`: ArtifactVersion, `versionCount`: Int64, `totalBytes`: Int64) {
+    public init(`artifactId`: String, `projectId`: String, `projectName`: String, `title`: String, `kind`: String, `key`: String? = nil, `createdAt`: Int64, `latest`: ArtifactVersion, `versionCount`: Int64, `totalBytes`: Int64, `chatIds`: [String]? = nil) {
         self.`artifactId` = `artifactId`
         self.`projectId` = `projectId`
         self.`projectName` = `projectName`
@@ -12000,6 +12935,7 @@ public struct ArtifactSummary: Codable, Sendable, Equatable {
         self.`latest` = `latest`
         self.`versionCount` = `versionCount`
         self.`totalBytes` = `totalBytes`
+        self.`chatIds` = `chatIds`
     }
 
     public init(from decoder: Decoder) throws {
@@ -12014,6 +12950,7 @@ public struct ArtifactSummary: Codable, Sendable, Equatable {
         `latest` = try container.decode(ArtifactVersion.self, forKey: .`latest`)
         `versionCount` = try container.decode(Int64.self, forKey: .`versionCount`)
         `totalBytes` = try container.decode(Int64.self, forKey: .`totalBytes`)
+        `chatIds` = try container.decodeIfPresent([String].self, forKey: .`chatIds`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -12028,6 +12965,7 @@ public struct ArtifactSummary: Codable, Sendable, Equatable {
         try container.encode(`latest`, forKey: .`latest`)
         try container.encode(`versionCount`, forKey: .`versionCount`)
         try container.encode(`totalBytes`, forKey: .`totalBytes`)
+        try container.encodeIfPresent(`chatIds`, forKey: .`chatIds`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -12041,6 +12979,7 @@ public struct ArtifactSummary: Codable, Sendable, Equatable {
         case `latest` = "latest"
         case `versionCount` = "versionCount"
         case `totalBytes` = "totalBytes"
+        case `chatIds` = "chatIds"
     }
 }
 
@@ -12371,6 +13310,250 @@ public struct ArtifactChangedEvent: Codable, Sendable, Equatable {
         case `artifactId` = "artifactId"
         case `projectId` = "projectId"
         case `removed` = "removed"
+    }
+}
+
+public struct DraftListResult: Codable, Sendable, Equatable {
+    public let `drafts`: [StoredDraft]
+
+    public init(`drafts`: [StoredDraft]) {
+        self.`drafts` = `drafts`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `drafts` = try container.decode([StoredDraft].self, forKey: .`drafts`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`drafts`, forKey: .`drafts`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `drafts` = "drafts"
+    }
+}
+
+public struct StoredDraft: Codable, Sendable, Equatable {
+    public let `chatId`: String
+    public let `rev`: Int64
+    public let `draft`: DraftContent?
+    public let `device`: String?
+    public let `files`: Int64?
+
+    public init(`chatId`: String, `rev`: Int64, `draft`: DraftContent?, `device`: String? = nil, `files`: Int64? = nil) {
+        self.`chatId` = `chatId`
+        self.`rev` = `rev`
+        self.`draft` = `draft`
+        self.`device` = `device`
+        self.`files` = `files`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `chatId` = try container.decode(String.self, forKey: .`chatId`)
+        `rev` = try container.decode(Int64.self, forKey: .`rev`)
+        `draft` = try container.decode(DraftContent?.self, forKey: .`draft`)
+        `device` = try container.decodeIfPresent(String.self, forKey: .`device`)
+        `files` = try container.decodeIfPresent(Int64.self, forKey: .`files`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`chatId`, forKey: .`chatId`)
+        try container.encode(`rev`, forKey: .`rev`)
+        try container.encode(`draft`, forKey: .`draft`)
+        try container.encodeIfPresent(`device`, forKey: .`device`)
+        try container.encodeIfPresent(`files`, forKey: .`files`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `chatId` = "chatId"
+        case `rev` = "rev"
+        case `draft` = "draft"
+        case `device` = "device"
+        case `files` = "files"
+    }
+}
+
+public struct DraftContent: Codable, Sendable, Equatable {
+    public let `text`: String
+    public let `quotes`: [DraftContentQuotesItem]?
+    public let `quote`: String?
+    public let `quoteSource`: String?
+    public let `mentions`: [String]?
+    public let `skills`: [String]?
+    public let `chats`: [String]?
+    public let `references`: [String]?
+    public let `referenceNames`: [String: String]?
+
+    public init(`text`: String, `quotes`: [DraftContentQuotesItem]? = nil, `quote`: String? = nil, `quoteSource`: String? = nil, `mentions`: [String]? = nil, `skills`: [String]? = nil, `chats`: [String]? = nil, `references`: [String]? = nil, `referenceNames`: [String: String]? = nil) {
+        self.`text` = `text`
+        self.`quotes` = `quotes`
+        self.`quote` = `quote`
+        self.`quoteSource` = `quoteSource`
+        self.`mentions` = `mentions`
+        self.`skills` = `skills`
+        self.`chats` = `chats`
+        self.`references` = `references`
+        self.`referenceNames` = `referenceNames`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `text` = try container.decode(String.self, forKey: .`text`)
+        `quotes` = try container.decodeIfPresent([DraftContentQuotesItem].self, forKey: .`quotes`)
+        `quote` = try container.decodeIfPresent(String.self, forKey: .`quote`)
+        `quoteSource` = try container.decodeIfPresent(String.self, forKey: .`quoteSource`)
+        `mentions` = try container.decodeIfPresent([String].self, forKey: .`mentions`)
+        `skills` = try container.decodeIfPresent([String].self, forKey: .`skills`)
+        `chats` = try container.decodeIfPresent([String].self, forKey: .`chats`)
+        `references` = try container.decodeIfPresent([String].self, forKey: .`references`)
+        `referenceNames` = try container.decodeIfPresent([String: String].self, forKey: .`referenceNames`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`text`, forKey: .`text`)
+        try container.encodeIfPresent(`quotes`, forKey: .`quotes`)
+        try container.encodeIfPresent(`quote`, forKey: .`quote`)
+        try container.encodeIfPresent(`quoteSource`, forKey: .`quoteSource`)
+        try container.encodeIfPresent(`mentions`, forKey: .`mentions`)
+        try container.encodeIfPresent(`skills`, forKey: .`skills`)
+        try container.encodeIfPresent(`chats`, forKey: .`chats`)
+        try container.encodeIfPresent(`references`, forKey: .`references`)
+        try container.encodeIfPresent(`referenceNames`, forKey: .`referenceNames`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `text` = "text"
+        case `quotes` = "quotes"
+        case `quote` = "quote"
+        case `quoteSource` = "quoteSource"
+        case `mentions` = "mentions"
+        case `skills` = "skills"
+        case `chats` = "chats"
+        case `references` = "references"
+        case `referenceNames` = "referenceNames"
+    }
+}
+
+public struct DraftContentQuotesItem: Codable, Sendable, Equatable {
+    public let `from`: Int64
+    public let `to`: Int64
+    public let `answer`: DraftContentQuotesItemAnswer?
+    public let `source`: DraftContentQuotesItemSource?
+
+    public init(`from`: Int64, `to`: Int64, `answer`: DraftContentQuotesItemAnswer? = nil, `source`: DraftContentQuotesItemSource? = nil) {
+        self.`from` = `from`
+        self.`to` = `to`
+        self.`answer` = `answer`
+        self.`source` = `source`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `from` = try container.decode(Int64.self, forKey: .`from`)
+        `to` = try container.decode(Int64.self, forKey: .`to`)
+        `answer` = try container.decodeIfPresent(DraftContentQuotesItemAnswer.self, forKey: .`answer`)
+        `source` = try container.decodeIfPresent(DraftContentQuotesItemSource.self, forKey: .`source`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`from`, forKey: .`from`)
+        try container.encode(`to`, forKey: .`to`)
+        try container.encodeIfPresent(`answer`, forKey: .`answer`)
+        try container.encodeIfPresent(`source`, forKey: .`source`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `from` = "from"
+        case `to` = "to"
+        case `answer` = "answer"
+        case `source` = "source"
+    }
+}
+
+public struct DraftContentQuotesItemAnswer: Codable, Sendable, Equatable {
+    public let `from`: Int64
+    public let `to`: Int64
+
+    public init(`from`: Int64, `to`: Int64) {
+        self.`from` = `from`
+        self.`to` = `to`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `from` = try container.decode(Int64.self, forKey: .`from`)
+        `to` = try container.decode(Int64.self, forKey: .`to`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`from`, forKey: .`from`)
+        try container.encode(`to`, forKey: .`to`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `from` = "from"
+        case `to` = "to"
+    }
+}
+
+public struct DraftContentQuotesItemSource: Codable, Sendable, Equatable {
+    public let `kind`: String
+    public let `itemId`: String
+
+    public init(`kind`: String = "reply", `itemId`: String) {
+        self.`kind` = `kind`
+        self.`itemId` = `itemId`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `kind` = try container.decode(String.self, forKey: .`kind`)
+        `itemId` = try container.decode(String.self, forKey: .`itemId`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`kind`, forKey: .`kind`)
+        try container.encode(`itemId`, forKey: .`itemId`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `kind` = "kind"
+        case `itemId` = "itemId"
+    }
+}
+
+public struct DraftSetResult: Codable, Sendable, Equatable {
+    public let `saved`: Bool
+    public let `current`: StoredDraft
+
+    public init(`saved`: Bool, `current`: StoredDraft) {
+        self.`saved` = `saved`
+        self.`current` = `current`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `saved` = try container.decode(Bool.self, forKey: .`saved`)
+        `current` = try container.decode(StoredDraft.self, forKey: .`current`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`saved`, forKey: .`saved`)
+        try container.encode(`current`, forKey: .`current`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `saved` = "saved"
+        case `current` = "current"
     }
 }
 
@@ -12762,23 +13945,28 @@ public typealias PlanRemovedEvent = PlanCreatedEvent
 
 public struct TaskListResult: Codable, Sendable, Equatable {
     public let `tasks`: [AgentTask]
+    public let `agents`: [TaskListResultAgentsItem]?
 
-    public init(`tasks`: [AgentTask]) {
+    public init(`tasks`: [AgentTask], `agents`: [TaskListResultAgentsItem]? = nil) {
         self.`tasks` = `tasks`
+        self.`agents` = `agents`
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         `tasks` = try container.decodeLossy([AgentTask].self, forKey: .`tasks`)
+        `agents` = try container.decodeIfPresent([TaskListResultAgentsItem].self, forKey: .`agents`)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(`tasks`, forKey: .`tasks`)
+        try container.encodeIfPresent(`agents`, forKey: .`agents`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `tasks` = "tasks"
+        case `agents` = "agents"
     }
 }
 
@@ -13069,6 +14257,38 @@ public enum AgentTaskPausedKind: RawRepresentable, Codable, Sendable, Equatable,
     public func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
         try container.encode(rawValue)
+    }
+}
+
+public struct TaskListResultAgentsItem: Codable, Sendable, Equatable {
+    public let `projectId`: String
+    public let `nodeId`: String
+    public let `openedBy`: String
+
+    public init(`projectId`: String, `nodeId`: String, `openedBy`: String) {
+        self.`projectId` = `projectId`
+        self.`nodeId` = `nodeId`
+        self.`openedBy` = `openedBy`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `projectId` = try container.decode(String.self, forKey: .`projectId`)
+        `nodeId` = try container.decode(String.self, forKey: .`nodeId`)
+        `openedBy` = try container.decode(String.self, forKey: .`openedBy`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`projectId`, forKey: .`projectId`)
+        try container.encode(`nodeId`, forKey: .`nodeId`)
+        try container.encode(`openedBy`, forKey: .`openedBy`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `projectId` = "projectId"
+        case `nodeId` = "nodeId"
+        case `openedBy` = "openedBy"
     }
 }
 
@@ -13882,28 +15102,6 @@ public struct GitConflictDetail: Codable, Sendable, Equatable {
     }
 }
 
-public struct GitResolveResult: Codable, Sendable, Equatable {
-    public let `remaining`: Int64
-
-    public init(`remaining`: Int64) {
-        self.`remaining` = `remaining`
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        `remaining` = try container.decode(Int64.self, forKey: .`remaining`)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(`remaining`, forKey: .`remaining`)
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case `remaining` = "remaining"
-    }
-}
-
 public struct GitResolveAiResult: Codable, Sendable, Equatable {
     public let `blocks`: [GitResolveAiBlock]
     public let `note`: String?
@@ -14117,8 +15315,9 @@ public struct GitCommit: Codable, Sendable, Equatable {
     public let `refs`: [String]
     public let `authorEmail`: String?
     public let `remoteRefs`: [String]?
+    public let `body`: String?
 
-    public init(`hash`: String, `shortHash`: String, `subject`: String, `author`: String, `at`: Int64, `committedAt`: Int64? = nil, `refs`: [String], `authorEmail`: String? = nil, `remoteRefs`: [String]? = nil) {
+    public init(`hash`: String, `shortHash`: String, `subject`: String, `author`: String, `at`: Int64, `committedAt`: Int64? = nil, `refs`: [String], `authorEmail`: String? = nil, `remoteRefs`: [String]? = nil, `body`: String? = nil) {
         self.`hash` = `hash`
         self.`shortHash` = `shortHash`
         self.`subject` = `subject`
@@ -14128,6 +15327,7 @@ public struct GitCommit: Codable, Sendable, Equatable {
         self.`refs` = `refs`
         self.`authorEmail` = `authorEmail`
         self.`remoteRefs` = `remoteRefs`
+        self.`body` = `body`
     }
 
     public init(from decoder: Decoder) throws {
@@ -14141,6 +15341,7 @@ public struct GitCommit: Codable, Sendable, Equatable {
         `refs` = try container.decode([String].self, forKey: .`refs`)
         `authorEmail` = try container.decodeIfPresent(String.self, forKey: .`authorEmail`)
         `remoteRefs` = try container.decodeIfPresent([String].self, forKey: .`remoteRefs`)
+        `body` = try container.decodeIfPresent(String.self, forKey: .`body`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -14154,6 +15355,7 @@ public struct GitCommit: Codable, Sendable, Equatable {
         try container.encode(`refs`, forKey: .`refs`)
         try container.encodeIfPresent(`authorEmail`, forKey: .`authorEmail`)
         try container.encodeIfPresent(`remoteRefs`, forKey: .`remoteRefs`)
+        try container.encodeIfPresent(`body`, forKey: .`body`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -14166,6 +15368,7 @@ public struct GitCommit: Codable, Sendable, Equatable {
         case `refs` = "refs"
         case `authorEmail` = "authorEmail"
         case `remoteRefs` = "remoteRefs"
+        case `body` = "body"
     }
 }
 
@@ -15368,12 +16571,14 @@ public struct PushAttentionEntry: Codable, Sendable, Equatable {
     public let `issuedAt`: Int64
     public let `readThrough`: Int64
     public let `finishedAt`: Int64?
+    public let `readAt`: Int64?
 
-    public init(`nodeId`: String, `issuedAt`: Int64, `readThrough`: Int64, `finishedAt`: Int64? = nil) {
+    public init(`nodeId`: String, `issuedAt`: Int64, `readThrough`: Int64, `finishedAt`: Int64? = nil, `readAt`: Int64? = nil) {
         self.`nodeId` = `nodeId`
         self.`issuedAt` = `issuedAt`
         self.`readThrough` = `readThrough`
         self.`finishedAt` = `finishedAt`
+        self.`readAt` = `readAt`
     }
 
     public init(from decoder: Decoder) throws {
@@ -15382,6 +16587,7 @@ public struct PushAttentionEntry: Codable, Sendable, Equatable {
         `issuedAt` = try container.decode(Int64.self, forKey: .`issuedAt`)
         `readThrough` = try container.decode(Int64.self, forKey: .`readThrough`)
         `finishedAt` = try container.decodeIfPresent(Int64.self, forKey: .`finishedAt`)
+        `readAt` = try container.decodeIfPresent(Int64.self, forKey: .`readAt`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -15390,6 +16596,7 @@ public struct PushAttentionEntry: Codable, Sendable, Equatable {
         try container.encode(`issuedAt`, forKey: .`issuedAt`)
         try container.encode(`readThrough`, forKey: .`readThrough`)
         try container.encodeIfPresent(`finishedAt`, forKey: .`finishedAt`)
+        try container.encodeIfPresent(`readAt`, forKey: .`readAt`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -15397,6 +16604,7 @@ public struct PushAttentionEntry: Codable, Sendable, Equatable {
         case `issuedAt` = "issuedAt"
         case `readThrough` = "readThrough"
         case `finishedAt` = "finishedAt"
+        case `readAt` = "readAt"
     }
 }
 
@@ -15414,8 +16622,10 @@ public struct UsageSummary: Codable, Sendable, Equatable {
     public let `rate`: UsageRate?
     public let `roots`: [UsageSummaryRootsItem]
     public let `accounts`: [UsageSummaryAccountsItem]?
+    public let `providers`: [UsageSummaryProvidersItem]?
+    public let `slots`: [UsageSummarySlotsItem]?
 
-    public init(`from`: String, `to`: String, `resolution`: UsageResolution, `timeZone`: String, `buckets`: [UsageBucket], `models`: [UsageModel], `projects`: [UsageProject], `sessions`: Int64, `scan`: UsageScan, `pricing`: UsagePricing, `rate`: UsageRate?, `roots`: [UsageSummaryRootsItem], `accounts`: [UsageSummaryAccountsItem]? = nil) {
+    public init(`from`: String, `to`: String, `resolution`: UsageResolution, `timeZone`: String, `buckets`: [UsageBucket], `models`: [UsageModel], `projects`: [UsageProject], `sessions`: Int64, `scan`: UsageScan, `pricing`: UsagePricing, `rate`: UsageRate?, `roots`: [UsageSummaryRootsItem], `accounts`: [UsageSummaryAccountsItem]? = nil, `providers`: [UsageSummaryProvidersItem]? = nil, `slots`: [UsageSummarySlotsItem]? = nil) {
         self.`from` = `from`
         self.`to` = `to`
         self.`resolution` = `resolution`
@@ -15429,6 +16639,8 @@ public struct UsageSummary: Codable, Sendable, Equatable {
         self.`rate` = `rate`
         self.`roots` = `roots`
         self.`accounts` = `accounts`
+        self.`providers` = `providers`
+        self.`slots` = `slots`
     }
 
     public init(from decoder: Decoder) throws {
@@ -15446,6 +16658,8 @@ public struct UsageSummary: Codable, Sendable, Equatable {
         `rate` = try container.decode(UsageRate?.self, forKey: .`rate`)
         `roots` = try container.decode([UsageSummaryRootsItem].self, forKey: .`roots`)
         `accounts` = try container.decodeIfPresent([UsageSummaryAccountsItem].self, forKey: .`accounts`)
+        `providers` = try container.decodeIfPresent([UsageSummaryProvidersItem].self, forKey: .`providers`)
+        `slots` = try container.decodeIfPresent([UsageSummarySlotsItem].self, forKey: .`slots`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -15463,6 +16677,8 @@ public struct UsageSummary: Codable, Sendable, Equatable {
         try container.encode(`rate`, forKey: .`rate`)
         try container.encode(`roots`, forKey: .`roots`)
         try container.encodeIfPresent(`accounts`, forKey: .`accounts`)
+        try container.encodeIfPresent(`providers`, forKey: .`providers`)
+        try container.encodeIfPresent(`slots`, forKey: .`slots`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -15479,6 +16695,8 @@ public struct UsageSummary: Codable, Sendable, Equatable {
         case `rate` = "rate"
         case `roots` = "roots"
         case `accounts` = "accounts"
+        case `providers` = "providers"
+        case `slots` = "slots"
     }
 }
 
@@ -15604,8 +16822,9 @@ public struct UsageModel: Codable, Sendable, Equatable {
     public let `costUsd`: Double?
     public let `priceBasis`: UsagePriceBasis
     public let `pricedAs`: String?
+    public let `sessions`: Int64?
 
-    public init(`provider`: String, `model`: String, `account`: String? = nil, `totals`: UsageTotals, `costUsd`: Double?, `priceBasis`: UsagePriceBasis, `pricedAs`: String?) {
+    public init(`provider`: String, `model`: String, `account`: String? = nil, `totals`: UsageTotals, `costUsd`: Double?, `priceBasis`: UsagePriceBasis, `pricedAs`: String?, `sessions`: Int64? = nil) {
         self.`provider` = `provider`
         self.`model` = `model`
         self.`account` = `account`
@@ -15613,6 +16832,7 @@ public struct UsageModel: Codable, Sendable, Equatable {
         self.`costUsd` = `costUsd`
         self.`priceBasis` = `priceBasis`
         self.`pricedAs` = `pricedAs`
+        self.`sessions` = `sessions`
     }
 
     public init(from decoder: Decoder) throws {
@@ -15624,6 +16844,7 @@ public struct UsageModel: Codable, Sendable, Equatable {
         `costUsd` = try container.decode(Double?.self, forKey: .`costUsd`)
         `priceBasis` = try container.decode(UsagePriceBasis.self, forKey: .`priceBasis`)
         `pricedAs` = try container.decode(String?.self, forKey: .`pricedAs`)
+        `sessions` = try container.decodeIfPresent(Int64.self, forKey: .`sessions`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -15635,6 +16856,7 @@ public struct UsageModel: Codable, Sendable, Equatable {
         try container.encode(`costUsd`, forKey: .`costUsd`)
         try container.encode(`priceBasis`, forKey: .`priceBasis`)
         try container.encode(`pricedAs`, forKey: .`pricedAs`)
+        try container.encodeIfPresent(`sessions`, forKey: .`sessions`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -15645,6 +16867,7 @@ public struct UsageModel: Codable, Sendable, Equatable {
         case `costUsd` = "costUsd"
         case `priceBasis` = "priceBasis"
         case `pricedAs` = "pricedAs"
+        case `sessions` = "sessions"
     }
 }
 
@@ -15662,14 +16885,20 @@ public struct UsageProject: Codable, Sendable, Equatable {
     public let `byProvider`: [String: UsageProjectProvider]
     public let `totals`: UsageTotals
     public let `costUsd`: Double
+    public let `cacheSavingsUsd`: Double?
+    public let `sessions`: Int64?
+    public let `models`: [UsageProjectModelsItem]?
 
-    public init(`folder`: String, `name`: String, `projectId`: String?, `byProvider`: [String: UsageProjectProvider], `totals`: UsageTotals, `costUsd`: Double) {
+    public init(`folder`: String, `name`: String, `projectId`: String?, `byProvider`: [String: UsageProjectProvider], `totals`: UsageTotals, `costUsd`: Double, `cacheSavingsUsd`: Double? = nil, `sessions`: Int64? = nil, `models`: [UsageProjectModelsItem]? = nil) {
         self.`folder` = `folder`
         self.`name` = `name`
         self.`projectId` = `projectId`
         self.`byProvider` = `byProvider`
         self.`totals` = `totals`
         self.`costUsd` = `costUsd`
+        self.`cacheSavingsUsd` = `cacheSavingsUsd`
+        self.`sessions` = `sessions`
+        self.`models` = `models`
     }
 
     public init(from decoder: Decoder) throws {
@@ -15680,6 +16909,9 @@ public struct UsageProject: Codable, Sendable, Equatable {
         `byProvider` = try container.decode([String: UsageProjectProvider].self, forKey: .`byProvider`)
         `totals` = try container.decode(UsageTotals.self, forKey: .`totals`)
         `costUsd` = try container.decode(Double.self, forKey: .`costUsd`)
+        `cacheSavingsUsd` = try container.decodeIfPresent(Double.self, forKey: .`cacheSavingsUsd`)
+        `sessions` = try container.decodeIfPresent(Int64.self, forKey: .`sessions`)
+        `models` = try container.decodeIfPresent([UsageProjectModelsItem].self, forKey: .`models`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -15690,6 +16922,9 @@ public struct UsageProject: Codable, Sendable, Equatable {
         try container.encode(`byProvider`, forKey: .`byProvider`)
         try container.encode(`totals`, forKey: .`totals`)
         try container.encode(`costUsd`, forKey: .`costUsd`)
+        try container.encodeIfPresent(`cacheSavingsUsd`, forKey: .`cacheSavingsUsd`)
+        try container.encodeIfPresent(`sessions`, forKey: .`sessions`)
+        try container.encodeIfPresent(`models`, forKey: .`models`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -15699,33 +16934,88 @@ public struct UsageProject: Codable, Sendable, Equatable {
         case `byProvider` = "byProvider"
         case `totals` = "totals"
         case `costUsd` = "costUsd"
+        case `cacheSavingsUsd` = "cacheSavingsUsd"
+        case `sessions` = "sessions"
+        case `models` = "models"
     }
 }
 
 public struct UsageProjectProvider: Codable, Sendable, Equatable {
     public let `costUsd`: Double
     public let `tokens`: Int64
+    public let `sessions`: Int64?
 
-    public init(`costUsd`: Double, `tokens`: Int64) {
+    public init(`costUsd`: Double, `tokens`: Int64, `sessions`: Int64? = nil) {
         self.`costUsd` = `costUsd`
         self.`tokens` = `tokens`
+        self.`sessions` = `sessions`
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         `costUsd` = try container.decode(Double.self, forKey: .`costUsd`)
         `tokens` = try container.decode(Int64.self, forKey: .`tokens`)
+        `sessions` = try container.decodeIfPresent(Int64.self, forKey: .`sessions`)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(`costUsd`, forKey: .`costUsd`)
         try container.encode(`tokens`, forKey: .`tokens`)
+        try container.encodeIfPresent(`sessions`, forKey: .`sessions`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `costUsd` = "costUsd"
         case `tokens` = "tokens"
+        case `sessions` = "sessions"
+    }
+}
+
+public struct UsageProjectModelsItem: Codable, Sendable, Equatable {
+    public let `provider`: String
+    public let `model`: String
+    public let `totals`: UsageTotals
+    public let `costUsd`: Double?
+    public let `cacheSavingsUsd`: Double
+    public let `sessions`: Int64
+
+    public init(`provider`: String, `model`: String, `totals`: UsageTotals, `costUsd`: Double?, `cacheSavingsUsd`: Double, `sessions`: Int64) {
+        self.`provider` = `provider`
+        self.`model` = `model`
+        self.`totals` = `totals`
+        self.`costUsd` = `costUsd`
+        self.`cacheSavingsUsd` = `cacheSavingsUsd`
+        self.`sessions` = `sessions`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `provider` = try container.decode(String.self, forKey: .`provider`)
+        `model` = try container.decode(String.self, forKey: .`model`)
+        `totals` = try container.decode(UsageTotals.self, forKey: .`totals`)
+        `costUsd` = try container.decode(Double?.self, forKey: .`costUsd`)
+        `cacheSavingsUsd` = try container.decode(Double.self, forKey: .`cacheSavingsUsd`)
+        `sessions` = try container.decode(Int64.self, forKey: .`sessions`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`provider`, forKey: .`provider`)
+        try container.encode(`model`, forKey: .`model`)
+        try container.encode(`totals`, forKey: .`totals`)
+        try container.encode(`costUsd`, forKey: .`costUsd`)
+        try container.encode(`cacheSavingsUsd`, forKey: .`cacheSavingsUsd`)
+        try container.encode(`sessions`, forKey: .`sessions`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `provider` = "provider"
+        case `model` = "model"
+        case `totals` = "totals"
+        case `costUsd` = "costUsd"
+        case `cacheSavingsUsd` = "cacheSavingsUsd"
+        case `sessions` = "sessions"
     }
 }
 
@@ -15928,6 +17218,159 @@ public struct UsageSummaryAccountsItem: Codable, Sendable, Equatable {
         case `kind` = "kind"
         case `label` = "label"
         case `color` = "color"
+    }
+}
+
+public struct UsageSummaryProvidersItem: Codable, Sendable, Equatable {
+    public let `provider`: String
+    public let `sessions`: Int64
+    public let `accounts`: [UsageSummaryProvidersItemAccountsItem]
+
+    public init(`provider`: String, `sessions`: Int64, `accounts`: [UsageSummaryProvidersItemAccountsItem]) {
+        self.`provider` = `provider`
+        self.`sessions` = `sessions`
+        self.`accounts` = `accounts`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `provider` = try container.decode(String.self, forKey: .`provider`)
+        `sessions` = try container.decode(Int64.self, forKey: .`sessions`)
+        `accounts` = try container.decode([UsageSummaryProvidersItemAccountsItem].self, forKey: .`accounts`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`provider`, forKey: .`provider`)
+        try container.encode(`sessions`, forKey: .`sessions`)
+        try container.encode(`accounts`, forKey: .`accounts`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `provider` = "provider"
+        case `sessions` = "sessions"
+        case `accounts` = "accounts"
+    }
+}
+
+public struct UsageSummaryProvidersItemAccountsItem: Codable, Sendable, Equatable {
+    public let `account`: String
+    public let `totals`: UsageTotals
+    public let `costUsd`: Double?
+    public let `cacheSavingsUsd`: Double
+    public let `sessions`: Int64
+
+    public init(`account`: String, `totals`: UsageTotals, `costUsd`: Double?, `cacheSavingsUsd`: Double, `sessions`: Int64) {
+        self.`account` = `account`
+        self.`totals` = `totals`
+        self.`costUsd` = `costUsd`
+        self.`cacheSavingsUsd` = `cacheSavingsUsd`
+        self.`sessions` = `sessions`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `account` = try container.decode(String.self, forKey: .`account`)
+        `totals` = try container.decode(UsageTotals.self, forKey: .`totals`)
+        `costUsd` = try container.decode(Double?.self, forKey: .`costUsd`)
+        `cacheSavingsUsd` = try container.decode(Double.self, forKey: .`cacheSavingsUsd`)
+        `sessions` = try container.decode(Int64.self, forKey: .`sessions`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`account`, forKey: .`account`)
+        try container.encode(`totals`, forKey: .`totals`)
+        try container.encode(`costUsd`, forKey: .`costUsd`)
+        try container.encode(`cacheSavingsUsd`, forKey: .`cacheSavingsUsd`)
+        try container.encode(`sessions`, forKey: .`sessions`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `account` = "account"
+        case `totals` = "totals"
+        case `costUsd` = "costUsd"
+        case `cacheSavingsUsd` = "cacheSavingsUsd"
+        case `sessions` = "sessions"
+    }
+}
+
+public struct UsageSummarySlotsItem: Codable, Sendable, Equatable {
+    public let `slot`: String
+    public let `sessionsByProvider`: [String: Int64]
+    public let `projects`: [UsageSummarySlotsItemProjectsItem]
+
+    public init(`slot`: String, `sessionsByProvider`: [String: Int64], `projects`: [UsageSummarySlotsItemProjectsItem]) {
+        self.`slot` = `slot`
+        self.`sessionsByProvider` = `sessionsByProvider`
+        self.`projects` = `projects`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `slot` = try container.decode(String.self, forKey: .`slot`)
+        `sessionsByProvider` = try container.decode([String: Int64].self, forKey: .`sessionsByProvider`)
+        `projects` = try container.decode([UsageSummarySlotsItemProjectsItem].self, forKey: .`projects`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`slot`, forKey: .`slot`)
+        try container.encode(`sessionsByProvider`, forKey: .`sessionsByProvider`)
+        try container.encode(`projects`, forKey: .`projects`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `slot` = "slot"
+        case `sessionsByProvider` = "sessionsByProvider"
+        case `projects` = "projects"
+    }
+}
+
+public struct UsageSummarySlotsItemProjectsItem: Codable, Sendable, Equatable {
+    public let `folder`: String
+    public let `tokens`: Int64
+    public let `output`: Int64
+    public let `costUsd`: Double?
+    public let `cacheSavingsUsd`: Double
+    public let `sessions`: Int64
+
+    public init(`folder`: String, `tokens`: Int64, `output`: Int64, `costUsd`: Double?, `cacheSavingsUsd`: Double, `sessions`: Int64) {
+        self.`folder` = `folder`
+        self.`tokens` = `tokens`
+        self.`output` = `output`
+        self.`costUsd` = `costUsd`
+        self.`cacheSavingsUsd` = `cacheSavingsUsd`
+        self.`sessions` = `sessions`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `folder` = try container.decode(String.self, forKey: .`folder`)
+        `tokens` = try container.decode(Int64.self, forKey: .`tokens`)
+        `output` = try container.decode(Int64.self, forKey: .`output`)
+        `costUsd` = try container.decode(Double?.self, forKey: .`costUsd`)
+        `cacheSavingsUsd` = try container.decode(Double.self, forKey: .`cacheSavingsUsd`)
+        `sessions` = try container.decode(Int64.self, forKey: .`sessions`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`folder`, forKey: .`folder`)
+        try container.encode(`tokens`, forKey: .`tokens`)
+        try container.encode(`output`, forKey: .`output`)
+        try container.encode(`costUsd`, forKey: .`costUsd`)
+        try container.encode(`cacheSavingsUsd`, forKey: .`cacheSavingsUsd`)
+        try container.encode(`sessions`, forKey: .`sessions`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `folder` = "folder"
+        case `tokens` = "tokens"
+        case `output` = "output"
+        case `costUsd` = "costUsd"
+        case `cacheSavingsUsd` = "cacheSavingsUsd"
+        case `sessions` = "sessions"
     }
 }
 
@@ -16689,8 +18132,9 @@ public struct ProviderCapabilities: Codable, Sendable, Equatable {
     public let `slashCommands`: Bool
     public let `goals`: ProviderGoals?
     public let `fork`: Bool?
+    public let `skills`: Bool?
 
-    public init(`chat`: Bool, `terminal`: Bool, `hooks`: Bool, `streamsToolOutput`: Bool, `diffs`: ProviderDiffs, `attachments`: Bool, `mentions`: Bool, `denyReason`: Bool, `allowAlways`: Bool, `asyncQuestions`: Bool, `steer`: Bool? = nil, `compaction`: ProviderCompaction, `reportsCost`: Bool, `reportsContextWindow`: Bool, `reportsThinking`: Bool, `slashCommands`: Bool, `goals`: ProviderGoals? = nil, `fork`: Bool? = nil) {
+    public init(`chat`: Bool, `terminal`: Bool, `hooks`: Bool, `streamsToolOutput`: Bool, `diffs`: ProviderDiffs, `attachments`: Bool, `mentions`: Bool, `denyReason`: Bool, `allowAlways`: Bool, `asyncQuestions`: Bool, `steer`: Bool? = nil, `compaction`: ProviderCompaction, `reportsCost`: Bool, `reportsContextWindow`: Bool, `reportsThinking`: Bool, `slashCommands`: Bool, `goals`: ProviderGoals? = nil, `fork`: Bool? = nil, `skills`: Bool? = nil) {
         self.`chat` = `chat`
         self.`terminal` = `terminal`
         self.`hooks` = `hooks`
@@ -16709,6 +18153,7 @@ public struct ProviderCapabilities: Codable, Sendable, Equatable {
         self.`slashCommands` = `slashCommands`
         self.`goals` = `goals`
         self.`fork` = `fork`
+        self.`skills` = `skills`
     }
 
     public init(from decoder: Decoder) throws {
@@ -16731,6 +18176,7 @@ public struct ProviderCapabilities: Codable, Sendable, Equatable {
         `slashCommands` = try container.decode(Bool.self, forKey: .`slashCommands`)
         `goals` = try container.decodeIfPresent(ProviderGoals.self, forKey: .`goals`)
         `fork` = try container.decodeIfPresent(Bool.self, forKey: .`fork`)
+        `skills` = try container.decodeIfPresent(Bool.self, forKey: .`skills`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -16753,6 +18199,7 @@ public struct ProviderCapabilities: Codable, Sendable, Equatable {
         try container.encode(`slashCommands`, forKey: .`slashCommands`)
         try container.encodeIfPresent(`goals`, forKey: .`goals`)
         try container.encodeIfPresent(`fork`, forKey: .`fork`)
+        try container.encodeIfPresent(`skills`, forKey: .`skills`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -16774,6 +18221,7 @@ public struct ProviderCapabilities: Codable, Sendable, Equatable {
         case `slashCommands` = "slashCommands"
         case `goals` = "goals"
         case `fork` = "fork"
+        case `skills` = "skills"
     }
 }
 
@@ -16865,23 +18313,28 @@ public struct ProviderInstallCommands: Codable, Sendable, Equatable {
 
 public struct VoiceKeyStatus: Codable, Sendable, Equatable {
     public let `present`: Bool
+    public let `outlivesLink`: Bool?
 
-    public init(`present`: Bool) {
+    public init(`present`: Bool, `outlivesLink`: Bool? = nil) {
         self.`present` = `present`
+        self.`outlivesLink` = `outlivesLink`
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         `present` = try container.decode(Bool.self, forKey: .`present`)
+        `outlivesLink` = try container.decodeIfPresent(Bool.self, forKey: .`outlivesLink`)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(`present`, forKey: .`present`)
+        try container.encodeIfPresent(`outlivesLink`, forKey: .`outlivesLink`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `present` = "present"
+        case `outlivesLink` = "outlivesLink"
     }
 }
 
@@ -17121,28 +18574,6 @@ public struct VoiceProject: Codable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case `id` = "id"
         case `name` = "name"
-    }
-}
-
-public struct VoiceStopResult: Codable, Sendable, Equatable {
-    public let `stopped`: Bool
-
-    public init(`stopped`: Bool) {
-        self.`stopped` = `stopped`
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        `stopped` = try container.decode(Bool.self, forKey: .`stopped`)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(`stopped`, forKey: .`stopped`)
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case `stopped` = "stopped"
     }
 }
 
@@ -18356,8 +19787,9 @@ public struct MergeProposal: Codable, Sendable, Equatable {
     public let `stale`: Bool
     public let `createdAt`: Double
     public let `expiresAt`: Double
+    public let `worktree`: MergeProposalWorktree?
 
-    public init(`proposalId`: String, `chatId`: String, `branch`: String, `into`: String, `target`: String, `strategy`: String, `hooks`: [MergeHook], `stale`: Bool, `createdAt`: Double, `expiresAt`: Double) {
+    public init(`proposalId`: String, `chatId`: String, `branch`: String, `into`: String, `target`: String, `strategy`: String, `hooks`: [MergeHook], `stale`: Bool, `createdAt`: Double, `expiresAt`: Double, `worktree`: MergeProposalWorktree? = nil) {
         self.`proposalId` = `proposalId`
         self.`chatId` = `chatId`
         self.`branch` = `branch`
@@ -18368,6 +19800,7 @@ public struct MergeProposal: Codable, Sendable, Equatable {
         self.`stale` = `stale`
         self.`createdAt` = `createdAt`
         self.`expiresAt` = `expiresAt`
+        self.`worktree` = `worktree`
     }
 
     public init(from decoder: Decoder) throws {
@@ -18382,6 +19815,7 @@ public struct MergeProposal: Codable, Sendable, Equatable {
         `stale` = try container.decode(Bool.self, forKey: .`stale`)
         `createdAt` = try container.decode(Double.self, forKey: .`createdAt`)
         `expiresAt` = try container.decode(Double.self, forKey: .`expiresAt`)
+        `worktree` = try container.decodeIfPresent(MergeProposalWorktree.self, forKey: .`worktree`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -18396,6 +19830,7 @@ public struct MergeProposal: Codable, Sendable, Equatable {
         try container.encode(`stale`, forKey: .`stale`)
         try container.encode(`createdAt`, forKey: .`createdAt`)
         try container.encode(`expiresAt`, forKey: .`expiresAt`)
+        try container.encodeIfPresent(`worktree`, forKey: .`worktree`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -18409,6 +19844,7 @@ public struct MergeProposal: Codable, Sendable, Equatable {
         case `stale` = "stale"
         case `createdAt` = "createdAt"
         case `expiresAt` = "expiresAt"
+        case `worktree` = "worktree"
     }
 }
 
@@ -18446,6 +19882,192 @@ public struct MergeHook: Codable, Sendable, Equatable {
         case `events` = "events"
         case `path` = "path"
         case `command` = "command"
+    }
+}
+
+public struct MergeProposalWorktree: Codable, Sendable, Equatable {
+    public let `path`: String
+    public let `base`: String?
+    public let `size`: MergeProposalWorktreeSize?
+    public let `tests`: MergeProposalWorktreeTests?
+
+    public init(`path`: String, `base`: String? = nil, `size`: MergeProposalWorktreeSize? = nil, `tests`: MergeProposalWorktreeTests? = nil) {
+        self.`path` = `path`
+        self.`base` = `base`
+        self.`size` = `size`
+        self.`tests` = `tests`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `path` = try container.decode(String.self, forKey: .`path`)
+        `base` = try container.decodeIfPresent(String.self, forKey: .`base`)
+        `size` = try container.decodeIfPresent(MergeProposalWorktreeSize.self, forKey: .`size`)
+        `tests` = try container.decodeIfPresent(MergeProposalWorktreeTests.self, forKey: .`tests`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`path`, forKey: .`path`)
+        try container.encodeIfPresent(`base`, forKey: .`base`)
+        try container.encodeIfPresent(`size`, forKey: .`size`)
+        try container.encodeIfPresent(`tests`, forKey: .`tests`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `path` = "path"
+        case `base` = "base"
+        case `size` = "size"
+        case `tests` = "tests"
+    }
+}
+
+public struct MergeProposalWorktreeSize: Codable, Sendable, Equatable {
+    public let `files`: Int64
+    public let `added`: Int64
+    public let `deleted`: Int64
+
+    public init(`files`: Int64, `added`: Int64, `deleted`: Int64) {
+        self.`files` = `files`
+        self.`added` = `added`
+        self.`deleted` = `deleted`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `files` = try container.decode(Int64.self, forKey: .`files`)
+        `added` = try container.decode(Int64.self, forKey: .`added`)
+        `deleted` = try container.decode(Int64.self, forKey: .`deleted`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`files`, forKey: .`files`)
+        try container.encode(`added`, forKey: .`added`)
+        try container.encode(`deleted`, forKey: .`deleted`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `files` = "files"
+        case `added` = "added"
+        case `deleted` = "deleted"
+    }
+}
+
+public struct MergeProposalWorktreeTests: Codable, Sendable, Equatable {
+    public let `pending`: MergeProposalWorktreeTestsPending?
+    public let `result`: MergeProposalWorktreeTestsResult?
+
+    public init(`pending`: MergeProposalWorktreeTestsPending? = nil, `result`: MergeProposalWorktreeTestsResult? = nil) {
+        self.`pending` = `pending`
+        self.`result` = `result`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `pending` = try container.decodeIfPresent(MergeProposalWorktreeTestsPending.self, forKey: .`pending`)
+        `result` = try container.decodeIfPresent(MergeProposalWorktreeTestsResult.self, forKey: .`result`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(`pending`, forKey: .`pending`)
+        try container.encodeIfPresent(`result`, forKey: .`result`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `pending` = "pending"
+        case `result` = "result"
+    }
+}
+
+public struct MergeProposalWorktreeTestsPending: Codable, Sendable, Equatable {
+    public let `state`: MergeProposalWorktreeTestsPendingState
+    public let `launchId`: String
+    public let `name`: String
+
+    public init(`state`: MergeProposalWorktreeTestsPendingState, `launchId`: String, `name`: String) {
+        self.`state` = `state`
+        self.`launchId` = `launchId`
+        self.`name` = `name`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `state` = try container.decode(MergeProposalWorktreeTestsPendingState.self, forKey: .`state`)
+        `launchId` = try container.decode(String.self, forKey: .`launchId`)
+        `name` = try container.decode(String.self, forKey: .`name`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`state`, forKey: .`state`)
+        try container.encode(`launchId`, forKey: .`launchId`)
+        try container.encode(`name`, forKey: .`name`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `state` = "state"
+        case `launchId` = "launchId"
+        case `name` = "name"
+    }
+}
+
+public enum MergeProposalWorktreeTestsPendingState: String, CaseIterable, Codable, Sendable, Equatable {
+    case `running` = "running"
+    case `waiting` = "waiting"
+    case `approval` = "approval"
+}
+
+public struct MergeProposalWorktreeTestsResult: Codable, Sendable, Equatable {
+    public let `launchId`: String
+    public let `name`: String
+    public let `exitCode`: Int64
+    public let `endedAt`: Double
+    public let `commit`: String
+    public let `changed`: Bool
+    public let `commitsSince`: Int64?
+
+    public init(`launchId`: String, `name`: String, `exitCode`: Int64, `endedAt`: Double, `commit`: String, `changed`: Bool, `commitsSince`: Int64? = nil) {
+        self.`launchId` = `launchId`
+        self.`name` = `name`
+        self.`exitCode` = `exitCode`
+        self.`endedAt` = `endedAt`
+        self.`commit` = `commit`
+        self.`changed` = `changed`
+        self.`commitsSince` = `commitsSince`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `launchId` = try container.decode(String.self, forKey: .`launchId`)
+        `name` = try container.decode(String.self, forKey: .`name`)
+        `exitCode` = try container.decode(Int64.self, forKey: .`exitCode`)
+        `endedAt` = try container.decode(Double.self, forKey: .`endedAt`)
+        `commit` = try container.decode(String.self, forKey: .`commit`)
+        `changed` = try container.decode(Bool.self, forKey: .`changed`)
+        `commitsSince` = try container.decodeIfPresent(Int64.self, forKey: .`commitsSince`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`launchId`, forKey: .`launchId`)
+        try container.encode(`name`, forKey: .`name`)
+        try container.encode(`exitCode`, forKey: .`exitCode`)
+        try container.encode(`endedAt`, forKey: .`endedAt`)
+        try container.encode(`commit`, forKey: .`commit`)
+        try container.encode(`changed`, forKey: .`changed`)
+        try container.encodeIfPresent(`commitsSince`, forKey: .`commitsSince`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `launchId` = "launchId"
+        case `name` = "name"
+        case `exitCode` = "exitCode"
+        case `endedAt` = "endedAt"
+        case `commit` = "commit"
+        case `changed` = "changed"
+        case `commitsSince` = "commitsSince"
     }
 }
 
@@ -18607,6 +20229,689 @@ public struct SecretField: Codable, Sendable, Equatable {
         case `label` = "label"
         case `placeholder` = "placeholder"
         case `masked` = "masked"
+    }
+}
+
+public struct ComputerApproval: Codable, Sendable, Equatable {
+    public let `requestId`: String
+    public let `nodeId`: String
+    public let `surface`: ComputerApprovalSurface
+    public let `nodeTitle`: String?
+    public let `projectId`: String?
+    public let `projectName`: String?
+    public let `app`: ComputerApprovalApp
+    public let `command`: String
+    public let `createdAt`: Double
+    public let `expiresAt`: Double
+
+    public init(`requestId`: String, `nodeId`: String, `surface`: ComputerApprovalSurface, `nodeTitle`: String?, `projectId`: String?, `projectName`: String?, `app`: ComputerApprovalApp, `command`: String, `createdAt`: Double, `expiresAt`: Double) {
+        self.`requestId` = `requestId`
+        self.`nodeId` = `nodeId`
+        self.`surface` = `surface`
+        self.`nodeTitle` = `nodeTitle`
+        self.`projectId` = `projectId`
+        self.`projectName` = `projectName`
+        self.`app` = `app`
+        self.`command` = `command`
+        self.`createdAt` = `createdAt`
+        self.`expiresAt` = `expiresAt`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `requestId` = try container.decode(String.self, forKey: .`requestId`)
+        `nodeId` = try container.decode(String.self, forKey: .`nodeId`)
+        `surface` = try container.decode(ComputerApprovalSurface.self, forKey: .`surface`)
+        `nodeTitle` = try container.decode(String?.self, forKey: .`nodeTitle`)
+        `projectId` = try container.decode(String?.self, forKey: .`projectId`)
+        `projectName` = try container.decode(String?.self, forKey: .`projectName`)
+        `app` = try container.decode(ComputerApprovalApp.self, forKey: .`app`)
+        `command` = try container.decode(String.self, forKey: .`command`)
+        `createdAt` = try container.decode(Double.self, forKey: .`createdAt`)
+        `expiresAt` = try container.decode(Double.self, forKey: .`expiresAt`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`requestId`, forKey: .`requestId`)
+        try container.encode(`nodeId`, forKey: .`nodeId`)
+        try container.encode(`surface`, forKey: .`surface`)
+        try container.encode(`nodeTitle`, forKey: .`nodeTitle`)
+        try container.encode(`projectId`, forKey: .`projectId`)
+        try container.encode(`projectName`, forKey: .`projectName`)
+        try container.encode(`app`, forKey: .`app`)
+        try container.encode(`command`, forKey: .`command`)
+        try container.encode(`createdAt`, forKey: .`createdAt`)
+        try container.encode(`expiresAt`, forKey: .`expiresAt`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `requestId` = "requestId"
+        case `nodeId` = "nodeId"
+        case `surface` = "surface"
+        case `nodeTitle` = "nodeTitle"
+        case `projectId` = "projectId"
+        case `projectName` = "projectName"
+        case `app` = "app"
+        case `command` = "command"
+        case `createdAt` = "createdAt"
+        case `expiresAt` = "expiresAt"
+    }
+}
+
+public enum ComputerApprovalSurface: String, CaseIterable, Codable, Sendable, Equatable {
+    case `chat` = "chat"
+    case `terminal` = "terminal"
+}
+
+public struct ComputerApprovalApp: Codable, Sendable, Equatable {
+    public let `name`: String
+    public let `bundleId`: String
+
+    public init(`name`: String, `bundleId`: String) {
+        self.`name` = `name`
+        self.`bundleId` = `bundleId`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `name` = try container.decode(String.self, forKey: .`name`)
+        `bundleId` = try container.decode(String.self, forKey: .`bundleId`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`name`, forKey: .`name`)
+        try container.encode(`bundleId`, forKey: .`bundleId`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `name` = "name"
+        case `bundleId` = "bundleId"
+    }
+}
+
+public struct ComputerUseStatus: Codable, Sendable, Equatable {
+    public let `enabled`: Bool
+    public let `present`: Bool
+    public let `running`: Bool
+    public let `accessibility`: Bool?
+    public let `screenRecording`: Bool?
+    public let `problem`: String?
+    public let `session`: Presence<ComputerUseStatusSession>
+    public let `sessions`: [ComputerUseStatusSessionsItem]?
+    public let `waiting`: [String]?
+    public let `waitingFor`: [ComputerUseStatusWaitingForItem]?
+    public let `agentScreen`: ComputerUseStatusAgentScreen?
+
+    public init(`enabled`: Bool, `present`: Bool, `running`: Bool, `accessibility`: Bool?, `screenRecording`: Bool?, `problem`: String? = nil, `session`: Presence<ComputerUseStatusSession> = .missing, `sessions`: [ComputerUseStatusSessionsItem]? = nil, `waiting`: [String]? = nil, `waitingFor`: [ComputerUseStatusWaitingForItem]? = nil, `agentScreen`: ComputerUseStatusAgentScreen? = nil) {
+        self.`enabled` = `enabled`
+        self.`present` = `present`
+        self.`running` = `running`
+        self.`accessibility` = `accessibility`
+        self.`screenRecording` = `screenRecording`
+        self.`problem` = `problem`
+        self.`session` = `session`
+        self.`sessions` = `sessions`
+        self.`waiting` = `waiting`
+        self.`waitingFor` = `waitingFor`
+        self.`agentScreen` = `agentScreen`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `enabled` = try container.decode(Bool.self, forKey: .`enabled`)
+        `present` = try container.decode(Bool.self, forKey: .`present`)
+        `running` = try container.decode(Bool.self, forKey: .`running`)
+        `accessibility` = try container.decode(Bool?.self, forKey: .`accessibility`)
+        `screenRecording` = try container.decode(Bool?.self, forKey: .`screenRecording`)
+        `problem` = try container.decodeIfPresent(String.self, forKey: .`problem`)
+        `session` = try container.contains(.`session`) ? (container.decodeNil(forKey: .`session`) ? .null : .value(container.decode(ComputerUseStatusSession.self, forKey: .`session`))) : .missing
+        `sessions` = try container.decodeIfPresent([ComputerUseStatusSessionsItem].self, forKey: .`sessions`)
+        `waiting` = try container.decodeIfPresent([String].self, forKey: .`waiting`)
+        `waitingFor` = try container.decodeIfPresent([ComputerUseStatusWaitingForItem].self, forKey: .`waitingFor`)
+        `agentScreen` = try container.decodeIfPresent(ComputerUseStatusAgentScreen.self, forKey: .`agentScreen`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`enabled`, forKey: .`enabled`)
+        try container.encode(`present`, forKey: .`present`)
+        try container.encode(`running`, forKey: .`running`)
+        try container.encode(`accessibility`, forKey: .`accessibility`)
+        try container.encode(`screenRecording`, forKey: .`screenRecording`)
+        try container.encodeIfPresent(`problem`, forKey: .`problem`)
+        switch `session` {
+        case .missing: break
+        case .null: try container.encodeNil(forKey: .`session`)
+        case .value(let value): try container.encode(value, forKey: .`session`)
+        }
+        try container.encodeIfPresent(`sessions`, forKey: .`sessions`)
+        try container.encodeIfPresent(`waiting`, forKey: .`waiting`)
+        try container.encodeIfPresent(`waitingFor`, forKey: .`waitingFor`)
+        try container.encodeIfPresent(`agentScreen`, forKey: .`agentScreen`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `enabled` = "enabled"
+        case `present` = "present"
+        case `running` = "running"
+        case `accessibility` = "accessibility"
+        case `screenRecording` = "screenRecording"
+        case `problem` = "problem"
+        case `session` = "session"
+        case `sessions` = "sessions"
+        case `waiting` = "waiting"
+        case `waitingFor` = "waitingFor"
+        case `agentScreen` = "agentScreen"
+    }
+}
+
+public struct ComputerUseStatusSession: Codable, Sendable, Equatable {
+    public let `mode`: ComputerUseStatusSessionMode
+    public let `nodeId`: String?
+
+    public init(`mode`: ComputerUseStatusSessionMode, `nodeId`: String?) {
+        self.`mode` = `mode`
+        self.`nodeId` = `nodeId`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `mode` = try container.decode(ComputerUseStatusSessionMode.self, forKey: .`mode`)
+        `nodeId` = try container.decode(String?.self, forKey: .`nodeId`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`mode`, forKey: .`mode`)
+        try container.encode(`nodeId`, forKey: .`nodeId`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `mode` = "mode"
+        case `nodeId` = "nodeId"
+    }
+}
+
+public enum ComputerUseStatusSessionMode: String, CaseIterable, Codable, Sendable, Equatable {
+    case `running` = "running"
+    case `paused` = "paused"
+    case `takenOver` = "takenOver"
+}
+
+public struct ComputerUseStatusSessionsItem: Codable, Sendable, Equatable {
+    public let `nodeId`: String?
+    public let `mode`: ComputerUseStatusSessionsItemMode
+    public let `app`: ComputerUseStatusSessionsItemApp?
+
+    public init(`nodeId`: String?, `mode`: ComputerUseStatusSessionsItemMode, `app`: ComputerUseStatusSessionsItemApp?) {
+        self.`nodeId` = `nodeId`
+        self.`mode` = `mode`
+        self.`app` = `app`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `nodeId` = try container.decode(String?.self, forKey: .`nodeId`)
+        `mode` = try container.decode(ComputerUseStatusSessionsItemMode.self, forKey: .`mode`)
+        `app` = try container.decode(ComputerUseStatusSessionsItemApp?.self, forKey: .`app`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`nodeId`, forKey: .`nodeId`)
+        try container.encode(`mode`, forKey: .`mode`)
+        try container.encode(`app`, forKey: .`app`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `nodeId` = "nodeId"
+        case `mode` = "mode"
+        case `app` = "app"
+    }
+}
+
+public enum ComputerUseStatusSessionsItemMode: String, CaseIterable, Codable, Sendable, Equatable {
+    case `running` = "running"
+    case `paused` = "paused"
+    case `takenOver` = "takenOver"
+}
+
+public struct ComputerUseStatusSessionsItemApp: Codable, Sendable, Equatable {
+    public let `name`: String
+    public let `bundleId`: String
+
+    public init(`name`: String, `bundleId`: String) {
+        self.`name` = `name`
+        self.`bundleId` = `bundleId`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `name` = try container.decode(String.self, forKey: .`name`)
+        `bundleId` = try container.decode(String.self, forKey: .`bundleId`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`name`, forKey: .`name`)
+        try container.encode(`bundleId`, forKey: .`bundleId`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `name` = "name"
+        case `bundleId` = "bundleId"
+    }
+}
+
+public struct ComputerUseStatusWaitingForItem: Codable, Sendable, Equatable {
+    public let `nodeId`: String
+    public let `bundleId`: String
+    public let `holder`: ComputerUseStatusWaitingForItemHolder?
+
+    public init(`nodeId`: String, `bundleId`: String, `holder`: ComputerUseStatusWaitingForItemHolder?) {
+        self.`nodeId` = `nodeId`
+        self.`bundleId` = `bundleId`
+        self.`holder` = `holder`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `nodeId` = try container.decode(String.self, forKey: .`nodeId`)
+        `bundleId` = try container.decode(String.self, forKey: .`bundleId`)
+        `holder` = try container.decode(ComputerUseStatusWaitingForItemHolder?.self, forKey: .`holder`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`nodeId`, forKey: .`nodeId`)
+        try container.encode(`bundleId`, forKey: .`bundleId`)
+        try container.encode(`holder`, forKey: .`holder`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `nodeId` = "nodeId"
+        case `bundleId` = "bundleId"
+        case `holder` = "holder"
+    }
+}
+
+public struct ComputerUseStatusWaitingForItemHolder: Codable, Sendable, Equatable {
+    public let `nodeId`: String
+    public let `title`: String?
+
+    public init(`nodeId`: String, `title`: String?) {
+        self.`nodeId` = `nodeId`
+        self.`title` = `title`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `nodeId` = try container.decode(String.self, forKey: .`nodeId`)
+        `title` = try container.decode(String?.self, forKey: .`title`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`nodeId`, forKey: .`nodeId`)
+        try container.encode(`title`, forKey: .`title`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `nodeId` = "nodeId"
+        case `title` = "title"
+    }
+}
+
+public struct ComputerUseStatusAgentScreen: Codable, Sendable, Equatable {
+    public let `enabled`: Bool
+    public let `problem`: String?
+
+    public init(`enabled`: Bool, `problem`: String?) {
+        self.`enabled` = `enabled`
+        self.`problem` = `problem`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `enabled` = try container.decode(Bool.self, forKey: .`enabled`)
+        `problem` = try container.decode(String?.self, forKey: .`problem`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`enabled`, forKey: .`enabled`)
+        try container.encode(`problem`, forKey: .`problem`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `enabled` = "enabled"
+        case `problem` = "problem"
+    }
+}
+
+public struct ComputerFrame: Codable, Sendable, Equatable {
+    public let `locked`: Bool
+    public let `picture`: ComputerFramePicture?
+
+    public init(`locked`: Bool, `picture`: ComputerFramePicture?) {
+        self.`locked` = `locked`
+        self.`picture` = `picture`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `locked` = try container.decode(Bool.self, forKey: .`locked`)
+        `picture` = try container.decode(ComputerFramePicture?.self, forKey: .`picture`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`locked`, forKey: .`locked`)
+        try container.encode(`picture`, forKey: .`picture`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `locked` = "locked"
+        case `picture` = "picture"
+    }
+}
+
+public struct ComputerFramePicture: Codable, Sendable, Equatable {
+    public let `image`: String?
+    public let `stamp`: String
+    public let `width`: Double
+    public let `height`: Double
+    public let `scale`: Double
+    public let `title`: String?
+    public let `cursor`: ComputerFramePictureCursor?
+    public let `still`: Bool
+    public let `agentScreen`: Bool?
+
+    public init(`image`: String?, `stamp`: String, `width`: Double, `height`: Double, `scale`: Double, `title`: String?, `cursor`: ComputerFramePictureCursor?, `still`: Bool, `agentScreen`: Bool? = nil) {
+        self.`image` = `image`
+        self.`stamp` = `stamp`
+        self.`width` = `width`
+        self.`height` = `height`
+        self.`scale` = `scale`
+        self.`title` = `title`
+        self.`cursor` = `cursor`
+        self.`still` = `still`
+        self.`agentScreen` = `agentScreen`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `image` = try container.decode(String?.self, forKey: .`image`)
+        `stamp` = try container.decode(String.self, forKey: .`stamp`)
+        `width` = try container.decode(Double.self, forKey: .`width`)
+        `height` = try container.decode(Double.self, forKey: .`height`)
+        `scale` = try container.decode(Double.self, forKey: .`scale`)
+        `title` = try container.decode(String?.self, forKey: .`title`)
+        `cursor` = try container.decode(ComputerFramePictureCursor?.self, forKey: .`cursor`)
+        `still` = try container.decode(Bool.self, forKey: .`still`)
+        `agentScreen` = try container.decodeIfPresent(Bool.self, forKey: .`agentScreen`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`image`, forKey: .`image`)
+        try container.encode(`stamp`, forKey: .`stamp`)
+        try container.encode(`width`, forKey: .`width`)
+        try container.encode(`height`, forKey: .`height`)
+        try container.encode(`scale`, forKey: .`scale`)
+        try container.encode(`title`, forKey: .`title`)
+        try container.encode(`cursor`, forKey: .`cursor`)
+        try container.encode(`still`, forKey: .`still`)
+        try container.encodeIfPresent(`agentScreen`, forKey: .`agentScreen`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `image` = "image"
+        case `stamp` = "stamp"
+        case `width` = "width"
+        case `height` = "height"
+        case `scale` = "scale"
+        case `title` = "title"
+        case `cursor` = "cursor"
+        case `still` = "still"
+        case `agentScreen` = "agentScreen"
+    }
+}
+
+public struct ComputerFramePictureCursor: Codable, Sendable, Equatable {
+    public let `x`: Double
+    public let `y`: Double
+    public let `state`: String
+
+    public init(`x`: Double, `y`: Double, `state`: String) {
+        self.`x` = `x`
+        self.`y` = `y`
+        self.`state` = `state`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `x` = try container.decode(Double.self, forKey: .`x`)
+        `y` = try container.decode(Double.self, forKey: .`y`)
+        `state` = try container.decode(String.self, forKey: .`state`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`x`, forKey: .`x`)
+        try container.encode(`y`, forKey: .`y`)
+        try container.encode(`state`, forKey: .`state`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `x` = "x"
+        case `y` = "y"
+        case `state` = "state"
+    }
+}
+
+public struct BrowserRunStatus: Codable, Sendable, Equatable {
+    public let `sessions`: JSONValue
+    public let `approvals`: JSONValue
+
+    public init(`sessions`: JSONValue, `approvals`: JSONValue) {
+        self.`sessions` = `sessions`
+        self.`approvals` = `approvals`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `sessions` = try container.decode(JSONValue.self, forKey: .`sessions`)
+        `approvals` = try container.decode(JSONValue.self, forKey: .`approvals`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`sessions`, forKey: .`sessions`)
+        try container.encode(`approvals`, forKey: .`approvals`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `sessions` = "sessions"
+        case `approvals` = "approvals"
+    }
+}
+
+public struct BrowserRunSession: Codable, Sendable, Equatable {
+    public let `sessionId`: String
+    public let `nodeId`: String
+    public let `address`: String?
+    public let `paused`: Bool
+    public let `busy`: Bool
+    public let `startedAt`: Double
+    public let `pages`: JSONValue
+
+    public init(`sessionId`: String, `nodeId`: String, `address`: String?, `paused`: Bool, `busy`: Bool, `startedAt`: Double, `pages`: JSONValue) {
+        self.`sessionId` = `sessionId`
+        self.`nodeId` = `nodeId`
+        self.`address` = `address`
+        self.`paused` = `paused`
+        self.`busy` = `busy`
+        self.`startedAt` = `startedAt`
+        self.`pages` = `pages`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `sessionId` = try container.decode(String.self, forKey: .`sessionId`)
+        `nodeId` = try container.decode(String.self, forKey: .`nodeId`)
+        `address` = try container.decode(String?.self, forKey: .`address`)
+        `paused` = try container.decode(Bool.self, forKey: .`paused`)
+        `busy` = try container.decode(Bool.self, forKey: .`busy`)
+        `startedAt` = try container.decode(Double.self, forKey: .`startedAt`)
+        `pages` = try container.decode(JSONValue.self, forKey: .`pages`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`sessionId`, forKey: .`sessionId`)
+        try container.encode(`nodeId`, forKey: .`nodeId`)
+        try container.encode(`address`, forKey: .`address`)
+        try container.encode(`paused`, forKey: .`paused`)
+        try container.encode(`busy`, forKey: .`busy`)
+        try container.encode(`startedAt`, forKey: .`startedAt`)
+        try container.encode(`pages`, forKey: .`pages`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `sessionId` = "sessionId"
+        case `nodeId` = "nodeId"
+        case `address` = "address"
+        case `paused` = "paused"
+        case `busy` = "busy"
+        case `startedAt` = "startedAt"
+        case `pages` = "pages"
+    }
+}
+
+public struct BrowserRunPage: Codable, Sendable, Equatable {
+    public let `id`: String
+    public let `browser`: String
+    public let `width`: Int64
+    public let `height`: Int64
+    public let `state`: JSONValue
+    public let `loading`: Bool?
+    public let `done`: Int64
+    public let `total`: Int64
+    public let `code`: String?
+
+    public init(`id`: String, `browser`: String, `width`: Int64, `height`: Int64, `state`: JSONValue, `loading`: Bool? = nil, `done`: Int64, `total`: Int64, `code`: String? = nil) {
+        self.`id` = `id`
+        self.`browser` = `browser`
+        self.`width` = `width`
+        self.`height` = `height`
+        self.`state` = `state`
+        self.`loading` = `loading`
+        self.`done` = `done`
+        self.`total` = `total`
+        self.`code` = `code`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `id` = try container.decode(String.self, forKey: .`id`)
+        `browser` = try container.decode(String.self, forKey: .`browser`)
+        `width` = try container.decode(Int64.self, forKey: .`width`)
+        `height` = try container.decode(Int64.self, forKey: .`height`)
+        `state` = try container.decode(JSONValue.self, forKey: .`state`)
+        `loading` = try container.decodeIfPresent(Bool.self, forKey: .`loading`)
+        `done` = try container.decode(Int64.self, forKey: .`done`)
+        `total` = try container.decode(Int64.self, forKey: .`total`)
+        `code` = try container.decodeIfPresent(String.self, forKey: .`code`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`id`, forKey: .`id`)
+        try container.encode(`browser`, forKey: .`browser`)
+        try container.encode(`width`, forKey: .`width`)
+        try container.encode(`height`, forKey: .`height`)
+        try container.encode(`state`, forKey: .`state`)
+        try container.encodeIfPresent(`loading`, forKey: .`loading`)
+        try container.encode(`done`, forKey: .`done`)
+        try container.encode(`total`, forKey: .`total`)
+        try container.encodeIfPresent(`code`, forKey: .`code`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `id` = "id"
+        case `browser` = "browser"
+        case `width` = "width"
+        case `height` = "height"
+        case `state` = "state"
+        case `loading` = "loading"
+        case `done` = "done"
+        case `total` = "total"
+        case `code` = "code"
+    }
+}
+
+public struct BrowserRunApproval: Codable, Sendable, Equatable {
+    public let `requestId`: String
+    public let `sessionId`: String
+    public let `nodeId`: String
+    public let `nodeTitle`: String?
+    public let `projectId`: String?
+    public let `projectName`: String?
+    public let `host`: String
+    public let `createdAt`: Double
+    public let `expiresAt`: Double
+
+    public init(`requestId`: String, `sessionId`: String, `nodeId`: String, `nodeTitle`: String?, `projectId`: String?, `projectName`: String?, `host`: String, `createdAt`: Double, `expiresAt`: Double) {
+        self.`requestId` = `requestId`
+        self.`sessionId` = `sessionId`
+        self.`nodeId` = `nodeId`
+        self.`nodeTitle` = `nodeTitle`
+        self.`projectId` = `projectId`
+        self.`projectName` = `projectName`
+        self.`host` = `host`
+        self.`createdAt` = `createdAt`
+        self.`expiresAt` = `expiresAt`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `requestId` = try container.decode(String.self, forKey: .`requestId`)
+        `sessionId` = try container.decode(String.self, forKey: .`sessionId`)
+        `nodeId` = try container.decode(String.self, forKey: .`nodeId`)
+        `nodeTitle` = try container.decode(String?.self, forKey: .`nodeTitle`)
+        `projectId` = try container.decode(String?.self, forKey: .`projectId`)
+        `projectName` = try container.decode(String?.self, forKey: .`projectName`)
+        `host` = try container.decode(String.self, forKey: .`host`)
+        `createdAt` = try container.decode(Double.self, forKey: .`createdAt`)
+        `expiresAt` = try container.decode(Double.self, forKey: .`expiresAt`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`requestId`, forKey: .`requestId`)
+        try container.encode(`sessionId`, forKey: .`sessionId`)
+        try container.encode(`nodeId`, forKey: .`nodeId`)
+        try container.encode(`nodeTitle`, forKey: .`nodeTitle`)
+        try container.encode(`projectId`, forKey: .`projectId`)
+        try container.encode(`projectName`, forKey: .`projectName`)
+        try container.encode(`host`, forKey: .`host`)
+        try container.encode(`createdAt`, forKey: .`createdAt`)
+        try container.encode(`expiresAt`, forKey: .`expiresAt`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `requestId` = "requestId"
+        case `sessionId` = "sessionId"
+        case `nodeId` = "nodeId"
+        case `nodeTitle` = "nodeTitle"
+        case `projectId` = "projectId"
+        case `projectName` = "projectName"
+        case `host` = "host"
+        case `createdAt` = "createdAt"
+        case `expiresAt` = "expiresAt"
     }
 }
 
@@ -18992,8 +21297,9 @@ public struct StoredNode: Codable, Sendable, Equatable {
     public let `artifact`: StoredNodeArtifact?
     public let `routine`: String?
     public let `chats`: [[String: JSONValue]]?
+    public let `accentStrength`: String?
 
-    public init(`id`: String, `kind`: StoredNodeKind, `title`: String, `titleSource`: StoredNodeTitleSource? = nil, `x`: Double, `y`: Double, `w`: Double, `h`: Double, `accent`: String? = nil, `cwd`: String? = nil, `command`: String? = nil, `resume`: String? = nil, `provider`: String? = nil, `account`: String? = nil, `providerFixed`: Bool? = nil, `runtimeMode`: String? = nil, `url`: String? = nil, `browserOwner`: String? = nil, `device`: StoredNodeDevice? = nil, `collapsed`: Bool? = nil, `memberIds`: [String]? = nil, `membersListed`: Bool? = nil, `expandedHeight`: Double? = nil, `worktree`: StoredNodeWorktree? = nil, `body`: String? = nil, `color`: String? = nil, `viewId`: String? = nil, `path`: String? = nil, `raw`: [String: JSONValue]? = nil, `machine`: String? = nil, `artifact`: StoredNodeArtifact? = nil, `routine`: String? = nil, `chats`: [[String: JSONValue]]? = nil) {
+    public init(`id`: String, `kind`: StoredNodeKind, `title`: String, `titleSource`: StoredNodeTitleSource? = nil, `x`: Double, `y`: Double, `w`: Double, `h`: Double, `accent`: String? = nil, `cwd`: String? = nil, `command`: String? = nil, `resume`: String? = nil, `provider`: String? = nil, `account`: String? = nil, `providerFixed`: Bool? = nil, `runtimeMode`: String? = nil, `url`: String? = nil, `browserOwner`: String? = nil, `device`: StoredNodeDevice? = nil, `collapsed`: Bool? = nil, `memberIds`: [String]? = nil, `membersListed`: Bool? = nil, `expandedHeight`: Double? = nil, `worktree`: StoredNodeWorktree? = nil, `body`: String? = nil, `color`: String? = nil, `viewId`: String? = nil, `path`: String? = nil, `raw`: [String: JSONValue]? = nil, `machine`: String? = nil, `artifact`: StoredNodeArtifact? = nil, `routine`: String? = nil, `chats`: [[String: JSONValue]]? = nil, `accentStrength`: String? = nil) {
         self.`id` = `id`
         self.`kind` = `kind`
         self.`title` = `title`
@@ -19027,6 +21333,7 @@ public struct StoredNode: Codable, Sendable, Equatable {
         self.`artifact` = `artifact`
         self.`routine` = `routine`
         self.`chats` = `chats`
+        self.`accentStrength` = `accentStrength`
     }
 
     public init(from decoder: Decoder) throws {
@@ -19064,6 +21371,7 @@ public struct StoredNode: Codable, Sendable, Equatable {
         `artifact` = try container.decodeIfPresent(StoredNodeArtifact.self, forKey: .`artifact`)
         `routine` = try container.decodeIfPresent(String.self, forKey: .`routine`)
         `chats` = try container.decodeIfPresent([[String: JSONValue]].self, forKey: .`chats`)
+        `accentStrength` = try container.decodeIfPresent(String.self, forKey: .`accentStrength`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -19101,6 +21409,7 @@ public struct StoredNode: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`artifact`, forKey: .`artifact`)
         try container.encodeIfPresent(`routine`, forKey: .`routine`)
         try container.encodeIfPresent(`chats`, forKey: .`chats`)
+        try container.encodeIfPresent(`accentStrength`, forKey: .`accentStrength`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -19137,6 +21446,7 @@ public struct StoredNode: Codable, Sendable, Equatable {
         case `artifact` = "artifact"
         case `routine` = "routine"
         case `chats` = "chats"
+        case `accentStrength` = "accentStrength"
     }
 }
 
@@ -19852,8 +22162,9 @@ public struct StoredChatViewNode: Codable, Sendable, Equatable {
     public let `runtimeMode`: String?
     public let `accent`: String?
     public let `artifact`: StoredChatViewNodeArtifact?
+    public let `accentStrength`: String?
 
-    public init(`cwd`: String? = nil, `command`: String? = nil, `resume`: String? = nil, `provider`: String? = nil, `account`: String? = nil, `providerFixed`: Bool? = nil, `runtimeMode`: String? = nil, `accent`: String? = nil, `artifact`: StoredChatViewNodeArtifact? = nil) {
+    public init(`cwd`: String? = nil, `command`: String? = nil, `resume`: String? = nil, `provider`: String? = nil, `account`: String? = nil, `providerFixed`: Bool? = nil, `runtimeMode`: String? = nil, `accent`: String? = nil, `artifact`: StoredChatViewNodeArtifact? = nil, `accentStrength`: String? = nil) {
         self.`cwd` = `cwd`
         self.`command` = `command`
         self.`resume` = `resume`
@@ -19863,6 +22174,7 @@ public struct StoredChatViewNode: Codable, Sendable, Equatable {
         self.`runtimeMode` = `runtimeMode`
         self.`accent` = `accent`
         self.`artifact` = `artifact`
+        self.`accentStrength` = `accentStrength`
     }
 
     public init(from decoder: Decoder) throws {
@@ -19876,6 +22188,7 @@ public struct StoredChatViewNode: Codable, Sendable, Equatable {
         `runtimeMode` = try container.decodeIfPresent(String.self, forKey: .`runtimeMode`)
         `accent` = try container.decodeIfPresent(String.self, forKey: .`accent`)
         `artifact` = try container.decodeIfPresent(StoredChatViewNodeArtifact.self, forKey: .`artifact`)
+        `accentStrength` = try container.decodeIfPresent(String.self, forKey: .`accentStrength`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -19889,6 +22202,7 @@ public struct StoredChatViewNode: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`runtimeMode`, forKey: .`runtimeMode`)
         try container.encodeIfPresent(`accent`, forKey: .`accent`)
         try container.encodeIfPresent(`artifact`, forKey: .`artifact`)
+        try container.encodeIfPresent(`accentStrength`, forKey: .`accentStrength`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -19901,6 +22215,7 @@ public struct StoredChatViewNode: Codable, Sendable, Equatable {
         case `runtimeMode` = "runtimeMode"
         case `accent` = "accent"
         case `artifact` = "artifact"
+        case `accentStrength` = "accentStrength"
     }
 }
 
@@ -20111,8 +22426,9 @@ public struct StoredTerminalViewNode: Codable, Sendable, Equatable {
     public let `runtimeMode`: String?
     public let `accent`: String?
     public let `artifact`: StoredTerminalViewNodeArtifact?
+    public let `accentStrength`: String?
 
-    public init(`cwd`: String? = nil, `command`: String? = nil, `resume`: String? = nil, `provider`: String? = nil, `account`: String? = nil, `providerFixed`: Bool? = nil, `runtimeMode`: String? = nil, `accent`: String? = nil, `artifact`: StoredTerminalViewNodeArtifact? = nil) {
+    public init(`cwd`: String? = nil, `command`: String? = nil, `resume`: String? = nil, `provider`: String? = nil, `account`: String? = nil, `providerFixed`: Bool? = nil, `runtimeMode`: String? = nil, `accent`: String? = nil, `artifact`: StoredTerminalViewNodeArtifact? = nil, `accentStrength`: String? = nil) {
         self.`cwd` = `cwd`
         self.`command` = `command`
         self.`resume` = `resume`
@@ -20122,6 +22438,7 @@ public struct StoredTerminalViewNode: Codable, Sendable, Equatable {
         self.`runtimeMode` = `runtimeMode`
         self.`accent` = `accent`
         self.`artifact` = `artifact`
+        self.`accentStrength` = `accentStrength`
     }
 
     public init(from decoder: Decoder) throws {
@@ -20135,6 +22452,7 @@ public struct StoredTerminalViewNode: Codable, Sendable, Equatable {
         `runtimeMode` = try container.decodeIfPresent(String.self, forKey: .`runtimeMode`)
         `accent` = try container.decodeIfPresent(String.self, forKey: .`accent`)
         `artifact` = try container.decodeIfPresent(StoredTerminalViewNodeArtifact.self, forKey: .`artifact`)
+        `accentStrength` = try container.decodeIfPresent(String.self, forKey: .`accentStrength`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -20148,6 +22466,7 @@ public struct StoredTerminalViewNode: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`runtimeMode`, forKey: .`runtimeMode`)
         try container.encodeIfPresent(`accent`, forKey: .`accent`)
         try container.encodeIfPresent(`artifact`, forKey: .`artifact`)
+        try container.encodeIfPresent(`accentStrength`, forKey: .`accentStrength`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -20160,6 +22479,7 @@ public struct StoredTerminalViewNode: Codable, Sendable, Equatable {
         case `runtimeMode` = "runtimeMode"
         case `accent` = "accent"
         case `artifact` = "artifact"
+        case `accentStrength` = "accentStrength"
     }
 }
 
@@ -21531,8 +23851,9 @@ public struct StoredArtifactViewNode: Codable, Sendable, Equatable {
     public let `runtimeMode`: String?
     public let `accent`: String?
     public let `artifact`: StoredArtifactViewNodeArtifact?
+    public let `accentStrength`: String?
 
-    public init(`cwd`: String? = nil, `command`: String? = nil, `resume`: String? = nil, `provider`: String? = nil, `account`: String? = nil, `providerFixed`: Bool? = nil, `runtimeMode`: String? = nil, `accent`: String? = nil, `artifact`: StoredArtifactViewNodeArtifact? = nil) {
+    public init(`cwd`: String? = nil, `command`: String? = nil, `resume`: String? = nil, `provider`: String? = nil, `account`: String? = nil, `providerFixed`: Bool? = nil, `runtimeMode`: String? = nil, `accent`: String? = nil, `artifact`: StoredArtifactViewNodeArtifact? = nil, `accentStrength`: String? = nil) {
         self.`cwd` = `cwd`
         self.`command` = `command`
         self.`resume` = `resume`
@@ -21542,6 +23863,7 @@ public struct StoredArtifactViewNode: Codable, Sendable, Equatable {
         self.`runtimeMode` = `runtimeMode`
         self.`accent` = `accent`
         self.`artifact` = `artifact`
+        self.`accentStrength` = `accentStrength`
     }
 
     public init(from decoder: Decoder) throws {
@@ -21555,6 +23877,7 @@ public struct StoredArtifactViewNode: Codable, Sendable, Equatable {
         `runtimeMode` = try container.decodeIfPresent(String.self, forKey: .`runtimeMode`)
         `accent` = try container.decodeIfPresent(String.self, forKey: .`accent`)
         `artifact` = try container.decodeIfPresent(StoredArtifactViewNodeArtifact.self, forKey: .`artifact`)
+        `accentStrength` = try container.decodeIfPresent(String.self, forKey: .`accentStrength`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -21568,6 +23891,7 @@ public struct StoredArtifactViewNode: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`runtimeMode`, forKey: .`runtimeMode`)
         try container.encodeIfPresent(`accent`, forKey: .`accent`)
         try container.encodeIfPresent(`artifact`, forKey: .`artifact`)
+        try container.encodeIfPresent(`accentStrength`, forKey: .`accentStrength`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -21580,6 +23904,7 @@ public struct StoredArtifactViewNode: Codable, Sendable, Equatable {
         case `runtimeMode` = "runtimeMode"
         case `accent` = "accent"
         case `artifact` = "artifact"
+        case `accentStrength` = "accentStrength"
     }
 }
 
@@ -21800,8 +24125,9 @@ public struct StoredDesignViewNode: Codable, Sendable, Equatable {
     public let `runtimeMode`: String?
     public let `accent`: String?
     public let `artifact`: StoredDesignViewNodeArtifact?
+    public let `accentStrength`: String?
 
-    public init(`cwd`: String? = nil, `command`: String? = nil, `resume`: String? = nil, `provider`: String? = nil, `account`: String? = nil, `providerFixed`: Bool? = nil, `runtimeMode`: String? = nil, `accent`: String? = nil, `artifact`: StoredDesignViewNodeArtifact? = nil) {
+    public init(`cwd`: String? = nil, `command`: String? = nil, `resume`: String? = nil, `provider`: String? = nil, `account`: String? = nil, `providerFixed`: Bool? = nil, `runtimeMode`: String? = nil, `accent`: String? = nil, `artifact`: StoredDesignViewNodeArtifact? = nil, `accentStrength`: String? = nil) {
         self.`cwd` = `cwd`
         self.`command` = `command`
         self.`resume` = `resume`
@@ -21811,6 +24137,7 @@ public struct StoredDesignViewNode: Codable, Sendable, Equatable {
         self.`runtimeMode` = `runtimeMode`
         self.`accent` = `accent`
         self.`artifact` = `artifact`
+        self.`accentStrength` = `accentStrength`
     }
 
     public init(from decoder: Decoder) throws {
@@ -21824,6 +24151,7 @@ public struct StoredDesignViewNode: Codable, Sendable, Equatable {
         `runtimeMode` = try container.decodeIfPresent(String.self, forKey: .`runtimeMode`)
         `accent` = try container.decodeIfPresent(String.self, forKey: .`accent`)
         `artifact` = try container.decodeIfPresent(StoredDesignViewNodeArtifact.self, forKey: .`artifact`)
+        `accentStrength` = try container.decodeIfPresent(String.self, forKey: .`accentStrength`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -21837,6 +24165,7 @@ public struct StoredDesignViewNode: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`runtimeMode`, forKey: .`runtimeMode`)
         try container.encodeIfPresent(`accent`, forKey: .`accent`)
         try container.encodeIfPresent(`artifact`, forKey: .`artifact`)
+        try container.encodeIfPresent(`accentStrength`, forKey: .`accentStrength`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -21849,6 +24178,7 @@ public struct StoredDesignViewNode: Codable, Sendable, Equatable {
         case `runtimeMode` = "runtimeMode"
         case `accent` = "accent"
         case `artifact` = "artifact"
+        case `accentStrength` = "accentStrength"
     }
 }
 

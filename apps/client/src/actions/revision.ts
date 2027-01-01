@@ -32,7 +32,7 @@ function editorHeld(kind: 'drawing' | 'diagram', viewId: unknown, peek: (viewId:
 }
 
 /* A write in this window against the revision it was decided on, which a read here reports beside what it read. */
-export function checkClientRevision(name: ActionName, input: unknown, call: ActionCall<void> & { expectedRevision: number }): void | Promise<void> {
+export function checkClientRevision(name: ActionName, input: unknown, call: ActionCall<void> & { expectedRevision: number }): void {
     const viewId = (input as { viewId?: unknown }).viewId;
     if (name.startsWith('drawing.')) {
         heldTo(

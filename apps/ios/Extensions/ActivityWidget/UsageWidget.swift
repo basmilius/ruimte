@@ -41,7 +41,7 @@ struct CodexUsageWidget: Widget {
     }
     .configurationDisplayName(name)
     .description(description)
-    .supportedFamilies([.systemSmall, .systemMedium])
+    .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
 }
 
 protocol UsageConfigurationIntent: WidgetConfigurationIntent {
@@ -190,10 +190,11 @@ struct UsageTimeline<Intent: UsageConfigurationIntent>: AppIntentTimelineProvide
     func timeline(for configuration: Intent, in context: Context) async -> Timeline<UsageEntry> {
         let now = Date.now
         let current = entry(for: configuration, at: now)
-        // A window that resets or a day that turns changes what the widget says, whether the app runs or not.
+        // A window that resets, a day that turns or data that ages changes what the widget says, whether the app runs or not.
         let resets = current.snapshot?.providers.flatMap(\.windows).compactMap(\.resetsAt) ?? []
         let midnight = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now))
-        let moments = Set(resets + [midnight].compactMap { $0 }).filter { $0 > now }.sorted().prefix(12)
+        let ages = current.snapshot.map { WidgetAge.moments(updatedAt: $0.updatedAt, after: now) } ?? []
+        let moments = Set(resets + ages + [midnight].compactMap { $0 }).filter { $0 > now }.sorted().prefix(24)
         let later = moments.map {
             UsageEntry(date: $0, machine: current.machine, snapshot: current.snapshot, account: current.account)
         }
@@ -219,11 +220,15 @@ struct UsageWidgetView: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        let theme = UsageTheme(provider: provider)
-        content
-            .fontDesign(theme.fontDesign)
-            .environment(\.usageTheme, theme)
-            .containerBackground(for: .widget) { UsageBackdrop(theme: theme) }
+        if family == .accessoryCircular || family == .accessoryRectangular {
+            UsageAccessoryView(entry: entry, provider: provider)
+        } else {
+            let theme = UsageTheme(provider: provider)
+            content
+                .fontDesign(theme.fontDesign)
+                .environment(\.usageTheme, theme)
+                .containerBackground(for: .widget) { UsageBackdrop(theme: theme) }
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -300,10 +305,6 @@ struct UsageWidgetView: View {
     }
 }
 
-private func usagePercent(_ used: Double) -> Text {
-    Text(Format.percent((used * 100).rounded()))
-}
-
 private struct UsageBarRow: View {
     let row: UsageWidgetRow
     let marked: Bool
@@ -315,13 +316,13 @@ private struct UsageBarRow: View {
                 if marked { ProviderMark(provider: row.provider, size: 12) }
                 Text(row.title).foregroundStyle(.secondary).lineLimit(1)
                 Spacer(minLength: 0)
-                usagePercent(row.used).fontWeight(.semibold).monospacedDigit()
+                Text(row.percent).fontWeight(.semibold).monospacedDigit()
             }
             .font(.caption)
             if theme.segmented {
-                SegmentedBar(value: row.used, tint: theme.tint(row.used))
+                SegmentedBar(fraction: row.fraction, tint: theme.tint(row.used))
             } else {
-                ProgressView(value: min(max(row.used, 0), 1)).tint(theme.tint(row.used))
+                ProgressView(value: row.fraction).tint(theme.tint(row.used))
             }
         }
         .accessibilityElement(children: .combine)
@@ -330,11 +331,11 @@ private struct UsageBarRow: View {
 
 private struct SegmentedBar: View {
     private static let segments = 20
-    let value: Double
+    let fraction: Double
     let tint: Color
 
     var body: some View {
-        let filled = Int((min(max(value, 0), 1) * Double(Self.segments)).rounded())
+        let filled = Int((fraction * Double(Self.segments)).rounded())
         HStack(spacing: 2) {
             ForEach(0..<Self.segments, id: \.self) { index in
                 Rectangle().fill(index < filled ? tint : tint.opacity(0.15))
@@ -352,11 +353,11 @@ private struct UsageRing: View {
         ZStack {
             Circle().stroke(.quaternary, style: stroke)
             Circle()
-                .trim(from: 0, to: min(max(row.used, 0), 1))
+                .trim(from: 0, to: row.fraction)
                 .stroke(theme.tint(row.used), style: stroke)
                 .rotationEffect(.degrees(-90))
             VStack(spacing: 0) {
-                usagePercent(row.used).font(.headline).monospacedDigit()
+                Text(row.percent).font(.headline).monospacedDigit()
                 Text(row.label).font(.system(size: 10, design: theme.fontDesign)).foregroundStyle(.secondary).lineLimit(
                     1
                 ).minimumScaleFactor(0.7)

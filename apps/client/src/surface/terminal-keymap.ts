@@ -87,7 +87,8 @@ const TERMINAL_HANDED_BACK_ROWS: readonly DefaultKeyId[] = [
     'project-settings',
     'sidebar',
     'window-new',
-    'chat-new'
+    'chat-new',
+    'home'
 ];
 
 /*
@@ -101,10 +102,6 @@ function keptByProgram(row: DefaultKeyId): boolean {
     return PTY_CONTROL_ROWS.includes(row) && !isRebound(overridesSnapshot(), row);
 }
 
-export function terminalHandedBack(): readonly Shortcut[] {
-    return [...VIEW_SHORTCUTS, ...TERMINAL_HANDED_BACK_ROWS.map((row) => keyOf(row))];
-}
-
 function matchesAny(shortcuts: readonly Shortcut[], event: KeyLike, apple: boolean): boolean {
     return shortcuts.some((candidate) => matchesShortcut(candidate, event, apple));
 }
@@ -115,13 +112,17 @@ export function isAppShortcut(event: KeyLike, apple: boolean): boolean {
     return matchesAny([...VIEW_SHORTCUTS, ...rows.map((row) => keyOf(row))], event, apple);
 }
 
+/* What a text field keeps off macOS while the row holds its default. */
+const FIELD_CONTROL_ROWS: readonly DefaultKeyId[] = ['sidebar', 'home'];
+
 /*
  * What a text field that stops its own keys (the chat composer, the file editor) hands back, everything
  * a terminal does, the Ctrl shortcuts a terminal keeps off macOS (a text field has no program behind
- * it), the palette, find in files and the find bar. Ctrl+B stays out of it off macOS.
+ * it), the palette, find in files and the find bar. Ctrl+B stays out of it off macOS, and so does
+ * Ctrl+Alt+O, which organizes imports in the file editor there.
  */
 export function shellShortcuts(apple: boolean): readonly Shortcut[] {
-    const rows = TERMINAL_HANDED_BACK_ROWS.filter((row) => apple || row !== 'sidebar' || isRebound(overridesSnapshot(), row));
+    const rows = TERMINAL_HANDED_BACK_ROWS.filter((row) => apple || !FIELD_CONTROL_ROWS.includes(row) || isRebound(overridesSnapshot(), row));
 
     return [...VIEW_SHORTCUTS, ...rows.map((row) => keyOf(row)), keyOf('palette'), keyOf('find-in-files'), keyOf('find')];
 }
@@ -130,9 +131,9 @@ export function isShellShortcut(event: KeyLike, apple: boolean): boolean {
     return matchesAny(shellShortcuts(apple), event, apple);
 }
 
-/* The chat's own keys, which the composer hands back besides those so a chat steps its reasoning effort while you type. */
+/* The chat's own keys, which the composer hands back besides those so a chat steps its reasoning effort while you type, and the way Home. */
 // Not Alt+Up or Alt+Down: in the composer they recall your earlier prompts, and stepping between messages is the thread's, the menu's and the palette's.
-const COMPOSER_HANDED_BACK_ROWS: readonly DefaultKeyId[] = ['chat-effort-up', 'chat-effort-down'];
+const COMPOSER_HANDED_BACK_ROWS: readonly DefaultKeyId[] = ['chat-effort-up', 'chat-effort-down', 'home'];
 
 export function isComposerShortcut(event: KeyLike, apple: boolean): boolean {
     return (

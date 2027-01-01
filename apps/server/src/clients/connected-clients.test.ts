@@ -6,17 +6,43 @@ const ACCOUNT = { reachability: 'lan', sessionId: 'session-1' } as const;
 
 function clients() {
     const clock = { now: 1_000 };
-    const connected = new ConnectedClients(() => clock.now);
+    const logged: string[] = [];
+    const connected = new ConnectedClients(() => clock.now, { log: (line: string) => logged.push(line) });
     const heard: Record<string, SessionEvent[]> = {};
     const listen = (clientId: string): void => {
         heard[clientId] = [];
         connected.subscribe(clientId, (event) => heard[clientId]!.push(event));
     };
 
-    return { clock, connected, heard, listen };
+    return { clock, connected, heard, listen, logged };
 }
 
 describe('ConnectedClients', () => {
+    test('logs once what kind of app connected from elsewhere, without its label', () => {
+        const { connected, logged } = clients();
+        const phone = { client: 'ios', clientVersion: '0.34.0-beta.3', clientOs: 'ios', clientOsVersion: '27.1', clientDevice: 'phone' };
+        connected.opened('phone', ACCOUNT);
+        connected.announce('phone', phone);
+        connected.announce('phone', phone);
+        connected.opened('widget', ACCOUNT);
+        connected.announce('widget', { ...phone, clientInBackground: true });
+        connected.opened('here', { reachability: 'loopback', sessionId: null });
+        connected.announce('here', { client: 'desktop' });
+
+        expect(logged).toEqual([
+            'Client connected: ios 0.34.0-beta.3 on phone ios 27.1',
+            'Client connected: ios 0.34.0-beta.3 on phone ios 27.1, from the background'
+        ]);
+    });
+
+    test('a client writes no line of its own into the log', () => {
+        const { connected, logged } = clients();
+        connected.opened('client-1', ACCOUNT);
+        connected.announce('client-1', { client: 'ios\nDirect connection', clientOs: '\u001b[31mred' });
+
+        expect(logged).toEqual(['Client connected: iosDirectconnection on 31mred']);
+    });
+
     test('shows what a client told of itself, with the label of its session', () => {
         const { clock, connected } = clients();
         connected.opened('client-1', ACCOUNT);
@@ -102,6 +128,18 @@ describe('ConnectedClients', () => {
             expect(connected.readsNewerWire('client-1')).toBe(false);
             expect(connected.readsNewerWire('client-2')).toBe(false);
         });
+    });
+
+    test('reads lean chats only for a client that says so, and never for a peer', () => {
+        const { connected } = clients();
+        connected.opened('phone', ACCOUNT);
+        connected.opened('old-phone', ACCOUNT);
+        connected.opened('peer', { reachability: 'public', sessionId: 'peer-1', peer: { machineId: 'machine-b' } });
+        connected.announce('phone', { client: 'ios', clientFeatures: ['tolerantWire', 'leanChats'] });
+        connected.announce('old-phone', { client: 'ios', clientFeatures: ['tolerantWire'] });
+        connected.announce('peer', { client: 'desktop', clientFeatures: ['leanChats'] });
+
+        expect(['phone', 'old-phone', 'peer'].map((id) => connected.readsLeanChats(id))).toEqual([true, false, false]);
     });
 
     test('passes a value it does not know through as it came', () => {

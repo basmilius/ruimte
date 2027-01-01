@@ -2,10 +2,10 @@ import Foundation
 
 /// A ticket is consumed before calling the app. A failed or interrupted write never leaves a reusable ticket.
 public struct SequenceTicket: Sendable {
-    public let sessionID: String
-    public let windowID: String
     public let token: String
-    public let remaining: Set<Int>
+    private let sessionID: String
+    private let windowID: String
+    private let remaining: Set<Int>
     private let count: Int
 
     public init(sessionID: String, windowID: String, token: String, elements: Set<Int>) {

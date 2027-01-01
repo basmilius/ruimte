@@ -1,3 +1,5 @@
+import type { Timers } from './timers.ts';
+
 /* The pieces the cards of an agent's proposals (a merge, a project, a tunnel change) have in common. */
 
 /* A chat holds at most this many cards, and a machine this many in all. */
@@ -14,6 +16,13 @@ export interface ProposalChats {
 export interface ProposalWake {
     text: string;
     label: string;
+}
+
+export interface ProposalCardsOptions {
+    chats: ProposalChats;
+    answered(chatId: string, wake: ProposalWake): void;
+    now?: () => number;
+    timers?: Timers;
 }
 
 interface Card {

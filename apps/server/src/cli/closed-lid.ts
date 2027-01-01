@@ -1,5 +1,6 @@
 import type { MachineStatus } from '@ruimte/contracts';
-import { ClosedLidError, closedLidRule, closedLidRulePath, installRuleScript, removeRuleScript, SUDO } from '../power/closed-lid.ts';
+import { describeError } from '../error-text.ts';
+import { closedLidRule, closedLidRulePath, installRuleScript, removeRuleScript, SUDO } from '../power/closed-lid.ts';
 import { lidLine } from './machine-status.ts';
 
 export interface ClosedLidCliOptions {
@@ -50,7 +51,7 @@ export async function runClosedLid(options: ClosedLidCliOptions): Promise<number
             try {
                 rule = closedLidRule(options.user);
             } catch (e) {
-                err(e instanceof ClosedLidError ? e.message : String(e));
+                err(describeError(e, false));
                 return 1;
             }
             out(`This installs ${path}, owned by root and readable by root alone:`);

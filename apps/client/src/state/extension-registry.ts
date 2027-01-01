@@ -31,7 +31,7 @@ export interface PanelContribution {
     component: ComponentType;
 }
 
-export interface SettingsSearchRow {
+interface SettingsSearchRow {
     /* The `searchId` of the row it leads to. */
     id: string;
     /* Full i18n keys, namespace included, so a search also finds the English words. */
@@ -51,7 +51,7 @@ export interface SettingsSectionContribution {
     search?: readonly SettingsSearchRow[];
 }
 
-export interface CanvasLayerProps {
+interface CanvasLayerProps {
     z: number;
 }
 
@@ -108,7 +108,6 @@ interface ExtensionViewContribution {
 interface CommandContribution {
     id: string;
     title: string;
-    when?: () => boolean;
     run: () => void | Promise<void>;
     // Tells the terminal of `extension dev` why a run failed.
     onFailure?: (text: string) => void;
@@ -213,7 +212,7 @@ export interface SettingGroup {
 }
 
 /* A theme a built-in brings, offered beside those of installed extensions and chosen the same way. */
-export interface BuiltInThemeContribution {
+interface BuiltInThemeContribution {
     // `<extension id>/<name>`, the key a chosen theme is stored under.
     id: string;
     extensionId: string;

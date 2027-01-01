@@ -3,24 +3,11 @@ import { join } from 'node:path';
 import type { ProjectContent } from '@ruimte/contracts';
 import { freePort } from '../../free-port-test-helpers.ts';
 import { waitForAsync } from '../../sessions/test-helpers.ts';
+import { canvasContent } from '../../testing/canvas-content.ts';
 
 /** A project whose canvas holds one Claude chat, `chat-lead`, that hands work to another machine. */
 export function leadContent(): ProjectContent {
-    return {
-        name: 'repo',
-        color: '#123456',
-        views: [
-            {
-                kind: 'canvas',
-                id: 'main',
-                name: 'Canvas',
-                nodes: [{ id: 'chat-lead', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' }],
-                texts: [],
-                edges: [],
-                layouts: []
-            }
-        ]
-    };
+    return canvasContent([{ id: 'chat-lead', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' }]);
 }
 
 export async function startBroker(): Promise<{ broker: Subprocess; port: number; url: string }> {

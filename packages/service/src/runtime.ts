@@ -17,6 +17,9 @@ export const DEV_PORT = 4211;
 /* The Vite dev server of the client, beside the daemons instead of Vite's own 5173. */
 export const CLIENT_DEV_PORT = 4212;
 
+/* Where the desktop serves extension files under `bun dev`, which Vite proxies to. */
+export const EXTENSION_FILES_DEV_PORT = 4213;
+
 /*
  * The quiet machine a desktop app in machine mode `none` runs beside itself (`--host-role`), installed and from a
  * checkout. Clear of every port above and of the door and the external listener beside them (plus 10 and plus 20).
@@ -51,8 +54,9 @@ export function computerUseAppPath(location: { resources: string } | { apps: str
 
 type Environment = Record<string, string | undefined>;
 
+/* `$RUIMTE_HOME` else `~/.ruimte`; an empty variable is no home, or every path below it would be relative to the working directory. */
 export function ruimteHome(env: Environment = process.env, userHome: string = homedir()): string {
-    return env.RUIMTE_HOME ?? join(userHome, HOME_FOLDER_NAME);
+    return env.RUIMTE_HOME || join(userHome, HOME_FOLDER_NAME);
 }
 
 export function hostRuimteHome(userData: string): string {

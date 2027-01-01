@@ -4,8 +4,6 @@
  * rules (`@ruimte/contracts/extension-client`): the permission of each call, the places of slots, a lazy component, a
  * shortcut and a path in the project. What it cannot know, the machine and the person, a test scripts under `answers`.
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { KeptAnswers } from '@ruimte/contracts/extension-answers';
 import {
     EXTENSION_FILE_MAX_BYTES,
@@ -27,7 +25,7 @@ import type * as PublicTesting from '../../../../packages/extension/testing';
 import { isClosedToExtensions } from './file-rules.ts';
 import { thrownFailure } from './server-api.ts';
 import { givenArgs, runTestCall } from './test-project-calls.ts';
-import { agentIn, errorText, NEW_NODE, Refused, TestProject, wire, type DefinedNode, type Place, type ProjectState } from './test-project.ts';
+import { agentIn, errorText, NEW_NODE, projectJson, Refused, TestProject, wire, type DefinedNode, type Place, type ProjectState } from './test-project.ts';
 import { setComponentLanguage } from './test-react.ts';
 import { linkedServerOf } from './test-server.ts';
 
@@ -51,13 +49,7 @@ export interface Entry {
 const NODE_PLACES = ['node', 'nodes', 'from', 'to'];
 
 function wordsIn(folder: string, language: string): ExtensionWords {
-    const read = (name: string): ExtensionWords => {
-        try {
-            return JSON.parse(readFileSync(join(folder, 'locales', `${name}.json`), 'utf8')) as ExtensionWords;
-        } catch {
-            return {};
-        }
-    };
+    const read = (name: string) => (projectJson(folder, `locales/${name}.json`) ?? {}) as ExtensionWords;
 
     return wordsOver(read('en'), read(language));
 }
@@ -289,6 +281,16 @@ export class TestHost extends TestProject {
 
     protected override viewAgent(id: string): Partial<PublicClient.AgentInfo> | undefined {
         return this.viewAgents.get(id)?.agent;
+    }
+
+    override addChatView(title: string, provider: string, hidden = false): { id: string } {
+        const view = super.addChatView(title, provider, hidden);
+
+        if (!hidden) {
+            this.viewAgents.set(view.id, { agent: { provider, status: 'running' } });
+        }
+
+        return view;
     }
 
     /* A text of the extension as a person reads it, with a key no `locales/` has in the logs once. */
@@ -888,6 +890,11 @@ export class TestHost extends TestProject {
     async run(definition: object, place: string, extra?: Record<string, unknown>): Promise<Result<void>> {
         const context = this.context(place, extra);
         const entry = this.entry(definition);
+
+        if (entry.kind !== 'action') {
+            throw new TypeError(`${entry.title} is no action`);
+        }
+
         const shown = this.shown(entry, place, context);
 
         if (shown === null) {

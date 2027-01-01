@@ -34,16 +34,10 @@ export class PeerMachines {
         return this.files.get(machineId) ?? null;
     }
 
-    all(): PeerMachine[] {
-        return this.files.all();
-    }
-
     /* Another key for a machine that is known replaces the old one, as a new statement from the address book says so. */
-    async put(machine: Omit<PeerMachine, 'linkedAt'>, now: number): Promise<PeerMachine> {
+    async put(machine: Omit<PeerMachine, 'linkedAt'>, now: number): Promise<void> {
         const held = this.files.get(machine.machineId);
-        const next = { ...held, ...machine, linkedAt: held?.linkedAt ?? now };
-        await this.files.write(next);
-        return next;
+        await this.files.write({ ...held, ...machine, linkedAt: held?.linkedAt ?? now });
     }
 
     /* Every machine, as leaving the account forgets them. */

@@ -1,12 +1,8 @@
-import type { ProjectView, ProviderInfo } from '@ruimte/contracts';
+import { isChatHostView, type ProjectView, type ProviderInfo } from '@ruimte/contracts';
 import type { SessionHandoff } from '@/project/views';
 
 /* A view a person drew on a surface of its own is duplicated rather than moved to a canvas. */
 const DRAWN_KINDS: readonly ProjectView['kind'][] = ['canvas', 'drawing', 'diagram'];
-
-function isDrawnKind(kind: ProjectView['kind']): boolean {
-    return DRAWN_KINDS.includes(kind);
-}
 
 export interface ViewOffersInput {
     kind: ProjectView['kind'];
@@ -21,8 +17,6 @@ export interface ViewOffersInput {
     asTerminal: SessionHandoff | null;
     /* The folder a session view works in, or null for any other kind. */
     workingFolder: string | null;
-    /* The daemon's path of what a file view holds. */
-    filePath: string | null;
     /* The view is in the Chats project, whose folders are the daemon's and are not to be shared. */
     scratch?: boolean;
     /* A person wrote in the chat; a chat nobody wrote in is hidden from the list and has nothing to keep. */
@@ -48,7 +42,7 @@ export interface ViewOffers {
  * the same rule. A row that needs a canvas to land on is left out without one rather than grayed.
  */
 export function viewOffers(input: ViewOffersInput): ViewOffers {
-    const drawn = isDrawnKind(input.kind);
+    const drawn = DRAWN_KINDS.includes(input.kind);
     const leavesChats = input.kind === 'chat' && input.scratch === true && input.written === true && input.moves === true;
     return {
         duplicate: drawn,
@@ -63,6 +57,15 @@ export function viewOffers(input: ViewOffersInput): ViewOffers {
         makeProject: leavesChats,
         moveToProject: leavesChats
     };
+}
+
+/* The folder the node of a session view works in, its own or else the project's. The Chats project shows none. */
+export function workingFolderOf(view: ProjectView, chatCwd: string | undefined, projectFolder: string | null, scratch: boolean): string | null {
+    if (scratch || !(isChatHostView(view) || view.kind === 'terminal')) {
+        return null;
+    }
+
+    return view.node.cwd ?? chatCwd ?? projectFolder;
 }
 
 /*

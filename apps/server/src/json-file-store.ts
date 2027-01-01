@@ -13,11 +13,14 @@ export class JsonFileStore<T> {
     private readonly schema: z.ZodType<T>;
     /* What the warning says happens when the file will not read, as in "snoozes start empty". */
     private readonly unreadable: string;
+    /* The error of a file that will not read can quote it, so a store of a person's own words leaves it out of the log. */
+    private readonly secret: boolean;
 
-    constructor(path: string | undefined, schema: z.ZodType<T>, unreadable: string) {
+    constructor(path: string | undefined, schema: z.ZodType<T>, unreadable: string, { secret = false }: { secret?: boolean } = {}) {
         this.path = path;
         this.schema = schema;
         this.unreadable = unreadable;
+        this.secret = secret;
     }
 
     /* Null without a path or a file, and for a file that will not read, which only warns. */
@@ -28,7 +31,7 @@ export class JsonFileStore<T> {
         try {
             return this.schema.parse(JSON.parse(readFileSync(this.path, 'utf8')));
         } catch (e) {
-            console.warn(`${this.path} would not read; ${this.unreadable}:`, errorText(e));
+            console.warn(`${this.path} would not read; ${this.unreadable}:`, this.secret ? 'reason left out' : errorText(e));
             return null;
         }
     }

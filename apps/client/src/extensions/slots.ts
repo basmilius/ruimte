@@ -1,9 +1,10 @@
-import { useChats, type ChatStatuses } from '@adecore/agents-react/state';
+import { useChats } from '@adecore/agents-react/state';
+import { messageOf } from '@adecore/ui';
 import { extensionViewInfo, isCanvasView, isNodeAccent, type NodeAccent, type ProjectSummary, type ProjectView } from '@ruimte/contracts';
 import type { LucideIcon } from 'lucide-react';
 import { useSyncExternalStore } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { agentInfoOf, type AgentInfo, type AgentSources } from '@/extensions/agent-info';
+import { agentInfoOf, sourcesOf, type AgentInfo, type AgentParts, type AgentSources } from '@/extensions/agent-info';
 import { canvasOfNode, focusedCanvas, liveCanvas, useCanvas, type CanvasNode, type CanvasState } from '@/state/canvas';
 import { hiddenIn, membersOf } from '@/state/canvas-model';
 import { currentEndpointId, useEndpointId } from '@/state/current-endpoint';
@@ -12,12 +13,10 @@ import { useContributions, type SlotEntry, type SlotName } from '@/state/extensi
 import { memoByIdentity } from '@/state/identity-memo';
 import { endpointKey, endpointOfNode } from '@/state/keys';
 import { shownFolderOf, useProject } from '@/state/project';
-import { useSessions, type SessionsByKey } from '@/state/sessions';
+import { useSessions } from '@/state/sessions';
 import { useSnoozes } from '@/state/snooze';
 import { nodesOfView } from '@/state/view-nodes';
-import type { ViewInfo } from '../../../../packages/extension/project';
-
-export type { AgentInfo } from '@/extensions/agent-info';
+import type { BaseContext } from '../../../../packages/extension/client';
 
 export interface NodeInfo {
     id: string;
@@ -36,29 +35,18 @@ export interface NodeInfo {
     extension?: { id: string; type: string };
 }
 
-export interface BaseContext {
-    project: { id: string; name: string; folder: string | null };
-    view: ViewInfo | null;
-    machine: { id: string };
-    theme: 'light' | 'dark';
-}
-
 /* What a node's info is read from. In a render each comes from a hook, so a compiled component never keeps an old one. */
 interface NodeSources extends AgentSources {
     canvas: Pick<CanvasState, 'nodes' | 'edges' | 'viewId' | 'hidden'>;
 }
 
 /* What one node's info is made of, each piece only its own, so an info stays the same object while none of them changes. */
-interface NodeParts {
+interface NodeParts extends AgentParts {
     node: CanvasNode;
     group: CanvasNode | undefined;
     hidden: boolean;
     links: readonly string[];
     viewId: string;
-    session: SessionsByKey[string] | undefined;
-    chat: ChatStatuses[string] | undefined;
-    snooze: number | undefined;
-    endpointId: string;
 }
 
 // Every info handed out, so a slot can tell one in its context and read it again.
@@ -114,12 +102,7 @@ function infoOf(parts: NodeParts): NodeInfo {
     const { node, group, endpointId } = parts;
     const key = endpointKey(endpointOfNode(node, endpointId), node.id);
     const raw = node.raw as { kind?: unknown; extension?: unknown; type?: unknown } | undefined;
-    const agent = agentInfoOf(node, group, {
-        sessions: parts.session === undefined ? {} : { [key]: parts.session },
-        chats: parts.chat === undefined ? {} : { [key]: parts.chat },
-        snoozes: parts.snooze === undefined ? {} : { [key]: parts.snooze },
-        endpointId
-    });
+    const agent = agentInfoOf(node, group, sourcesOf(key, parts));
     const info: NodeInfo = {
         id: node.id,
         kind: raw?.kind === 'extension' ? 'extension' : node.kind,
@@ -208,10 +191,10 @@ export function nodeInfoIn(sources: NodeSources, id: string): NodeInfo {
 
 /* The same, read from the stores as they are now, for code outside a render. */
 export function nodeInfoOf(id: string): NodeInfo {
-    return nodeInfoIn(sourcesOf((canvasOfNode(id) ?? focusedCanvas()).getState()), id);
+    return nodeInfoIn(liveSources((canvasOfNode(id) ?? focusedCanvas()).getState()), id);
 }
 
-function sourcesOf(canvas: NodeSources['canvas']): NodeSources {
+function liveSources(canvas: NodeSources['canvas']): NodeSources {
     return {
         canvas,
         sessions: useSessions.getState().byKey,
@@ -230,7 +213,7 @@ export function nodeInfosOfView(view: ProjectView): NodeInfo[] {
     const live = liveCanvas(view.id);
 
     if (live?.viewId === view.id) {
-        const sources = sourcesOf(live);
+        const sources = liveSources(live);
 
         return live.order.map((id) => nodeInfoIn(sources, id));
     }
@@ -238,7 +221,7 @@ export function nodeInfosOfView(view: ProjectView): NodeInfo[] {
     const listed = nodesOfView(view);
     const nodes = Object.fromEntries(listed.map((node) => [node.id, node]));
     const texts = Object.fromEntries((view.texts ?? []).map((text) => [text.id, text]));
-    const sources = sourcesOf({ nodes, edges: view.edges, viewId: view.id, hidden: hiddenIn(nodes, texts) });
+    const sources = liveSources({ nodes, edges: view.edges, viewId: view.id, hidden: hiddenIn(nodes, texts) });
 
     return listed.map((node) => nodeInfoIn(sources, node.id));
 }
@@ -399,7 +382,7 @@ function withCurrentNodes(context: object, sources: NodeSources): object {
     return Object.fromEntries(Object.entries(context).map(([key, value]) => [key, current(value)]));
 }
 
-export interface SlotAnswer {
+interface SlotAnswer {
     title?: string;
     icon?: LucideIcon;
     disabled?: boolean | string;
@@ -449,7 +432,7 @@ export function resolveSlot(entries: readonly SlotEntry[], place: SlotName, cont
                     }
                 ];
             } catch (e) {
-                entry.onFailure?.(e instanceof Error ? e.message : String(e));
+                entry.onFailure?.(messageOf(e));
 
                 return [];
             }

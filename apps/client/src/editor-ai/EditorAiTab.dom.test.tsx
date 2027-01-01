@@ -51,7 +51,7 @@ test("Editor AI shows the CLI's own Sonnet for an inline edit with no model chos
     const machine = new FakeMachine();
     machine.answer('provider.list', () => ({ providers: [CLAUDE] }));
     machine.answer('editor.status', () => ({ available: true, provider: 'claude' as const, model: 'claude-haiku-5-5', modelName: 'Claude Haiku 5.5' }));
-    workspace = await openFakeWorkspace(machine, { views: [] } as never, { activeViewId: null, views: {} });
+    workspace = await openFakeWorkspace(machine, { views: [] }, { activeViewId: null, views: {} });
     useSettings.setState({ aiInlineAgent: { provider: 'claude', model: null }, aiAssistAgent: null });
     page = mount();
     await page.renderApp();
@@ -59,7 +59,7 @@ test("Editor AI shows the CLI's own Sonnet for an inline edit with no model chos
     const modelButtons = (): HTMLButtonElement[] => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')];
     await until(() => modelButtons().some((button) => button.textContent?.includes('Claude Sonnet 5.5')));
     expect(modelButtons().some((button) => button.textContent?.includes('Claude Haiku 5.5'))).toBe(false);
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('The selected provider receives your code.');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('That provider receives your code.');
 
     await act(async () => useSettings.setState({ aiInlineAgent: { provider: 'claude', model: 'claude-haiku-5-5' } }));
     await until(() => modelButtons().some((button) => button.textContent?.includes('Claude Haiku 5.5')));

@@ -1,7 +1,7 @@
 import { Button, Dialog, Field, FormError, Icon, Input, Segmented, Select, Spinner } from '@adecore/ui';
 import type { TunnelRow, TunnelRowKind, TunnelState } from '@ruimte/contracts';
 import { TriangleAlert } from 'lucide-react';
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { transportFor } from '@/transport';
 import { originDraftOf, originOf } from '@/tunnels/origin-draft';
@@ -155,24 +155,11 @@ function HostnameForm({
         onClose();
     };
 
-    // Enter in a field adds or saves. The portaled search of a list stays out: its Enter picks a row.
-    const submitOnEnter = (event: KeyboardEvent<HTMLFormElement>): void => {
-        const target = event.target;
-
-        if (event.key !== 'Enter' || event.nativeEvent.isComposing || !(target instanceof HTMLInputElement) || !event.currentTarget.contains(target)) {
-            return;
-        }
-
-        event.preventDefault();
-        void submit();
-    };
-
     return (
         <>
             <Dialog.Title>{t(row === null ? 'tunnels.add.title' : 'tunnels.add.editTitle')}</Dialog.Title>
             <form
                 aria-busy={busy || undefined}
-                onKeyDown={submitOnEnter}
                 onSubmit={(event) => {
                     event.preventDefault();
                     void submit();
@@ -222,7 +209,7 @@ function HostnameForm({
                     )}
                     {row === null ? (
                         <Field orientation="horizontal" group label={t('tunnels.add.hostname')}>
-                            <ZoneField zones={state.zones} zone={zone} label={label} disabled={busy} onZone={setZone} onLabel={setOwnLabel} />
+                            <ZoneField zones={state.zones} zone={chosenZone?.id ?? ''} label={label} disabled={busy} onZone={setZone} onLabel={setOwnLabel} />
                         </Field>
                     ) : (
                         <Field orientation="horizontal" group label={t('tunnels.add.hostname')}>

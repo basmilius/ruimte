@@ -87,8 +87,13 @@ export const FsGrepPayloadSchema = z.object({
     regex: z.boolean().optional(),
     caseSensitive: z.boolean().optional(),
     wholeWord: z.boolean().optional(),
-    limit: z.number().int().positive().max(FS_GREP_MAX_RESULTS).optional()
+    limit: z.number().int().positive().max(FS_GREP_MAX_RESULTS).optional(),
+    // Chosen by the client, so it can stop this search with `fs.grepCancel` and no other.
+    searchId: z.string().min(1).max(64).optional()
 });
+
+// The search it stops answers with what it found so far, as `truncated`.
+export const FsGrepCancelPayloadSchema = z.object({ searchId: z.string().min(1).max(64) });
 
 export const FsGrepMatchSchema = z.object({
     // Relative to `cwd` with POSIX separators, the shape `fs.search` answers with.
@@ -114,6 +119,69 @@ export const FsGrepResultSchema = z.object({
     truncated: z.boolean()
 });
 export type FsGrepResult = z.infer<typeof FsGrepResultSchema>;
+
+// How much of a file one `fs.lineIndex` or `fs.findInFile` goes through, so each answers well within a request's time.
+export const FS_SCAN_MAX_BYTES = 64 * 1024 * 1024;
+
+/*
+ * Where the lines of a text file start, for a client that shows a file of any size and reads only the
+ * part in sight. A machine answers for a piece of the file and holds nothing: the client asks again
+ * from `next` until that is the file's size, and later goes on from there when a log has grown.
+ */
+export const FsLineIndexPayloadSchema = z.object({
+    path: z.string().min(1),
+    offset: z.number().int().nonnegative(),
+    // The offset of the last mark so far, which the next one stands at least `stride` bytes past.
+    mark: z.number().int().nonnegative(),
+    stride: z.number().int().min(1024),
+    // What the answer before this one gave, so a file whose earlier part changed is refused as `changed`.
+    check: z.string().max(64).optional()
+});
+export type FsLineIndexPayload = z.infer<typeof FsLineIndexPayloadSchema>;
+
+export const FsLineIndexResultSchema = z.object({
+    size: z.number().int().nonnegative(),
+    next: z.number().int().nonnegative(),
+    // Line breaks from `offset` up to `next`.
+    breaks: z.number().int().nonnegative(),
+    // Starts of lines, as byte offsets, and beside each the line breaks between `offset` and it.
+    offsets: z.array(z.number().int().nonnegative()),
+    lines: z.array(z.number().int().nonnegative()),
+    check: z.string()
+});
+export type FsLineIndexResult = z.infer<typeof FsLineIndexResultSchema>;
+
+export const FS_FIND_MAX_MATCHES = 2000;
+
+// The hits in one file, asked piece by piece like `fs.lineIndex`. Every offset is the start of a line.
+export const FsFindInFilePayloadSchema = z.object({
+    path: z.string().min(1),
+    query: z.string().min(1).max(512),
+    regex: z.boolean().optional(),
+    caseSensitive: z.boolean().optional(),
+    wholeWord: z.boolean().optional(),
+    offset: z.number().int().nonnegative(),
+    limit: z.number().int().positive().max(FS_FIND_MAX_MATCHES)
+});
+export type FsFindInFilePayload = z.infer<typeof FsFindInFilePayloadSchema>;
+
+export const FsFindInFileMatchSchema = z.object({
+    // Line breaks between the request's `offset` and the line of this hit.
+    line: z.number().int().nonnegative(),
+    // In the line, in UTF-16 code units.
+    column: z.number().int().nonnegative(),
+    length: z.number().int().positive()
+});
+export type FsFindInFileMatch = z.infer<typeof FsFindInFileMatchSchema>;
+
+export const FsFindInFileResultSchema = z.object({
+    size: z.number().int().nonnegative(),
+    matches: z.array(FsFindInFileMatchSchema),
+    // Where the next piece starts, the file's size once it was searched to its end. The limit stops a search only between two lines.
+    next: z.number().int().nonnegative(),
+    breaks: z.number().int().nonnegative()
+});
+export type FsFindInFileResult = z.infer<typeof FsFindInFileResultSchema>;
 
 // Past three levels a prefill costs more than the expand it saves.
 const FS_LIST_MAX_DEPTH = 3;
@@ -221,7 +289,6 @@ export const FsReadUnchangedSchema = z.object({
     size: z.number(),
     mtime: z.number()
 });
-export type FsReadUnchanged = z.infer<typeof FsReadUnchangedSchema>;
 
 export const FsReadResultSchema = z.discriminatedUnion('kind', [FsReadTextSchema, FsReadBinarySchema, FsReadTooLargeSchema, FsReadUnchangedSchema]);
 export type FsReadResult = z.infer<typeof FsReadResultSchema>;
@@ -401,6 +468,13 @@ export function isPdfMime(mime: string): boolean {
     return mime === 'application/pdf';
 }
 
+// The text types without a `text/` name that a machine gives a file whose bytes read as UTF-8. An SVG is an image first.
+const APPLICATION_TEXT_MIMES: ReadonlySet<string> = new Set(['application/json', 'application/xml', 'application/yaml']);
+
+export function isTextMime(mime: string): boolean {
+    return mime.startsWith('text/') || APPLICATION_TEXT_MIMES.has(mime);
+}
+
 // Models that hold themselves whole: a `.gltf` is JSON whose buffers and textures may sit beside it, so it reads as text.
 export const FS_MODEL_MIMES = ['model/gltf-binary', 'model/vnd.usdz+zip', 'model/stl'] as const;
 
@@ -420,6 +494,9 @@ export const FS_REQUEST_SCHEMAS = {
     'fs.reveal': { payload: FsRevealPayloadSchema, result: EmptySchema },
     'fs.search': { payload: FsSearchPayloadSchema, result: FsSearchResultSchema },
     'fs.grep': { payload: FsGrepPayloadSchema, result: FsGrepResultSchema },
+    'fs.grepCancel': { payload: FsGrepCancelPayloadSchema, result: EmptySchema },
+    'fs.lineIndex': { payload: FsLineIndexPayloadSchema, result: FsLineIndexResultSchema },
+    'fs.findInFile': { payload: FsFindInFilePayloadSchema, result: FsFindInFileResultSchema },
     'fs.locate': { payload: FsLocatePayloadSchema, result: FsLocateResultSchema },
     'fs.list': { payload: FsListPayloadSchema, result: FsListResultSchema },
     'fs.read': { payload: FsReadPayloadSchema, result: FsReadResultSchema },

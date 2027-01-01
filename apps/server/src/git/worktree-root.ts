@@ -1,15 +1,15 @@
 import { constants } from 'node:fs';
 import { access, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, parse, resolve } from 'node:path';
 import { isWithin } from '@adecore/utils/path';
 import { homeFolder } from '@ruimte/service/home';
-import { realOrSelf } from '../disk/real-path.ts';
+import { realOfNearest, realOrSelf } from '../disk/real-path.ts';
 
 type WorktreeRootCheck = { root: string } | { refusal: 'root-refused' | 'not-a-folder'; message: string };
 
-/* The nearest folder that exists on the way up from a path, with whether it is a folder this process may create in. */
-async function nearestFolder(path: string): Promise<{ path: string; writable: boolean } | null> {
+/* Whether this process may create in the nearest folder that exists on the way up from a path; null when what is there is no folder. */
+async function nearestFolderWritable(path: string): Promise<boolean | null> {
     let current = path;
     for (;;) {
         const found = await stat(current).catch(() => null);
@@ -17,13 +17,11 @@ async function nearestFolder(path: string): Promise<{ path: string; writable: bo
             if (!found.isDirectory()) {
                 return null;
             }
-            return {
-                path: current,
-                writable: await access(current, constants.W_OK).then(
-                    () => true,
-                    () => false
-                )
-            };
+
+            return await access(current, constants.W_OK).then(
+                () => true,
+                () => false
+            );
         }
         const parent = dirname(current);
         if (parent === current) {
@@ -43,15 +41,15 @@ export async function checkWorktreeRoot(path: string, home: string, userHome: st
         return { refusal: 'root-refused', message: 'The worktree folder has to be an absolute path' };
     }
     const wanted = resolve(path);
-    if (wanted === resolve('/')) {
-        return { refusal: 'root-refused', message: 'The worktree folder cannot be the root of the disk' };
-    }
-    const nearest = await nearestFolder(wanted);
-    if (nearest === null) {
+    const writable = await nearestFolderWritable(wanted);
+    if (writable === null) {
         return { refusal: 'not-a-folder', message: `${path} is not a folder and cannot be made` };
     }
     // Compared on real paths, so a link into the data folder is not a way around it.
-    const real = join(await realOrSelf(nearest.path), wanted.slice(nearest.path.length));
+    const real = await realOfNearest(wanted);
+    if (real === parse(real).root) {
+        return { refusal: 'root-refused', message: 'The worktree folder cannot be the root of the disk' };
+    }
     if (real === (await realOrSelf(userHome))) {
         return { refusal: 'root-refused', message: 'The worktree folder cannot be your home folder' };
     }
@@ -59,7 +57,7 @@ export async function checkWorktreeRoot(path: string, home: string, userHome: st
     if (isWithin(realHome, real) && !isWithin(homeFolder(realHome, 'worktrees'), real)) {
         return { refusal: 'root-refused', message: "The worktree folder cannot be inside Ruimte's own data folder" };
     }
-    if (!nearest.writable) {
+    if (!writable) {
         return { refusal: 'not-a-folder', message: `${path} cannot be written to` };
     }
     return { root: wanted };

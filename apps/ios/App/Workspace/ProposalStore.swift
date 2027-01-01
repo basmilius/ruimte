@@ -2,22 +2,27 @@ import Observation
 import RuimtePulsar
 import RuimteTransport
 
-/// The cards in which an agent asks a person what only a person decides: a chat in Chats that would become a
-/// project, a change to a hostname of the machine's tunnel, a merge that runs the repository's hooks, a launch that waits
-/// for approval, and a secret.
-/// The machine tells every connection the whole list of each whenever it changes, so one read per connection is
-/// enough once it succeeds.
+/// The cards in which an agent asks a person what only a person decides. The machine tells every connection the whole
+/// list of each kind whenever it changes, so one read per connection is enough once it succeeds.
 @MainActor @Observable
 final class ProposalStore {
     private(set) var projects: [ProjectProposal] = []
     private(set) var tunnels: [TunnelProposal] = []
     private(set) var merges: [MergeProposal] = []
-    /// Of the projects this phone has open, those that belong to a project and to no chat included.
+    /// Of every project of the machine, those that belong to a project and to no chat included.
     private(set) var launches: [LaunchApproval] = []
+    /// The apps agents want to operate, of chats and terminals alike.
+    private(set) var apps: [ComputerApproval] = []
+    /// The chats whose browser wants to reach public addresses.
+    private(set) var browsers: [BrowserRunApproval] = []
     /// The cards carry no value: a typed secret lives only in its card's view until it is sent.
     private(set) var secrets: [SecretRequest] = []
-    /// The lists whose last read failed. With the link up nothing reads them again until a chat shows its cards.
+    /// The lists whose last read failed. With the link up nothing reads them again until a chat shows its cards or
+    /// Home reads its projects.
     private(set) var unread: Set<WireRequest> = []
+    /// What a person answered or sends from this phone, so a card answered in the chat leaves Home too.
+    let proposalAnswers = ChatProposalAnswers()
+    let secretAnswers = ChatSecretAnswers()
     @ObservationIgnored private let client: any MachineRequesting
     @ObservationIgnored private lazy var live = LiveResource(
         client: client,
@@ -27,6 +32,8 @@ final class ProposalStore {
             .apply(.gitMergeProposals, as: MergeProposals.self) { [weak self] in self?.setMerges($0) },
             .apply(.launchApprovals, as: LaunchApprovals.self) { [weak self] in self?.setLaunches($0) },
             .apply(.secretRequests, as: SecretRequests.self) { [weak self] in self?.setSecrets($0) },
+            .apply(.computerApprovals, as: ComputerApprovals.self) { [weak self] in self?.setApps($0) },
+            .apply(.browserRunStatus, as: BrowserRunStatus.self) { [weak self] in self?.setBrowsers($0) },
         ],
         read: { [weak self] in await self?.read() })
 
@@ -40,113 +47,147 @@ final class ProposalStore {
         tunnels = []
         merges = []
         launches = []
+        apps = []
+        browsers = []
         secrets = []
         unread = []
+        updateProposals()
+        secretAnswers.update([])
     }
 
-    /// Reads again what the last read missed, for a chat that shows its cards now. Each missed list is asked on its own,
+    /// Reads again what the last read missed, for a chat or Home that shows its cards now. Each missed list is asked on its own,
     /// since a refresh would join a read still waiting on the other list and ask nothing new.
     func readAgainIfFailed() async {
-        if unread.contains(.chatProposals), let result = await read(.chatProposals, as: ProjectProposals.self) {
-            setProjects(result.proposals)
-        }
-        if unread.contains(.tunnelProposals), let result = await read(.tunnelProposals, as: TunnelProposals.self) {
-            setTunnels(result)
-        }
-        if unread.contains(.gitMergeProposals), let result = await read(.gitMergeProposals, as: MergeProposals.self) {
-            setMerges(result)
-        }
-        if unread.contains(.launchApprovals), let result = await read(.launchApprovals, as: LaunchApprovals.self) {
-            setLaunches(result)
-        }
-        if unread.contains(.secretRequests), let result = await read(.secretRequests, as: SecretRequests.self) {
-            setSecrets(result)
-        }
+        await readLists { unread.contains($0) }
     }
 
     /// The secret cards of one chat, the oldest first. A card belongs to the chat whose node asked.
     func secretCards(for chatID: String) -> [SecretRequest] {
-        secrets.filter { $0.nodeId == chatID }.sorted { $0.createdAt < $1.createdAt }
+        secretAnswers.cards.filter { $0.nodeId == chatID }.sorted { $0.createdAt < $1.createdAt }
     }
 
     /// The cards of one chat, the oldest first.
     func cards(for chatID: String) -> [ChatProposal] {
-        let project = projects.filter { $0.chatId == chatID }.map(ChatProposal.project)
-        let tunnel = tunnels.filter { $0.chatId == chatID }.compactMap(ChatProposal.init(tunnel:))
-        let merge = merges.filter { $0.chatId == chatID }.compactMap(ChatProposal.init(merge:))
-        let launch = launches.filter { $0.chatId == chatID }.map(ChatProposal.launch)
-        return (project + tunnel + merge + launch).sorted { $0.createdAt < $1.createdAt }
+        proposalAnswers.cards.filter { $0.chatID == chatID }.sorted { $0.createdAt < $1.createdAt }
+    }
+
+    /// Every card that stands and was not answered here, for Home.
+    var waiting: [WaitingCard] {
+        proposalAnswers.cards.map(WaitingCard.proposal) + secretAnswers.cards.map(WaitingCard.secret)
+    }
+
+    /// The launch cards that stand under no chat.
+    var launchCards: [LaunchApproval] {
+        proposalAnswers.cards.compactMap { card in
+            if case .launch(let approval) = card, approval.chatId == nil { approval } else { nil }
+        }
+    }
+
+    private func updateProposals() {
+        proposalAnswers.update(
+            projects.map(ChatProposal.project) + tunnels.compactMap(ChatProposal.init(tunnel:))
+                + merges.compactMap(ChatProposal.init(merge:)) + launches.map(ChatProposal.launch)
+                + apps.map(ChatProposal.computer) + browsers.map(ChatProposal.browser))
     }
 
     func setProjects(_ list: [ProjectProposal]) {
         unread.remove(.chatProposals)
-        if list != projects { projects = list }
+        guard list != projects else { return }
+        projects = list
+        updateProposals()
     }
 
     /// A card this app cannot read stays out alone, so it never blanks the others.
     func setTunnels(_ list: TunnelProposals) {
         unread.remove(.tunnelProposals)
         let next = (list.proposals.arrayValue ?? []).compactMap { try? $0.decoded(as: TunnelProposal.self) }
-        if next != tunnels { tunnels = next }
+        guard next != tunnels else { return }
+        tunnels = next
+        updateProposals()
     }
 
     /// A card this app cannot read stays out alone, as a tunnel card does.
     func setMerges(_ list: MergeProposals) {
         unread.remove(.gitMergeProposals)
         let next = (list.proposals.arrayValue ?? []).compactMap { try? $0.decoded(as: MergeProposal.self) }
-        if next != merges { merges = next }
+        guard next != merges else { return }
+        merges = next
+        updateProposals()
     }
 
     func setLaunches(_ list: LaunchApprovals) {
         unread.remove(.launchApprovals)
-        if list.cards != launches { launches = list.cards }
+        guard list.cards != launches else { return }
+        launches = list.cards
+        updateProposals()
+    }
+
+    /// A card this app cannot read stays out alone, as a tunnel card does.
+    func setApps(_ list: ComputerApprovals) {
+        unread.remove(.computerApprovals)
+        let next = (list.approvals.arrayValue ?? []).compactMap { try? $0.decoded(as: ComputerApproval.self) }
+        guard next != apps else { return }
+        apps = next
+        updateProposals()
+    }
+
+    /// The cards come with the sessions, which change with every step, so most of these say nothing new.
+    func setBrowsers(_ status: BrowserRunStatus) {
+        unread.remove(.browserRunStatus)
+        let next = (status.approvals.arrayValue ?? []).compactMap { try? $0.decoded(as: BrowserRunApproval.self) }
+        guard next != browsers else { return }
+        browsers = next
+        updateProposals()
     }
 
     /// The launch cards of a project that stand under no chat, which its Launches page shows.
     func launchCards(ofProject projectID: String) -> [LaunchApproval] {
-        launches.filter { $0.projectId == projectID && $0.chatId == nil }
+        launchCards.filter { $0.projectId == projectID }
     }
 
     /// A card this app cannot read stays out alone, as a tunnel card does.
     func setSecrets(_ list: SecretRequests) {
         unread.remove(.secretRequests)
         let next = (list.requests.arrayValue ?? []).compactMap { try? $0.decoded(as: SecretRequest.self) }
-        if next != secrets { secrets = next }
+        guard next != secrets else { return }
+        secrets = next
+        secretAnswers.update(next)
     }
 
     private func read() async {
-        let machine = client as? MachineFeatures
-        if machine?.answers(.chatProposals) == true,
-            let result = await read(.chatProposals, as: ProjectProposals.self)
-        {
-            setProjects(result.proposals)
-        }
-        if machine?.answers(.tunnelProposals) == true,
-            let result = await read(.tunnelProposals, as: TunnelProposals.self)
-        {
-            setTunnels(result)
-        }
-        if machine?.answers(.gitMergeProposals) == true,
-            let result = await read(.gitMergeProposals, as: MergeProposals.self)
-        {
-            setMerges(result)
-        }
-        if machine?.answers(.launchApprovals) == true,
-            let result = await read(.launchApprovals, as: LaunchApprovals.self)
-        {
-            setLaunches(result)
-        }
-        if machine?.answers(.secretRequests) == true,
-            let result = await read(.secretRequests, as: SecretRequests.self)
-        {
-            setSecrets(result)
-        }
+        await readLists { client.machineAnswers($0) }
     }
 
-    private func read<List: Decodable>(_ request: WireRequest, as type: List.Type) async -> List? {
+    private static let requests: [WireRequest] = [
+        .chatProposals, .tunnelProposals, .gitMergeProposals, .launchApprovals, .computerApprovals, .browserRunStatus,
+        .secretRequests,
+    ]
+
+    /// Asks for every wanted list at once and shows each as it comes, so a card waits on no other list.
+    private func readLists(where wanted: (WireRequest) -> Bool) async {
+        let wanted = Set(Self.requests.filter(wanted))
+        async let projects: Void = read(.chatProposals, of: wanted, as: ProjectProposals.self) {
+            setProjects($0.proposals)
+        }
+        async let tunnels: Void = read(.tunnelProposals, of: wanted, as: TunnelProposals.self) { setTunnels($0) }
+        async let merges: Void = read(.gitMergeProposals, of: wanted, as: MergeProposals.self) { setMerges($0) }
+        async let launches: Void = read(.launchApprovals, of: wanted, as: LaunchApprovals.self) { setLaunches($0) }
+        async let apps: Void = read(.computerApprovals, of: wanted, as: ComputerApprovals.self) { setApps($0) }
+        async let browsers: Void = read(.browserRunStatus, of: wanted, as: BrowserRunStatus.self) { setBrowsers($0) }
+        async let secrets: Void = read(.secretRequests, of: wanted, as: SecretRequests.self) { setSecrets($0) }
+        _ = await (projects, tunnels, merges, launches, apps, browsers, secrets)
+    }
+
+    private func read<List: Decodable>(
+        _ request: WireRequest, of wanted: Set<WireRequest>, as type: List.Type, show: @MainActor (List) -> Void
+    ) async {
+        guard wanted.contains(request) else { return }
         let result = try? await client.request(request).decoded(as: type)
-        guard live.isStarted else { return nil }
-        if result == nil { unread.insert(request) }
-        return result
+        guard live.isStarted else { return }
+        guard let result else {
+            unread.insert(request)
+            return
+        }
+        show(result)
     }
 }

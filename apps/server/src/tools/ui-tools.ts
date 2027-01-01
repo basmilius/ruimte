@@ -13,8 +13,7 @@ const HOST_RULES: Partial<Record<UiGroupName, string>> = {
 
 /* What the group is for, its rules, then a line per component with its props and what it is. */
 function groupLines(group: UiGroupName): string[] {
-    // Ruimte looks up no addresses, so an agent gives lat and lon for every Place.
-    const { description, rules, components } = uiGroupDescription(group, 'coordinates');
+    const { description, rules, components } = uiGroupDescription(group);
     const host = HOST_RULES[group];
 
     return [
@@ -49,5 +48,4 @@ const uiCatalog = defineTool('ui', {
     run: async (input, call) => [...groupLines(input.group), ...sourceLines((await call.host.uiSources?.refresh(true)) ?? [])]
 });
 
-/* Named as the usage counter its calls add to, which the usage report and the client know. */
 export const uiToolkit = defineToolkit('ui', [uiCatalog]);

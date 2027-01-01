@@ -28,12 +28,10 @@ jobs:
       - run: bun run format:check
 
   build:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/install
-      - uses: ./.github/actions/cache-react-compiler
-      - run: bun run check:generated
       # verify owns the client's typecheck; public builds still run tsc -b before bundling.
       - run: bun run --cwd apps/client build:bundle
       - run: bun run --cwd apps/desktop build
@@ -43,8 +41,6 @@ jobs:
       - run: bun run --cwd apps/client bundle:bench
       # Once every bundle of this job is there: none may hold a development extension, which only the dev launch loads.
       - run: bun scripts/check-build-outputs.ts
-      # The unit shards run on Linux; a case-insensitive volume is what only a Mac has under these tests.
-      - run: bun test --conditions=source apps/server/src/fs
 
   unit:
     name: unit (${{ matrix.shard }}/2)
@@ -60,31 +56,53 @@ jobs:
 
   # On the same switch as the Windows release (WINDOWS_RELEASE).
   windows:
-    name: unit (Windows)
+    name: unit (Windows ${{ matrix.shard }}/2)
     if: vars.WINDOWS_RELEASE == 'true'
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/install
-      - run: bun run lint
       # Two workers instead of one per core, and without the test files that run git: windows-ci.bunfig.toml says why.
-      - run: bun --config=windows-ci.bunfig.toml test --conditions=source --parallel=2 --no-isolate --only-failures
+      - run: bun --config=windows-ci.bunfig.toml test --conditions=source --parallel=2 --no-isolate --only-failures --timings=test-timings.json --shard=${{ matrix.shard }}/2
 
   dom:
+    name: dom (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/install
-      - uses: ./.github/actions/cache-react-compiler
-      - run: bun run test:dom
+      - run: bun --config=dom.bunfig.toml test --conditions=source --only-failures --shard=${{ matrix.shard }}/3 .dom.test.
+      - if: matrix.shard == 1
+        run: bun --config=dom.bunfig.toml test --isolate --conditions=source --only-failures --path-ignore-patterns='**/*.integration.test.ts' .cold.test.
 
   integration:
-    name: integration (macOS)
+    name: integration (macOS ${{ matrix.shard }}/3)
     runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/install
-      - run: bun run test:integration --suite core
+        id: install
+      # Bun formats some of the generated port cases another way on Linux.
+      - if: matrix.shard == 1
+        run: bun run check:generated
+      # The steps after this one check something else each, so they run when an earlier one fails too.
+      # The unit shards run on Linux; a case-insensitive volume is what only a Mac has under these tests.
+      - if: ${{ matrix.shard == 1 && !cancelled() && steps.install.outcome == 'success' }}
+        run: bun test --conditions=source apps/server/src/fs
+      - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun run test:integration --suite core --shard=${{ matrix.shard }}/3
 
   packaged:
     name: packaged (macOS)
@@ -97,8 +115,12 @@ jobs:
       - run: bun run test:package
 
   integration-linux:
-    name: integration (Linux)
+    name: integration (Linux ${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The shell tests start /bin/zsh, which the runner image does not promise.
@@ -107,7 +129,7 @@ jobs:
       # The runner image makes /usr/share world-writable, and Ubuntu's global zshrc then stops on compinit's prompt.
       - run: zsh -fc 'autoload -Uz compaudit; compaudit' 2>/dev/null | sort -u | xargs -r sudo chmod go-w
       - uses: ./.github/actions/install
-      - run: bun run test:integration --suite core
+      - run: bun run test:integration --suite core --shard=${{ matrix.shard }}/2
 
   # The release's own Linux runner, so the compiled daemon is proven on the glibc floor it claims.
   packaged-linux:

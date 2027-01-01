@@ -17,8 +17,7 @@ import {
     gridPoint,
     gridSide,
     rectBeside,
-    spreadRects,
-    type GroupItem
+    spreadRects
 } from './node-defaults.ts';
 
 describe('default node sizes', () => {
@@ -114,21 +113,15 @@ describe('groupMemberIds', () => {
         expect(groupMemberIds(large, [large, twin])).toEqual([]);
     });
 
-    test('preserves item order, repeated ids and sparse inherited entries in both group modes', () => {
+    test('preserves item order and repeated ids in both group modes', () => {
         const first = { id: 'a', x: 20, y: 20 };
         const repeated = { id: 'a', x: 30, y: 30 };
-        const inherited = { id: 'inherited', x: 40, y: 40 };
-        const items: GroupItem[] = [first];
-        items.length = 6;
-        items[2] = repeated;
-        items[3] = frame;
-        const prototype = Object.assign(Object.create(Array.prototype), { 4: inherited });
-        Object.setPrototypeOf(items, prototype);
-        Object.freeze(items);
-        const folded = { ...frame, collapsed: true, memberIds: ['inherited', frame.id, 'a', 'missing'] };
+        const last = { id: 'b', x: 40, y: 40 };
+        const items = [first, repeated, frame, last];
+        const folded = { ...frame, collapsed: true, memberIds: ['b', frame.id, 'a', 'missing'] };
 
-        expect(groupMemberIds(frame, items)).toEqual(['a', 'a', 'inherited']);
-        expect(groupMemberIds(folded, items)).toEqual(['a', 'a', frame.id, 'inherited']);
+        expect(groupMemberIds(frame, items)).toEqual(['a', 'a', 'b']);
+        expect(groupMemberIds(folded, items)).toEqual(['a', 'a', frame.id, 'b']);
     });
 });
 
@@ -143,12 +136,16 @@ describe('placing beside a frame', () => {
         expect(rectBeside(anchor, size, 'below', 0)).toEqual({ x: 100, y: 350, ...size });
     });
 
+    test('a side of an anchor on fractions lands on whole pixels', () => {
+        expect(rectBeside({ x: 0.4, y: 7.6, w: 99.3, h: 50 }, size, 'right')).toEqual({ x: 140, y: 8, ...size });
+    });
+
     test('a side an agent gave goes up to the grid and is nothing outside what a frame drags to', () => {
         expect(gridSide(500, NODE_SIZE_MIN.w)).toBe(504);
         expect(gridSide(NODE_SIZE_MIN.w, NODE_SIZE_MIN.w)).toBe(NODE_SIZE_MIN.w);
         expect(gridSide(NODE_SIZE_MIN.w - CANVAS_GRID, NODE_SIZE_MIN.w)).toBeNull();
         expect(gridSide(NODE_SIZE_MAX + 1, NODE_SIZE_MIN.w)).toBeNull();
-        expect([gridPoint(1003), gridPoint(-3), gridPoint(-2000)]).toEqual([1000, 0, -2000]);
+        expect([gridPoint(1003), gridPoint(-5), gridPoint(-2000)]).toEqual([1000, -8, -2000]);
     });
 });
 

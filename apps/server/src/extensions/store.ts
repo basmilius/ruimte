@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { CodedError } from '@adecore/agents';
 import { Serializer } from '@adecore/utils/async';
 import { isNotFound } from '@adecore/utils/errors';
 import { writeAtomic } from '@adecore/utils/fs';
@@ -16,6 +17,7 @@ import {
     readExtensionPack,
     type ApiRefusal,
     type ExtensionManifest,
+    type ExtensionPackProblemCode,
     type ExtensionPlace
 } from '@ruimte/contracts';
 import { EXTENSION_STORE } from '@ruimte/service/home';
@@ -25,14 +27,7 @@ import type { MachineBuiltIn } from './built-ins.ts';
 
 const THIS_MACHINE: ApiRefusal = (manifest) => `${manifest.id} needs API ${extensionApiText(manifest.api)}; this machine has ${EXTENSION_API_VERSION}`;
 
-class ExtensionPackError extends Error {
-    readonly code: 'pack-unreadable' | 'pack-manifest' | 'pack-api' | 'pack-path' | 'extension-unknown' | 'store-damaged' | 'built-in';
-
-    constructor(code: ExtensionPackError['code'], message: string) {
-        super(message);
-        this.code = code;
-    }
-}
+class ExtensionPackError extends CodedError<ExtensionPackProblemCode | 'extension-unknown' | 'store-damaged' | 'built-in'> {}
 
 export interface StoredExtension {
     manifest: ExtensionManifest;
@@ -72,12 +67,7 @@ const LINK_OWNERS_FILE = 'dev-link-owners.json';
 // The built-ins a person turned off on this machine; one that is not listed is on.
 const BUILT_INS_OFF_FILE = EXTENSION_STORE.builtInsOff;
 const IdsSchema = z.array(z.string());
-// A token alone per id is the shape of before owners were kept per folder, read as a link no run owns.
-const OwnersSchema = z
-    .record(z.string(), z.union([z.record(z.string(), z.string()), z.string()]))
-    .transform((owners) =>
-        Object.fromEntries(Object.entries(owners).filter((entry): entry is [string, Record<string, string>] => typeof entry[1] !== 'string'))
-    );
+const OwnersSchema = z.record(z.string(), z.record(z.string(), z.string()));
 
 /*
  * Only a file that is not there is the fallback. One that cannot be read or is damaged refuses, so a change never
@@ -119,7 +109,7 @@ type ExtensionStoreWrite = (file: string, text: string) => Promise<void>;
 /*
  * What a machine has installed, under `$RUIMTE_HOME/extensions`: every version of an extension in a
  * folder named after its hash, `current.json` naming the one in use, and `data/` that outlives them.
- * Only the owner writes here, and no client file request reads it (`fs/machine-home.ts`).
+ * Only the owner writes here, and no client file request reads it (`disk/machine-home.ts`).
  *
  * The built-ins the daemon carries are listed beside them. Each is written out under `built-in/<hash>` on its first
  * read, since its process runs a file, and is turned off in `built-ins-off.json`; a person cannot install or remove one.

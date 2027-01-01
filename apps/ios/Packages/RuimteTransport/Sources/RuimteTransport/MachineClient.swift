@@ -11,6 +11,8 @@ import os
     /// can then read its state again instead of waiting on an event that never arrives.
     func subscribeRejected(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void)
         -> () -> Void
+    /// Every binary frame of a live stream, in the order the machine sent them.
+    func subscribeLiveFrames(_ handler: @escaping @MainActor @Sendable (LiveFrame) -> Void) -> () -> Void
     func acquireSubscription(start: WireRequest, stop: WireRequest, payload: JSONValue, stopPayload: JSONValue)
         -> MachineSubscription
     func acquireAttachment(_ area: AttachmentArea, id: String) -> MachineAttachment
@@ -129,6 +131,7 @@ public enum AttachmentArea: String, Sendable {
     public func subscribeRejected(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void)
         -> () -> Void
     { {} }
+    public func subscribeLiveFrames(_ handler: @escaping @MainActor @Sendable (LiveFrame) -> Void) -> () -> Void { {} }
     public func readBytes(_ payload: JSONValue) async throws -> BytesPiece {
         try BytesPiece(json: try WireRequest.bytesRead.validateResult(try await request(.bytesRead, payload: payload)))
     }
@@ -152,15 +155,15 @@ public enum MachineClientError: Error, LocalizedError, Sendable, Equatable {
 
 @MainActor public final class MachineClient: MachineRequesting {
     /// Only requests that read may time out. A mutation may still be running on the machine, such as a push behind a
-    /// slow hook, and a timeout would invite a second press that runs it twice. It ends when the link closes, as on
-    /// the desktop, which has no request timer.
+    /// slow hook, and a timeout would invite a second press that runs it twice. It ends when the link closes.
     public static let timedRequests: Set<WireRequest> = [
         .serverHello, .serverPing, .pushAttention, .sessionAttach, .sessionList, .browserDevServers, .deviceList,
         .deviceDetail, .chatHistory, .chatAttach, .chatTurnDiff, .chatForkInfo, .chatSubagent, .chatList, .skillsList,
         .providerList, .projectSidebar, .projectList, .projectOpen, .drawingPaths, .drawingOpen,
         .diagramLayout, .diagramOpen, .fsBrowse, .fsSearch, .fsGrep, .fsList, .fsRead, .bytesRead, .gitWorktreeList,
         .gitStatus, .gitDiff, .gitRefs, .gitRepos, .gitLog, .gitConflicts, .gitConflict, .gitCapabilities,
-        .usageSummary, .usageLimits, .processesListAlerts, .endpointInfo, .authSessions, .clientList, .taskList, .agentChildren,
+        .usageSummary, .usageLimits, .processesListAlerts, .endpointInfo, .authSessions, .clientList, .taskList,
+        .agentChildren, .homeWatch,
         .planList, .artifactList, .artifactGet, .designPage,
     ]
 
@@ -181,6 +184,8 @@ public enum MachineClientError: Error, LocalizedError, Sendable, Equatable {
     /// `heard` counts pieces of any frame, so a terminal streaming output would renew an unanswered read forever.
     /// Past this many renewals a read times out whatever else is arriving.
     static let maxTimeoutRenewals = 8
+    /// How long a read waits in silence before it times out.
+    public nonisolated static let requestTimeoutMs: Double = 15_000
     private struct Subscription {
         var owners: Set<UUID>
         let start: WireRequest
@@ -191,7 +196,6 @@ public enum MachineClientError: Error, LocalizedError, Sendable, Equatable {
     private var remoteSubscriptions: [String: Subscription] = [:]
     private let send: (String) throws -> Void
     private let scheduler: any TransportScheduling
-    private let timeoutMilliseconds: Double
     private let now: @MainActor () -> Double
     private var pending: [String: Pending] = [:]
     // The bytes of a binary reply, held from its arrival until `readBytes` resumes and takes them.
@@ -199,6 +203,7 @@ public enum MachineClientError: Error, LocalizedError, Sendable, Equatable {
     private var attachments: [String: Set<UUID>] = [:]
     private var subscribers: [WireEvent: [UUID: @MainActor @Sendable (JSONValue) -> Void]] = [:]
     private var rejectedSubscribers: [WireEvent: [UUID: @MainActor @Sendable (JSONValue) -> Void]] = [:]
+    private var liveSubscribers: [UUID: @MainActor @Sendable (LiveFrame) -> Void] = [:]
     private var observers: [UUID: @MainActor @Sendable (Bool) -> Void] = [:]
     private var incoming: Task<Void, Never>?
     private var connectionGeneration = 0
@@ -216,12 +221,11 @@ public enum MachineClientError: Error, LocalizedError, Sendable, Equatable {
 
     public init(
         send: @escaping (String) throws -> Void, scheduler: any TransportScheduling = TaskTransportScheduler(),
-        timeoutMilliseconds: Double = 15_000, connected: Bool = false,
+        connected: Bool = false,
         now: @escaping @MainActor () -> Double = { ProcessInfo.processInfo.systemUptime * 1_000 }
     ) {
         self.send = send
         self.scheduler = scheduler
-        self.timeoutMilliseconds = timeoutMilliseconds
         self.now = now
         isConnected = connected
     }
@@ -274,6 +278,7 @@ public enum MachineClientError: Error, LocalizedError, Sendable, Equatable {
         disconnected()
         subscribers.removeAll()
         rejectedSubscribers.removeAll()
+        liveSubscribers.removeAll()
         attachments.removeAll()
         remoteSubscriptions.removeAll()
         observers.removeAll()
@@ -292,13 +297,25 @@ public enum MachineClientError: Error, LocalizedError, Sendable, Equatable {
     public func readBytes(_ payload: JSONValue) async throws -> BytesPiece {
         guard case .object(var fields) = payload else { throw MachineClientError.invalid("Invalid bytes request") }
         fields["binary"] = .bool(true)
+        fields["acceptEncoding"] = .string(Self.bytesEncoding)
         let id = UUID().uuidString
         let result = try await routedRequest(
             .bytesRead, payload: .object(fields), onResult: nil, id: id, binary: true)
         guard let data = binaryBodies.removeValue(forKey: id) else {
             throw MachineClientError.invalid(TransportWords.unreadablePiece)
         }
-        return try BytesPiece(header: result, data: data)
+        guard let encoding = result["encoding"]?.stringValue else { return try BytesPiece(header: result, data: data) }
+        guard encoding == Self.bytesEncoding, let inflated = await Self.inflated(data) else {
+            throw MachineClientError.invalid(TransportWords.unreadablePiece)
+        }
+        return try BytesPiece(header: result, data: inflated)
+    }
+
+    private static let bytesEncoding = "deflate-raw"
+
+    /// Off the main actor, since a document asks for many pieces after each other.
+    @concurrent private static func inflated(_ data: Data) async -> Data? {
+        try? DirectFraming.inflateBytes(data, maxBytes: Int(WireConstants.bytesChunkMax))
     }
 
     private func routedRequest(
@@ -318,10 +335,7 @@ public enum MachineClientError: Error, LocalizedError, Sendable, Equatable {
                 }
                 pending[id] = Pending(
                     type: type, continuation: continuation, onResult: onResult, sentAt: now(), binary: binary)
-                if Self.timedRequests.contains(type) {
-                    armTimeout(id, type: type)
-                    guard pending[id] != nil else { return }
-                }
+                if Self.timedRequests.contains(type) { armTimeout(id, type: type) }
                 do { try send(text) } catch { finish(id, result: .failure(error)) }
             }
         } onCancel: { [weak self] in
@@ -338,7 +352,7 @@ public enum MachineClientError: Error, LocalizedError, Sendable, Equatable {
     private func armTimeout(_ id: String, type: WireRequest) {
         pending[id]?.cancelTimeout()
         pending[id]?.heardAt = heardCount
-        let cancel = scheduler.after(milliseconds: timeoutMilliseconds) { [weak self] in
+        pending[id]?.cancelTimeout = scheduler.after(milliseconds: Self.requestTimeoutMs) { [weak self] in
             guard let self, let request = pending[id] else { return }
             if request.heardAt == heardCount || request.renewals >= Self.maxTimeoutRenewals {
                 LinkProblems.report(.timeout(request: type.rawValue))
@@ -347,11 +361,6 @@ public enum MachineClientError: Error, LocalizedError, Sendable, Equatable {
                 pending[id]?.renewals += 1
                 armTimeout(id, type: type)
             }
-        }
-        if pending[id] != nil {
-            pending[id]?.cancelTimeout = cancel
-        } else {
-            cancel()
         }
     }
 
@@ -427,20 +436,17 @@ public enum MachineClientError: Error, LocalizedError, Sendable, Equatable {
         }
     }
 
+    public func subscribeLiveFrames(_ handler: @escaping @MainActor @Sendable (LiveFrame) -> Void) -> () -> Void {
+        let id = UUID()
+        liveSubscribers[id] = handler
+        return { [weak self] in self?.liveSubscribers.removeValue(forKey: id) }
+    }
+
     public func observeConnection(_ handler: @escaping @MainActor @Sendable (Bool) -> Void) -> () -> Void {
         let id = UUID()
         observers[id] = handler
         handler(isConnected)
         return { [weak self] in self?.observers.removeValue(forKey: id) }
-    }
-
-    public func receive(_ text: String) {
-        guard isConnected else { return }
-        guard let frame = try? JSONValue.decode(Data(text.utf8)) else {
-            unreadable(text)
-            return
-        }
-        receive(frame)
     }
 
     @discardableResult public func receiveInOrder(_ text: String) -> Task<Void, Never> {
@@ -470,23 +476,21 @@ public enum MachineClientError: Error, LocalizedError, Sendable, Equatable {
                 }
                 await self?.receive(decoded, generation: generation)
             case .binary(let data):
-                guard let reply = BytesReply(data) else { return }
-                await self?.receive(reply, generation: generation)
+                if let live = LiveFrame(data) {
+                    await self?.receive(live, generation: generation)
+                } else if let reply = BytesReply(data) {
+                    await self?.receive(reply, generation: generation)
+                }
             }
         }
         incoming = task
         return task
     }
 
-    private func unreadable(_ text: String, generation: Int) {
-        guard generation == connectionGeneration else { return }
-        unreadable(text)
-    }
-
     /// A frame that does not decode has no `id` to read, but a reply still names its request, which would otherwise
     /// wait for a timer or, for a mutation, for the link to close.
-    private func unreadable(_ text: String) {
-        guard isConnected else { return }
+    private func unreadable(_ text: String, generation: Int) {
+        guard generation == connectionGeneration else { return }
         let replied = pending.keys.filter { text.contains(#""id":"\#($0)""#) }
         let count = replied.count
         Self.log.error("Dropped a frame that does not decode, which answered \(count, privacy: .public) requests")
@@ -496,15 +500,15 @@ public enum MachineClientError: Error, LocalizedError, Sendable, Equatable {
     }
 
     private func receive(_ reply: BytesReply, generation: Int) {
-        guard generation == connectionGeneration, isConnected, let request = pending[reply.id], request.binary else {
-            return
-        }
+        guard generation == connectionGeneration, let request = pending[reply.id], request.binary else { return }
         measure(request)
-        do {
-            _ = try BytesPiece(header: reply.header, data: reply.data)
-            binaryBodies[reply.id] = reply.data
-            finish(reply.id, result: .success(reply.header))
-        } catch { finish(reply.id, result: .failure(error)) }
+        binaryBodies[reply.id] = reply.data
+        finish(reply.id, result: .success(reply.header))
+    }
+
+    private func receive(_ frame: LiveFrame, generation: Int) {
+        guard generation == connectionGeneration else { return }
+        for handler in Array(liveSubscribers.values) { handler(frame) }
     }
 
     private func receive(_ frame: JSONValue, generation: Int) {
@@ -512,8 +516,8 @@ public enum MachineClientError: Error, LocalizedError, Sendable, Equatable {
         receive(frame)
     }
 
-    private func receive(_ frame: JSONValue) {
-        guard isConnected else { return }
+    /// Internal for the tests of `LinkMeasures`, whose observer the detached task of `enqueue` does not inherit.
+    func receive(_ frame: JSONValue) {
         if let id = frame["id"]?.stringValue {
             guard let request = pending[id] else { return }
             measure(request)
@@ -576,13 +580,72 @@ public struct MachineResource: Sendable, Equatable {
 }
 
 @MainActor extension MachineRequesting {
+    /// Writes a resource to a new file as it arrives, for one too large to hold in memory. Pieces are asked `ahead` at
+    /// once, which stays under the machine's output gate. A resource that changes halfway fails the download, and what
+    /// was written stays for the caller to remove.
+    public func downloadResource(
+        _ resource: JSONValue, to url: URL, maxBytes: Int, chunkBytes: Int = Int(WireConstants.bytesChunkMax),
+        ahead: Int = 3
+    ) async throws {
+        let length = min(max(chunkBytes, 1), Int(WireConstants.bytesChunkMax))
+        let piece = { @MainActor (offset: Int) async throws -> BytesPiece in
+            try await self.readBytes(
+                .object([
+                    "resource": resource, "offset": .number(Double(offset)), "length": .number(Double(length)),
+                ]))
+        }
+        var attributes: [FileAttributeKey: Any] = [:]
+        #if os(iOS)
+            // Still written after the phone locks, unlike a file under complete protection.
+            attributes[.protectionKey] = FileProtectionType.completeUnlessOpen
+        #endif
+        guard
+            FileManager.default.createFile(
+                atPath: url.path(percentEncoded: false), contents: nil, attributes: attributes)
+        else { throw CocoaError(.fileWriteUnknown) }
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+
+        let first = try await piece(0)
+        guard first.size <= maxBytes else {
+            throw MachineClientError.invalid(
+                String(localized: "This file is too large to load over this connection.", bundle: .module))
+        }
+        var waiting: [Task<BytesPiece, any Error>] = []
+        defer { for task in waiting { task.cancel() } }
+        var current = first
+        var written = 0
+        var asked = length
+        while true {
+            try Task.checkCancellation()
+            guard current.version == first.version, current.size == first.size, current.offset == written else {
+                throw MachineClientError.invalid(
+                    String(localized: "The file changed while it was loading.", bundle: .module))
+            }
+            guard current.data.count == min(length, first.size - written) else {
+                throw MachineClientError.invalid(TransportWords.unreadablePiece)
+            }
+            try handle.write(contentsOf: current.data)
+            written += current.data.count
+            if written == first.size { return }
+            while waiting.count < max(ahead, 1), asked < first.size {
+                let offset = asked
+                waiting.append(Task { try await piece(offset) })
+                asked += length
+            }
+            let next = waiting.removeFirst()
+            current = try await withTaskCancellationHandler {
+                try await next.value
+            } onCancel: {
+                next.cancel()
+            }
+        }
+    }
+
     public func readResource(
         _ resource: JSONValue, chunkBytes: Int = Int(WireConstants.bytesChunkMax),
         maxBytes: Int = Int(WireConstants.bytesReadMaxBytes), restarts: Int = 1
     ) async throws -> MachineResource {
-        guard chunkBytes > 0, maxBytes >= 0, restarts >= 0 else {
-            throw MachineClientError.invalid("Invalid resource limits")
-        }
         let length = min(chunkBytes, Int(WireConstants.bytesChunkMax))
         // A model an agent attached to its chat is the largest resource a client reads whole.
         let limit = min(maxBytes, max(Int(WireConstants.bytesReadMaxBytes), WireConstants.chatModelMaxBytes))

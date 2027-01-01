@@ -1,4 +1,4 @@
-import { Button, EmptyState, Icon, Menu, messageOf, ScrollArea } from '@adecore/ui';
+import { Button, EmptyState, Icon, Menu, messageOf } from '@adecore/ui';
 import { formatBytes } from '@adecore/ui/format';
 import { BYTES_CHUNK_MAX, BYTES_READ_MAX_BYTES, isArchiveMime, type ArchiveEntry, type FsReadBinary } from '@ruimte/contracts';
 import { Download, FileArchive, FileLock, FileQuestion, FileWarning, Link2, PackageOpen, type LucideIcon } from 'lucide-react';
@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { canSaveEntry, hasArchiveName } from '@/files/archive-tree';
 import { CodeText } from '@/files/CodeFile';
 import { FileActionsContext, FileMenuRowsContext } from '@/files/file-actions';
-import { FileTextMenu, FileToolbar } from '@/files/FileToolbar';
+import { FileMessage, FileToolbar } from '@/files/FileToolbar';
 import { renderBinary } from '@/files/renderers';
 import { basenameOf } from '@/paths/file-path';
 import type { FileSource } from '@/surface/panels/file-source';
@@ -136,13 +136,11 @@ export function ArchiveEntryPreview({
     const state = (icon: LucideIcon | undefined, text: string, action?: ReactNode, busy = false): ReactNode => (
         <div className="flex min-h-0 min-w-0 grow flex-col">
             <FileToolbar />
-            <FileTextMenu className="flex min-h-0 grow flex-col">
-                <ScrollArea className="grow" viewportClassName="grid place-items-center">
-                    <EmptyState className="select-text" icon={icon} busy={busy} action={action}>
-                        {text}
-                    </EmptyState>
-                </ScrollArea>
-            </FileTextMenu>
+            <FileMessage>
+                <EmptyState className="select-text" icon={icon} busy={busy} action={action}>
+                    {text}
+                </EmptyState>
+            </FileMessage>
         </div>
     );
 

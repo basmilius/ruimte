@@ -5,19 +5,17 @@ import { join } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
 import type { ServerFrame } from '@ruimte/contracts';
 import { DatabaseAccessStore } from '../database/agent-access.ts';
-import { AgentDatabases, connectionTarget } from '../database/agent-databases.ts';
+import { AgentDatabases } from '../database/agent-databases.ts';
 import { DatabasePasswords } from '../database/agent-passwords.ts';
 import { DatabaseConnectionStore } from '../database/connection-store.ts';
+import { connectionTarget } from '../database/connection-target.ts';
 import { DatabaseService } from '../database/database-service.ts';
 import { FakeHelper } from '../database/fake-helper.ts';
 import { MachineHome } from '../disk/machine-home.ts';
 import { Dispatcher } from '../dispatcher.ts';
 import type { ClientAccess } from '../wire.ts';
 import { databaseArea } from './database.ts';
-import { askOnce } from './test-helpers.ts';
-
-const OWNER: ClientAccess = { reachability: 'loopback', sessionId: null };
-const GUEST: ClientAccess = { reachability: 'lan', sessionId: 'session-1' };
+import { askOnce, GUEST, OWNER } from './test-helpers.ts';
 
 let root: string;
 let folder: string;
@@ -56,6 +54,7 @@ beforeEach(async () => {
         service,
         connections,
         agents,
+        changes: { subscribe: () => () => undefined },
         sql: {
             state: async () => ({}) as never,
             bind: async () => ({}) as never,

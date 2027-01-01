@@ -1,12 +1,14 @@
 import { shortcut } from '@adecore/ui';
 
 /*
- * The key every rebindable row has out of the box, by row id. The id is a command id (`shell/command-table.ts`), and a
+ * The key every rebindable row has out of the box, by row id. The id is a command id (`commands/registry.ts`), and a
  * test holds that. Apart from the table so the terminal keymap can read the keys without loading the stores behind it.
  * The editor's and the language commands' keys are the platform's own, in the one table the editor binds (`editor-keymap.ts`).
  */
 export const DEFAULT_KEYS = {
     palette: shortcut('Mod+K'),
+    // O for overview: with H, macOS hides the other apps and the editor replaces.
+    home: shortcut('Mod+Alt+O'),
     'find-in-files': shortcut('Mod+Shift+F'),
     settings: shortcut('Mod+,'),
     // The key beside the one of Settings.

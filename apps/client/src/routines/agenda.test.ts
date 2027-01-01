@@ -1,38 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import { zonedTime, type RoutineEntry, type RoutineRun } from '@ruimte/contracts';
-import { awaitingApproval, blocksOf, cellItems, freshRoutineId, pausedBand, weekOf } from './agenda';
-
-const AMS = 'Europe/Amsterdam';
-// Sunday 25 October 2026, 14:20 in Amsterdam: the night the clocks went back.
-const NOW = zonedTime(2026, 10, 25, 14, 20, AMS);
+import { AMS, NOW, routineEntry } from '../../testing/routine-fixtures';
+import { awaitingApproval, blocksOf, cellItems, pausedBand, weekOf } from './agenda';
 
 function run(patch: Partial<RoutineRun> & Pick<RoutineRun, 'runId' | 'due' | 'state'>): RoutineRun {
     return { routineId: 'morning', projectId: 'atlas', kind: 'scheduled', at: patch.due, ...patch };
 }
 
+// On Sunday too, the day of `NOW`.
 function entry(patch: Partial<RoutineEntry> = {}): RoutineEntry {
-    return {
-        routine: {
-            id: 'morning',
-            kind: 'agent',
-            title: 'Morning summary',
-            schedule: { kind: 'weekly', days: [1, 2, 3, 4, 5, 7], time: '09:00' },
-            outputKey: 'morning',
-            prompt: 'Summarize',
-            provider: 'claude',
-            mode: 'supervised',
-            perRun: 'new'
-        },
-        projectId: 'atlas',
-        projectName: 'Atlas',
-        shared: false,
-        local: {},
-        digest: 'd1',
-        approved: true,
-        next: null,
-        runs: [],
-        ...patch
-    };
+    const weekdays = routineEntry('morning', 'Morning summary');
+    return { ...weekdays, routine: { ...weekdays.routine, schedule: { kind: 'weekly', days: [1, 2, 3, 4, 5, 7], time: '09:00' } }, ...patch };
 }
 
 describe('the week', () => {
@@ -72,6 +50,25 @@ describe('the week', () => {
         ]);
     });
 
+    test('the week the clocks go back holds every quarter hour of a schedule', () => {
+        const week = weekOf(NOW, AMS, 0);
+        const quarters = { ...entry(), routine: { ...entry().routine, schedule: { kind: 'cron' as const, expression: '*/15 * * * *' } } };
+        const blocks = blocksOf(quarters, week, week.start - 1, 'UTC');
+
+        expect(blocks).toHaveLength(169 * 4);
+        expect(blocks.at(-1)!.at).toBe(week.end - 15 * 60 * 1000);
+    });
+
+    test('also where they go back two hours, as on Troll', () => {
+        const troll = 'Antarctica/Troll';
+        const week = weekOf(NOW, troll, 0);
+        const quarters = { ...entry(), routine: { ...entry().routine, schedule: { kind: 'cron' as const, expression: '*/15 * * * *' } } };
+        const blocks = blocksOf(quarters, week, week.start - 1, 'UTC');
+
+        expect(blocks).toHaveLength(170 * 4);
+        expect(blocks.at(-1)!.at).toBe(week.end - 15 * 60 * 1000);
+    });
+
     test('a paused routine hatches its coming times, and one waiting for approval shows none', () => {
         const week = weekOf(NOW, AMS, 1);
         expect(blocksOf(entry({ local: { pausedAt: NOW } }), week, NOW, AMS).map((block) => block.look)).toEqual(Array(6).fill('paused'));
@@ -91,14 +88,8 @@ describe('the week', () => {
 
     test('a routine said no to is no longer waiting for approval', () => {
         expect(awaitingApproval([entry({ approved: false, held: 'agent' })])).toHaveLength(1);
-        expect(awaitingApproval([entry({ approved: false, held: 'agent', local: { declined: 'd1' } })])).toHaveLength(0);
+        expect(awaitingApproval([entry({ approved: false, held: 'agent', local: { declined: 'digest-morning' } })])).toHaveLength(0);
     });
-});
-
-test('an id out of the title that no other routine of the project has', () => {
-    expect(freshRoutineId('Morning summary of main!', new Set())).toBe('morning-summary-of-main');
-    expect(freshRoutineId('Morning summary', new Set(['morning-summary']))).toBe('morning-summary-2');
-    expect(freshRoutineId('…', new Set())).toBe('routine');
 });
 
 describe('a day of a repeat within a day', () => {
@@ -127,6 +118,60 @@ describe('a day of a repeat within a day', () => {
             60,
             '17:00'
         ]);
+    });
+
+    test('two series that meet in one day of another clock stay two', () => {
+        // From nine to five in Los Angeles is from six in the evening to two at night in Amsterdam.
+        const week = weekOf(NOW, AMS, 1);
+        const daily = { ...hourly, days: [1, 2, 3, 4, 5, 6, 7] };
+        const subject = { ...entry(), routine: { ...entry().routine, schedule: daily } };
+        const blocks = blocksOf(subject, week, NOW, 'America/Los_Angeles').filter((block) => block.day === 2);
+        const items = cellItems(blocks, daily, 'America/Los_Angeles');
+
+        expect(items.map((item) => item.kind === 'coming' && [item.blocks[0]!.at, item.blocks.at(-1)!.at])).toEqual([
+            [zonedTime(2026, 10, 28, 0, 0, AMS), zonedTime(2026, 10, 28, 1, 0, AMS)],
+            [zonedTime(2026, 10, 28, 17, 0, AMS), zonedTime(2026, 10, 28, 23, 0, AMS)]
+        ]);
+    });
+
+    test('two series stay two where the pause between them is shorter than the step', () => {
+        // Every five hours from midnight ends at eight in the evening, four hours before the next.
+        const la = 'America/Los_Angeles';
+        const schedule = { ...hourly, days: [1, 2, 3, 4, 5, 6, 7], every: 300, from: '00:00', to: '23:00' };
+        const coming = [10, 15, 20].map((hour) => zonedTime(2026, 10, 27, hour, 0, la)).concat([0, 5].map((hour) => zonedTime(2026, 10, 28, hour, 0, la)));
+        const items = cellItems(
+            coming.map((at) => ({ key: `next-${at}`, day: 2, at, look: 'next' as const, run: null })),
+            schedule,
+            la
+        );
+
+        expect(items.map((item) => item.kind === 'coming' && item.blocks.length)).toEqual([3, 2]);
+    });
+
+    test('a clock change within the day leaves a series whole', () => {
+        const la = 'America/Los_Angeles';
+        const count = (every: number, month: number, day: number): unknown[] => {
+            const schedule = { ...hourly, days: [7], every, from: '00:00', to: '08:00' };
+            const week = weekOf(zonedTime(2026, month, day, 12, 0, AMS), AMS, 0);
+            const subject = { ...entry(), routine: { ...entry().routine, schedule } };
+            const blocks = blocksOf(subject, week, week.start - 1, la).filter((block) => block.day === 6);
+
+            return cellItems(blocks, schedule, la).map((item) => item.kind === 'coming' && item.blocks.length === blocks.length);
+        };
+
+        expect(count(30, 11, 1)).toEqual([true]);
+        expect(count(120, 11, 1)).toEqual([true]);
+        expect(count(30, 3, 8)).toEqual([true]);
+        expect(count(120, 3, 8)).toEqual([true]);
+    });
+
+    test('a repeat around the clock goes on past midnight as one', () => {
+        const la = 'America/Los_Angeles';
+        const schedule = { ...hourly, days: [1, 2, 3, 4, 5, 6, 7], from: '00:00', to: '23:00' };
+        const subject = { ...entry(), routine: { ...entry().routine, schedule } };
+        const blocks = blocksOf(subject, weekOf(NOW, AMS, 1), NOW, la).filter((block) => block.day === 2);
+
+        expect(cellItems(blocks, schedule, la)).toHaveLength(1);
     });
 
     test('a cron folds its coming times the same way, without a step', () => {

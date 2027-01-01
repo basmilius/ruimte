@@ -1,10 +1,5 @@
-import {
-    MACHINE_PORTS_MAX_STREAMS,
-    MACHINE_PORTS_MESSAGE_BYTES,
-    MACHINE_PORTS_WINDOW_BYTES,
-    type MachinePortsToPage,
-    type MachinePortsToShell
-} from '@ruimte/desktop-bridge';
+import { PORT_CLIENT_STREAMS } from '@ruimte/contracts';
+import { MACHINE_PORTS_MESSAGE_BYTES, MACHINE_PORTS_WINDOW_BYTES, type MachinePortsToPage, type MachinePortsToShell } from '@ruimte/desktop-bridge';
 import type { MachinePortRelay, MachinePortStream, MachinePortStreamEvents, MachinePortTarget } from './relay';
 
 interface OpenStream {
@@ -21,7 +16,7 @@ interface OpenStream {
 
 /*
  * A relay whose streams are messages to and from the page of the window that opened the machine's session. It is
- * the whole of what crosses IPC: open, write, consumed, closeWrite and close from the shell, and opened, data,
+ * the whole of what crosses IPC: open, write, consumed and close from the shell, and opened, data,
  * flushed and end back. Bytes toward the machine wait for the machine to say it wrote the ones before; bytes from it
  * wait for the proxy to say it wrote them to the page, so neither side buffers more than a window.
  */
@@ -40,8 +35,9 @@ export class IpcRelay implements MachinePortRelay {
         return this.streams.size;
     }
 
+    /* Full where the machine is, so a stream the shell starts is one the machine takes. */
     get full(): boolean {
-        return this.streams.size >= MACHINE_PORTS_MAX_STREAMS;
+        return this.streams.size >= PORT_CLIENT_STREAMS;
     }
 
     open(target: MachinePortTarget, events: MachinePortStreamEvents): Promise<MachinePortStream> {
@@ -101,7 +97,7 @@ export class IpcRelay implements MachinePortRelay {
             case 'data': {
                 const bytes = message.data;
 
-                if (!stream.opened || bytes.byteLength > MACHINE_PORTS_MESSAGE_BYTES) {
+                if (!stream.opened) {
                     this.drop(message.stream, 'The machine sent a malformed answer');
 
                     return;
@@ -185,11 +181,6 @@ export class IpcRelay implements MachinePortRelay {
                 }
 
                 return !stream.blocked;
-            },
-            closeWrite: () => {
-                if (this.streams.has(number)) {
-                    this.send({ kind: 'closeWrite', id: this.id, stream: number });
-                }
             },
             close: () => {
                 if (this.streams.delete(number)) {

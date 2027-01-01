@@ -10,15 +10,18 @@ import { errorText } from './error-text.ts';
 import { terminalIdsOf } from './extensions/terminals.ts';
 import { hostRoleRefusal } from './host-role.ts';
 import { buildCatalog } from './mcp/catalog.ts';
+import { deniedRuimtePorts } from './ports/reserved-ports.ts';
 import { countUsages } from './stats/usage-stats.ts';
 import { noteActivity } from './telemetry/activity.ts';
 import { noteMoment, recordRequestDuration, type Launcher } from './telemetry/reporter.ts';
+import { trackWork } from './telemetry/work-board.ts';
 import { COMPILED as compiled } from './version.ts';
 import { wireAgentHost } from './wiring/agent-host.ts';
 import { wireAgentWork } from './wiring/agent-work.ts';
 import { loadAgentStores, wireAgents } from './wiring/agents.ts';
 import { daemonAreas } from './wiring/areas.ts';
 import { wireArtifacts } from './wiring/artifacts.ts';
+import { wireBrowserRuns } from './wiring/browser-runs.ts';
 import type { DaemonBundles } from './wiring/bundles.ts';
 import { chatMover } from './wiring/chat-move.ts';
 import { wireClients } from './wiring/clients.ts';
@@ -26,6 +29,7 @@ import { wireDatabases } from './wiring/databases.ts';
 import { createComputer, wireDevices } from './wiring/devices.ts';
 import { wireExtensions } from './wiring/extensions.ts';
 import { wireGit } from './wiring/git.ts';
+import { wireHome } from './wiring/home.ts';
 import type { HttpInput } from './wiring/http.ts';
 import { wireLanguage } from './wiring/language.ts';
 import { lateness } from './wiring/later.ts';
@@ -62,7 +66,6 @@ interface WireInput {
 
 /* The daemon wired, not yet answering anyone: its bundles, its requests and the steps that bring it up and take it down. */
 interface WiredDaemon {
-    readonly runtime: DaemonRuntime;
     readonly bundles: DaemonBundles;
     readonly areas: readonly Area[];
     readonly dispatcher: Dispatcher;
@@ -126,9 +129,45 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
     const routines = provide('routines', await wireRoutines({ home, machineId: identity.id, stores, agents, projects, launches, artifacts }));
     // Before the socket answers, so an agent whose project nobody opened since the restart still reads its links.
     await projects.store.warmIndex();
-    const git = provide('git', wireGit(home, identity, machine.machineHome, agents, work, projects.store.peers, seams));
+    const git = provide(
+        'git',
+        wireGit(
+            home,
+            identity,
+            machine.machineHome,
+            agents,
+            work,
+            launches,
+            projects.store.peers,
+            (projectId) => projects.store.index.folderOf(projectId),
+            () => deniedRuimtePorts([servedPort, config.lanPort, config.externalPort].filter((port) => port !== null)),
+            seams
+        )
+    );
     const devices = provide('devices', wireDevices(runtime, computer, stores.lifecycle, machine.machineHome, seams));
-    const usage = provide('usage', wireUsage(config, providers, agents, projects.store, seams));
+    const browserRuns = provide('browserRuns', wireBrowserRuns({ home, identity, stores, agents, projects: projects.store, seams, later }));
+    const usage = provide('usage', await wireUsage(config, providers, agents, projects.store, stores, seams));
+    const homeBundle = provide(
+        'home',
+        wireHome({
+            home,
+            identity,
+            providers,
+            agents,
+            projects,
+            routines,
+            git,
+            usage,
+            uiHosts: agents.uiHosts,
+            launches,
+            secrets,
+            tasks: stores.tasks,
+            outbox: stores.outbox,
+            lifecycle: stores.lifecycle,
+            later,
+            seams
+        })
+    );
     const processes = provide(
         'processes',
         await wireProcesses({
@@ -156,9 +195,11 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
             secrets,
             git,
             devices,
+            browserRuns,
             databases,
             remote,
             usage,
+            home: homeBundle,
             artifacts,
             routines,
             templates,
@@ -191,11 +232,30 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
     );
 
     const { sessions, chats } = agents;
-    const push = provide('push', wirePush(home, machine.auth, identity, agents, projects.store, work.snoozes, usage, extensions.notificationChannels));
+    const push = provide(
+        'push',
+        wirePush(
+            home,
+            machine.auth,
+            identity,
+            agents,
+            projects.store,
+            work.snoozes,
+            usage,
+            {
+                merges: git.mergeProposals,
+                launches: launches.approvals,
+                secrets: secrets.service,
+                tunnels: tunnels.proposals
+            },
+            extensions.notificationChannels
+        )
+    );
     sessions.observe((event) => push.consume(event));
     sessions.observe((event) => work.tasks.terminals.sessionEvent(event));
     chats.observe((event) => push.consume(event));
     chats.observe((event) => stats.observe(event));
+    chats.observe((event) => usage.agentSessions.consume(event));
     sessions.observe((event) => work.activity.consume(event));
     chats.observe((event) => work.activity.consume(event));
     processes.processes.observeAlerts((alerts) => push.processAlerts(alerts));
@@ -229,6 +289,7 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
     chats.observe((event) => tunnels.proposals.observe(event));
     chats.observe((event) => git.mergeProposals.observe(event));
     chats.observe((event) => launches.afterSettle.chatEvent(event));
+    chats.observe((event) => launches.beforeStart.chatEvent(event));
     chats.observe((event) => launches.approvals.observe(event));
     chats.observe((event) => {
         if (event.event === 'chat.event' && event.payload.event.type === 'item' && event.payload.event.item.kind === 'user') {
@@ -247,12 +308,13 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
             sqlAnalysis: databases.sqlAnalysis,
             agents,
             providers,
+            lineage: stores.lineage,
             seams,
             git
         })
     );
-    const network = provide('network', wireNetwork(config, compiled, machine, later));
-    const settingPorts = provide('settingPorts', wireSettingPorts({ stats, providers, agents, devices, power, network, ports }));
+    const network = provide('network', wireNetwork(config, compiled, machine, seams, later));
+    const settingPorts = provide('settingPorts', wireSettingPorts({ stats, providers, agents, devices, browserRuns, power, network, ports }));
     const mover = provide(
         'chatMover',
         chatMover({
@@ -260,96 +322,19 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
             store: projects.store,
             lineage: stores.lineage,
             tasks: stores.tasks,
+            movedTasks: stores.movedTasks,
             outbox: stores.outbox,
             notices: stores.notices,
+            sessions: agents.sessions,
             machineHome: machine.machineHome,
             journal: stores.chatMoves,
             snoozes: work.snoozes,
-            proposals: agents.proposals
+            proposals: agents.proposals,
+            artifacts: artifacts.artifacts
         })
     );
 
-    const areas = daemonAreas(
-        {
-            runtime,
-            machineModel: await machineModel,
-            sessionFs: await seams.machine.sessionFs(),
-            machine,
-            stores,
-            stats,
-            providers,
-            computer,
-            agents,
-            projects,
-            templates,
-            artifacts,
-            databases,
-            remote,
-            work,
-            launches,
-            secrets,
-            routines,
-            git,
-            devices,
-            usage,
-            processes,
-            maintenance,
-            chatMover: mover,
-            language,
-            push,
-            voice,
-            power,
-            network,
-            settingPorts,
-            actions: later.actions(),
-            agentHost,
-            extensions,
-            connected,
-            tunnels,
-            ports
-        },
-        later
-    );
-    const dispatcher = new Dispatcher();
-    dispatcher.observe({
-        started: (type) => noteActivity(`request ${type}`),
-        answered: (type, ms, counts) => {
-            recordRequestDuration(type, ms);
-            countUsages(counts);
-        }
-    });
-    for (const area of areas) {
-        area.handlers?.(dispatcher);
-    }
-    if (config.hostRole) {
-        dispatcher.refuse(hostRoleRefusal);
-    }
-
-    const clients = provide(
-        'clients',
-        wireClients(machine.handshake, {
-            dispatcher,
-            areas,
-            screenOf: (clientId, sessionId, deliver) => {
-                const session = sessions.get(sessionId);
-                if (!session?.isAttached(clientId)) {
-                    return false;
-                }
-                session.snapshotFor(clientId, deliver);
-                return true;
-            },
-            requestKeyFrame: (backendId, deviceId) => devices.devices.requestKeyFrame(backendId, deviceId),
-            resendPicture: (clientId, stream) => {
-                if ('browserId' in stream) {
-                    devices.browsers.resendFrame(stream.browserId, clientId);
-                } else {
-                    devices.devices.resendFrame(stream.backendId, stream.deviceId, clientId);
-                }
-            }
-        })
-    );
-
-    const bundles: DaemonBundles = {
+    const wired: Omit<DaemonBundles, 'clients'> = {
         machine,
         stores,
         stats,
@@ -367,7 +352,9 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
         routines,
         git,
         devices,
+        browserRuns,
         usage,
+        home: homeBundle,
         processes,
         maintenance,
         chatMover: mover,
@@ -377,7 +364,6 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
         power,
         network,
         settingPorts,
-        clients,
         actions: later.actions(),
         agentHost,
         extensions,
@@ -386,9 +372,51 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
         ports
     };
 
+    const areas = daemonAreas({ ...wired, runtime, machineModel: await machineModel, sessionFs: await seams.machine.sessionFs() }, later);
+    const dispatcher = new Dispatcher();
+    dispatcher.observe({
+        around: (type, run) => trackWork(`request ${type}`, run),
+        started: (type) => noteActivity(`request ${type}`),
+        answered: (type, ms, counts) => {
+            recordRequestDuration(type, ms);
+            countUsages(counts);
+        }
+    });
+    for (const area of areas) {
+        area.handlers?.(dispatcher);
+    }
+
+    if (config.hostRole) {
+        dispatcher.refuse(hostRoleRefusal);
+    }
+
+    const clients = provide(
+        'clients',
+        wireClients(machine.handshake, {
+            dispatcher,
+            areas,
+            screenOf: (clientId, sessionId, deliver) => sessions.screenFor(clientId, sessionId, deliver),
+            requestKeyFrame: (clientId, stream) => {
+                if ('watchId' in stream) {
+                    devices.computer.films.requestKeyFrame(clientId, stream.watchId);
+                } else {
+                    devices.devices.requestKeyFrame(stream.backendId, stream.deviceId);
+                }
+            },
+            resendPicture: (clientId, stream) => {
+                if ('watchId' in stream) {
+                    browserRuns.films.resend(clientId, stream.watchId);
+                } else if ('browserId' in stream) {
+                    devices.browsers.resendFrame(stream.browserId, clientId);
+                } else {
+                    devices.devices.resendFrame(stream.backendId, stream.deviceId, clientId);
+                }
+            }
+        })
+    );
+
     return {
-        runtime,
-        bundles,
+        bundles: { ...wired, clients },
         areas,
         dispatcher,
         start: async ({ port, requestStop, serve }) => {
@@ -409,6 +437,7 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
                 tasks: stores.tasks,
                 lineage: stores.lineage,
                 chats: agents.chatManager,
+                keepSessions: usage.keepSessions,
                 now: () => seams.clock.now()
             }).catch((e) => console.error('Removing old hidden agent chats failed:', errorText(e)));
             serve({
@@ -437,6 +466,8 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
             providers.accounts.start();
             processes.processes.start();
 
+            // First, so what recovers next owes each result to the chat that has the task now.
+            await work.handOver.recover();
             await work.tasks.recover();
             await work.peerTasks.recover();
             // Before the outbox works, so a routine whose time passed while the machine was off runs once now.
@@ -445,9 +476,13 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
             work.endChildren.start();
             maintenance.start();
             // Beside the daemon answering: a turn a restart interrupted is taken up again without waiting for a client.
-            void chats.recoverInterrupted().catch((e) => console.error('Resuming interrupted turns failed:', errorText(e)));
+            void chats
+                .recoverInterrupted()
+                .catch((e) => console.error('Resuming interrupted turns failed:', errorText(e)))
+                .then(() => homeBundle.chats.sweepSoon());
 
-            void network.brokerSwitch.publish({ host: config.host, port });
+            void browserRuns.start();
+            void network.brokerSwitch.publish();
             // After the API answers, so the deny list of the tunnels knows its port.
             await tunnels.service.resume().catch((e: unknown) => console.error('Bringing the tunnels back failed:', errorText(e)));
             processes.selfUpdate.start();

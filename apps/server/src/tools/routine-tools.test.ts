@@ -9,7 +9,7 @@ import { agentRoutines } from '../routines/agent-host.ts';
 import { RoutineError } from '../routines/routine-store.ts';
 import { scheduleText } from '../routines/routine-words.ts';
 import type { Routines } from '../routines/routines.ts';
-import { parseSchedule, routineToolkit } from './routine-tools.ts';
+import { parseSchedule } from './routine-tools.ts';
 import { externalToolCall, launchReading, toolAnswer, toolCall } from './tool-test-helpers.ts';
 
 const providers = new ProviderRegistry();
@@ -135,10 +135,21 @@ describe('the schedule at takes', () => {
         }
 
         expect(parseSchedule('Thursday,Mon 7:05')).toEqual({ kind: 'weekly', days: [1, 4], time: '07:05' });
+        expect(parseSchedule('tues,Sundays 7:05')).toEqual({ kind: 'weekly', days: [2, 7], time: '07:05' });
     });
 
     test('refuses a time past the clock, a day that is none and a date that does not exist', () => {
-        for (const text of ['daily 24:00', 'someday 09:00', 'once 2026-02-30 09:00', 'weekdays', 'once 2026-10-27']) {
+        for (const text of [
+            'daily 24:00',
+            'someday 09:00',
+            'monthly 09:00',
+            'mo 09:00',
+            'once 2026-02-30 09:00',
+            'once 2026-02-32 09:00',
+            'once 2026-13-01 09:00',
+            'weekdays',
+            'once 2026-10-27'
+        ]) {
             expect(parseSchedule(text)).toBeNull();
         }
     });
@@ -185,6 +196,44 @@ describe('the routine tools', () => {
             'cleanup\tCleanup\tcommand\tonce 2026-10-27 22:00\theld\tyes\t-\t-',
             'timezone\tEurope/Amsterdam'
         ]);
+    });
+
+    test('reads one routine whole, with everything an edit replaces and why its last run failed', async () => {
+        const prompt = 'Summarize the week.\n\n- keep\tthe tabs';
+        const command = 'bun run clean\nbun run build';
+        entries = [
+            entry(
+                { ...report, prompt, selection: { model: 'claude-opus-5-6', options: { effort: 'max' } } },
+                {
+                    runs: [
+                        { runId: 'run-1', routineId: 'weekly-report', projectId: 'p1', kind: 'scheduled', due: 0, at: 0, state: 'failed', error: 'No login' }
+                    ]
+                }
+            ),
+            entry({ ...cleanup, command, cwd: 'apps/site' }),
+            entry({ id: 'morning', title: 'Morning', kind: 'launch', launchId: 'dev', schedule: report.schedule, outputKey: 'dev-log' })
+        ];
+
+        const agent = await call('routine_list', { routine: 'weekly-report' });
+        expect(agent).toEqual(
+            expect.arrayContaining([
+                'schedule\tweekdays 09:00\tEurope/Amsterdam',
+                'agent\tclaude',
+                'model\tclaude-opus-5-6',
+                'effort\tmax',
+                'mode\tsupervised',
+                'per_run\tnew',
+                'key\tweekly-report',
+                'run\trun-1\tscheduled\tfailed\t1970-01-01T00:00:00.000Z\t-\tNo login'
+            ])
+        );
+        expect(agent.join('\n')).toEndWith(`\n\n${prompt}`);
+
+        const shell = await call('routine_list', { routine: 'cleanup' });
+        expect(shell).toContain('cwd\tapps/site');
+        expect(shell.join('\n')).toEndWith(`\n\n${command}`);
+        expect(await call('routine_list', { routine: 'morning' })).toEqual(expect.arrayContaining(['launch\tdev', 'key\tdev-log']));
+        expect((await call('routine_list', { routine: 'gone' }))[0]).toBe('refused\troutine-not-found\tThis project has no routine gone');
     });
 
     test('a new routine runs an agent of the caller in supervised, in the private file, and waits for a person', async () => {
@@ -314,6 +363,39 @@ describe('the routine tools', () => {
         expect((await call('routine_edit', { routine: 'gone', title: 'X' }))[0]).toBe('refused\troutine-not-found\tThis project has no routine gone');
     });
 
+    test('a change of effort keeps the model and its other options, and a change of model the effort where the new one has it', async () => {
+        const astra = { model: 'gpt-6-astra', options: { effort: 'ultra', serviceTier: true } };
+        entries = [entry({ ...report, provider: 'codex', selection: astra })];
+
+        await call('routine_edit', { routine: 'weekly-report', effort: 'low' });
+        await call('routine_edit', { routine: 'weekly-report', model: 'gpt-6.1-terra' });
+        await call('routine_edit', { routine: 'weekly-report', model: 'gpt-6.1-sol' });
+        await call('routine_edit', { routine: 'weekly-report', title: 'Report' });
+
+        expect(saves.map((save) => (save.routine as Extract<Routine, { kind: 'agent' }>).selection)).toEqual([
+            { model: 'gpt-6-astra', options: { effort: 'low', serviceTier: true } },
+            { model: 'gpt-6.1-terra', options: { effort: 'ultra', serviceTier: false } },
+            { model: 'gpt-6.1-sol', options: { effort: 'medium', serviceTier: false } },
+            astra
+        ]);
+    });
+
+    test('a new routine takes an effort, and one its model does not offer is refused as agent_start does', async () => {
+        const digest = { title: 'Digest', at: 'daily 23:00', prompt: 'Digest the day.', model: 'claude-opus-5-6' };
+
+        await call('routine_new', { ...digest, effort: 'max' });
+        expect(saves[0]!.routine).toMatchObject({ selection: { model: 'claude-opus-5-6', options: { effort: 'max' } } });
+
+        expect((await call('routine_new', { ...digest, effort: 'ultra' }))[0]).toStartWith(
+            'refused\tunknown-choice\tultra is no reasoning effort of claude-opus-5-6'
+        );
+        expect((await call('routine_new', { ...digest, model: 'claude-haiku-4-5', effort: 'high' }))[0]).toStartWith('refused\tno-effort\t');
+        expect((await call('routine_edit', { routine: 'cleanup', effort: 'high' }))[0]).toStartWith(
+            'refused\twrong-kind\teffort is for a routine of kind agent'
+        );
+        expect(saves).toHaveLength(1);
+    });
+
     test('pause and resume reach the routine; run starts only one a person approved and whose last run ended', async () => {
         expect(await call('routine_toggle', { action: 'pause', routine: 'weekly-report' })).toEqual(['paused\tweekly-report\tWeekly report']);
         expect(await call('routine_toggle', { action: 'resume', routine: 'weekly-report' })).toEqual(['resumed\tweekly-report\tWeekly report']);
@@ -327,7 +409,20 @@ describe('the routine tools', () => {
         expect(calls).toEqual(['pause weekly-report', 'resume weekly-report', 'run weekly-report', 'run cleanup', 'run weekly-report']);
     });
 
-    test('no tool approves a routine', () => {
-        expect(routineToolkit.tools.some((tool) => tool.name.includes('approv'))).toBe(false);
+    test('a run of an approved routine whose launch is held or cannot start names the launch, not the routine', async () => {
+        entries = [entry({ id: 'dev', kind: 'launch', title: 'Dev', launchId: 'dev', schedule: cleanup.schedule, outputKey: 'dev' })];
+
+        runOutcome = { outcome: 'held' };
+        expect((await call('routine_run', { routine: 'dev' }))[0]).toStartWith('refused\troutine-held\tThe launch dev that Dev starts');
+
+        runOutcome = { outcome: 'busy' };
+        expect((await call('routine_run', { routine: 'dev' }))[0]).toContain('port');
+    });
+
+    test('a toggle approves nothing', async () => {
+        expect((await call('routine_toggle', { action: 'approve', routine: 'cleanup' }))[0]).toBe(
+            'refused\tbad-arguments\troutine_toggle needs action, one of pause, resume'
+        );
+        expect(calls).toEqual([]);
     });
 });

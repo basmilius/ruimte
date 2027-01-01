@@ -33,7 +33,9 @@ const PERSON_ONLY_NAMES: readonly ActionName[] = [
     // Has another extension work under its own permissions.
     'tool.run',
     // The person's own hand on a device an agent operates.
-    'device.control'
+    'device.control',
+    // The same for the headless pages an agent works in.
+    'browserRun.control'
 ];
 
 export function isPersonOnlyAction(name: string): boolean {

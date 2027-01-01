@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tempHomes } from '../temp-home-test-helpers.ts';
 import { cloneRepository, isRemoteUrl } from './clone.ts';
@@ -45,6 +45,13 @@ describe('cloning a repository', () => {
         expect(result.path).toBe(join(parent, 'app'));
         expect(asked).toEqual([['clone', '--progress', '--', 'git@github.com:basmilius/app.git', 'app']]);
         expect(progress).toEqual(['fetch', 'fetch Receiving objects:  50% (1/2)', `done Cloned into ${join(parent, 'app')}`]);
+    });
+
+    test('clones into a folder whose parent is a link to a folder', async () => {
+        await mkdir(join(parent, 'volume'));
+        await symlink(join(parent, 'volume'), join(parent, 'projects'));
+        expect((await clone(join(parent, 'projects', 'app'), fakeGit(0))).path).toBe(join(parent, 'projects', 'app'));
+        expect(await readdir(join(parent, 'volume'))).toEqual(['app']);
     });
 
     test('a clone that fails leaves no folder behind, and an empty folder that was there stays', async () => {

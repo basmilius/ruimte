@@ -1,8 +1,9 @@
 import { toSvg, type DiagramLayout } from '@adecore/diagram';
-import { absoluteOf, type DiagramContent } from '@ruimte/contracts';
+import { absoluteOf, DIAGRAMS_DIR, PRIVATE_DIR, PROJECT_DIR, type DiagramContent } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
 import { readCanvasBackground, readFontStacks, readPalette, readPaper } from '@/canvas-model/drawing-palette';
 import type { DiagramState } from '@/state/diagram';
+import { useDocument } from '@/state/document';
 import { useProject } from '@/state/project';
 import { embedSvgFonts } from '@/svg-fonts';
 
@@ -87,5 +88,12 @@ export async function paintDiagramPng(picture: DiagramPicture): Promise<Blob | n
 
 export function diagramJsonPath(viewId: string): string | null {
     const folder = useProject.getState().current?.folder ?? null;
-    return folder === null ? null : absoluteOf(folder, `.ruimte/diagrams/${encodeURIComponent(viewId)}.json`);
+
+    if (folder === null) {
+        return null;
+    }
+
+    const home = useDocument.getState().shared.includes(viewId) ? PROJECT_DIR : `${PROJECT_DIR}/${PRIVATE_DIR}`;
+
+    return absoluteOf(folder, `${home}/${DIAGRAMS_DIR}/${encodeURIComponent(viewId)}.json`);
 }

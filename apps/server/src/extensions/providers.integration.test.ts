@@ -273,8 +273,8 @@ describe('Harbor, a launch source in a process of its own', () => {
         ]);
         expect(document.approved).toEqual([]);
         expect(await tool('launch_list')).toEqual([
-            `${WEB}\tweb\tservice\t-\tno\t5173\thttp://localhost:5173\t-\tHarbor`,
-            `${MIGRATE}\tmigrate\ttask\t-\tno\t-\t-\t-\tHarbor`
+            `${WEB}\tweb\tservice\t-\tno\t5173\thttp://localhost:5173\t-\t-\tHarbor`,
+            `${MIGRATE}\tmigrate\ttask\t-\tno\t-\t-\t-\t-\tHarbor`
         ]);
     });
 

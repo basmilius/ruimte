@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { MAX_PROMPT_LENGTH } from '@ruimte/actions';
+import { MAX_CHAT_PROMPT_LENGTH, MAX_PROMPT_LENGTH } from '@ruimte/actions';
 import { MAX_TASK_PROMPT_LENGTH, taskBrief, taskFirstPrompt } from '../agent-calls/tasks.ts';
 import { agentHostFixture, type CanvasFixture, TOKENS } from './agent-host-fixture-test-helpers.ts';
 import { ROLES_SHAPE } from './agent-tools.ts';
@@ -60,9 +60,19 @@ describe('task list', () => {
     test('a task needs a prompt that leaves room for the line about reporting back', async () => {
         expect((await give({ task: 'Lexer' })).lines[0]).toStartWith('refused\ttask-needs-prompt\t');
         const long = 'x'.repeat(MAX_TASK_PROMPT_LENGTH + 1);
-        expect((await give({ task: 'Lexer', prompt: long })).lines[0]).toStartWith('refused\tprompt-too-long\t');
+        expect((await give({ task: 'Lexer', prompt: long, terminal: true })).lines[0]).toStartWith('refused\tprompt-too-long\t');
+        const past = 'x'.repeat(MAX_CHAT_PROMPT_LENGTH + 1);
+        expect((await give({ task: 'Lexer', prompt: past })).lines[0]).toStartWith('refused\tprompt-too-long\t');
         expect((await give({ task: 'Lexer', prompt: 'go', dry_run: true })).lines[0]).toEndWith('\t<new task>');
         expect(fx.tasks.involving('chat-1')).toEqual([]);
+    });
+
+    test('a chat takes a task far longer than the line a terminal is started with', async () => {
+        const long = 'x'.repeat(MAX_CHAT_PROMPT_LENGTH);
+        expect((await give({ task: 'Lexer', prompt: long })).status).toBe(200);
+        const roles = JSON.stringify([{ title: 'Docs', prompt: long, provider: 'claude' }]);
+        expect((await fx.invoke('agent_team', { label: 'Crew', view: 'main', task: true, roles }, 'chat')).status).toBe(200);
+        expect(fx.held.map((held) => held.prompt)).toEqual([long, long]);
     });
 
     test('the brief fits the room kept for it, sends a chat to its last answer and a terminal to done in plain quotes', () => {

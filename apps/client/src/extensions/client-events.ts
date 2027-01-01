@@ -171,7 +171,7 @@ function isMachineEvent(name: string): name is MachineEvent {
 export function onClientEvent<Name extends keyof WindowEvents>(name: Name, listener: (event: WindowEvents[Name]) => void): () => void {
     const group = listeners.get(name) ?? new Set<Listener>();
 
-    group.add(listener as Listener);
+    group.add(listener);
     listeners.set(name, group);
     followListeners();
 

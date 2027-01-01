@@ -1,29 +1,22 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { ChatInfo, ChatMoveInfoResult, ProjectProposal, ProjectSummary, ProjectView, ProviderInfo } from '@ruimte/contracts';
+import type { ChatMoveInfoResult, ProjectProposal, ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
 import { moveChatDialog } from '@/project/dialogs';
 import { useProposals } from '@/proposals/proposals';
 import { useProject } from '@/state/project';
+import { chatInfoOf } from '../../testing/chat-info';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { dialog } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
-import { fakeProvider } from '../../testing/fake-provider';
-import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { claudeProvider } from '../../testing/fake-provider';
+import { openChatsWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { projectSummary } from '../../testing/project-fixtures';
 
 const ENDPOINT_ID = 'fake-machine';
 
 const CHAT: ProjectView = { kind: 'chat', id: 'written', name: 'Vinyl notes', node: { provider: 'claude' } };
 
-const VINYL: ProjectSummary = {
-    projectId: 'project-vinyl',
-    name: 'Vinyl shelf',
-    color: '#000',
-    folder: '/work/vinyl-shelf',
-    lastOpenedAt: 0,
-    closedAt: null,
-    available: true,
-    icon: { kind: 'initial', value: 'V' },
-    nameSource: 'chosen'
-};
+const VINYL = projectSummary('project-vinyl', 'Vinyl shelf', '/work/vinyl-shelf');
 
 const INFO: ChatMoveInfoResult = {
     folders: [{ path: '/work/vinyl-shelf', project: null, branch: 'main', files: 7 }],
@@ -44,29 +37,7 @@ const PROPOSAL: ProjectProposal = {
     expiresAt: 2
 };
 
-const CLAUDE = fakeProvider('claude', 'Claude Code', {
-    version: '2.1.0',
-    capabilities: { chat: true, terminal: true, hooks: true, attachments: true, mentions: true, slashCommands: true } as ProviderInfo['capabilities'],
-    resumeCommand: 'claude --resume {id}'
-});
-
-function infoOf(chatId: string): ChatInfo {
-    return {
-        chatId,
-        provider: 'claude',
-        cwd: '/home/.ruimte/scratch/written',
-        agentSessionId: null,
-        model: null,
-        selection: { model: 'model', options: {} },
-        runtimeMode: 'supervised',
-        status: 'needs-you',
-        running: false,
-        activeTurnId: null,
-        slashCommands: [],
-        usage: { turns: 0, contextTokens: 0, contextWindow: 200_000, costUsd: 0 },
-        background: []
-    } as unknown as ChatInfo;
-}
+const CLAUDE = claudeProvider({ chat: true, terminal: true, hooks: true, attachments: true, mentions: true, slashCommands: true });
 
 let machine: FakeMachine;
 let workspace: FakeWorkspace;
@@ -77,10 +48,6 @@ function card(): HTMLElement | null {
     return page.host.textContent?.includes('This chat suggests a project') ? page.host : null;
 }
 
-function dialog(): HTMLElement | null {
-    return document.querySelector<HTMLElement>('[role="dialog"]');
-}
-
 function buttonIn(root: ParentNode | null, label: string): HTMLButtonElement | null {
     return ([...(root?.querySelectorAll('button') ?? [])] as HTMLButtonElement[]).find((entry) => entry.textContent?.trim() === label) ?? null;
 }
@@ -89,29 +56,14 @@ beforeEach(async () => {
     moveChatDialog.set(null);
     machine = new FakeMachine();
     machine.answer('provider.list', () => ({ providers: [CLAUDE] }));
-    machine.answer('chat.attach', ({ chatId }) => ({ info: infoOf(chatId), items: [], seq: 0 }) as never);
+    machine.answer(
+        'chat.attach',
+        ({ chatId }) => ({ info: chatInfoOf(chatId, { cwd: '/home/.ruimte/scratch/written', status: 'needs-you' }), items: [], seq: 0 }) as never
+    );
     machine.answer('chat.moveInfo', () => INFO);
     machine.answer('chat.move', (payload) => ({ summary: VINYL, viewId: payload.chatId, ownFilesLeftAt: null }));
     machine.answer('chat.proposalDecline', () => ({ accepted: true }));
-    workspace = await openFakeWorkspace(
-        machine,
-        { views: [CHAT] } as never,
-        { activeViewId: CHAT.id, views: {} },
-        { scratch: true, projectId: 'project-chats', name: 'Chats' }
-    );
-    machine.answer('project.open', (payload) =>
-        payload.projectId === VINYL.projectId
-            ? {
-                  summary: VINYL,
-                  document: { version: 3, rev: 1, name: VINYL.name, color: '#000', views: [CHAT], shared: [] } as never,
-                  local: { activeViewId: null, views: {} } as never
-              }
-            : {
-                  summary: { ...VINYL, projectId: 'project-chats', name: 'Chats', scratch: true },
-                  document: { version: 3, rev: 1, name: 'Chats', color: '#000', views: [CHAT], shared: [] } as never,
-                  local: { activeViewId: CHAT.id, views: {} } as never
-              }
-    );
+    workspace = await openChatsWorkspace(machine, CHAT, VINYL);
     page = mount();
     await page.renderApp();
     await act(async () => useProposals.getState().setProposals(ENDPOINT_ID, [PROPOSAL]));

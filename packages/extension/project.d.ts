@@ -1604,7 +1604,10 @@ export interface ProjectCanvas {
     arrange(nodes: NodeRef[], layout: 'row' | 'column' | 'grid'): Promise<Result<void>>;
     /** A group around nodes of one canvas, which it answers. Nodes on different canvases answer `refused`, as `arrange` does. */
     group(nodes: NodeRef[]): Promise<Result<NodeRef>>;
-    /** Draws a line between two nodes of one canvas, along which an agent at either end reads the other. */
+    /**
+     * Draws a line between two nodes of one canvas, along which an agent at either end reads the other. `not-found` when the two are not
+     * on one canvas, `refused` for a node to itself or a folded one. Two that are linked already are fine.
+     */
     link(from: NodeRef, to: NodeRef): Promise<Result<void>>;
     /** Takes away the line between two nodes, whichever way it runs. */
     unlink(from: NodeRef, to: NodeRef): Promise<Result<void>>;

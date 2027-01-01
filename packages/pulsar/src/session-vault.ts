@@ -1,14 +1,16 @@
+import { z } from 'zod';
 import { AddressBookRequestError, type AddressBookClient } from './address-book-client.ts';
-import type { Account, SessionLoginCode, SessionResult } from './address-book.ts';
+import { AccountSchema, type Account, type SessionLoginCode, type SessionResult } from './address-book.ts';
 import { sessionKeyMessage, sessionRefreshMessage } from './signing.ts';
 
 /* What is kept between starts. The access token is not: it lives a quarter of an hour and a refresh makes a new one. */
-export interface StoredSession {
-    refreshToken: string;
+export const StoredSessionSchema = z.object({
+    refreshToken: z.string().min(1),
     // When the session ends unless a refresh moves it on.
-    expiresAt: number;
-    account: Account;
-}
+    expiresAt: z.number().int(),
+    account: AccountSchema
+});
+export type StoredSession = z.infer<typeof StoredSessionSchema>;
 
 /* Where the refresh token lives: the shell's encrypted file, a page's IndexedDB, a phone's keychain, memory in a test. */
 export interface SessionStore {
@@ -181,11 +183,13 @@ export class SessionVault {
     async signOut(): Promise<void> {
         this.epoch += 1;
         this.signOuts += 1;
-        const known = this.current?.accessToken ?? null;
+        // The address book ends a session only for a token that still holds.
+        const held = this.current?.accessToken ?? null;
+        const known = this.current !== null && this.current.accessExpiresAt > this.now() ? held : null;
         const underway = this.refreshing;
         this.current = null;
         // Asked before anything after this call can read the store, so no later refresh finds the token.
-        const stored = this.queue(() => this.store.read());
+        const stored = this.queue(() => this.store.read()).catch(() => null);
         this.queue(() => this.store.write(null)).catch(() => undefined);
         // Another holder's refresh under way writes what it rotated to; clearing in turn after it removes that too.
         await this.exclusive(() => this.queue(() => this.store.write(null)));
@@ -193,7 +197,8 @@ export class SessionVault {
         // A refresh under way spent the kept token, so only its access token can still end the session.
         let token = known ?? (await underway?.catch(() => null))?.view?.accessToken ?? null;
         if (token === null) {
-            token = await this.spend(await stored.catch(() => null)).catch(() => null);
+            // A clock that runs ahead calls a good token expired and has its refresh refused, so the held one is still tried.
+            token = (await this.spend(await stored).catch(() => null)) ?? held;
         }
         if (token !== null) {
             await this.client.endSession(token).catch(() => undefined);

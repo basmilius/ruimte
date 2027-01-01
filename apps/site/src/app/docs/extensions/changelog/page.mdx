@@ -211,6 +211,16 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 7. Wrap the keys of a settings `section` in `{ t: 'key' }`.
 8. Handle a null `path` of a `file`, and drop what turned a path of `git` or an absolute one into a path of the project.
 
+## 1.0, preview, answers that say when nothing happened (December 2026)
+
+- `canvas.link` answers `not-found` for a node that is not on that canvas, and `refused` for a node to itself or a line to or from a folded one. It used to answer ok without drawing a line. Two nodes that are linked already still answer ok.
+- `canvas.remove` answers `not-found` without asking the person when none of the nodes is on the canvas in front. Otherwise it counts and removes only the ones that are.
+- `database.connections` answers an error when the list could not be read. It used to answer an empty list, which now only means there are no connections.
+- Writing `undefined` through `useStorage` or `storage.set` clears the key on this computer, as it already did on the machine.
+- The test host answers `canvas.link` and `canvas.remove` the same way.
+- In the test host, finding or pressing something by its text takes an exact text or label first, and otherwise the first match. It used to take the last button with that text.
+- An extension that shows an error for every answer without `ok` can now show one for these calls. A test that presses one of several buttons with the same text may need a more exact text.
+
 ## 1.0, preview, an export menu, a progress toast and a saved file shown (December 2026)
 
 - The `exportMenu` slot is the export menu in the dock of an open drawing or diagram, below Ruimte's own exports. It gets the view as its `target`, and is left out while the view is empty.

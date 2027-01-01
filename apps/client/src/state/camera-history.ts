@@ -1,17 +1,14 @@
 import { emptyCameraHistory, type CameraHistory } from '@/canvas-model/camera-history';
+import { createListeners } from '@/listeners';
 
 /*
  * Per view and in memory only: a canvas store is dropped when its view leaves the grid, and the way
  * back must outlive that. It never reaches the project files and does not survive a reload.
  */
 const histories = new Map<string, CameraHistory>();
-const listeners = new Set<() => void>();
+const listeners = createListeners();
 
-export function subscribeCameraHistories(listener: () => void): () => void {
-    listeners.add(listener);
-
-    return () => listeners.delete(listener);
-}
+export const subscribeCameraHistories = listeners.subscribe;
 
 export function historyOf(viewId: string): CameraHistory {
     return histories.get(viewId) ?? emptyCameraHistory();
@@ -19,17 +16,11 @@ export function historyOf(viewId: string): CameraHistory {
 
 export function setHistory(viewId: string, history: CameraHistory): void {
     histories.set(viewId, history);
-
-    for (const listener of [...listeners]) {
-        listener();
-    }
+    listeners.notify();
 }
 
 /* A project that unloads takes its views with it. */
 export function forgetCameraHistories(): void {
     histories.clear();
-
-    for (const listener of [...listeners]) {
-        listener();
-    }
+    listeners.notify();
 }

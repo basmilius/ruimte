@@ -1,5 +1,6 @@
 import type { ServerActions } from '../actions/server-actions.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
+import type { BrowserRuns } from '../browser-runs/browser-runs.ts';
 import type { ConnectedClients } from '../clients/connected-clients.ts';
 import type { ComputerUse } from '../computer/computer-use.ts';
 import type { SettingPorts } from '../machine-settings.ts';
@@ -14,6 +15,7 @@ import type { DatabasesBundle } from './databases.ts';
 import type { DevicesBundle } from './devices.ts';
 import type { ExtensionsBundle } from './extensions.ts';
 import type { GitBundle } from './git.ts';
+import type { HomeBundle } from './home.ts';
 import type { LanguageBundle } from './language.ts';
 import type { LaunchesBundle } from './launches.ts';
 import type { MachineBundle } from './machine.ts';
@@ -51,7 +53,9 @@ export interface DaemonBundles {
     routines: RoutinesBundle;
     git: GitBundle;
     devices: DevicesBundle;
+    browserRuns: BrowserRuns;
     usage: UsageBundle;
+    home: HomeBundle;
     processes: ProcessesBundle;
     maintenance: Maintenance;
     chatMover: ChatMover;

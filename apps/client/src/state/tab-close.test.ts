@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import type { ProjectCanvasView, ProjectSummary } from '@ruimte/contracts';
-import { cellViewIds } from '@/layout/split';
+import { tabsOfCells } from '../../testing/document-layout';
+import { canvasOf, projectSummary } from '../../testing/project-fixtures';
 import { useDocument } from './document.ts';
 import { useFiles } from './files.ts';
 import { endpointKey } from './keys.ts';
@@ -27,24 +27,7 @@ describe('tabsToClose', () => {
     });
 });
 
-function canvas(id: string): ProjectCanvasView {
-    return { kind: 'canvas', id, name: id, nodes: [], texts: [], edges: [], layouts: [] };
-}
-
-function tabsOfCells(): string[][] {
-    return (useDocument.getState().layout?.columns ?? []).flatMap((column) => column.cells.map(cellViewIds));
-}
-
-const PROJECT: ProjectSummary = {
-    projectId: 'p',
-    name: 'p',
-    color: '#000',
-    folder: '/p',
-    lastOpenedAt: 0,
-    available: true,
-    icon: { kind: 'initial', value: 'P' },
-    nameSource: 'chosen'
-};
+const PROJECT = projectSummary('p', 'p', '/p');
 
 const saves = spyOn(textDrafts, 'save');
 
@@ -56,7 +39,7 @@ afterAll(() => {
 
 describe('closing the tabs of a host', () => {
     beforeEach(() => {
-        useFiles.setState({ projectId: null, tabs: [], focusRequest: null, recent: [], unsubmitted: {}, discarding: null });
+        useFiles.setState({ tabs: [], focusRequest: null, unsubmitted: {}, discarding: null });
         useTextDrafts.setState({ rows: {} });
         useViewPins.setState({ pins: {} });
         useProject.getState().setCurrent(PROJECT, 1, 'local');
@@ -64,7 +47,7 @@ describe('closing the tabs of a host', () => {
         saves.mockResolvedValue(true);
         useDocument
             .getState()
-            .load({ version: 3, rev: 1, name: 'p', color: '#000', views: [canvas('a'), canvas('b'), canvas('c')] }, { activeViewId: 'a', views: {} });
+            .load({ version: 3, rev: 1, name: 'p', color: '#000', views: [canvasOf('a'), canvasOf('b'), canvasOf('c')] }, { activeViewId: 'a', views: {} });
         useFiles.getState().open('/p/a.ts', 5);
         useDocument.getState().showView('b', { newTab: true });
         useFiles.getState().open('/p/b.ts', 5);

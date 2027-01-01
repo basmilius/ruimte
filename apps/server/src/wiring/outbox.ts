@@ -7,9 +7,9 @@ import {
     resumeRunParked,
     type AgentLineageStore,
     type NoticeStore,
+    type OutboxHandlers,
     type Clock,
-    type OutboxOutcome,
-    type TaskStore
+    type OutboxOutcome
 } from '@adecore/agents/coordination';
 import type { Task } from '@ruimte/contracts';
 import type { PendingPromptStore } from '../agent-calls/pending-prompts.ts';
@@ -24,10 +24,13 @@ import { OUTBOX_KIND_NAMES, outboxRetries } from '../outbox/kinds/index.ts';
 import type { OutboxStore, OutboxWork } from '../outbox/outbox.ts';
 import { startAgentHandler } from '../outbox/start-agent.ts';
 import { wireSummaries, type SummaryWiring } from '../outbox/summary.ts';
+import type { MovedTaskStore } from '../projects/moved-tasks.ts';
 import { placesOf } from '../projects/project-index.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import type { SessionManager } from '../sessions/manager.ts';
+import type { HandedTaskStore } from '../tasks/handed-tasks.ts';
 import { wireTasks, type TaskWiring } from '../tasks/wiring.ts';
+import { trackWork } from '../telemetry/work-board.ts';
 import type { WiringObservers } from './seams.ts';
 
 interface OutboxLinkOptions {
@@ -36,6 +39,13 @@ interface OutboxLinkOptions {
     projectOf(chatId: string): string | null;
     clock: Clock;
     observers: Pick<WiringObservers, 'enqueued'>;
+}
+
+/* Writes down which kind of work runs, for the hang watchdog. */
+class TrackedOutboxWorker extends OutboxWorker<OutboxWork> {
+    override handle<K extends OutboxWork['kind']>(kind: K, handler: OutboxHandlers<OutboxWork>[K]): void {
+        super.handle(kind, ((entry) => trackWork(`task ${kind}`, () => handler(entry))) as OutboxHandlers<OutboxWork>[K]);
+    }
 }
 
 /*
@@ -49,9 +59,10 @@ export class OutboxLink {
     private readonly observers: Pick<WiringObservers, 'enqueued'>;
     private readonly outbox: OutboxStore;
     private readonly projectOf: (chatId: string) => string | null;
+    private readonly held = new Set<string>();
 
     constructor(options: OutboxLinkOptions) {
-        this.worker = new OutboxWorker({
+        this.worker = new TrackedOutboxWorker({
             store: options.outbox,
             kinds: OUTBOX_KIND_NAMES,
             retries: outboxRetries(),
@@ -72,8 +83,21 @@ export class OutboxLink {
         this.observers.enqueued(work);
     }
 
-    wake(chatId: string): void {
-        this.worker.wake(chatId);
+    /*
+     * Keeps everything owed to a chat from opening a turn there until the answer is called: its work is on its
+     * way to another chat, which would otherwise start beside it.
+     */
+    hold(chatId: string): () => void {
+        this.held.add(chatId);
+
+        return () => {
+            this.held.delete(chatId);
+            this.worker.wake(chatId);
+        };
+    }
+
+    holds(chatId: string): boolean {
+        return this.held.has(chatId);
     }
 
     /* Owes the chat the turn that tells it how a person answered its card; a chat no project holds is owed nothing. */
@@ -135,7 +159,8 @@ interface OutboxWiringDeps {
     lineage: AgentLineageStore;
     prompts: PendingPromptStore;
     notices: NoticeStore;
-    tasks: TaskStore;
+    tasks: HandedTaskStore;
+    movedTasks: MovedTaskStore;
     chats: ChatCore;
     chatManager: ChatManager;
     sessions: SessionManager;
@@ -158,11 +183,15 @@ interface OutboxWiringDeps {
     remoteStop(nodeId: string): Promise<void>;
 }
 
+/* Makes the work of a kind wait while every project that places its chat is closed. */
+export type UnlessClosed = <Entry extends { target: string }>(handler: (entry: Entry) => Promise<OutboxOutcome>) => (entry: Entry) => Promise<OutboxOutcome>;
+
 interface OutboxWiring {
     worker: OutboxWorker<OutboxWork>;
     tasks: TaskWiring;
     endChildren: EndChildrenWiring;
     summaries: SummaryWiring;
+    unlessClosed: UnlessClosed;
 }
 
 /*
@@ -170,7 +199,7 @@ interface OutboxWiring {
  * The kinds of work the other features owe are handled where those are wired.
  */
 export function wireOutbox(deps: OutboxWiringDeps): OutboxWiring {
-    const { link, outbox, projects, lineage, prompts, notices, tasks, chats, chatManager, sessions, lifecycle } = deps;
+    const { link, outbox, projects, lineage, prompts, notices, tasks, movedTasks, chats, chatManager, sessions, lifecycle } = deps;
     const { worker } = link;
     const enqueue = (projectId: string, target: string, work: OutboxWork, notBefore?: number): Promise<void> =>
         link.enqueue(projectId, target, work, notBefore);
@@ -179,12 +208,34 @@ export function wireOutbox(deps: OutboxWiringDeps): OutboxWiring {
         const place = projects.index.locate(nodeId);
         return place !== null && place.projectId !== projectId;
     };
-    // The parents of this project's tasks that another project of this machine places, as one that used `project` is.
+    /*
+     * The parents of this project's tasks that another project of this machine places, as one that used `project` is,
+     * or a chat that left Chats. The record of the moved task says so too, since the index knows that project only once it is read.
+     */
     const parentsElsewhere = (projectId: string): string[] =>
         tasks
             .ofProject(projectId)
-            .map((task) => task.parentId)
-            .filter((parentId) => placedElsewhere(parentId, projectId));
+            .filter((task) => placedElsewhere(task.parentId, projectId) || movedTasks.placed(task).projectId !== projectId)
+            .map((task) => task.parentId);
+    /*
+     * The tasks that came to this project with their chat go with it as its own do. They still name the project they
+     * were given in, so that one is pruned of the parents that are gone and of nothing else.
+     */
+    const pruneMoved = async (projectId: string, kept: ReadonlySet<string>): Promise<void> => {
+        const gone = new Set(
+            movedTasks
+                .movedTo(projectId)
+                .filter((task) => !kept.has(task.parentId) && !placedElsewhere(task.parentId, projectId))
+                .map((task) => task.id)
+        );
+        const given = tasks.all().filter((task) => gone.has(task.id));
+        const parents = new Set(given.map((task) => task.parentId));
+        for (const origin of new Set(given.map((task) => task.projectId))) {
+            const named = tasks.ofProject(origin).flatMap((task) => [task.parentId, task.childId]);
+            await taskWiring.prune(origin, new Set(named.filter((id) => !parents.has(id))));
+        }
+        await movedTasks.prune();
+    };
     const { now, observers } = deps;
     const failed = (what: string, error: unknown): void => observers.failed(what, error);
 
@@ -192,14 +243,25 @@ export function wireOutbox(deps: OutboxWiringDeps): OutboxWiring {
         tasks,
         chats: chatManager,
         placed,
-        messages: notices,
+        // A correction the chat before sent is the giver's as well, so the task waits for it all the same.
+        messages: {
+            waiting: (chatId) => {
+                const task = tasks.openFor(chatId);
+                const waiting = notices.waiting(chatId);
+
+                return task === undefined
+                    ? waiting
+                    : waiting.map((notice) => (tasks.gaveBefore(notice.from, task.id) ? { ...notice, from: task.parentId } : notice));
+            }
+        },
         entries: () => outbox.list(),
         remove: (id) => outbox.remove(id),
         titleFor: (nodeId) => projects.index.titleFor(nodeId),
+        isChat: (nodeId) => projects.index.agentSource(nodeId)?.kind === 'chat',
         madeBy: (nodeId) => lineage.madeBy(nodeId),
         enqueue,
         alert: (target, nodeId, title, body) => deps.alert(target, nodeId, title, body),
-        wake: (chatId) => link.wake(chatId),
+        wake: (chatId) => worker.wake(chatId),
         // The same answer the chat itself gives as its turn ends, so a task pauses exactly while a retry is owed.
         retryAt: (chatId, turn, items) => (deps.resumeAtReset() && chats.get(chatId)?.info.resumeAtReset !== false ? limitResumeAt(items, turn, now()) : null),
         now
@@ -258,34 +320,36 @@ export function wireOutbox(deps: OutboxWiringDeps): OutboxWiring {
     const openChat = chatOpener({ chats, placed });
 
     // Closing keeps a chat's record for the next open, so nothing may start its CLI while every project that places it is under Recent.
-    const unlessClosed =
-        <Entry extends { target: string }>(handler: (entry: Entry) => Promise<OutboxOutcome>) =>
-        async (entry: Entry): Promise<OutboxOutcome> => {
-            const placing = projects.index.projectsPlacing(entry.target);
-
-            if (placing.length === 0 || workOfPeerOrRoutine(entry.target)) {
-                return handler(entry);
-            }
-
-            for (const projectId of placing) {
-                const outcome = await projects.runWake(projectId, async (): Promise<OutboxOutcome | 'closed'> => {
-                    if (await projects.isClosed(projectId)) {
-                        return 'closed';
-                    }
-
-                    // A stored chat takes I/O to load, in which the project may start closing, so it loads before the last look.
-                    await openChat(entry.target);
-
-                    return projects.isClosing(projectId) ? 'closed' : handler(entry);
-                });
-
-                if (outcome !== 'closed') {
-                    return outcome;
-                }
-            }
-
+    const unlessClosed: UnlessClosed = (handler) => async (entry) => {
+        if (link.holds(entry.target)) {
             return 'wait';
-        };
+        }
+
+        const placing = projects.index.projectsPlacing(entry.target);
+
+        if (placing.length === 0 || workOfPeerOrRoutine(entry.target)) {
+            return handler(entry);
+        }
+
+        for (const projectId of placing) {
+            const outcome = await projects.runWake(projectId, async (): Promise<OutboxOutcome | 'closed'> => {
+                if (await projects.isClosed(projectId)) {
+                    return 'closed';
+                }
+
+                // A stored chat takes I/O to load, in which the project may start closing or the chat be held, so it loads before the last look.
+                await openChat(entry.target);
+
+                return projects.isClosing(projectId) || link.holds(entry.target) ? 'closed' : handler(entry);
+            });
+
+            if (outcome !== 'closed') {
+                return outcome;
+            }
+        }
+
+        return 'wait';
+    };
 
     const wakeParent = unlessClosed(taskWiring.wakeParent);
     const runParked = resumeRunParked(chats);
@@ -353,17 +417,27 @@ export function wireOutbox(deps: OutboxWiringDeps): OutboxWiring {
     );
 
     // A node deleted before anyone ran it takes its prompt with it, and a node that is gone frees the count its opener is held to.
-    lifecycle.on('placed', (projectId, ids) => {
-        void prompts.pruneLeftNodes(projectId, ids).catch((e) => failed('Pruning pending prompts failed', e));
+    lifecycle.on('placed', async (projectId, ids) => {
+        // A hidden agent some project still has is not gone, also while a chat move takes it from one project to another.
+        const present = new Set([...ids, ...projects.hiddenAgents.all().map((agent) => agent.node.id)]);
+        const pruning = [prompts.pruneLeftNodes(projectId, present).catch((e) => failed('Pruning pending prompts failed', e))];
         for (const forkId of lineage.forksLeaving(projectId, ids)) {
-            observers.dropped(chatManager.dropUnspokenFork(forkId));
+            const drop = chatManager.dropUnspokenFork(forkId);
+            observers.dropped(drop);
+            pruning.push(drop.catch(() => undefined));
         }
-        void lineage.prune(projectId, ids).catch((e) => failed('Pruning agent lineage failed', e));
-        void notices.prune(projectId, ids).catch((e) => failed('Pruning waiting messages failed', e));
+        pruning.push(lineage.prune(projectId, present).catch((e) => failed('Pruning agent lineage failed', e)));
+        pruning.push(notices.prune(projectId, present).catch((e) => failed('Pruning waiting messages failed', e)));
         // A parent in another project, which gave its task here with `project`, is not gone from this one.
-        const kept = new Set([...ids, ...parentsElsewhere(projectId)]);
-        void outbox.prune(projectId, kept).catch((e) => failed('Pruning the outbox failed', e));
-        void taskWiring.prune(projectId, new Set([...kept, ...deps.peerParents(projectId)])).catch((e) => failed('Pruning tasks failed', e));
+        const kept = new Set([...present, ...parentsElsewhere(projectId)]);
+        pruning.push(outbox.prune(projectId, kept).catch((e) => failed('Pruning the outbox failed', e)));
+        pruning.push(
+            taskWiring
+                .prune(projectId, new Set([...kept, ...deps.peerParents(projectId)]))
+                .then(() => pruneMoved(projectId, present))
+                .catch((e) => failed('Pruning tasks failed', e))
+        );
+        await Promise.all(pruning);
     });
 
     // What was held back for a closed project runs once it opens again.
@@ -375,5 +449,5 @@ export function wireOutbox(deps: OutboxWiringDeps): OutboxWiring {
         }
     });
 
-    return { worker, tasks: taskWiring, endChildren, summaries };
+    return { worker, tasks: taskWiring, endChildren, summaries, unlessClosed };
 }

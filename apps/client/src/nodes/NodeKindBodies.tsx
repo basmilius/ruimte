@@ -7,6 +7,7 @@ import { useHasContextLinks } from '@/context/sources';
 import { BrowserBody, BrowserFallback } from '@/nodes/BrowserBody';
 import { ChatBody } from '@/nodes/ChatBody';
 import { TerminalBody, TerminalPlate } from '@/nodes/TerminalBody';
+import { useChatConnects } from '@/nodes/use-chat-connects';
 import { usePage } from '@/nodes/use-page';
 import type { NodeBodyProps, NodeHeaderProps } from '@/registry/node-kinds';
 import { SessionPorts } from '@/terminal/SessionPorts';
@@ -40,8 +41,10 @@ export function TerminalContextPill({ id, renaming }: NodeHeaderProps) {
     );
 }
 
-export function ChatNodeBody({ id, focused, sessionLive }: NodeBodyProps) {
-    return <ChatBody id={id} focused={focused} onCanvas workflowsBeside visible={sessionLive} />;
+export function ChatNodeBody({ id, focused, sessionLive, sessionWanted }: NodeBodyProps) {
+    const connects = useChatConnects(id, sessionWanted);
+
+    return <ChatBody id={id} focused={focused} onCanvas workflowsBeside visible={sessionLive} connects={connects} />;
 }
 
 export function BrowserNodeBody({ id, active }: NodeBodyProps) {
@@ -52,7 +55,7 @@ export function BrowserNodeBody({ id, active }: NodeBodyProps) {
 export function ChatViewBody({ view, focused }: { view: ProjectView; focused: boolean }) {
     return (
         <div className="chat-column flex h-full w-full flex-col">
-            <ChatBody id={view.id} focused={focused} accessories={{ title: view.name }} />
+            <ChatBody id={view.id} focused={focused} accessories />
         </div>
     );
 }

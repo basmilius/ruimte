@@ -58,6 +58,7 @@ async function observeFile(content: string | Uint8Array) {
     const close = spyOn(handle, 'close');
 
     return {
+        handle,
         readAt,
         read,
         close,
@@ -183,70 +184,34 @@ describe('readSearchable', () => {
         { name: 'exactly at the limit', bytes: MAX_FILE_BYTES, accepted: true },
         { name: 'one byte beyond the limit', bytes: MAX_FILE_BYTES + 1, accepted: false }
     ])('a file growing $name after its size check stays bounded', async ({ bytes, accepted }) => {
-        const path = join(project, 'docs', 'key.txt');
-        const handle = await filesystem.open(path, 'r');
-        const metadata = await handle.stat({ bigint: true });
-        const open = spyOn(filesystem, 'open').mockResolvedValue(handle);
-        const descriptor: { stat(options: { bigint: true }): Promise<BigIntStats> } = handle;
+        const io = await observeFile('plain words\n');
+        const metadata = await io.handle.stat({ bigint: true });
+        const descriptor: { stat(options: { bigint: true }): Promise<BigIntStats> } = io.handle;
         const stat = spyOn(descriptor, 'stat').mockImplementation(async () => {
-            await writeFile(path, Buffer.alloc(bytes, 97));
+            await writeFile(join(project, 'docs', 'key.txt'), Buffer.alloc(bytes, 97));
 
             return metadata;
         });
-        const reader: { read(options: ReadOptionsWithBuffer<Buffer>): Promise<FileReadResult<Buffer>> } = handle;
-        const nativeRead = reader.read.bind(reader);
-        let consumed = 0;
-        const read = spyOn(reader, 'read').mockImplementation(async (options) => {
-            const result = await nativeRead(options);
-            consumed += result.bytesRead;
-
-            return result;
-        });
-        const close = spyOn(handle, 'close');
 
         try {
             const content = await readSearchable(search, 'docs/key.txt');
             expect(content?.length ?? null).toBe(accepted ? bytes : null);
-            expect(consumed).toBe(Math.min(bytes, MAX_FILE_BYTES + 1));
-            expect(close).toHaveBeenCalledTimes(1);
+            expect(io.bytesRead).toBe(Math.min(bytes, MAX_FILE_BYTES + 1));
+            expect(io.close).toHaveBeenCalledTimes(1);
         } finally {
-            open.mockRestore();
             stat.mockRestore();
-            read.mockRestore();
-            close.mockRestore();
-            if (handle.fd >= 0) {
-                await handle.close();
-            }
+            await io.dispose();
         }
     });
 
-    test.each([
-        { name: 'BOM and an incomplete UTF-8 sequence', content: Buffer.from([0xef, 0xbb, 0xbf, 0xe2, 0x82]), expected: '\ufeff\ufffd' },
-        {
-            name: 'a multibyte character across a chunk boundary',
-            content: Buffer.from('a'.repeat(65535) + '😀é tail'),
-            expected: 'a'.repeat(65535) + '😀é tail'
-        }
-    ])('short reads preserve $name', async ({ content, expected }) => {
-        const path = join(project, 'docs', 'key.txt');
-        await writeFile(path, content);
-        const handle = await filesystem.open(path, 'r');
-        const reader: { read(options: ReadOptionsWithBuffer<Buffer>): Promise<FileReadResult<Buffer>> } = handle;
-        const nativeRead = reader.read.bind(reader);
-        const open = spyOn(filesystem, 'open').mockResolvedValue(handle);
-        const read = spyOn(reader, 'read').mockImplementation((options) => nativeRead({ ...options, length: Math.min(options.length ?? 113, 113) }));
-        const close = spyOn(handle, 'close');
-
+    test('short reads preserve a BOM and an incomplete UTF-8 sequence', async () => {
+        const io = await observeFile(Buffer.from([0xef, 0xbb, 0xbf, 0xe2, 0x82]));
+        io.read.mockImplementation((options) => io.readAt({ ...options, length: Math.min(options.length ?? 2, 2) }));
         try {
-            expect(await readSearchable(search, 'docs/key.txt')).toBe(expected);
-            expect(close).toHaveBeenCalledTimes(1);
+            expect(await readSearchable(search, 'docs/key.txt')).toBe('\ufeff\ufffd');
+            expect(io.close).toHaveBeenCalledTimes(1);
         } finally {
-            open.mockRestore();
-            read.mockRestore();
-            close.mockRestore();
-            if (handle.fd >= 0) {
-                await handle.close();
-            }
+            await io.dispose();
         }
     });
 

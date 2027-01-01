@@ -78,6 +78,7 @@ describe('the table that types a read from a machine', () => {
             AgentIntegrationState: true,
             AgentStatus: true,
             ChatBackgroundTaskKind: true,
+            ChatFailureKind: true,
             ChatGoalStatus: true,
             ChatRequestKind: true,
             ChatTurnLimitKind: true,

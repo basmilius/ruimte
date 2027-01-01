@@ -9,12 +9,12 @@ export interface CheckProject {
     readonly lastOpenedAt: number;
 }
 
-export interface CheckFolder {
+interface CheckFolder {
     readonly folder: string;
     readonly modifiedAt: number;
 }
 
-export interface StaleCheck {
+interface StaleCheck {
     readonly folder: string;
     readonly projectId: string | null;
 }

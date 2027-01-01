@@ -7,7 +7,7 @@ import { openOnboarding } from '@/onboarding/open';
 import { projectSettingsAsk } from '@/project/dialogs';
 import { newChat, newChatMachine, offersNewChat, useNewChat } from '@/project/new-chat';
 import { stepMove, stepWindowTab, useWindowTabs } from '@/project/window-tabs';
-import { canMoveToNewWindow, canOpenWindows, moveToNewWindow, openNewWindow } from '@/project/windows';
+import { canMoveToNewWindow, canOpenWindows, goHome, moveToNewWindow, openNewWindow } from '@/project/windows';
 import { hasLocalMachine } from '@/state/local-machine';
 import { openReleaseNotes } from '@/state/release-notes';
 import { useSettings } from '@/state/settings';
@@ -16,6 +16,7 @@ import { useUi } from '@/state/ui';
 import { isInNodeBody } from '@/surface/canvas/node-body';
 import { fireAndForget } from '@/transport-api/transport';
 import { usageDialog } from '@/usage/dialog';
+import { windowWorkspace } from '@/workspace/window';
 
 function togglePalette(): void {
     const ui = useUi.getState();
@@ -77,6 +78,11 @@ export const WINDOW_BEHAVIORS = defineBehaviors({
         offered: () => ({ hint: i18next.t('shell:palette.hints.remote') })
     },
     'settings-computer': { run: openSettings({ open: true, section: 'computer', target: 'computer.enable' }) },
+    home: {
+        run: () => void goHome(),
+        offered: (moment) => moment.inWorkspace,
+        key: (press) => windowWorkspace() !== null && takeKey(press, () => void goHome())
+    },
     'window-new': {
         run: openNewWindow,
         offered: () => canOpenWindows(),

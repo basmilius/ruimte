@@ -1,7 +1,7 @@
-/* Whether `path` is `folder` or sits under it, with the separator of either kind of machine. */
+import { isPathBelow } from '@ruimte/contracts';
+
 function within(folder: string, path: string): boolean {
-    const base = folder.replace(/[\\/]+$/, '');
-    return path === base || path.startsWith(`${base}/`) || path.startsWith(`${base}\\`);
+    return path === folder || isPathBelow(folder, path);
 }
 
 /*

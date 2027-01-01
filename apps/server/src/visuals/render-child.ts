@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { VISUAL_DARK_THEME, VISUAL_LIGHT_THEME, VISUAL_LIMITS, visualThemeFragment } from '@ruimte/contracts';
 import { bestEffort } from '../best-effort.ts';
 import { errorText } from '../error-text.ts';
+import { jsonOrNull } from '../json-or-null.ts';
 import { browserEntry, ConsoleLog, consoleLevel, consoleText, exceptionText } from './page-console.ts';
 import { PAGE_ORIGIN, PAGE_URL, PageSource } from './page-source.ts';
 import { RenderRequestSchema, SHOT_MAX_HEIGHT, type RenderAnswer, type RenderedPage, type RenderRequest } from './render-protocol.ts';
@@ -301,7 +302,7 @@ function blockedLine(target: SocksRequest): string {
     return `Blocked a connection to ${where}: a visual reaches public addresses only, never this machine or its network`;
 }
 
-export async function render(request: RenderRequest, signal?: AbortSignal): Promise<RenderAnswer> {
+async function render(request: RenderRequest, signal: AbortSignal): Promise<RenderAnswer> {
     const context: RenderContext = {
         request,
         source: new PageSource(request.html),
@@ -310,7 +311,7 @@ export async function render(request: RenderRequest, signal?: AbortSignal): Prom
         deadline: Date.now() + request.budgetMs
     };
     await writeProfile(request.profile);
-    signal?.throwIfAborted();
+    signal.throwIfAborted();
     const blocked = new Set<string>();
     const proxy = await startSocksProxy(SYSTEM_SOCKS_DEPS, (target) => {
         const line = blockedLine(target);
@@ -344,7 +345,7 @@ export async function render(request: RenderRequest, signal?: AbortSignal): Prom
     };
     const views: PageView[] = [];
     try {
-        signal?.throwIfAborted();
+        signal.throwIfAborted();
         try {
             const first = open();
             views.push(first);
@@ -358,7 +359,7 @@ export async function render(request: RenderRequest, signal?: AbortSignal): Prom
         } catch (e) {
             return { ok: false, code: 'browser-unavailable', message: errorText(e) };
         }
-        signal?.throwIfAborted();
+        signal.throwIfAborted();
         const others = request.widths.slice(1).map(() => open());
         views.push(...others);
         await Promise.all(others.map((view) => view.view.navigate('about:blank')));
@@ -406,14 +407,6 @@ async function untilClosed(reader: ReadableStreamDefaultReader<Uint8Array>): Pro
     }
 }
 
-function parseJson(text: string): unknown {
-    try {
-        return JSON.parse(text);
-    } catch {
-        return null;
-    }
-}
-
 async function stopBrowserChildren(): Promise<void> {
     // closeAll kills Chrome itself; its helpers can still recreate the profile while exiting.
     for (let attempt = 0; attempt < 100; attempt++) {
@@ -455,7 +448,7 @@ export async function runRenderChild(): Promise<number> {
     if (line === null) {
         return 1;
     }
-    const parsed = RenderRequestSchema.safeParse(parseJson(line));
+    const parsed = RenderRequestSchema.safeParse(jsonOrNull(line));
     if (!parsed.success) {
         await Bun.write(
             Bun.stdout,

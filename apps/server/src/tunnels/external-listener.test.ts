@@ -44,7 +44,6 @@ function setup(): {
 
             return { clientId, clientName: 'Hosted Claude', redirectUris: ['https://client.example/callback'] };
         },
-        now: () => clock.now,
         port: () => PORT
     });
 

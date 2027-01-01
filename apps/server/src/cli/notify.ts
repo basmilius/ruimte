@@ -1,5 +1,5 @@
 import { MACHINE_NOTIFY_MAX_TEXT, MACHINE_NOTIFY_PATH, MachineNotifyRefusalSchema } from '@ruimte/contracts';
-import { askLocalDaemon, commandIo, homeSecret, otherHome, startFirst, tooOld, type LocalDaemonOptions } from './local-daemon.ts';
+import { askLocalDaemon, commandIo, homeSecret, notRunning, otherHome, startFirst, tooOld, type LocalDaemonOptions } from './local-daemon.ts';
 
 export interface NotifyOptions extends Omit<LocalDaemonOptions, 'out'> {
     // `--node`; absent, the terminal of Ruimte the script runs in.
@@ -24,14 +24,17 @@ export async function runNotify(options: NotifyOptions): Promise<number> {
         err(`Usage: ruimte notify [--node <id>] <text>, with a text of at most ${MACHINE_NOTIFY_MAX_TEXT} characters.`);
         return 1;
     }
-    const secret = await homeSecret(options);
-    if (secret === null) {
-        err(`No local secret in ${options.home}. Only a process of the person whose machine has that home may notify.${startFirst(options.port)}`);
+    const key = await homeSecret(
+        options,
+        `No local secret in ${options.home}. Only a process of the person whose machine has that home may notify. ${startFirst(options.port)}`
+    );
+    if ('problem' in key) {
+        err(key.problem);
         return 1;
     }
-    const response = await askLocalDaemon(options, secret, MACHINE_NOTIFY_PATH, { method: 'POST', body: { nodeId, text } });
+    const response = await askLocalDaemon(options, key.secret, MACHINE_NOTIFY_PATH, { method: 'POST', body: { nodeId, text } });
     if (!response) {
-        err(`No Ruimte machine answers on port ${options.port}. ${startFirst(options.port)}`);
+        err(notRunning(options.port));
         return 1;
     }
     if (response.status === 404) {

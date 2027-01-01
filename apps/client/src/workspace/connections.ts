@@ -19,10 +19,14 @@ import { chatSinkFor } from '@/state/chats';
 import { activeEndpoint, endpointById, endpointIdOfMachine, useEndpoints, type Endpoint } from '@/state/endpoints';
 import { isOfEndpoint } from '@/state/keys';
 import { isRealMachine } from '@/state/local-machine';
+import { forgetMachinePanels } from '@/state/panel-memory';
+import type { LeaveAnswer } from '@/state/project';
 import { sessionSinkFor, useSessions } from '@/state/sessions';
+import { textDrafts } from '@/state/text-drafts';
 import { nodesOfView, subscribeViewNodes } from '@/state/view-nodes';
+import { auxWindowId } from '@/state/window-target';
 import { defaultWorkspaceStores } from '@/state/workspace';
-import { workspaceOpening } from '@/telemetry/workspace-load';
+import { workspaceAnswered, workspaceOpening } from '@/telemetry/workspace-load';
 import type { Transport } from '@/transport-api/transport';
 import { fireAndForget } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
@@ -66,7 +70,6 @@ export interface Machine {
  * The stores are the window's own (`defaultWorkspaceStores`); a workspace only brings the clients.
  */
 export interface Workspace {
-    /* Replaced rather than patched when the row learns its daemon's id, so React sees the move. */
     connection: Connection;
 }
 
@@ -210,6 +213,20 @@ export function machineIn(endpoints: readonly Endpoint[], endpointId: string): M
     return endpoint ? machineOn(endpoint) : null;
 }
 
+/*
+ * Asks a machine for the session and chat rows a closed workspace took along while the socket stayed open. The
+ * clients ask a fresh socket themselves.
+ */
+export function restoreRows(endpointId: string): void {
+    if (!clearedRows.delete(endpointId)) {
+        return;
+    }
+
+    const machine = machineFor(endpointId);
+    void machine?.sessions.loadStatuses();
+    void machine?.chats.loadStatuses();
+}
+
 /* The active machine always has a row in the endpoint list, so it always has clients. */
 function activeMachine(): Machine {
     return machineFor(activeEndpoint().id)!;
@@ -223,8 +240,7 @@ function activeMachine(): Machine {
  */
 function connect(endpoint: Endpoint, onLoad: (connection: Connection, summary: ProjectSummary) => void): Connection {
     const transport = machineOn(endpoint).transport;
-    /* Asked again on every save. A row that learns its daemon's id renames the connection under the same clients. */
-    const endpointId = (): string => connection.endpointId;
+    const endpointId = (): string => endpoint.id;
     // Asked for rather than held: the machine's clients go when its row is forgotten, while this connection stays.
     const machine = (): Machine => machineOn(endpointById(connection.endpointId) ?? endpoint);
     const selfId = (): string => endpointById(connection.endpointId)?.daemonId ?? connection.endpointId;
@@ -273,19 +289,25 @@ function connect(endpoint: Endpoint, onLoad: (connection: Connection, summary: P
         drawings: stores.drawings,
         diagrams: stores.diagrams,
         beforeLeave: async (): Promise<void> => {
-            await Promise.all([drawings.flush(), diagrams.flush()]);
+            await Promise.all([drawings.flushOrKeep(), diagrams.flushOrKeep()]);
         },
         forgetSessions: forgetProjectSessions,
         afterResume: async (): Promise<void> => {
+            // Not waited for: a save the machine refuses waits for this resume itself.
+            textDrafts.retry(connection.endpointId);
             await Promise.all([drawings.resume(), diagrams.resume()]);
         },
         onLoad: (summary) => {
             onLoad(connection, summary);
-            // The clients ask a fresh socket themselves. Only rows a closed workspace took along while the socket stayed open are asked for here.
-            if (clearedRows.delete(connection.endpointId)) {
-                void connection.sessions.loadStatuses();
-                void connection.chats.loadStatuses();
+
+            // An auxiliary window would hold on to an answer the window with the project already gave.
+            if (auxWindowId() === null) {
+                textDrafts.restore(connection.endpointId, summary.projectId);
+            } else {
+                textDrafts.retry(connection.endpointId);
             }
+
+            restoreRows(connection.endpointId);
         },
         endpointId
     });
@@ -399,6 +421,7 @@ export async function enterWorkspace(endpointId: string, request: OpenRequest): 
             disposeConnection(shown);
         }
         shownOpen = ticket;
+        workspaceAnswered();
         useEndpoints.getState().setActive(opened.endpointId);
         useWindow.getState().show({ kind: 'workspace', workspace: { connection: opened } });
     });
@@ -414,7 +437,11 @@ export async function enterWorkspace(endpointId: string, request: OpenRequest): 
             dropClients(connection);
             return;
         }
-        if (windowWorkspace()?.connection !== connection) {
+        const shown = windowWorkspace()?.connection;
+        if (shown && shown !== connection && shown.endpointId === connection.endpointId && !disposed.has(shown)) {
+            // An earlier open on the same machine took the window meanwhile, so the rows are that project's.
+            dropClients(connection);
+        } else if (shown !== connection) {
             disposeConnection(connection);
         }
         throw e;
@@ -426,15 +453,25 @@ export async function enterWorkspace(endpointId: string, request: OpenRequest): 
  * is in, and the stores keep what they hold, but nothing saves any more. The project client wrote
  * what was pending and the daemon was told the project is released.
  */
-export async function leaveWorkspace(): Promise<void> {
+export async function leaveWorkspace(leaving?: LeaveAnswer): Promise<void> {
     const workspace = windowWorkspace();
     if (!workspace || disposed.has(workspace.connection)) {
         return;
     }
-    await workspace.connection.projects.leave();
-    // Nothing is open under the views on screen now; a drawing client built for the next project must not open theirs.
-    stores.project.getState().setSwitching(true);
+    await workspace.connection.projects.leave(leaving);
+    // Another project may have opened while this one was saved, and it is not the one that leaves.
+    if (windowWorkspace() === workspace) {
+        // Nothing is open under the views on screen now; a drawing client built for the next project must not open theirs.
+        stores.project.getState().setSwitching(true);
+    }
     disposeConnection(workspace.connection);
+}
+
+/* False for a window without a project, and for one that still shows the project it left. */
+export function workspaceIsLive(): boolean {
+    const workspace = windowWorkspace();
+
+    return workspace !== null && !disposed.has(workspace.connection);
 }
 
 /* The start screen, with nothing of the workspace left: no clients, no hold, empty stores, and no project this window keeps from another. */
@@ -444,7 +481,7 @@ export function showStart(): void {
         disposeConnection(workspace.connection);
     }
     stores.document.getState().load(null, null);
-    panelsPort.load(null, undefined);
+    panelsPort.load(undefined);
     stores.project.getState().setCurrent(null, 0, null);
     stores.project.getState().setSwitching(false);
     useWindow.getState().show({ kind: 'start' });
@@ -495,8 +532,6 @@ function workspaceClient<T extends object>(pick: (connection: Connection) => T):
     });
 }
 
-export const sessionClient = forwarding(() => activeMachine().sessions);
-export const chatClient = forwarding(() => activeMachine().chats);
 export const projectClient = workspaceClient((connection) => connection.projects);
 export const drawingClient = workspaceClient((connection) => connection.drawings);
 export const diagramClient = workspaceClient((connection) => connection.diagrams);
@@ -517,7 +552,7 @@ export function deviceClientFor(endpointId: string): DeviceClient | null {
     return machineFor(endpointId)?.devices ?? null;
 }
 
-/* A machine this client no longer knows under that id (forgotten, or a row that moved onto its daemon id) keeps no clients. */
+/* A machine whose row is gone keeps no clients. */
 function prune(): void {
     const known = new Set(useEndpoints.getState().endpoints.map((endpoint) => endpoint.id));
     for (const endpointId of [...machines.keys()]) {
@@ -530,45 +565,10 @@ function prune(): void {
 /* Everything one machine held, for a row that is forgotten or a session that was revoked. */
 export function dropMachine(endpointId: string): void {
     useChatTextSizes.getState().forgetMachine(endpointId);
+    forgetMachinePanels(endpointId);
     const machine = machines.get(endpointId);
     machines.delete(endpointId);
     machine?.dispose();
-}
-
-function moveKey<V>(map: WeakMap<Connection, V>, from: Connection, to: Connection): void {
-    const value = map.get(from);
-    if (value !== undefined) {
-        map.delete(from);
-        map.set(to, value);
-    }
-}
-
-/*
- * A row that learned the id of its daemon is the same machine under another name. The transport and
- * the link stayed put, so the workspace keeps its clients and only its name for the machine moves.
- */
-function followRekey(): void {
-    const workspace = windowWorkspace();
-    if (!workspace || endpointById(workspace.connection.endpointId)) {
-        return;
-    }
-    const { connection } = workspace;
-    const activeId = useEndpoints.getState().activeId;
-    if (machineTransport(activeId) !== connection.transport) {
-        return;
-    }
-    // The clients ask the old object for its name, so it moves first; the copy keeps its getters and is what React sees change.
-    connection.endpointId = activeId;
-    const renamed = Object.create(Object.getPrototypeOf(connection) as object, Object.getOwnPropertyDescriptors(connection)) as Connection;
-    moveKey(connectionHolds, connection, renamed);
-    moveKey(connectionMirrors, connection, renamed);
-    stores.project.setState({ currentEndpointId: activeId });
-    useWindow.getState().show({ kind: 'workspace', workspace: { connection: renamed } });
-    // The shell knows the project by the machine's name for it, which just moved.
-    const projectId = stores.project.getState().current?.projectId;
-    if (projectId) {
-        void claimWindow({ endpointId: activeId, projectId });
-    }
 }
 
 /* The active machine's clients exist from the first frame. The attention, the plans and the sessions of that machine hang on them. */
@@ -576,7 +576,6 @@ export function startConnections(): () => void {
     activeMachine();
     const offEndpoints = useEndpoints.subscribe((state, before) => {
         if (state.endpoints !== before.endpoints) {
-            followRekey();
             prune();
         }
         if (state.activeId !== before.activeId) {

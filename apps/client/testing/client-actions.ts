@@ -1,4 +1,4 @@
-import { provideClientActions } from '@/action-port/perform';
+import { registerClientActionRegistry } from '@/action-port/client-action-loader';
 import { createClientActionRegistry } from '@/actions/client-actions';
 import { useDocument } from '@/state/document';
 
@@ -8,4 +8,4 @@ import { useDocument } from '@/state/document';
  */
 export const clientActions = createClientActionRegistry(useDocument);
 
-provideClientActions(clientActions);
+registerClientActionRegistry(clientActions);

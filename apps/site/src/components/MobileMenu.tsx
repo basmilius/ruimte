@@ -10,7 +10,7 @@ import { SidebarPages } from '@/components/docs/Sidebar';
 import { type NavigationSection, SECTIONS } from '@/lib/docs/navigation';
 import { STATION_URL } from '@/lib/release.ts';
 
-const LINK = 'flex min-h-11 items-center rounded-md px-2 text-base transition-colors';
+const LINK = 'flex min-h-11 items-center rounded-button px-3 text-base transition-colors';
 const LINK_IDLE = 'text-text-muted hover:bg-surface-hover hover:text-text';
 const LINK_CURRENT = 'bg-surface-active text-text';
 
@@ -34,6 +34,11 @@ export function MobileMenu({ pathname, section, hiddenFrom }: MobileMenuProps) {
     const open = openOn === pathname;
     const button = useRef<HTMLButtonElement>(null);
     const panel = useRef<HTMLDivElement>(null);
+
+    // The header stays mounted between docs pages, so a page left with Back would find its menu open on the way forward.
+    if (openOn !== null && !open) {
+        setOpenOn(null);
+    }
 
     useEffect(() => {
         if (!open) {
@@ -101,7 +106,7 @@ export function MobileMenu({ pathname, section, hiddenFrom }: MobileMenuProps) {
                     <div
                         ref={panel}
                         id="site-menu"
-                        className="fixed inset-x-0 top-16 bottom-0 z-30 overflow-y-auto border-t border-border bg-bg"
+                        className="fixed inset-x-0 top-16 bottom-0 z-30 overflow-y-auto border-t border-border bg-ground"
                         onClick={closeOnLink}
                     >
                         <div className="mx-auto max-w-[1240px] px-5 py-6 sm:px-8">

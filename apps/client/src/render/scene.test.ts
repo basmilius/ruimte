@@ -91,6 +91,14 @@ describe('what is drawn on a canvas beside its nodes', () => {
         expect(scene.marks.map((mark) => mark.id)).toEqual(['arrow']);
     });
 
+    test('takes every line of a text whose words wrap whole into the box', () => {
+        const text = { id: 'words', x: 0, y: 0, text: Array.from({ length: 10 }, () => 'canvas').join(' '), size: 20, maxWidth: 118 };
+        const scene = sceneOf([], [], { texts: [text] });
+
+        expect(textLines(text)).toHaveLength(10);
+        expect(scene.y + scene.height).toBe(10 * 25 + 4 + SCENE_MARGIN);
+    });
+
     test('draws a canvas of texts and lines alone, without a node', () => {
         const scene = sceneOf([], [], { lines: [{ ...line, arrowEnd: false }] });
 

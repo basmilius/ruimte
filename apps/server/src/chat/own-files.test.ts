@@ -42,8 +42,7 @@ describe('ownFolderOf', () => {
 
 describe('moveOwnFiles', () => {
     test('moves every top-level entry, hidden ones included, and removes the emptied folder', async () => {
-        const result = await moveOwnFiles(from, to);
-        expect(result.moved).toEqual(['.env', 'notes.md', 'sketches']);
+        await moveOwnFiles(from, to);
         expect(await names(to)).toEqual(['.env', 'notes.md', 'sketches']);
         expect(await readFile(join(to, 'sketches', 'a.txt'), 'utf8')).toBe('sketch');
         expect(await names(from)).toEqual([]);
@@ -114,7 +113,6 @@ describe('moveOwnFiles', () => {
         const result = await moveOwnFiles(from, to, io);
         moving = false;
         expect(copies).toHaveLength(3);
-        expect(result.moved).toEqual(['.env', 'notes.md', 'sketches']);
         expect(await names(to)).toEqual(['.env', 'notes.md', 'sketches']);
         await expect(readdir(from)).rejects.toThrow();
         await result.undo();
@@ -187,15 +185,15 @@ describe('moveOwnFiles', () => {
     test("leaves a file manager's .DS_Store behind and still removes the emptied folder", async () => {
         await writeFile(join(from, '.DS_Store'), 'junk');
         await writeFile(join(to, '.DS_Store'), 'theirs');
-        const result = await moveOwnFiles(from, to);
-        expect(result.moved).toEqual(['.env', 'notes.md', 'sketches']);
+        await moveOwnFiles(from, to);
+        expect(await names(to)).toEqual(['.DS_Store', '.env', 'notes.md', 'sketches']);
         expect(await readFile(join(to, '.DS_Store'), 'utf8')).toBe('theirs');
         await expect(readdir(from)).rejects.toThrow();
     });
 
     test('moves nothing from a folder that is not there', async () => {
         const result = await moveOwnFiles(join(root, 'nowhere'), to);
-        expect(result.moved).toEqual([]);
+        expect(await names(to)).toEqual([]);
         await result.undo();
     });
 

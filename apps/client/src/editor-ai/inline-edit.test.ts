@@ -4,7 +4,7 @@ import type { Editor } from '@adecore/editor';
 import { highlightLayers } from '@adecore/editor-react';
 import { keyOf as eventOf } from '@adecore/editor-react/testing';
 import { FakeEditorEngine } from '@adecore/editor/fake';
-import { FakeLanguageTransport } from '@/language/fake-daemon';
+import { at, FakeLanguageTransport, readOnlyFiles } from '@/language/fake-daemon';
 import { createEditorLanguage, type EditorLanguage } from '@/language/ruimte-editor-language';
 import { RuimteProject } from '@/language/ruimte-project';
 import { currentEndpointId } from '@/state/current-endpoint';
@@ -13,10 +13,12 @@ import { useSettings } from '@/state/settings';
 import { useToasts } from '@/state/toasts';
 import { keyOf } from '@/surface/shortcut-overrides';
 import { installWorkspaceRegistries } from '@/wiring/workspace-registries';
+import { memoryStorage } from '../../testing/memory-storage';
+import { turnOver } from '../../testing/settle';
 import { InlineEditFeature, inlineAgentNow } from './inline-edit';
-import { forgetInlineEdit, saveInlineEdit } from './inline-edit-record';
+import { forgetInlineEdit, inlineEditFor, saveInlineEdit } from './inline-edit-record';
 import { forgetInlineSessions, inlineSessionOf } from './inline-edit-session';
-import { Harness, RANGE, SELECTED, TEXT, at } from './inline-edit-test-helpers';
+import { Harness, RANGE, SELECTED, TEXT } from './inline-edit-test-helpers';
 
 // An editor is drawn only in a workspace, whose chunk installs this before it draws one (`App.tsx`).
 installWorkspaceRegistries();
@@ -32,7 +34,7 @@ let storage: Map<string, string>;
 type FakeEditor = ReturnType<FakeEditorEngine['mount']>;
 
 async function open(text = TEXT): Promise<{ editor: FakeEditor; language: EditorLanguage; feature: InlineEditFeature }> {
-    const project = new RuimteProject(transport, 'p1', '/work/app');
+    const project = new RuimteProject(transport, 'p1', '/work/app', readOnlyFiles());
     const editor = new FakeEditorEngine().mount({} as HTMLElement, { text, theme: 'light' });
     const language = createEditorLanguage(project, editor, uri, 'typescript');
     await language.document.ready;
@@ -55,11 +57,7 @@ beforeEach(() => {
     storage = new Map();
     Object.defineProperty(globalThis, 'localStorage', {
         configurable: true,
-        value: {
-            getItem: (key: string) => storage.get(key) ?? null,
-            setItem: (key: string, value: string) => void storage.set(key, value),
-            removeItem: (key: string) => void storage.delete(key)
-        }
+        value: memoryStorage(storage)
     });
     useProject.setState({ current: { projectId: 'p1', folder: '/work/app' } as never });
 });
@@ -118,7 +116,7 @@ describe('an edit under the selection', () => {
         feature.setInstruction('simplify the guard');
 
         feature.run();
-        await turnsDone();
+        await turnOver();
 
         expect(cardsOf(editor)?.map((widget) => [widget.id, widget.line])).toEqual([['card', 2]]);
         expect(feature.store.getState().prompt).toBeNull();
@@ -270,7 +268,7 @@ describe('the question over the selected lines', () => {
         feature.setInstruction('simplify');
 
         feature.run();
-        await turnsDone();
+        await turnOver();
 
         expect(promptRowsOf(editor)).toBeUndefined();
         expect(editor.lineHighlights).toEqual([{ startLine: 2, endLine: 3, color: '--accent', fill: '--editor-selection' }]);
@@ -289,7 +287,7 @@ describe('the question over the selected lines', () => {
         feature.start();
         feature.setInstruction('simplify');
         feature.run();
-        await turnsDone();
+        await turnOver();
 
         editor.applyEdits([{ range: { start: at(0, 0), end: at(0, 0) }, text: '// new\n' }]);
         highlightLayers(editor).set('review', null);
@@ -346,7 +344,7 @@ describe('the mark in the gutter', () => {
         expect(markersOf(editor)?.[0]?.line).toBe(2);
 
         editor.pressGutterMarker('inline-edit');
-        await turnsDone();
+        await turnOver();
 
         expect(feature.store.getState().session?.store.getState().shown).toBe(true);
         expect(markersOf(editor)).toBeUndefined();
@@ -360,7 +358,7 @@ describe('the mark in the gutter', () => {
         feature.start();
         feature.setInstruction('x');
         feature.run();
-        await turnsDone();
+        await turnOver();
 
         expect(markersOf(editor)).toBeUndefined();
     });
@@ -371,7 +369,7 @@ describe('the mark in the gutter', () => {
         feature.start();
         feature.setInstruction('x');
         feature.run();
-        await turnsDone();
+        await turnOver();
         saveInlineEdit(currentEndpointId(), record);
         const session = inlineSessionOf(currentEndpointId(), path)!;
 
@@ -380,6 +378,18 @@ describe('the mark in the gutter', () => {
 
         await session.discard();
         expect(markersOf(editor)).toBeUndefined();
+    });
+
+    test('is not there for an edit made from another project, whose record stays', async () => {
+        saveInlineEdit(currentEndpointId(), { ...record, projectId: 'p2' });
+        harness.views.clear();
+        const { editor, feature } = await openOwn();
+        expect(markersOf(editor)).toBeUndefined();
+
+        await feature.show();
+
+        expect(feature.store.getState().session).toBeNull();
+        expect(inlineEditFor(currentEndpointId(), path)?.projectId).toBe('p2');
     });
 
     test('goes when the record is forgotten', async () => {
@@ -461,9 +471,4 @@ function cardsOf(editor: Editor): readonly { id: string; line: number }[] | unde
 
 function shortcutOf(key: string) {
     return { key, mod: false, ctrl: false, meta: false, alt: false, shift: false } as never;
-}
-
-/* Lets the chain of awaits of a started run reach the point where it waits on the agent. */
-function turnsDone(): Promise<void> {
-    return new Promise((resolve) => setImmediate(resolve));
 }

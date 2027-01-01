@@ -1,9 +1,10 @@
 import { join } from 'node:path';
 import type { MachineMode } from '@ruimte/desktop-bridge';
+import { sendUsageBatch } from '@ruimte/pulsar';
 import { TELEMETRY_DSN, usageIngestUrl } from '@ruimte/telemetry';
 import { electron } from '../electron';
 import { heedBodyless } from '../net-response';
-import { countFromPage, DesktopUsage, fileDesktopUsageStore, flushDesktopUsage, sendDesktopUsage, usageCounts, usageSettingOf } from '../usage';
+import { countFromPage, DesktopUsage, fileDesktopUsageStore, flushDesktopUsage, usageCounts, usageSettingOf } from '../usage';
 import type { DesktopIpc } from './ipc';
 import { telemetryBuild } from './telemetry';
 
@@ -57,7 +58,7 @@ export function installUsage(ipc: DesktopIpc, options: UsageOptions): UsageHandl
         // A switch a person turned off a moment ago holds before anything leaves, not a minute later.
         settingReadAt = Number.NEGATIVE_INFINITY;
         void flushDesktopUsage(usage, {
-            send: (batch) => sendDesktopUsage(url, batch, (input, init) => net.fetch(input as string, init).then(heedBodyless)),
+            send: (batch) => sendUsageBatch(url, batch, (to, init) => net.fetch(to, init).then(heedBodyless)),
             signedIn: options.signedIn,
             platform: process.platform,
             arch: process.arch
@@ -66,13 +67,10 @@ export function installUsage(ipc: DesktopIpc, options: UsageOptions): UsageHandl
 
     ipc.on('usage:count', (_event, name: unknown) => countFromPage(usage, name));
 
-    let started = false;
     return {
         started: () => {
-            if (started) {
-                return;
-            }
-            started = true;
+            // A count from before the machine was up can have found no switch, which would hold for this start too.
+            settingReadAt = Number.NEGATIVE_INFINITY;
             usage.started(options.mode);
             flush();
             setInterval(flush, FLUSH_MS).unref();

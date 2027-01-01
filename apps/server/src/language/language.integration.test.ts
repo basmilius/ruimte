@@ -2,13 +2,13 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Diagnostic, Position } from '@adecore/lsp';
+import type { Position } from '@adecore/lsp';
 import type { LanguageServerKind, LanguageRequestResult } from '@ruimte/contracts';
 import { MachineHome } from '../disk/machine-home.ts';
 import type { SessionEvent } from '../wire.ts';
 import { LanguageHost } from './host.ts';
 import { runCommand, spawnLanguageProcess, type LanguageExit, type LanguageProcessSpec, type LanguageRuntime } from './runtime.ts';
-import { eventually as settles, positionOf } from './test-integration.ts';
+import { diagnosticsOf, eventually as settles, positionOf } from './test-integration.ts';
 
 /*
  * Real installs and real servers, run the way the compiled daemon runs them: a `bun build --compile`
@@ -92,14 +92,6 @@ async function ask(path: string, method: string, params: unknown, projectId = 'p
     return host.request({ projectId, path, method: method as never, params });
 }
 
-function diagnosticsOf(path: string, server?: string): Diagnostic[] {
-    const reports = events.filter(
-        (event) => event.event === 'language.diagnostics' && event.payload.path === path && (!server || event.payload.server === server)
-    );
-    const last = reports.at(-1);
-    return last && last.event === 'language.diagnostics' ? (last.payload.diagnostics as Diagnostic[]) : [];
-}
-
 async function waitReady(kind: LanguageServerKind, projectId = 'p1'): Promise<void> {
     await eventually(
         `${kind} ready`,
@@ -152,7 +144,7 @@ beforeAll(async () => {
         // What apps/server/scripts/compile.ts does, since the kernel refuses to start the binary otherwise.
         expect(Bun.spawnSync(['codesign', '--sign', '-', '--force', stub], { stdio: ['ignore', 'ignore', 'inherit'] }).exitCode).toBe(0);
     }
-    runtime = { command: stub, args: [], env: { BUN_BE_BUN: '1' } };
+    runtime = { command: stub, env: { BUN_BE_BUN: '1' } };
     host = new LanguageHost({
         root: join(base, 'home', 'language-servers'),
         folderOf: (projectId) => ({ p1: project, p2: plain, p3: tailwindProject })[projectId] ?? null,
@@ -212,7 +204,7 @@ describe('TypeScript, on the native server of TypeScript 7', () => {
         // Diagnostics only come when the daemon pulls them.
         const diagnostics = await eventually(
             'a type error',
-            () => diagnosticsOf('src/a.ts'),
+            () => diagnosticsOf(events, 'src/a.ts'),
             (list) => list.some((item) => /not assignable/.test(item.message))
         );
         expect(diagnostics.some((item) => item.severity === 1)).toBe(true);
@@ -304,23 +296,21 @@ describe('TypeScript, on the native server of TypeScript 7', () => {
         // Its edit is made by a command the sidecar runs, which ends in an edit that goes to the client.
         const resolved = await ask('src/actions.ts', 'codeAction/resolve', extract, 'p2').catch(() => null);
         const command = (resolved?.result as typeof extract | undefined)?.command ?? extract.command;
-        expect(resolved?.result !== undefined || command !== undefined).toBe(true);
-        if (command) {
-            const eventOffset = events.length;
-            const pending = host.command('c1', {
-                projectId: 'p2',
-                path: 'src/actions.ts',
-                command: command.command,
-                arguments: command.arguments,
-                server: 'typescript-actions'
-            });
-            const edit = await eventually('the edit of the refactor', () =>
-                events.slice(eventOffset).find((event) => event.event === 'language.edit' && event.payload.projectId === 'p2')
-            );
-            expect(edit).toBeDefined();
-            host.answerEdit('c1', { projectId: 'p2', editId: (edit!.payload as { editId: string }).editId, applied: true });
-            await pending.catch(() => undefined);
-        }
+        expect(command).toBeDefined();
+        const eventOffset = events.length;
+        const pending = host.command('c1', {
+            projectId: 'p2',
+            path: 'src/actions.ts',
+            command: command!.command,
+            arguments: command!.arguments,
+            server: 'typescript-actions'
+        });
+        const edit = await eventually('the edit of the refactor', () =>
+            events.slice(eventOffset).find((event) => event.event === 'language.edit' && event.payload.projectId === 'p2')
+        );
+        host.answerEdit('c1', { projectId: 'p2', editId: (edit!.payload as { editId: string }).editId, applied: true });
+        // Once its edit is applied the sidecar asks the client to rename the new function, a request of its own that the daemon does not answer.
+        await expect(pending).rejects.toThrow('_typescript.rename');
 
         const unused = { start: { line: 1, character: 10 }, end: { line: 1, character: 16 } };
         const fixes = await ask(
@@ -386,7 +376,7 @@ describe('Vue', () => {
         // Only a type error of its own: with the plugin the `.vue` import resolves, without it the module is not found.
         const diagnostics = await eventually(
             'script diagnostics',
-            () => diagnosticsOf('src/use-counter.ts', 'typescript'),
+            () => diagnosticsOf(events, 'src/use-counter.ts', 'typescript'),
             (list) => list.some((item) => /not assignable/.test(item.message))
         );
         expect(diagnostics.some((item) => /Cannot find module/.test(item.message))).toBe(false);
@@ -420,13 +410,13 @@ describe('Vue', () => {
         expect(changed.version).toBe(2);
         await eventually(
             'a script error',
-            () => diagnosticsOf('Counter.vue'),
+            () => diagnosticsOf(events, 'Counter.vue'),
             (list) => list.some((item) => item.severity === 1)
         );
         await host.change({ projectId: 'p1', path: 'Counter.vue', baseVersion: 2, changes: [{ text }] });
         await eventually(
             'the error gone',
-            () => diagnosticsOf('Counter.vue', 'typescript'),
+            () => diagnosticsOf(events, 'Counter.vue', 'typescript'),
             (list) => list.length === 0
         );
     }, 120_000);
@@ -444,7 +434,7 @@ describe('CSS, HTML and JSON, from one package of extracted servers', () => {
         await openAndWait('style.css', 'css', 'css', OTHER_FILES['style.css']);
         const diagnostics = await eventually(
             'a CSS error',
-            () => diagnosticsOf('style.css', 'css'),
+            () => diagnosticsOf(events, 'style.css', 'css'),
             (list) => list.length > 0
         );
         expect(diagnostics.some((item) => item.severity === 1)).toBe(true);
@@ -471,7 +461,7 @@ describe('CSS, HTML and JSON, from one package of extracted servers', () => {
         await openAndWait('broken.json', 'json', 'json', OTHER_FILES['broken.json']);
         await eventually(
             'a JSON error',
-            () => diagnosticsOf('broken.json', 'json'),
+            () => diagnosticsOf(events, 'broken.json', 'json'),
             (list) => list.some((item) => item.severity === 1)
         );
         const tsconfig = '{\n    // comments are allowed here\n    "compilerOptions": { "strict": true, },\n}\n';
@@ -481,7 +471,7 @@ describe('CSS, HTML and JSON, from one package of extracted servers', () => {
             () => events.some((event) => event.event === 'language.diagnostics' && event.payload.path === 'tsconfig.json' && event.payload.server === 'json'),
             Boolean
         );
-        expect(diagnosticsOf('tsconfig.json', 'json').filter((item) => item.severity === 1)).toEqual([]);
+        expect(diagnosticsOf(events, 'tsconfig.json', 'json').filter((item) => item.severity === 1)).toEqual([]);
         // The description comes from the schema of tsconfig files, which the server fetches when the file opens.
         const hover = await eventually(
             'a hover from the schema',
@@ -554,7 +544,7 @@ describe('YAML', () => {
         await openAndWait('config.yaml', 'yaml', 'yaml', OTHER_FILES['config.yaml']);
         const diagnostics = await eventually(
             'YAML errors',
-            () => diagnosticsOf('config.yaml', 'yaml'),
+            () => diagnosticsOf(events, 'config.yaml', 'yaml'),
             (list) => list.length >= 2
         );
         expect(diagnostics.some((item) => /unique/.test(item.message))).toBe(true);
@@ -566,7 +556,7 @@ describe('Python', () => {
         await openAndWait('script.py', 'python', 'python', OTHER_FILES['script.py']);
         await eventually(
             'a type error',
-            () => diagnosticsOf('script.py', 'python'),
+            () => diagnosticsOf(events, 'script.py', 'python'),
             (list) => list.some((item) => /not assignable/.test(item.message))
         );
         const hover = await eventually(
@@ -595,7 +585,7 @@ describe('Dockerfile', () => {
         await openAndWait('Dockerfile', 'dockerfile', 'docker', OTHER_FILES.Dockerfile);
         const diagnostics = await eventually(
             'an unknown instruction',
-            () => diagnosticsOf('Dockerfile', 'docker'),
+            () => diagnosticsOf(events, 'Dockerfile', 'docker'),
             (list) => list.length > 0
         );
         expect(diagnostics[0]?.message).toContain('FRM');
@@ -626,7 +616,7 @@ describe('Tailwind beside the server of the language', () => {
         expect(JSON.stringify(completion.result)).toContain('p-4');
         await eventually(
             'a conflict',
-            () => diagnosticsOf('index.html', 'tailwind'),
+            () => diagnosticsOf(events, 'index.html', 'tailwind'),
             (list) => list.length > 0
         );
     }, 180_000);
@@ -643,7 +633,7 @@ describe('Tailwind beside the server of the language', () => {
             Boolean
         );
         // `@apply` is no problem for a project that uses Tailwind.
-        expect(diagnosticsOf('app.css', 'css')).toEqual([]);
+        expect(diagnosticsOf(events, 'app.css', 'css')).toEqual([]);
     }, 180_000);
 });
 
@@ -666,7 +656,7 @@ describe('a language server of a person', () => {
         await waitReady(saved.id as LanguageServerKind);
         const diagnostics = await eventually(
             'an unknown instruction',
-            () => diagnosticsOf('build.dockerx', saved.id),
+            () => diagnosticsOf(events, 'build.dockerx', saved.id),
             (list) => list.length > 0
         );
         expect(diagnostics[0]?.message).toContain('FRM');
@@ -677,7 +667,7 @@ describe('a language server of a person', () => {
 
 describe('the project closing', () => {
     test('ends every server and leaves no process behind', async () => {
-        // Both projects, since a server outlives its last document and only its project's end stops it.
+        // Every project, since a server outlives its last document and only its project's end stops it.
         await Promise.all([host.end('p1'), host.end('p2'), host.end('p3')]);
         const results = await Promise.all(exits);
         expect(results.length).toBeGreaterThanOrEqual(4);

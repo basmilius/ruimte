@@ -34,6 +34,6 @@ describe('a file read as a document', () => {
         await until(() => mounted.host.textContent === 'Could not show plan.md. the machine is not answering');
 
         await mounted.render(createElement(FileRead, { path: 'data.bin', read: binary, staged: false }));
-        await until(() => mounted.host.textContent === 'data.bin is no document, code or image that can be shown here.');
+        await until(() => mounted.host.textContent === 'data.bin cannot be shown here.');
     });
 });

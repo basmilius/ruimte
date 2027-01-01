@@ -166,7 +166,6 @@ function registerRequests(dispatcher: Dispatcher, { links, lineage, tasks, proje
         }
         await links.touch(machineId, projectId);
         if (!client.closed) {
-            // Holding keeps the project loaded for these nodes; only a person opening it starts its autostart launches.
             projects.hold(client.id, projectId, { startsLaunches: false });
         }
         return {};

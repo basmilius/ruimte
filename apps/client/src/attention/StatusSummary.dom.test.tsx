@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { useChats } from '@adecore/agents-react/state';
 import type { ChatRequestSummary, ProjectCanvasView, ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
+import { startAttentionWatch, useAttention } from '@/state/attention';
 import { useDocument } from '@/state/document';
 import { endpointKey, splitKey } from '@/state/keys';
 import { mount, until, type Mounted } from '../../testing/dom';
@@ -21,6 +22,7 @@ const LATER: ProjectView = { kind: 'chat', id: 'later', name: 'Later', node: {} 
 
 let workspace: FakeWorkspace;
 let page: Mounted;
+let stopAttention: (() => void) | null = null;
 
 function waitingCount(): string | null {
     return page.host.querySelector('button[aria-label="Next node that needs you, in any view"]')?.textContent ?? null;
@@ -28,6 +30,9 @@ function waitingCount(): string | null {
 
 afterEach(async () => {
     await page.unmount();
+    stopAttention?.();
+    stopAttention = null;
+    useAttention.getState().setUnseen(new Set());
     workspace.close();
 });
 
@@ -50,6 +55,32 @@ describe('the count of what needs you in the dock', () => {
 
         await act(async () => useDocument.setState((state) => ({ views: [...state.views, LATER] })));
         await until(() => waitingCount() === '2');
+    });
+
+    test('counts a turn that failed out of sight apart from one that finished', async () => {
+        const machine = new FakeMachine();
+        machine.answer('push.attention', () => ({ entries: [], marksFrom: 0, turns: true }));
+        workspace = await openFakeWorkspace(machine, { views: [MAIN, LATER] }, { activeViewId: MAIN.id, views: {} });
+        stopAttention = startAttentionWatch();
+        page = mount();
+        await page.renderApp();
+        await until(() => Object.keys(useChats.getState().statusByKey).some((key) => splitKey(key).id === 'asking'));
+        const count = (label: string): string | null => page.host.querySelector(`button[aria-label="${label}"]`)?.textContent ?? null;
+        await act(async () => {
+            const { statusByKey: before } = useChats.getState();
+            const [key, row] = Object.entries(before).find(([each]) => splitKey(each).id === 'asking')!;
+            const later = endpointKey(splitKey(key).endpointId, LATER.id);
+            const statusByKey = { ...before, [later]: { ...row, info: { ...row.info, status: 'idle' as const, failure: { at: 1, kind: 'error' as const } } } };
+
+            useChats.setState({ statusByKey, activityByKey: statusByKey });
+            machine.emit('push.attention', { nodeId: LATER.id, issuedAt: 100, readThrough: 0 });
+        });
+
+        await until(() => count('Next agent that failed while you were away') === '1');
+        expect(count('Next agent that finished while you were away')).toBeNull();
+
+        await act(async () => machine.emit('push.attention', { nodeId: LATER.id, issuedAt: 100, readThrough: 100 }));
+        await until(() => count('Next agent that failed while you were away') === null);
     });
 
     test('its tooltip says what each node asks, the one that waited longest first', async () => {

@@ -11,13 +11,14 @@ import type {
     CapturePointerSample,
     CaptureRect,
     CaptureTarget,
+    CloseAnswer,
     EditMenuAction,
     EditMenuParams,
     OpenAiCredentialStatus,
     OpenAiLiveSession,
     WindowPoint
 } from './bridge.ts';
-import type { BrowserRouteBinding, BrowserRouteBlocked } from './browser.ts';
+import type { BrowserRouteBinding, BrowserRouteBlocked, BrowserSignIn, BrowserSignInAnswer } from './browser.ts';
 import type { OpenPathRequest, SavePathRequest } from './database.ts';
 import type { InstalledClientExtension } from './extensions.ts';
 import type { HostConnection } from './host.ts';
@@ -25,7 +26,7 @@ import type { MachinePortsOpened, MachinePortsRequest, MachinePortsToPage, Machi
 import type { MachineStopPreview } from './machine.ts';
 import type { MenuSpec } from './menu.ts';
 import type { OpenedFile, OpenFileRequest } from './open-file.ts';
-import type { KeepAwakeRequest, SystemIdleState } from './power.ts';
+import type { SystemIdleState } from './power.ts';
 import type { PrintDocumentRequest, PrintDocumentResult, RenderDocumentRequest, RenderDocumentResult } from './render.ts';
 import type { BackgroundServiceState } from './service.ts';
 import type { SpeechEvent, SpeechState } from './speech.ts';
@@ -86,6 +87,7 @@ export const IPC_INVOKE = {
     'browser:bind-route': invoke<[binding: BrowserRouteBinding], boolean>(),
     'machine-ports:open': invoke<[request: MachinePortsRequest], MachinePortsOpened | null>(),
     'browser:capture': invoke<[webContentsId: number], Uint8Array | null>(),
+    'browser:accept-certificate': invoke<[webContentsId: number], boolean>(),
     'capture:arm': invoke<[target: CaptureTarget], CaptureGrant | null>(),
     'capture:window': invoke<[rect?: CaptureRect], Uint8Array | null>(),
     'capture:folder': invoke<[], CaptureFolder>(),
@@ -115,7 +117,7 @@ export const IPC_INVOKE = {
     'window:view-drag': invoke<[phase: 'start' | 'end', key: string, keep: boolean], boolean>(),
     'window:aux-list': invoke<[project: string], string[]>(),
     'window:post': invoke<[to: string, message: string], boolean>(),
-    'window:tab-drag': invoke<[phase: 'start' | 'end', key: string, grab: WindowPoint, whole: boolean, tabWidth: number | null], boolean>(),
+    'window:tab-drag': invoke<[phase: 'start' | 'end' | 'cancel', key: string, grab: WindowPoint, whole: boolean, tabWidth: number | null], boolean>(),
     'power:idle-state': invoke<[thresholdSeconds: number], SystemIdleState>(),
     'update:state': invoke<[], UpdateState>(),
     'update:configure': invoke<[autoDownload: boolean]>(),
@@ -139,7 +141,7 @@ export const IPC_INVOKE = {
     'speech:stop': invoke<[sessionId: string]>(),
     'speech:cancel': invoke<[sessionId: string]>(),
     'machine:stop-preview': invoke<[], MachineStopPreview>(),
-    'machine:settle-captures': invoke<[], boolean>(),
+    'machine:settle-windows': invoke<[], boolean>(),
     'machine:choose': invoke<[mode: 'local' | 'none']>(),
     'host:connection': invoke<[], HostConnection | null>(),
     'host:start': invoke<[], HostConnection>(),
@@ -160,11 +162,14 @@ export const IPC_SEND = {
     'usage:count': send<[name: string]>(),
     'service:stop-machine': send(),
     'quick-look:close': send(),
+    'browser:driven': send<[webContentsId: number]>(),
     'devtools:guest': send<[webContentsId: number]>(),
     'browser:context-action': send<[action: BrowserContextAction]>(),
+    'browser:sign-in-answer': send<[answer: BrowserSignInAnswer]>(),
     'capture:end': send<[grantId: number]>(),
     'capture:hold': send<[hold: CaptureHold | null]>(),
     'capture-controls:show': send<[state: CaptureControlsState | null]>(),
+    'machine:called-off': send(),
     'machine-ports:close': send<[id: string]>(),
     'machine-ports:send': send<[message: MachinePortsToShell]>(),
     'page:edit-action': send<[action: EditMenuAction]>(),
@@ -174,9 +179,8 @@ export const IPC_SEND = {
     'window:theme': send<[theme: ThemeState]>(),
     'window:open': send<[key: string | null, view: string | null, at: WindowPoint | null]>(),
     'window:state': send<[state: string | null]>(),
+    'window:close-answer': send<[answer: CloseAnswer]>(),
     'window:tab-strip': send<[rect: { x: number; y: number; width: number; height: number } | null]>(),
-    'power:keep-awake': send<[keep: boolean]>(),
-    'power:keep-awake-request': send<[request: KeepAwakeRequest | null]>(),
     'agents:activity': send<[activity: AgentActivity]>(),
     'update:install': send<[confirmed: boolean]>(),
     'microphone:claim': send()
@@ -189,6 +193,7 @@ export const IPC_EVENT = {
     'browser:route-blocked': push<[event: BrowserRouteBlocked]>(),
     'machine-ports:message': push<[message: MachinePortsToPage]>(),
     'browser:context-menu': push<[params: BrowserContextParams]>(),
+    'browser:sign-in': push<[event: BrowserSignIn]>(),
     'capture:pointer': push<[sample: CapturePointerSample]>(),
     'capture-controls:stop': push(),
     'capture:hold-answer': push<[answer: CaptureHoldAnswer]>(),
@@ -197,7 +202,8 @@ export const IPC_EVENT = {
     'menu:settings': push<[section: string | null]>(),
     'menu:run': push<[id: string]>(),
     'window:controls': push<[state: WindowControlsState]>(),
-    'window:show-view': push<[view: string]>(),
+    'window:closing': push(),
+    'window:show-view': push<[view: string, project: string]>(),
     'window:show-project': push<[key: string]>(),
     'window:take-project': push<[key: string, x: number | null]>(),
     'window:release-project': push<[key: string]>(),

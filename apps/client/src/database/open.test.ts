@@ -15,8 +15,8 @@ describe('a database view as a loose view', () => {
     });
 
     beforeEach(() => {
-        useFiles.getState().load(null, { tabs: [], expandedDirs: [] });
-        useFiles.setState({ focusRequest: null, recent: [], unsubmitted: {}, discarding: null });
+        useFiles.getState().load({ tabs: [], expandedDirs: [] });
+        useFiles.setState({ focusRequest: null, unsubmitted: {}, discarding: null });
         useDatabasePanel.getState().reset();
         useDocument.getState().load(
             {
@@ -93,7 +93,6 @@ describe('a database view as a loose view', () => {
         useFiles.getState().close(tab!.key);
         useFiles.getState().confirmDiscard();
         expect(useFiles.getState()).toMatchObject({ discarding: null, tabs: [], unsubmitted: {} });
-        expect(useFiles.getState().recent).toEqual([{ ...tab!, pinned: false }]);
     });
 
     test('managing a connection opens the dialog on it instead of a tab', () => {

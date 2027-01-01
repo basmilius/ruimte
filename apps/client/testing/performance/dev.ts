@@ -136,12 +136,8 @@ try {
                     ? null
                     : await probeHmr(
                           view,
-                          join(client, 'src/shell/StartScreen.tsx'),
-                          (source) =>
-                              source.replace(
-                                  '<div className="mx-auto flex min-h-full w-full max-w-4xl',
-                                  '<div data-bench-hmr="1" className="mx-auto flex min-h-full w-full max-w-4xl'
-                              ),
+                          join(client, 'src/home/HomeScreen.tsx'),
+                          (source) => source.replace('<div className="relative h-full min-w-0"', '<div data-bench-hmr="1" className="relative h-full min-w-0"'),
                           '[data-bench-hmr="1"]'
                       );
             let linkedHmrMs: number | null = null;

@@ -114,6 +114,9 @@ export const cases: WriteCases = {
             'a color off the set': { viewId: 'board', nodeId: 'note-1', color: '#ff0000' },
             'no color at all': { viewId: 'board', nodeId: 'note-1' },
             'an empty node': { viewId: 'board', nodeId: '', color: null }
+        },
+        restricted: {
+            strength: { value: 'bold', actors: ['person'] }
         }
     },
     'node.duplicate': {
@@ -129,8 +132,7 @@ export const cases: WriteCases = {
     'node.delete': {
         actors: ['person', 'voice', 'agent', 'automation'],
         input: { viewId: 'board', nodeIds: ['note-1'] },
-        refused: { 'nothing to delete': { viewId: 'board', nodeIds: [] }, 'one id instead of a list': { viewId: 'board', nodeIds: 'note-1' } },
-        confirms: true
+        refused: { 'nothing to delete': { viewId: 'board', nodeIds: [] }, 'one id instead of a list': { viewId: 'board', nodeIds: 'note-1' } }
     },
     'group.create': {
         actors: ['person', 'voice', 'agent', 'automation', 'extension'],
@@ -169,14 +171,12 @@ export const cases: WriteCases = {
     'node.promoteToView': {
         actors: ['person', 'voice'],
         input: { viewId: 'board', nodeId: 'chat-1' },
-        refused: { 'no node': { viewId: 'board' } },
-        confirms: true
+        refused: { 'no node': { viewId: 'board' } }
     },
     'node.moveToView': {
         actors: ['person', 'voice'],
         input: { viewId: 'board', nodeId: 'chat-1', targetViewId: 'archive' },
-        refused: { 'no target': { viewId: 'board', nodeId: 'chat-1' }, 'an empty target': { viewId: 'board', nodeId: 'chat-1', targetViewId: '' } },
-        confirms: true
+        refused: { 'no target': { viewId: 'board', nodeId: 'chat-1' }, 'an empty target': { viewId: 'board', nodeId: 'chat-1', targetViewId: '' } }
     },
     'canvas.moveToView': {
         actors: ['person', 'agent', 'extension'],
@@ -197,8 +197,7 @@ export const cases: WriteCases = {
             'a blank new name': { viewId: 'board', ids: ['chat-1'], targetViewId: null, newViewName: ' ' },
             'a new name past the title limit': { viewId: 'board', ids: ['chat-1'], targetViewId: null, newViewName: 'x'.repeat(MAX_TITLE_LENGTH + 1) }
         },
-        restricted: { dropLines: { value: true, actors: ['agent', 'extension'] }, at: { value: { x: 40, y: 80 }, actors: ['person'] } },
-        confirms: true
+        restricted: { dropLines: { value: true, actors: ['agent', 'extension'] }, at: { value: { x: 40, y: 80 }, actors: ['person'] } }
     },
     'canvas.setLocks': {
         actors: ['person', 'voice'],
@@ -244,13 +243,8 @@ export const cases: WriteCases = {
             role: { value: 'reviewer', actors: ['agent'] }
         }
     },
-    'link.delete': {
-        actors: ['person', 'agent', 'extension'],
-        input: { viewId: 'board', edgeId: 'edge-1' },
-        refused: { 'an empty line': { viewId: 'board', edgeId: '' } }
-    },
     'link.deleteMany': {
-        actors: ['person', 'agent'],
+        actors: ['person', 'agent', 'extension'],
         input: { viewId: 'board', edgeIds: ['edge-1', 'edge-2'] },
         refused: {
             'no lines at all': { viewId: 'board', edgeIds: [] },

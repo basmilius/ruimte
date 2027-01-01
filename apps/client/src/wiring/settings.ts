@@ -11,6 +11,7 @@ import { APP_SETTINGS_SECTIONS } from '@/settings/app-sections';
 import { MCP_SETTINGS_SECTION, TUNNEL_SETTINGS_SECTION } from '@/tunnels/settings-section';
 import { USAGE_SETTINGS_SECTION } from '@/usage/settings-section';
 import { VOICE_SETTINGS_SECTION } from '@/voice/settings-section';
+import { WORKTREES_PROJECT_SETTINGS_SECTION } from '@/worktrees/settings-section';
 
 /* The settings sections, in the order of the navigation: a section sits after the ones its group registered before it. */
 export function installSettingsSections(): void {
@@ -28,5 +29,5 @@ export function installSettingsSections(): void {
         USAGE_SETTINGS_SECTION,
         MACHINE_SETTINGS_SECTION
     );
-    projectSettingsSectionRegistry.add(...PROJECT_SETTINGS_SECTIONS, SOUND_PROJECT_SETTINGS_SECTION);
+    projectSettingsSectionRegistry.add(...PROJECT_SETTINGS_SECTIONS, WORKTREES_PROJECT_SETTINGS_SECTION, SOUND_PROJECT_SETTINGS_SECTION);
 }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The light app icon, the one every design shows whatever the appearance.
+/// The app icon, light or dark after the appearance.
 struct AppIconImage: View {
     let size: CGFloat
     var lifted = true

@@ -1,23 +1,9 @@
 import { allSteps, effectiveChecks } from '@adecore/plan';
-import {
-    clampColumnSize,
-    ErrorBoundary,
-    CloseButton,
-    Icon,
-    Menu,
-    Tooltip,
-    SlidingColumn,
-    ButtonGroup,
-    IconButton,
-    PanelHeader,
-    SectionLabel
-} from '@adecore/ui';
+import { ErrorBoundary, CloseButton, Icon, Menu, Tooltip, SlidingColumn, ButtonGroup, IconButton, PanelHeader, SectionLabel } from '@adecore/ui';
 import type { Plan } from '@ruimte/contracts';
-import clsx from 'clsx';
 import { ChevronDown, ChevronsDownUp, ChevronsUpDown, Copy, LockOpen, MoreHorizontal, Send } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { hasOverlayControls } from '@/desktop/bridge';
 import { ActiveStepButton } from '@/plan/ActiveStepButton';
 import {
     collapseAll,
@@ -29,20 +15,19 @@ import {
     unlockPlanStepsAction,
     usePlanViewPrefs
 } from '@/plan/plan-actions';
-import { closePlanPanel, pickPlan, PLAN_DEFAULT_WIDTH, PLAN_MIN_WIDTH } from '@/plan/plan-panel-watch';
+import { closePlanPanel, drawnPlanWidth, pickPlan, PLAN_MIN_WIDTH } from '@/plan/plan-panel-watch';
 import { resultsText, type PlanFilter } from '@/plan/plan-view';
 import { PlanList } from '@/plan/PlanList';
-import { useChatPlans } from '@/plan/plans';
+import { useChatPlans, usePlans } from '@/plan/plans';
 import { useEndpointId } from '@/state/current-endpoint';
 import { forkOriginIn } from '@/state/fork-origin';
-import { useShownPanel, useUi } from '@/state/ui';
+import { endpointKey, useEndpointOfNode } from '@/state/keys';
+import { useMachineOfNodeId } from '@/state/node-endpoint';
+import { useUi } from '@/state/ui';
 import { useViewNodes } from '@/state/view-nodes';
-import { usePanelGap } from '@/surface/panel-layout';
 import { useInstantWidth } from '@/surface/useInstantWidth';
-import { useWindowWidth } from '@/surface/useWindowWidth';
-
-// The grid beside the panel keeps at least this much, whatever the drag asks for.
-const MIN_GRID_WIDTH = 360;
+import { MIN_CANVAS_WIDTH, useWindowWidth } from '@/surface/useWindowWidth';
+import { NodeMachineScope } from '@/workspace/node-machine';
 
 /* Only the ids; the words a person reads are `planPanel.filters.<id>`, read inside the menu. */
 const FILTERS: readonly PlanFilter[] = ['all', 'open', 'issues'];
@@ -56,19 +41,18 @@ function hasLockedStep(plan: Plan): boolean {
  * its contents mounted until the slide ends. `plan/panel-rules.ts` decides whether it is open.
  */
 export function PlanPanel() {
-    const gap = usePanelGap();
     const { t } = useTranslation('shell');
     const anchor = useUi((s) => s.planAnchor);
     const open = useUi((s) => s.planOpen);
-    const rightOfIt = useShownPanel().open;
     const stored = useUi((s) => s.planWidth);
-    const endpointId = useEndpointId();
-    const plans = useChatPlans(anchor?.chatId ?? '');
-    const found = plans.find((entry) => entry.id === anchor?.planId) ?? null;
+    const anchoredChatId = anchor?.chatId ?? '';
+    const machine = useMachineOfNodeId(anchoredChatId);
+    const endpointId = useEndpointOfNode({ machine }, useEndpointId());
+    const found = usePlans((s) => s.byChat[endpointKey(endpointId, anchoredChatId)]?.find((entry) => entry.id === anchor?.planId) ?? null);
     /* The plan it showed last, so a panel closing because its plan went away still has something to slide out with. */
-    const [shown, setShown] = useState<{ chatId: string; plan: Plan } | null>(null);
+    const [shown, setShown] = useState<{ chatId: string; machine: string | undefined; plan: Plan } | null>(null);
     if (anchor !== null && found !== null && (shown?.plan !== found || shown.chatId !== anchor.chatId)) {
-        setShown({ chatId: anchor.chatId, plan: found });
+        setShown({ chatId: anchor.chatId, machine, plan: found });
     }
     const ref = useRef<HTMLElement>(null);
     const bounds = {
@@ -77,18 +61,15 @@ export function PlanPanel() {
         max: (): number => {
             const column = ref.current;
             const grid = column?.closest('.ade-workspace')?.querySelector('.ade-workspace-center');
-            return grid instanceof HTMLElement && column ? grid.clientWidth + column.clientWidth - gap - MIN_GRID_WIDTH : window.innerWidth - MIN_GRID_WIDTH;
+            return grid instanceof HTMLElement && column ? grid.clientWidth + column.clientWidth - MIN_CANVAS_WIDTH : window.innerWidth - MIN_CANVAS_WIDTH;
         }
     };
-    // The project may have been on a wider window than this one, so its width is clamped on the way in.
-    const windowWidth = useWindowWidth();
-    const width = clampColumnSize({ min: PLAN_MIN_WIDTH, max: () => windowWidth - MIN_GRID_WIDTH }, stored ?? PLAN_DEFAULT_WIDTH);
+    const width = drawnPlanWidth(stored, useWindowWidth());
     const instant = useInstantWidth();
 
     return (
         <SlidingColumn
             open={open}
-            gap={gap}
             edge={false}
             width={width}
             bounds={bounds}
@@ -97,26 +78,22 @@ export function PlanPanel() {
             onWidthChange={(next) => useUi.getState().setPlanWidth(next)}
         >
             {shown !== null && (
-                <>
-                    <PlanHeader
-                        endpointId={endpointId}
-                        chatId={shown.chatId}
-                        plans={plans}
-                        plan={shown.plan}
-                        inset={open && !rightOfIt && hasOverlayControls()}
-                    />
+                <NodeMachineScope machine={shown.machine}>
+                    <PlanHeader chatId={shown.chatId} plan={shown.plan} />
                     {/* The header stays, so the panel can still be closed when a plan fails to draw. */}
                     <ErrorBoundary label={t('planPanel.failed')} resetKeys={[shown.plan.id]} className="min-h-0 grow">
-                        <PlanList key={shown.plan.id} endpointId={endpointId} chatId={shown.chatId} plan={shown.plan} />
+                        <PlanList key={shown.plan.id} chatId={shown.chatId} plan={shown.plan} />
                     </ErrorBoundary>
-                </>
+                </NodeMachineScope>
             )}
         </SlidingColumn>
     );
 }
 
-function PlanHeader({ endpointId, chatId, plans, plan, inset }: { endpointId: string; chatId: string; plans: readonly Plan[]; plan: Plan; inset: boolean }) {
+function PlanHeader({ chatId, plan }: { chatId: string; plan: Plan }) {
     const { t } = useTranslation('shell');
+    const endpointId = useEndpointId();
+    const plans = useChatPlans(chatId);
     const title = useViewNodes((views, nodesOf) => forkOriginIn(views, nodesOf, chatId)?.title ?? null);
     const index = plans.findIndex((entry) => entry.id === plan.id);
     const results = resultsText(plan);
@@ -125,7 +102,7 @@ function PlanHeader({ endpointId, chatId, plans, plan, inset }: { endpointId: st
     const planKey = planViewKey(endpointId, chatId, plan.id);
 
     return (
-        <PanelHeader className={clsx('app-drag', inset && 'toolbar-overlay-inset')}>
+        <PanelHeader variant="title-bar" className="app-drag">
             <Tooltip label={t('planPanel.showChat')}>
                 <SectionLabel render={<button type="button" onClick={() => focusChat(chatId)} />} className="min-w-0 truncate rounded-md hover:text-text">
                     {title ?? t('planPanel.chat')}
@@ -148,7 +125,8 @@ function PlanHeader({ endpointId, chatId, plans, plan, inset }: { endpointId: st
                 </Menu.Root>
             )}
             <ButtonGroup className="ml-auto shrink-0">
-                <ActiveStepButton chatId={chatId} plan={plan} planKey={planKey} />
+                {/* Keyed, or the step it holds on to of one plan is offered for the next. */}
+                <ActiveStepButton key={planKey} chatId={chatId} plan={plan} planKey={planKey} />
                 <Menu.Root>
                     <IconButton icon={MoreHorizontal} label={t('planPanel.actions')} render={<Menu.Trigger />} />
                     <Menu.Popup align="end" className="min-w-56">

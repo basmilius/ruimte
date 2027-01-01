@@ -1,3 +1,4 @@
+import { wait } from '@adecore/utils/async';
 import { isBusyRename } from '@adecore/utils/fs';
 
 // Waits between attempts; together about a second before the move fails as it would have.
@@ -10,7 +11,7 @@ interface BusyRetrySeams {
 
 const SYSTEM_SEAMS: BusyRetrySeams = {
     platform: process.platform,
-    wait: (ms) => new Promise((done) => setTimeout(done, ms))
+    wait
 };
 
 /* A rename that tries again a few times on Windows while another process holds the file; one try elsewhere. */

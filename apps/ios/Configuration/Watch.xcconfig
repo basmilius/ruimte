@@ -1,0 +1,2 @@
+// What `WatchRtc/build.sh` leaves behind. A checkout that never ran it builds the watch app without Voice.
+#include? "../WatchRtc/target/Voice.xcconfig"

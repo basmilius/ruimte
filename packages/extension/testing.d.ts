@@ -271,10 +271,7 @@ export interface TestToast {
     reveal: boolean;
 }
 
-/**
- * Something drawn into the page of a `*.dom.test.tsx` file. Each step lets React finish inside `act` and waits on no timer, so it
- * works under `jest.useFakeTimers()` too.
- */
+/** Something drawn into the page of a `*.dom.test.tsx` file. Each step lets React finish inside `act` and waits on no timer, so it works under `jest.useFakeTimers()` too. */
 export interface TestScreen {
     container: HTMLElement;
     /** What the page says, as a person reads it. */

@@ -1,7 +1,9 @@
 import type { CaptureHold, CaptureHoldAnswer } from '@ruimte/desktop-bridge';
+import type { DialogQuestion } from './dialog-question';
+import { isDutch } from './is-dutch';
 
 /* How long a quit waits for a window to save its recording. */
-export const CAPTURE_SAVE_MS = 30_000;
+const CAPTURE_SAVE_MS = 30_000;
 
 interface CaptureHoldsOptions {
     /* Asks the person; null keeps the app open. `recording` is false when the only thing left is a recording that could not be saved. */
@@ -15,7 +17,7 @@ interface CaptureHoldsOptions {
 
 /*
  * The windows that hold a recording. A window with one refuses to close, and Electron reaches that only
- * after a quit stopped the machine and closed other windows, so a quit settles them here first.
+ * after a quit closed other windows, so a quit settles them here first.
  */
 export class CaptureHolds {
     private readonly holds = new Map<number, CaptureHold>();
@@ -112,17 +114,13 @@ export class CaptureHolds {
     }
 }
 
-interface CaptureQuestion {
-    type: 'question';
-    buttons: string[];
-    defaultId: number;
-    cancelId: number;
-    message: string;
+interface CaptureQuestion extends Omit<DialogQuestion, 'detail'> {
+    /* What each button answers, in their order. */
     answers: readonly (CaptureHoldAnswer | null)[];
 }
 
 export function captureQuestion(recording: boolean, language: string | undefined): CaptureQuestion {
-    const dutch = language?.split('-')[0] === 'nl';
+    const dutch = isDutch(language);
     const discard = dutch ? 'Weggooien en afsluiten' : 'Discard and quit';
     const cancel = dutch ? 'Annuleren' : 'Cancel';
 

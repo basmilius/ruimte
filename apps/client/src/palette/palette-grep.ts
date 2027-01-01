@@ -3,6 +3,11 @@ import type { FsGrepMatch } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { useEffect, useRef, useState } from 'react';
 import { perform } from '@/action-port/perform';
+import { runsOf } from '@/runs-of';
+import { currentEndpointId } from '@/state/current-endpoint';
+import { fireAndForget } from '@/transport-api/transport';
+import { machineAnswers } from '@/transport/features';
+import { machineFor } from '@/workspace/connections';
 
 // Long enough that a typed word is one search, short enough that the list feels like it follows.
 const GREP_DEBOUNCE_MS = 140;
@@ -61,16 +66,7 @@ interface GrepGroup {
 }
 
 export function groupByFile(matches: readonly FsGrepMatch[]): GrepGroup[] {
-    const groups: GrepGroup[] = [];
-    for (const match of matches) {
-        const last = groups.at(-1);
-        if (last?.path === match.path) {
-            last.matches.push(match);
-        } else {
-            groups.push({ path: match.path, matches: [match] });
-        }
-    }
-    return groups;
+    return runsOf(matches, (match) => match.path).map(({ key, items }) => ({ path: key, matches: items }));
 }
 
 /* The line a hit's context opens on, so the block draws its own numbers without counting back. */
@@ -78,9 +74,20 @@ export function firstContextLine(match: FsGrepMatch): number {
     return match.line - match.before.length;
 }
 
+let searches = 0;
+
+/* Has the machine stop a search nobody waits for any more; one too old to know how runs it to its end. */
+function stopSearch(endpointId: string, searchId: string): void {
+    const transport = machineFor(endpointId)?.transport;
+
+    if (machineAnswers(transport?.connection, 'fs.grepCancel')) {
+        void fireAndForget('fs.grepCancel', transport?.request('fs.grepCancel', { searchId }));
+    }
+}
+
 /*
  * What the daemon finds for the query the person is typing. Every keystroke asks again after the
- * debounce, and an answer that a later keystroke has already outrun is dropped rather than shown.
+ * debounce, and one that comes before the answer, or the palette closing, stops the search before it.
  */
 export function useGrepSearch(folder: string | null, query: string, options: GrepOptions): GrepState {
     const [answer, setAnswer] = useState<GrepAnswer>(NOTHING);
@@ -94,8 +101,12 @@ export function useGrepSearch(folder: string | null, query: string, options: Gre
             return;
         }
         const asked = { folder, query: trimmed, options: { caseSensitive, wholeWord, regex } };
+        const searchId = `palette-${(searches += 1)}`;
+        const endpointId = currentEndpointId();
+        let running = false;
         const timer = window.setTimeout(() => {
-            perform('file.grep', { query: trimmed, limit: GREP_LIMIT, caseSensitive, wholeWord, regex })
+            running = true;
+            perform('file.grep', { query: trimmed, limit: GREP_LIMIT, caseSensitive, wholeWord, regex, searchId })
                 .then((result) => {
                     if (mine === generation.current) {
                         setAnswer({ ...result, ...asked, failure: null });
@@ -105,10 +116,17 @@ export function useGrepSearch(folder: string | null, query: string, options: Gre
                     if (mine === generation.current) {
                         setAnswer({ ...NOTHING, ...asked, failure: messageOf(e, i18next.t('shell:findInFiles.badSearch')) });
                     }
+                })
+                .finally(() => {
+                    running = false;
                 });
         }, GREP_DEBOUNCE_MS);
         return () => {
             window.clearTimeout(timer);
+
+            if (running) {
+                stopSearch(endpointId, searchId);
+            }
         };
     }, [folder, query, caseSensitive, wholeWord, regex]);
 

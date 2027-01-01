@@ -710,8 +710,8 @@ export interface PickedFile {
  * Its plans come first as lists of their steps, then what the person and the agent wrote, each tool call as the one
  * line of its row, a question with its answer and a sub-agent as one line with its title; no output of a tool, id or
  * usage. A chat node on another machine is read there while this window is connected to it, and answers `unavailable`
- * otherwise, as a chat on a machine from before this release does. A picture in a chat on the web or outside the project is a placeholder,
- * "Image not included" with its alt text, where a file or a note answers `outside-project`. Every other kind answers
+ * otherwise, as a chat on a machine older than 0.33.0 does. A picture in a chat on the web or outside the project is a
+ * placeholder, "Image not included" with its alt text, where a file or a note answers `outside-project`. Every other kind answers
  * `unavailable`, naming it. A PNG of a file, a note or a chat wears the node's padding, and a PNG or a PDF of a note
  * lies on its own paper in the theme asked, the margins of each page too.
  *
@@ -761,8 +761,9 @@ export interface PrintOptions {
 
 export interface RenderOptions extends PrintOptions {
     /**
-     * `pdf` for the bytes of a PDF, `png` for a picture, `svg` only for a drawing or a diagram, which are vectors, and
-     * `html` for the document itself as UTF-8. A format this Ruimte does not know answers `unavailable`.
+     * `pdf` for the bytes of a PDF, `png` for a picture, `svg` only for a drawing, a diagram or a canvas of
+     * those, which are vectors, and `html` for the document itself as UTF-8. A format this Ruimte does not know answers
+     * `unavailable`.
      */
     format: 'pdf' | 'png' | 'svg' | 'html';
     /**

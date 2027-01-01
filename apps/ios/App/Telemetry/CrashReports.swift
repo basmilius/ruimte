@@ -55,6 +55,18 @@ enum CrashReports {
         return (seconds.max() ?? 0) > longestRealHang
     }
 
+    /// When the app last became active, in milliseconds of uptime, and nil from the background on.
+    private static let activeSince = Mutex<Double?>(nil)
+
+    private static var uptime: Double { ProcessInfo.processInfo.systemUptime * 1_000 }
+
+    /// Whether a problem says something about the link. A timer runs on while iOS holds the app suspended, so a request
+    /// that times out before the app was active for that long may have had no chance to read its reply.
+    static func reportable(_ problem: LinkProblem, activeFor milliseconds: Double?) -> Bool {
+        guard case .timeout = problem else { return true }
+        return (milliseconds ?? 0) >= MachineClient.requestTimeoutMs
+    }
+
     static func start() {
         guard enabled else { return }
         let dedupe = CrashDedupe(store: DefaultsCrashDedupeStore(defaults: .standard))
@@ -103,8 +115,14 @@ enum CrashReports {
                 return dedupe.admit(event.signature.key) ? event : nil
             }
         }
+        // There is no `UIApplication` yet, so the SDK takes the app for active. Launched in the background it would
+        // report every suspension as a hang.
+        SentrySDK.pauseAppHangTracking()
         SentrySDK.configureScope { scope in scope.setTag(value: "ios", key: "surface") }
-        LinkProblems.setReporter { report($0) }
+        LinkProblems.setReporter { problem in
+            let activeFor = activeSince.withLock { $0 }.map { uptime - $0 }
+            if reportable(problem, activeFor: activeFor) { report(problem) }
+        }
         LinkProblems.setTrail { note(category: "link", $0.rawValue) }
         LinkMeasures.setMeter { AppMetrics.record(AppMetric($0)) }
         let lifecycle: [(Notification.Name, String)] = [
@@ -119,8 +137,18 @@ enum CrashReports {
             }
         }
         NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil
+        ) { _ in
+            activeSince.withLock { $0 = $0 ?? uptime }
+            SentrySDK.resumeAppHangTracking()
+        }
+        NotificationCenter.default.addObserver(
             forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil
-        ) { _ in AppMetrics.flush() }
+        ) { _ in
+            activeSince.withLock { $0 = nil }
+            SentrySDK.pauseAppHangTracking()
+            AppMetrics.flush()
+        }
     }
 
     private static func note(category: String, _ message: String) {

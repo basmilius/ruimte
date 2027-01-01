@@ -1,4 +1,5 @@
 import type { AgentHost } from '../agent-calls/host.ts';
+import type { BrowserRuns } from '../browser-runs/browser-runs.ts';
 import type { EndpointIdentity } from '../endpoint-id.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import type { PushService } from '../push/service.ts';
@@ -9,6 +10,7 @@ import type { DatabasesBundle } from './databases.ts';
 import type { DevicesBundle } from './devices.ts';
 import type { ExtensionsBundle } from './extensions.ts';
 import type { GitBundle } from './git.ts';
+import type { HomeBundle } from './home.ts';
 import type { LanguageBundle } from './language.ts';
 import type { LaunchesBundle } from './launches.ts';
 import type { ProjectsBundle } from './projects.ts';
@@ -31,10 +33,12 @@ interface AgentHostInput {
     secrets: SecretsBundle;
     git: GitBundle;
     devices: DevicesBundle;
+    browserRuns: BrowserRuns;
     databases: DatabasesBundle;
     extensions: NonNullable<AgentHost['extensions']>;
     remote: RemoteBundle;
     usage: UsageBundle;
+    home: HomeBundle;
     artifacts: ArtifactsBundle;
     routines: RoutinesBundle;
     templates: TemplatesBundle;

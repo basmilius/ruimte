@@ -12,7 +12,7 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../RuimtePulsar"),
-        .package(url: "https://github.com/stasel/WebRTC.git", exact: "153.0.0")
+        .package(url: "https://github.com/stasel/WebRTC.git", exact: "159.0.0")
     ],
     targets: [
         .target(

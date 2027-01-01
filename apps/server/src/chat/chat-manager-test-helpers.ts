@@ -2,7 +2,7 @@ import { OPEN_BOUNDS } from '../sessions/open-bounds-test-helpers.ts';
 import { ChatManager, type ChatFacts } from './chat-manager.ts';
 
 /* The facts of a daemon that knows nothing about the chat: no lineage, no project, nobody to refuse it. */
-export function quietFacts(overrides: Partial<ChatFacts> = {}): ChatFacts {
+function quietFacts(overrides: Partial<ChatFacts> = {}): ChatFacts {
     return {
         depthOf: () => 0,
         grantedFolders: () => [],
@@ -11,6 +11,7 @@ export function quietFacts(overrides: Partial<ChatFacts> = {}): ChatFacts {
         reachOpenProjects: () => false,
         visualReplies: () => false,
         promptSuggestions: () => false,
+        memoryFolder: () => undefined,
         databases: () => false,
         extensionUiSources: () => [],
         openingAgent: () => undefined,
@@ -18,12 +19,17 @@ export function quietFacts(overrides: Partial<ChatFacts> = {}): ChatFacts {
         reference: () => null,
         messageNotes: () => null,
         unshownMessages: () => Promise.resolve([]),
+        holdForWorktree: () => Promise.resolve(),
         firstPrompt: () => Promise.resolve(null),
         endedAt: () => null,
         inlineChat: () => false,
+        homeRole: () => null,
+        homePrompt: () => null,
         design: () => null,
+        designFolder: () => null,
         turnEnded: () => undefined,
         taskRows: () => [],
+        taskOf: () => undefined,
         dropWakes: () => Promise.resolve(),
         endChildren: () => Promise.resolve(),
         modeCeiling: OPEN_BOUNDS.modeCeiling,

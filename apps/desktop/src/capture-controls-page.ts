@@ -1,9 +1,11 @@
 import type { CaptureControlsState } from '@ruimte/desktop-bridge';
+import { escapeHtml } from './escape-html';
+import { isDutch } from './is-dutch';
 
 /*
  * The page of the floating controls of a running recording (`main/capture-controls.ts`): a timer, what
  * is recorded and a stop button. Its preload draws it, so the page holds no script and its policy
- * allows none. The preload bundles this file, so it imports nothing at runtime.
+ * allows none. The preload bundles this file, so it imports only leaves at runtime.
  */
 
 /* Between the controls' preload and the shell, on that window's own `webContents.ipc`, never the app's channels. */
@@ -84,11 +86,7 @@ const WORDS: Readonly<Record<'en' | 'nl', ControlsWords>> = {
 };
 
 export function controlsWords(language: string | undefined): ControlsWords {
-    return language?.toLowerCase().startsWith('nl') ? WORDS.nl : WORDS.en;
-}
-
-function escapeHtml(text: string): string {
-    return text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
+    return isDutch(language) ? WORDS.nl : WORDS.en;
 }
 
 /* The page as a `data:` document. The words are the shell's own; what is recorded comes in later as text. */

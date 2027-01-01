@@ -23,6 +23,14 @@ typealias OutputVersion = ArtifactVersion
 extension ArtifactVersion: Identifiable {
     public var id: String { versionId }
 
+    /// What `bytes.read` knows one of its files by.
+    func resource(of artifactID: String, file: Int) -> JSONValue {
+        .object([
+            "kind": .string("artifact"), "artifactId": .string(artifactID), "versionId": .string(id),
+            "file": .number(Double(file)),
+        ])
+    }
+
     /// Epoch milliseconds, as the times of a thread are.
     var created: Double { Double(createdAt) }
     var date: Date { Date(timeIntervalSince1970: created / 1000) }
@@ -31,6 +39,15 @@ extension ArtifactVersion: Identifiable {
     var label: String {
         String(
             localized: "v\(number), \(Format.dayClock(date))", comment: "A version: its number, then its day and time")
+    }
+}
+
+@MainActor extension MachineRequesting {
+    /// One file of a saved version, whole.
+    func readArtifact(_ artifactID: String, version: ArtifactVersion, file: Int) async throws -> Data {
+        try await readResource(
+            version.resource(of: artifactID, file: file), maxBytes: max(Int(version.files[file].size), 1)
+        ).data
     }
 }
 
@@ -128,7 +145,7 @@ struct OutputGroup: Equatable, Identifiable {
 enum OutputMachine {
     /// Output is newer than the oldest machine the app talks to, so every entry asks first and hides otherwise.
     @MainActor static func answers(_ client: any MachineRequesting) -> Bool {
-        (client as? MachineFeatures)?.answers(.artifactList) == true
+        client.machineAnswers(.artifactList)
     }
 
     static func unreachable(_ error: any Error) -> Bool {
@@ -183,11 +200,10 @@ enum OutputMachine {
         self.projectID = projectID
     }
 
-    func groups(now: Date) -> [OutputGroup] { OutputGroup.groups(items ?? [], now: now) }
-
-    func start() {
+    /// `gated` for a chat, which also opens on a machine without Output.
+    func start(gated: Bool = false) {
         watch.start(
-            client,
+            client, gated: gated,
             changed: { [weak self] event in
                 guard let self, event.projectId == projectID else { return }
                 Task { await self.load() }
@@ -296,22 +312,19 @@ enum OutputMachine {
     }
 
     func read(_ version: OutputVersion, file index: Int) async throws -> Data {
-        let file = version.files[index]
-        let resource: JSONValue = .object([
-            "kind": .string("artifact"), "artifactId": .string(artifactID), "versionId": .string(version.id),
-            "file": .number(Double(index)),
-        ])
-        return try await client.readResource(resource, maxBytes: max(Int(file.size), 1)).data
+        try await client.readArtifact(artifactID, version: version, file: index)
+    }
+
+    /// One file of a version, of any size, written to `url` as it arrives.
+    func download(_ version: OutputVersion, file index: Int, to url: URL) async throws {
+        try await client.downloadResource(
+            version.resource(of: artifactID, file: index), to: url, maxBytes: Int(version.files[index].size))
     }
 
     /// "You", "Routine", or the model an agent ran, named as its CLI names it; a version saved before the machine
     /// noted either says Agent.
     func maker(_ provenance: OutputProvenance) -> String {
-        switch provenance.maker {
-        case .person: return String(localized: "You")
-        case .routine: return String(localized: "Routine")
-        case .agent: break
-        }
+        guard provenance.maker == .agent else { return OutputKind.makerLabel(provenance.maker) }
         let catalog = providers.first { $0.kind == provenance.agent }
         if let model = provenance.model, !model.isEmpty {
             return ModelName.of(model, in: catalog?.models ?? [])

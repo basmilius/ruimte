@@ -7,8 +7,7 @@ export const cases: WriteCases = {
     'terminal.clear': {
         actors: ['person', 'voice'],
         input: { terminalId: 'term-1' },
-        refused: { 'an empty terminal': { terminalId: '' } },
-        confirms: true
+        refused: { 'an empty terminal': { terminalId: '' } }
     },
     'chat.send': {
         actors: ['person', 'voice', 'automation'],
@@ -24,9 +23,11 @@ export const cases: WriteCases = {
             mentions: { value: ['apps/server/src/daemon.ts'], actors: ['person'] },
             skills: { value: ['review'], actors: ['person'] },
             chats: { value: ['chat-2'], actors: ['person'] },
-            quoteSource: { value: { itemId: 'item-9' }, actors: ['person'] },
+            quotes: { value: [{ from: 0, to: 5, source: { kind: 'reply', itemId: 'item-9' } }], actors: ['person'] },
+            listed: { value: true, actors: ['person'] },
             attachments: { value: [attachment], actors: ['person'] },
-            references: { value: ['view-2'], actors: ['person'] }
+            references: { value: ['view-2'], actors: ['person'] },
+            referenceNames: { value: { 'view-2': 'Plan 2' }, actors: ['person'] }
         }
     },
     'chat.uiChoice': {
@@ -44,8 +45,7 @@ export const cases: WriteCases = {
         refused: { 'an empty chat': { chatId: '' } },
         restricted: {
             force: { value: true, actors: ['person'] }
-        },
-        confirms: true
+        }
     },
     'agent.alert': {
         actors: ['agent'],

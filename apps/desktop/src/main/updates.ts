@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { createUpdater, type Windows } from '@adecore/shell';
 import { electron } from '../electron';
-import { heedBodyless } from '../net-response';
+import { heedBodyless, heedUpdater } from '../net-response';
 import { createReleaseNotes } from '../release-notes';
 import type { DesktopIpc } from './ipc';
 import type { Machine } from './service';
@@ -13,12 +13,12 @@ interface UpdatesOptions {
     machine: Pick<Machine, 'controller' | 'stopsOnQuit'>;
     /* Asks the person whether the quit may end what it ends; true when nothing needs asking. */
     askBeforeQuit(stopsMachine: boolean): Promise<boolean>;
-    /* An install closes the windows, and one that holds a recording would refuse; false keeps the app open. */
-    settleCaptures(): Promise<boolean>;
+    /* An install closes the windows, and one that holds a recording or edits it cannot save may refuse; false keeps the app open. */
+    settleWindows(): Promise<boolean>;
     confirmQuit(confirmed: boolean): void;
 }
 
-export interface Updates {
+interface Updates {
     start(): void;
 }
 
@@ -37,9 +37,16 @@ export function installUpdates(ipc: DesktopIpc, options: UpdatesOptions): Update
     const updater = createUpdater({
         currentVersion: app.getVersion(),
         packaged: app.isPackaged,
-        load: () => (require('electron-updater') as typeof import('electron-updater')).autoUpdater,
+        load: () => heedUpdater((require('electron-updater') as typeof import('electron-updater')).autoUpdater),
         publish: (state) => windows.send('update:state', state),
-        onQuit: windows.quitForUpdate,
+        onQuit: (quitting) => {
+            windows.quitForUpdate(quitting);
+
+            // An installer can fail after `install` said it goes ahead; the next quit asks again.
+            if (!quitting) {
+                options.confirmQuit(false);
+            }
+        },
         silentInstall: process.platform === 'win32',
         // Refreshed with the check, so the notes of a version it finds are on disk before anyone asks.
         beforeCheck: () => void releaseNotes.list(true)
@@ -60,7 +67,7 @@ export function installUpdates(ipc: DesktopIpc, options: UpdatesOptions): Update
             return;
         }
 
-        if (!(await options.settleCaptures())) {
+        if (!(await options.settleWindows())) {
             return;
         }
 

@@ -27,6 +27,18 @@ function currentApi(): ClientApi {
     return current.api;
 }
 
+/* `base` with each member read from the object of the moment, so an import made once follows it. */
+export function follows<Value extends object>(base: Value, target: () => object): Value {
+    return new Proxy(base, {
+        get: (_base, key) => {
+            const now = target();
+            const value: unknown = Reflect.get(now, key);
+
+            return typeof value === 'function' ? value.bind(now) : value;
+        }
+    });
+}
+
 /* Each member of the client API, calling the host of the moment, so an import made once follows every test host. */
 function forwarded(): typeof PublicClient {
     const template = clientApi(new TestHost({}, process.cwd()));
@@ -41,14 +53,7 @@ function forwarded(): typeof PublicClient {
             return (...args: unknown[]) => (currentApi()[name as keyof ClientApi] as (...values: unknown[]) => unknown)(...args);
         }
 
-        return new Proxy(member as object, {
-            get: (_target, key) => {
-                const target = currentApi()[name as keyof ClientApi] as object;
-                const value: unknown = Reflect.get(target, key);
-
-                return typeof value === 'function' ? value.bind(target) : value;
-            }
-        });
+        return follows(member as object, () => currentApi()[name as keyof ClientApi] as object);
     };
 
     return Object.fromEntries(Object.entries(template).map(([name, member]) => [name, forward(name, member)])) as typeof PublicClient;

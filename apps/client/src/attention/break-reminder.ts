@@ -27,8 +27,8 @@ let raised: Notification | null = null;
 const StretchSchema = z.object({
     startedAt: z.number(),
     seenAt: z.number(),
-    // What Later added.
-    extraMs: z.number(),
+    // Set by Later: it does not ask again before this time.
+    laterUntil: z.number().optional(),
     stage: z.enum(['waiting', 'notified', 'shown'])
 });
 type Stretch = z.infer<typeof StretchSchema>;
@@ -47,7 +47,7 @@ function browserSources(): BreakSources {
 
     return {
         idleState: idleState ? (seconds) => idleState(seconds) : null,
-        focused: () => typeof document !== 'undefined' && document.hasFocus(),
+        focused: () => document.hasFocus(),
         now: () => Date.now()
     };
 }
@@ -56,9 +56,14 @@ function dismiss(): void {
     useToasts.getState().dismiss(TOAST_ID);
 }
 
-function showToast(stretch: Stretch, now: number): void {
+function showToast(stretch: Stretch, now: () => number): void {
     const later = (): void => {
-        stretches.write({ ...stretch, extraMs: stretch.extraMs + LATER_MS, stage: 'waiting' });
+        const current = stretches.read();
+
+        if (current !== null) {
+            stretches.write({ ...current, laterUntil: now() + LATER_MS, stage: 'waiting' });
+        }
+
         dismiss();
     };
     const take = (): void => {
@@ -71,7 +76,7 @@ function showToast(stretch: Stretch, now: number): void {
         kind: 'success',
         persist: true,
         title: i18next.t('shell:breakReminder.title'),
-        description: i18next.t('shell:breakReminder.description', { duration: formatDuration(now - stretch.startedAt) }),
+        description: i18next.t('shell:breakReminder.description', { duration: formatDuration(now() - stretch.startedAt) }),
         actions: [
             { label: i18next.t('shell:breakReminder.take'), run: take },
             { label: i18next.t('shell:breakReminder.later'), run: later }
@@ -79,8 +84,8 @@ function showToast(stretch: Stretch, now: number): void {
     });
 }
 
-function notify(stretch: Stretch, now: number): void {
-    const body = i18next.t('shell:breakReminder.description', { duration: formatDuration(now - stretch.startedAt) });
+function notify(stretch: Stretch, now: () => number): void {
+    const body = i18next.t('shell:breakReminder.description', { duration: formatDuration(now() - stretch.startedAt) });
 
     raised?.close();
     raised = raiseNotification(i18next.t('shell:breakReminder.title'), { body, silent: true }, () => {
@@ -88,7 +93,7 @@ function notify(stretch: Stretch, now: number): void {
 
         if (current !== null) {
             stretches.write({ ...current, stage: 'shown' });
-            showToast(current, Date.now());
+            showToast(current, now);
         }
     });
 
@@ -111,38 +116,36 @@ export function startBreakReminder(sources: BreakSources = browserSources()): ()
     let busy = false;
 
     const tick = async (): Promise<void> => {
+        const state = await idleState(AWAY_SECONDS).catch((): SystemIdleState => 'unknown');
         const settings = useSettings.getState();
 
+        // Turned off while the system answered.
         if (!settings.breakReminderOn) {
-            if (stretches.read() !== null) {
-                stretches.remove();
-                dismiss();
-            }
-
             return;
         }
 
-        const state = await idleState(AWAY_SECONDS).catch((): SystemIdleState => 'unknown');
         const now = sources.now();
         let stretch = stretches.read();
 
         if (state === 'idle' || state === 'locked') {
-            if (stretch !== null) {
-                stretches.remove();
-                dismiss();
-            }
+            stretches.remove();
+            dismiss();
 
             return;
         }
 
         if (stretch !== null && state === 'active' && now - stretch.seenAt > AWAY_MS) {
             stretch = null;
+        }
+
+        // The toast is this window's own, so one that another window answered goes here.
+        if (stretch?.stage !== 'shown') {
             dismiss();
         }
 
         if (stretch === null) {
             if (state === 'active') {
-                stretches.write({ startedAt: now, seenAt: now, extraMs: 0, stage: 'waiting' });
+                stretches.write({ startedAt: now, seenAt: now, stage: 'waiting' });
             }
 
             return;
@@ -153,7 +156,7 @@ export function startBreakReminder(sources: BreakSources = browserSources()): ()
             stretches.write(stretch);
         }
 
-        const due = stretch.startedAt + settings.breakReminderMinutes * 60_000 + stretch.extraMs;
+        const due = Math.max(stretch.startedAt + settings.breakReminderMinutes * 60_000, stretch.laterUntil ?? 0);
 
         if (now < due || clientQuietState(settings, now).quiet) {
             return;
@@ -162,11 +165,11 @@ export function startBreakReminder(sources: BreakSources = browserSources()): ()
         if (sources.focused()) {
             if (stretch.stage !== 'shown') {
                 stretches.write({ ...stretch, stage: 'shown' });
-                showToast(stretch, now);
+                showToast(stretch, sources.now);
             }
         } else if (stretch.stage === 'waiting' && mayNotify()) {
             stretches.write({ ...stretch, stage: 'notified' });
-            notify(stretch, now);
+            notify(stretch, sources.now);
         }
     };
 
@@ -180,9 +183,38 @@ export function startBreakReminder(sources: BreakSources = browserSources()): ()
             busy = false;
         });
     };
-    const timer = setInterval(run, POLL_MS);
+    let timer: ReturnType<typeof setInterval> | null = null;
 
-    run();
+    const stop = (): void => {
+        if (timer !== null) {
+            clearInterval(timer);
+            timer = null;
+        }
+    };
 
-    return () => clearInterval(timer);
+    // Off is the default, and a window that reminds of nothing has nothing to wake up for.
+    const follow = (on: boolean): void => {
+        stop();
+
+        if (on) {
+            timer = setInterval(run, POLL_MS);
+            run();
+        } else {
+            stretches.remove();
+            dismiss();
+        }
+    };
+
+    const unfollow = useSettings.subscribe((state, before) => {
+        if (state.breakReminderOn !== before.breakReminderOn) {
+            follow(state.breakReminderOn);
+        }
+    });
+
+    follow(useSettings.getState().breakReminderOn);
+
+    return () => {
+        unfollow();
+        stop();
+    };
 }

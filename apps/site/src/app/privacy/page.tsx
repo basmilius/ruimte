@@ -56,6 +56,14 @@ export default function Privacy() {
                 </p>
             </Section>
 
+            <Section title="Connecting to another machine">
+                <p>
+                    To connect two devices directly, each one has to know the address it has on the internet. After version 0.34.0-beta.5, Ruimte asks a server
+                    of Cloudflare for it. That server sees the IP address of the device that asks and nothing of your work. Earlier versions ask Ruimte&apos;s
+                    own server.
+                </p>
+            </Section>
+
             <Section title="Crash reports are on by default">
                 <p>
                     Crash reports are on in every release of the desktop app, of the machine it runs your terminals and agents on, of the web app at

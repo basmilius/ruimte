@@ -3,8 +3,9 @@ import { IconButton, Input, ScrollArea, Switch } from '@adecore/ui';
 import { formatNumber } from '@adecore/ui/format';
 import type { BenchmarkLab } from '@ruimte/pulsar';
 import { Search, RotateCcw, X } from 'lucide-react';
-import { useState, useSyncExternalStore } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useMediaQuery } from '@/surface/useMediaQuery';
 import type { ChartModel, ModelMark } from './chart';
 import { shortModelName, type Metric } from './comparison';
 import { LabLogo } from './LabLogo';
@@ -33,20 +34,6 @@ interface ModelsLegendProps {
 /* The width under which the sidebar lies over the chart, where the rows are touch targets. */
 const NARROW = '(max-width: 760px)';
 
-function subscribeNarrow(onChange: () => void): () => void {
-    const query = window.matchMedia(NARROW);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-}
-
-function useNarrow(): boolean {
-    return useSyncExternalStore(
-        subscribeNarrow,
-        () => window.matchMedia(NARROW).matches,
-        () => false
-    );
-}
-
 export function ModelsLegend({
     labs,
     models,
@@ -67,7 +54,7 @@ export function ModelsLegend({
     onClose
 }: ModelsLegendProps) {
     const { t } = useTranslation('models');
-    const narrow = useNarrow();
+    const narrow = useMediaQuery(NARROW);
     const [search, setSearch] = useState('');
     const selected = models.filter((model) => !hidden.has(model.id) && model.points.length > 0).length;
 

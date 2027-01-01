@@ -17,6 +17,29 @@ struct WindowStackTests {
         #expect(WindowStack.owner(at: CGPoint(x: 1500, y: 900), in: windows, ignoring: helper) == nil)
     }
 
+    @Test func aSentClickGoesToTheAppsOwnWindowAtThePoint() {
+        let other = StackedWindow(id: 1, pid: 10, layer: 0, frame: CGRect(x: 0, y: 0, width: 900, height: 900))
+        let menu = StackedWindow(id: 2, pid: 20, layer: 101, frame: CGRect(x: 100, y: 100, width: 50, height: 50))
+        let sheet = StackedWindow(id: 3, pid: 20, layer: 0, frame: CGRect(x: 100, y: 100, width: 200, height: 100))
+        let root = StackedWindow(id: 4, pid: 20, layer: 0, frame: CGRect(x: 50, y: 50, width: 400, height: 400))
+        let below = StackedWindow(id: 5, pid: 20, layer: 0, frame: CGRect(x: 0, y: 0, width: 900, height: 900))
+        let windows = [other, menu, sheet, root, below]
+        #expect(WindowStack.clickTarget(at: CGPoint(x: 400, y: 400), root: 4, in: windows)?.id == 4)
+        #expect(WindowStack.clickTarget(at: CGPoint(x: 250, y: 150), root: 4, in: windows)?.id == 3)
+        #expect(WindowStack.clickTarget(at: CGPoint(x: 120, y: 120), root: 4, in: windows) == nil)
+        #expect(WindowStack.clickTarget(at: CGPoint(x: 800, y: 800), root: 4, in: windows) == nil)
+        #expect(WindowStack.clickTarget(at: CGPoint(x: 400, y: 400), root: 9, in: windows) == nil)
+    }
+
+    @Test func anAgentStaysWithItsWindowWhenThePersonHidesItsSpace() {
+        #expect(WindowStack.staysWithWindow(onScreen: false, spaceChanged: true, key: 2, keyBefore: 1))
+        // The next state finds the same other window as the key one.
+        #expect(WindowStack.staysWithWindow(onScreen: false, spaceChanged: false, key: 2, keyBefore: 2))
+        // The agent opened a window from the hidden one.
+        #expect(!WindowStack.staysWithWindow(onScreen: false, spaceChanged: false, key: 3, keyBefore: 2))
+        #expect(!WindowStack.staysWithWindow(onScreen: true, spaceChanged: true, key: 2, keyBefore: 1))
+    }
+
     @Test func aWindowIsCoveredOnlyWhenOtherAppsHideAllOfIt() {
         let target = StackedWindow(id: 7, pid: 20, layer: 0, frame: CGRect(x: 100, y: 100, width: 400, height: 300))
         let left = StackedWindow(id: 1, pid: 10, layer: 0, frame: CGRect(x: 0, y: 0, width: 300, height: 500))
@@ -73,6 +96,8 @@ struct ValueMatchTests {
         #expect(ValueMatch.holds("1", wanted: "on", numeric: true))
         #expect(ValueMatch.holds("0", wanted: "false", numeric: true))
         #expect(!ValueMatch.holds("40", wanted: "50", numeric: true))
+        #expect(ValueMatch.holds("true", wanted: "on", numeric: true))
+        #expect(!ValueMatch.holds("false", wanted: "on", numeric: true))
         #expect(ValueMatch.number("maybe") == nil)
     }
 }

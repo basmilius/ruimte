@@ -1,5 +1,6 @@
+import { messageOf } from '@adecore/ui';
 import { KeyedSerializer } from '@adecore/utils/async';
-import { manifestOfInfo, type ExtensionInfo, type ExtensionProvenance } from '@ruimte/contracts';
+import { EXTENSION_ICON_PATH, manifestOfInfo, type ExtensionInfo, type ExtensionProvenance } from '@ruimte/contracts';
 import { bytesOfBase64 } from '@ruimte/contracts/base64';
 import { EXTENSION_FILE_TYPES, EXTENSION_FILES_PATH } from '@ruimte/csp';
 import type { InstalledClientExtension } from '@ruimte/desktop-bridge';
@@ -90,7 +91,7 @@ async function cached(link: Link, info: ExtensionInfo, root: string): Promise<{ 
     const kept = `${root}${info.manifest.id}/${info.hash}/`;
 
     if (!dev && (await cache.match(`${kept}${COMPLETE}`)) !== undefined) {
-        return { base: kept, hasIcon: (await cache.match(`${kept}assets/icon.svg`)) !== undefined };
+        return { base: kept, hasIcon: (await cache.match(`${kept}${EXTENSION_ICON_PATH}`)) !== undefined };
     }
 
     const { hash, files } = await extensionRequest(link, 'extension.clientFiles', { id: info.manifest.id });
@@ -101,9 +102,12 @@ async function cached(link: Link, info: ExtensionInfo, root: string): Promise<{ 
 
     const base = dev ? `${root}${info.manifest.id}/dev-${await digestOf(files)}/` : kept;
 
-    await put(cache, base, files);
+    // A put that fails drops the version, which for a dev link may be the one this window runs.
+    if ((await cache.match(`${base}${COMPLETE}`)) === undefined) {
+        await put(cache, base, files);
+    }
 
-    return { base, hasIcon: files['assets/icon.svg'] !== undefined };
+    return { base, hasIcon: files[EXTENSION_ICON_PATH] !== undefined };
 }
 
 /*
@@ -193,7 +197,7 @@ async function read(link: Link, root: string): Promise<{ answer: MachineExtensio
                     dev: info.devFolder !== undefined
                 });
             } else if (outcome?.status === 'rejected') {
-                failures[info.manifest.id] = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
+                failures[info.manifest.id] = messageOf(outcome.reason);
             }
         });
 

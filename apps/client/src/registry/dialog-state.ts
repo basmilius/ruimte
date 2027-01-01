@@ -6,11 +6,9 @@ interface DialogStore<Request> {
 
 /* The state of one dialog: what it was asked for, or null while it is closed. The feature that owns the dialog owns this too. */
 interface DialogState<Request> {
-    useRequest<Selected>(select: (request: Request | null) => Selected): Selected;
+    useRequest(): Request | null;
     get(): Request | null;
-    open(request: Request): void;
-    close(): void;
-    /* Replaces the request, null included; for a caller that holds a value that may be none. */
+    /* Opens the dialog for a request, and closes it with null. */
     set(request: Request | null): void;
     readonly store: UseBoundStore<StoreApi<DialogStore<Request>>>;
 }
@@ -24,15 +22,12 @@ export function anyDialogOpen(): boolean {
 
 export function createDialogState<Request>(): DialogState<Request> {
     const store = create<DialogStore<Request>>(() => ({ request: null }));
-    const set = (request: Request | null): void => store.setState({ request });
     openChecks.push(() => store.getState().request !== null);
 
     return {
-        useRequest: (select) => store((state) => select(state.request)),
+        useRequest: () => store((state) => state.request),
         get: () => store.getState().request,
-        open: (request) => set(request),
-        close: () => set(null),
-        set,
+        set: (request) => store.setState({ request }),
         store
     };
 }
@@ -40,23 +35,18 @@ export function createDialogState<Request>(): DialogState<Request> {
 interface FlagState {
     useOpen(): boolean;
     isOpen(): boolean;
-    open(): void;
-    close(): void;
     set(open: boolean): void;
     readonly store: UseBoundStore<StoreApi<{ open: boolean }>>;
 }
 
 export function createFlagState(): FlagState {
     const store = create<{ open: boolean }>(() => ({ open: false }));
-    const set = (open: boolean): void => store.setState({ open });
     openChecks.push(() => store.getState().open);
 
     return {
         useOpen: () => store((state) => state.open),
         isOpen: () => store.getState().open,
-        open: () => set(true),
-        close: () => set(false),
-        set,
+        set: (open) => store.setState({ open }),
         store
     };
 }

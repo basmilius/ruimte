@@ -25,7 +25,6 @@ public struct LiveCaption: Sendable, Equatable {
 /// function call that also reaches the phone is ignored here and never answered.
 public enum LiveServiceEvent: Sendable, Equatable {
     case caption(LiveCaption)
-    case started
     /// The service ended the session with an error; what it said stays out of the app, which may show it.
     case failed
     case ignored
@@ -33,8 +32,6 @@ public enum LiveServiceEvent: Sendable, Equatable {
     public static func parse(_ data: Data) -> LiveServiceEvent {
         guard let event = try? JSONValue.decode(data), let type = event["type"]?.stringValue else { return .ignored }
         switch type {
-        case "session.started":
-            return .started
         case "session.error":
             return .failed
         case "session.input_transcript.delta", "session.output_transcript.delta":
@@ -54,7 +51,6 @@ public struct VoiceUtterance: Sendable, Equatable, Identifiable {
     public let id: Int
     public let speaker: VoiceSpeaker
     public internal(set) var text: String
-    public let startMs: Double
     public internal(set) var endMs: Double
     public internal(set) var interrupted: Bool
 }
@@ -63,7 +59,7 @@ public struct VoiceUtterance: Sendable, Equatable, Identifiable {
 /// join the line they continue, and a person who starts within 750 ms of the reply's end interrupted it. Only the last
 /// lines are kept, since the phone shows captions and not a record of the conversation.
 public struct VoiceTranscript: Sendable, Equatable {
-    public static let keptLines = 40
+    static let keptLines = 40
     /// How close behind the model's last word the person's first one counts as speaking over it.
     static let overlapMs: Double = 750
 
@@ -75,7 +71,6 @@ public struct VoiceTranscript: Sendable, Equatable {
     public var current: VoiceUtterance? { lines.last }
 
     public mutating func add(_ caption: LiveCaption) {
-        guard !caption.delta.isEmpty else { return }
         if caption.speaker == .person, let last = lines.last, last.speaker == .model, !last.interrupted,
             caption.startMs <= last.endMs + Self.overlapMs
         {
@@ -90,8 +85,7 @@ public struct VoiceTranscript: Sendable, Equatable {
         guard !text.isEmpty else { return }
         lines.append(
             VoiceUtterance(
-                id: nextID, speaker: caption.speaker, text: text, startMs: caption.startMs, endMs: caption.endMs,
-                interrupted: false))
+                id: nextID, speaker: caption.speaker, text: text, endMs: caption.endMs, interrupted: false))
         nextID += 1
         if lines.count > Self.keptLines { lines.removeFirst(lines.count - Self.keptLines) }
     }

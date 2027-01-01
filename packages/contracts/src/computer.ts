@@ -1,6 +1,9 @@
 import { EmptySchema } from '@adecore/agent-contracts/protocol';
 import { z } from 'zod';
 
+/* The release and the dev build of the desktop app (`apps/desktop/electron-builder.yml`, `apps/desktop/scripts/launch.ts`). */
+export const RUIMTE_BUNDLE_IDS: ReadonlySet<string> = new Set(['app.ruimte.desktop', 'app.ruimte.desktop.dev']);
+
 /* Who has the Mac while a session runs: the agent, or the person, who paused it or took over with their own hand. */
 export const ComputerSessionModeSchema = z.enum(['running', 'paused', 'takenOver']);
 export type ComputerSessionMode = z.infer<typeof ComputerSessionModeSchema>;
@@ -19,7 +22,7 @@ export const ComputerUseStatusSchema = z.object({
     screenRecording: z.boolean().nullable(),
     // Why the helper could not be asked, in words; absent when nothing went wrong.
     problem: z.string().optional(),
-    // The helper's session as the machine last heard of it: null while none runs.
+    // The agent that is at work longest, for a client that does not read `sessions`: null while none is.
     session: z
         .object({
             mode: ComputerSessionModeSchema,
@@ -28,8 +31,38 @@ export const ComputerUseStatusSchema = z.object({
         })
         .nullable()
         .optional(),
-    // The chats and terminals whose agents wait for the Mac while another holds it, first in line first; absent when none does.
-    waiting: z.array(z.string()).optional()
+    // Every agent at work, the longest first; absent from a machine that lets one at a time.
+    sessions: z
+        .array(
+            z.object({
+                nodeId: z.string().nullable(),
+                mode: ComputerSessionModeSchema,
+                // The app it operated last; null when it has yet to.
+                app: z.object({ name: z.string(), bundleId: z.string() }).nullable()
+            })
+        )
+        .optional(),
+    // The chats and terminals whose agents wait for an app another acts in; absent when none does.
+    waiting: z.array(z.string()).optional(),
+    // The same wait with the app and who has it; absent when none waits and from a machine that names only the waiters.
+    waitingFor: z
+        .array(
+            z.object({
+                nodeId: z.string(),
+                bundleId: z.string(),
+                // The agent that acts in the app, and the name of its chat; null between two holders.
+                holder: z.object({ nodeId: z.string(), title: z.string().nullable() }).nullable()
+            })
+        )
+        .optional(),
+    // The screen without a panel for the apps agents open; absent until the helper said whether this Mac can have one.
+    agentScreen: z
+        .object({
+            enabled: z.boolean(),
+            // Why this Mac has none: `shared-spaces` until its screens have separate Spaces, else `unsupported`. Null when it can.
+            problem: z.string().nullable()
+        })
+        .optional()
 });
 export type ComputerUseStatus = z.infer<typeof ComputerUseStatusSchema>;
 
@@ -38,6 +71,9 @@ export const ComputerUseSetEnabledPayloadSchema = z.object({
     // The interface language of the client that turned it on, which the helper's pill then speaks.
     language: z.string().min(2).max(16).optional()
 });
+
+// Whether the apps an agent opens go to a screen of their own. Off by default; turning it off brings their windows back.
+export const ComputerSetAgentScreenPayloadSchema = z.object({ enabled: z.boolean() });
 
 // The interface language of a client changed; the machine's overlay speaks it from then on, while computer use is on.
 export const ComputerSetLanguagePayloadSchema = z.object({
@@ -59,12 +95,100 @@ export const ComputerRequestGrantResultSchema = ComputerUseStatusSchema.extend({
 });
 export type ComputerRequestGrantResult = z.infer<typeof ComputerRequestGrantResultSchema>;
 
-/* The items of the helper's menu bar item, pressed by a person on the node whose agent holds the Mac. */
-export const ComputerControlActionSchema = z.enum(['pause', 'resume', 'stop']);
+/*
+ * What a person presses on the node of an agent at work: the items of the helper's menu bar item,
+ * `takeOver`, which brings the agent's window to the person and came with `computer.frame`, and
+ * `toAgentScreen`, which sends it to the screen for agents and came with `computer.setAgentScreen`.
+ */
+export const ComputerControlActionSchema = z.enum(['pause', 'resume', 'stop', 'takeOver', 'toAgentScreen']);
 export type ComputerControlAction = z.infer<typeof ComputerControlActionSchema>;
 
 export const ComputerControlPayloadSchema = z.object({
-    action: ComputerControlActionSchema
+    action: ComputerControlActionSchema,
+    // The chat or terminal whose agent it is about; absent for every agent at work.
+    nodeId: z.string().min(1).optional()
+});
+
+/* The window an agent works in, for the person who follows it in the chat. */
+export const ComputerFramePayloadSchema = z.object({
+    // The chat or terminal whose agent it is.
+    nodeId: z.string().min(1),
+    // How many pixels wide the picture may be.
+    width: z.number().int().min(1).max(4096),
+    // The `stamp` of the picture the client shows, so one that did not change is not sent again.
+    since: z.string().optional()
+});
+export type ComputerFramePayload = z.infer<typeof ComputerFramePayloadSchema>;
+
+export const ComputerPictureSchema = z.object({
+    // A JPEG as base64; null when it is still the one of `since`.
+    image: z.string().nullable(),
+    stamp: z.string(),
+    width: z.number(),
+    height: z.number(),
+    // How many of its pixels are one point of the window, so a client never shows the window larger than the app draws it.
+    scale: z.number(),
+    title: z.string().nullable(),
+    // The agent's cursor as fractions of the picture, with what it shows; null while it stands outside the window.
+    cursor: z.object({ x: z.number(), y: z.number(), state: z.string() }).nullable(),
+    // The app draws nothing new where its window is now, so the picture may be old.
+    still: z.boolean(),
+    // The window stands on the screen for agents, where the person does not see it.
+    agentScreen: z.boolean().optional()
+});
+export type ComputerPicture = z.infer<typeof ComputerPictureSchema>;
+
+export const ComputerFrameSchema = z.object({
+    // The Mac is locked or another person is on it.
+    locked: z.boolean(),
+    // Null while the agent has no window.
+    picture: ComputerPictureSchema.nullable()
+});
+export type ComputerFrame = z.infer<typeof ComputerFrameSchema>;
+
+/*
+ * The same window as live video, for as long as the client watches. A client may watch more than once,
+ * so it names each watch itself.
+ */
+export const ComputerWatchPayloadSchema = z.object({
+    watchId: z.string().min(1).max(64),
+    // The chat or terminal whose agent it is.
+    nodeId: z.string().min(1),
+    // How many pixels wide the picture may be.
+    width: z.number().int().min(1).max(4096)
+});
+export type ComputerWatchPayload = z.infer<typeof ComputerWatchPayloadSchema>;
+
+export const ComputerUnwatchPayloadSchema = z.object({ watchId: z.string() });
+
+/* What a watched window is, on change; its pixels come as `computer.video`. */
+export const ComputerViewSchema = z.object({
+    watchId: z.string(),
+    // The Mac is locked or another person is on it.
+    locked: z.boolean(),
+    // Null while the agent has no window.
+    picture: ComputerPictureSchema.omit({ image: true, stamp: true }).nullable(),
+    // The machine stopped filming and the watch is gone; a client that still looks watches again.
+    ended: z.boolean().optional()
+});
+export type ComputerView = z.infer<typeof ComputerViewSchema>;
+
+/* The head of one frame of the video, which only travels in binary (`live-frame.ts`). */
+export const ComputerVideoHeadSchema = z.object({
+    watchId: z.string(),
+    sequence: z.number().int().min(0),
+    width: z.number().int().min(1),
+    height: z.number().int().min(1),
+    format: z.literal('h264'),
+    keyFrame: z.boolean()
+});
+
+/* An app by its bundle id, or by the name it shows when nothing said more. */
+export const ComputerIconPayloadSchema = z.object({ app: z.string().min(1).max(256) });
+
+export const ComputerIconResultSchema = z.object({
+    // A PNG as base64; null when the app is not installed or no helper runs.
+    image: z.string().nullable()
 });
 
 /*
@@ -156,11 +280,18 @@ export const ComputerRevokeResultSchema = z.object({
 export const COMPUTER_REQUEST_SCHEMAS = {
     'computer.status': { payload: EmptySchema, result: ComputerUseStatusSchema },
     'computer.setEnabled': { payload: ComputerUseSetEnabledPayloadSchema, result: ComputerUseStatusSchema },
+    'computer.setAgentScreen': { payload: ComputerSetAgentScreenPayloadSchema, result: ComputerUseStatusSchema },
     'computer.approvals': { payload: EmptySchema, result: ComputerApprovalsSchema },
     'computer.answer': { payload: ComputerAnswerPayloadSchema, result: ComputerAnswerResultSchema },
     // Quits the helper and starts it again, which is when macOS applies a Screen Recording grant.
     'computer.restart': { payload: EmptySchema, result: ComputerUseStatusSchema },
     'computer.control': { payload: ComputerControlPayloadSchema, result: ComputerUseStatusSchema },
+    // Asked again after each answer for as long as somebody looks, so nothing is captured for nobody.
+    'computer.frame': { payload: ComputerFramePayloadSchema, result: ComputerFrameSchema },
+    // Live video and `computer.view` events until `computer.unwatch` or the channel closes. The machine films only while somebody watches.
+    'computer.watch': { payload: ComputerWatchPayloadSchema, result: EmptySchema },
+    'computer.unwatch': { payload: ComputerUnwatchPayloadSchema, result: EmptySchema },
+    'computer.icon': { payload: ComputerIconPayloadSchema, result: ComputerIconResultSchema },
     'computer.requestGrant': { payload: ComputerRequestGrantPayloadSchema, result: ComputerRequestGrantResultSchema },
     'computer.setLanguage': { payload: ComputerSetLanguagePayloadSchema, result: EmptySchema },
     'computer.grants': { payload: EmptySchema, result: ComputerAppGrantsSchema },
@@ -170,5 +301,7 @@ export const COMPUTER_REQUEST_SCHEMAS = {
 export const COMPUTER_EVENT_SCHEMAS = {
     'computer.status': ComputerUseStatusSchema,
     'computer.approvals': ComputerApprovalsSchema,
-    'computer.grants': ComputerAppGrantsSchema
+    'computer.grants': ComputerAppGrantsSchema,
+    // Only to the client that watches.
+    'computer.view': ComputerViewSchema
 } as const;

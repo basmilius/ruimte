@@ -26,8 +26,8 @@ __export(exports_iso, {
 // apps/server/src/extensions/test-runtime.ts
 var {plugin } = globalThis.Bun;
 import { afterAll, afterEach } from "bun:test";
-import { readFileSync as readFileSync4 } from "fs";
-import { join as join8 } from "path";
+import { readFileSync as readFileSync3 } from "fs";
+import { join as join7 } from "path";
 
 // packages/contracts/src/base64.ts
 var CHUNK = 32768;
@@ -765,7 +765,7 @@ function saveFileProblem(file, isOwnToast = () => false) {
   if (FILE_NAME_BYTES.encode(name).length > SAVE_FILE_NAME_MAX_BYTES) {
     return `saveFile: name is at most ${SAVE_FILE_NAME_MAX_BYTES} bytes in UTF-8`;
   }
-  if (!(bytes instanceof Uint8Array)) {
+  if (!isUint8Array(bytes)) {
     return "saveFile: bytes is a Uint8Array";
   }
   if (typeof mime !== "string" || !MIME.test(mime)) {
@@ -844,12 +844,12 @@ function copyContentRefusal(content) {
     ["html", html]
   ]) {
     if (value !== undefined && value.length * 3 > EXTENSION_FILE_MAX_BYTES && encoder.encode(value).byteLength > EXTENSION_FILE_MAX_BYTES) {
-      return { code: "limit", message: `The ${format} to copy is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB` };
+      return { code: "limit", message: fileTooLargeMessage(`The ${format} to copy`) };
     }
   }
   if (png !== undefined) {
     if (png.length > EXTENSION_FILE_MAX_BYTES) {
-      return { code: "limit", message: `The png to copy is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB` };
+      return { code: "limit", message: fileTooLargeMessage("The png to copy") };
     }
     const size = pngSize(png);
     if (size !== null && size.width * size.height > EXTENSION_IMAGE_MAX_PIXELS) {
@@ -879,7 +879,7 @@ var RENDER_KINDS = {
 var RENDER_VECTOR_KINDS = ["drawing", "diagram", "group"];
 var DIRECT_RENDER_FORMATS = ["pdf", "png", "html"];
 function renderKindOf(kind) {
-  return Object.hasOwn(RENDER_KINDS, kind) ? RENDER_KINDS[kind] ?? null : null;
+  return Object.hasOwn(RENDER_KINDS, kind) ? RENDER_KINDS[kind] : null;
 }
 function isRenderFormat(format) {
   return RENDER_FORMATS.includes(format);
@@ -930,6 +930,9 @@ function printProblem(target, options) {
   }
   return renderLayoutProblem(options, "print");
 }
+function isRef(value) {
+  return typeof value === "object" && value !== null && "id" in value && typeof value.id === "string" && value.id !== "";
+}
 function renderTargetProblem(target, call) {
   const named = typeof target === "object" && target !== null ? RENDER_TARGET_KEYS.filter((key) => key in target) : [];
   if (named.length !== 1) {
@@ -953,7 +956,7 @@ function renderTargetProblem(target, call) {
   }
   if (named[0] === "nodes") {
     const refs = target.nodes;
-    if (!Array.isArray(refs) || refs.length === 0 || refs.length > RENDER_MAX_NODES || refs.some((ref) => typeof ref !== "object" || ref === null || typeof ref.id !== "string" || ref.id === "")) {
+    if (!Array.isArray(refs) || refs.length === 0 || refs.length > RENDER_MAX_NODES || !refs.every(isRef)) {
       return `${call}: nodes is a list of 1 to ${RENDER_MAX_NODES} NodeRefs, { id }`;
     }
     if (new Set(refs.map((ref) => ref.id)).size !== refs.length) {
@@ -964,7 +967,7 @@ function renderTargetProblem(target, call) {
     ["node", node],
     ["view", view]
   ]) {
-    if (named[0] === key && (typeof ref !== "object" || ref === null || typeof ref.id !== "string" || ref.id === "")) {
+    if (named[0] === key && !isRef(ref)) {
       return `${call}: ${key} is a ${key === "node" ? "NodeRef" : "ViewRef"}, { id }`;
     }
   }
@@ -1019,7 +1022,7 @@ function renderUnavailable(kind, format) {
     return `This Ruimte cannot render to ${format}`;
   }
   if (kind === null) {
-    return DIRECT_RENDER_FORMATS.includes(format) ? null : `Only a drawing or a diagram renders to ${format}`;
+    return DIRECT_RENDER_FORMATS.includes(format) ? null : `Only a drawing, a diagram or a canvas of those renders to ${format}`;
   }
   const renders = renderKindOf(kind);
   if (renders === null) {
@@ -1060,7 +1063,7 @@ function extensionWord(words, language, key, values = {}) {
   const count = values.count;
   const plural = typeof count === "number" ? [`${key}_${new Intl.PluralRules(language).select(count)}`, `${key}_other`] : [];
   const text = [...plural, key].map((each) => wordAt(words, each)).find((each) => each !== undefined) ?? key;
-  return Object.entries(values).reduce((written, [name, value]) => written.replaceAll(`{{${name}}}`, String(value)), text);
+  return text.replaceAll(/\{\{([^{}]+)\}\}/g, (placeholder, name) => Object.hasOwn(values, name) ? String(values[name]) : placeholder);
 }
 function isExtensionText(value) {
   return typeof value === "string" || typeof value === "object" && value !== null && typeof value.t === "string";
@@ -1726,8 +1729,8 @@ async function render(target, options = {}, isAsking = () => false) {
 }
 
 // apps/server/src/extensions/test-hosts.ts
-import { existsSync } from "fs";
-import { join as join7, resolve as resolve2 } from "path";
+import { existsSync as existsSync2 } from "fs";
+import { join as join6, resolve as resolve2 } from "path";
 
 // node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
@@ -4878,7 +4881,7 @@ class $ZodCyclicError extends Error {
 }
 var STATE = "~memo";
 var NO_ISSUES = [];
-function isRef(value) {
+function isRef2(value) {
   return value !== null && typeof value === "object";
 }
 function cloneIssues(issues) {
@@ -5081,7 +5084,7 @@ var memo = {
             rechecked = true;
         }
         const input = payload.value;
-        if (!isRef(input))
+        if (!isRef2(input))
           return base(payload, ctx);
         let state = ctx[STATE];
         if (!state) {
@@ -5136,7 +5139,7 @@ function memoizer() {
 }
 function isBackEdge(ctx, value) {
   const backEdges = ctx[STATE]?.backEdges;
-  return backEdges !== undefined && isRef(value) && backEdges.has(value);
+  return backEdges !== undefined && isRef2(value) && backEdges.has(value);
 }
 // node_modules/.bun/zod@4.6.7/node_modules/zod/v4/locales/en.js
 var error = () => {
@@ -8271,7 +8274,8 @@ var ProviderCapabilitiesSchema = object({
   reportsThinking: boolean2(),
   slashCommands: boolean2(),
   goals: _enum(["native", "command"]).optional(),
-  fork: boolean2().optional()
+  fork: boolean2().optional(),
+  skills: boolean2().optional()
 });
 var ProviderPlatformSchema = _enum(["darwin", "linux", "win32"]);
 var ProviderSignInSchema = discriminatedUnion("kind", [
@@ -8421,19 +8425,17 @@ window.addEventListener('message', function (event) {
 window.addEventListener('resize', function () {
     if (viewport) { apply(viewport.top); }
 });
-function nestedScroll(path, delta, axis) {
+function nestedScroll(path, delta) {
     for (var i = 0; i < path.length; i++) {
         var node = path[i];
         if (node === document.body || node === document.documentElement) { break; }
         if (!node || node.nodeType !== 1) { continue; }
         var css = getComputedStyle(node);
-        var horizontal = axis === 'x';
-        var overflow = horizontal ? css.overflowX : css.overflowY;
-        if (!/^(auto|scroll|overlay)$/.test(overflow)) { continue; }
-        var end = horizontal ? node.scrollWidth - node.clientWidth : node.scrollHeight - node.clientHeight;
+        if (!/^(auto|scroll|overlay)$/.test(css.overflowY)) { continue; }
+        var end = node.scrollHeight - node.clientHeight;
         if (end <= 1) { continue; }
-        var position = horizontal ? node.scrollLeft : node.scrollTop;
-        var overscroll = horizontal ? css.overscrollBehaviorX : css.overscrollBehaviorY;
+        var position = node.scrollTop;
+        var overscroll = css.overscrollBehaviorY;
         if (overscroll === 'contain' || overscroll === 'none' || (delta < 0 ? position > 0 : position < end - 1)) { return true; }
     }
     return false;
@@ -8441,7 +8443,7 @@ function nestedScroll(path, delta, axis) {
 window.addEventListener('wheel', function (event) {
     if (!viewport || !event.isTrusted || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey) { return; }
     if (!event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) { return; }
-    if (nestedScroll(event.composedPath(), event.deltaY, 'y') || !event.cancelable) { return; }
+    if (nestedScroll(event.composedPath(), event.deltaY) || !event.cancelable) { return; }
     event.preventDefault();
     stopMomentum();
     var unit = event.deltaMode === 2 ? viewport.height : event.deltaMode === 1 ? 16 : 1;
@@ -8455,7 +8457,7 @@ window.addEventListener('keydown', function (event) {
     var page = Math.max(40, viewport.height * 0.9);
     var delta = event.key === 'ArrowDown' ? 40 : event.key === 'ArrowUp' ? -40 : event.key === 'PageDown' ? page : event.key === 'PageUp' ? -page : event.key === ' ' ? (event.shiftKey ? -page : page) : 0;
     var edge = event.key === 'Home' ? 'start' : event.key === 'End' ? 'end' : null;
-    if ((!delta && !edge) || nestedScroll(event.composedPath(), delta || (edge === 'start' ? -1 : 1), 'y')) { return; }
+    if ((!delta && !edge) || nestedScroll(event.composedPath(), delta || (edge === 'start' ? -1 : 1))) { return; }
     event.preventDefault();
     stopMomentum();
     request(edge ? { edge: edge } : { by: delta });
@@ -8474,13 +8476,12 @@ window.addEventListener('touchmove', function (event) {
     var horizontal = touch.x - point.clientX;
     if (touch.own === null) {
         if (Math.max(Math.abs(delta), Math.abs(horizontal)) < 4) { return; }
-        touch.own = Math.abs(delta) >= Math.abs(horizontal) && !nestedScroll(touch.path, delta, 'y');
+        touch.own = Math.abs(delta) >= Math.abs(horizontal) && !nestedScroll(touch.path, delta);
     }
     if (!touch.own || !event.cancelable) { return; }
     event.preventDefault();
     var now = performance.now();
     touch.velocity = Math.max(-4, Math.min(4, delta / Math.max(1, now - touch.time)));
-    touch.x = point.clientX;
     touch.y = point.clientY;
     touch.time = now;
     request({ by: delta });
@@ -8790,7 +8791,12 @@ var ChatUiAnswerSchema = ChatUiChoiceOriginSchema.extend({
   queued: boolean2(),
   turnId: string2().min(1)
 });
-var ChatQuoteSourceSchema = object({ itemId: string2().min(1).max(256) });
+var ChatQuoteSourceSchema = object({ kind: literal("reply"), itemId: string2().min(1).max(256) });
+var ChatTextRangeSchema = object({ from: number2().int().nonnegative(), to: number2().int().nonnegative() });
+var ChatQuoteSchema = ChatTextRangeSchema.extend({
+  answer: ChatTextRangeSchema.optional(),
+  source: ChatQuoteSourceSchema.optional().catch(undefined)
+});
 var ChatQueuedMessageSchema = object({
   id: string2().min(1),
   turnId: string2().min(1).optional(),
@@ -8801,8 +8807,19 @@ var ChatQueuedMessageSchema = object({
   attachments: array(ChatAttachmentSchema).optional(),
   createdAt: number2(),
   uiChoice: ChatUiChoiceOriginSchema.optional(),
-  quoteSource: ChatQuoteSourceSchema.optional(),
-  references: array(string2()).optional()
+  quotes: array(ChatQuoteSchema).optional(),
+  references: array(string2()).optional(),
+  referenceNames: record(string2(), string2()).optional(),
+  requestId: string2().optional(),
+  steering: boolean2().optional(),
+  undelivered: _enum(["unsent", "unsure"]).optional()
+});
+var ChatStartedTaskSchema = object({
+  id: string2().min(1),
+  turnId: string2().min(1),
+  text: string2(),
+  attachments: array(ChatAttachmentSchema).optional(),
+  state: _enum(["running", "done", "stopped", "failed"])
 });
 var ChatBackgroundTaskSchema = object({
   id: string2().min(1),
@@ -8814,6 +8831,10 @@ var ChatBackgroundTaskSchema = object({
 var ChatTurnLimitSchema = object({
   kind: openValues(_enum(["usage", "overload"]), "ChatTurnLimitKind"),
   resetsAt: number2().optional()
+});
+var ChatFailureSchema = object({
+  at: number2(),
+  kind: openValues(_enum(["error", "usage", "overload"]), "ChatFailureKind")
 });
 var ChatGoalStatusSchema = openValues(_enum(["active", "paused", "blocked", "usage-limited", "budget-limited", "complete"]), "ChatGoalStatus");
 var ChatGoalSchema = object({
@@ -8837,6 +8858,7 @@ var ChatRequestApprovalSchema = object({
   toolName: string2(),
   subject: string2(),
   description: string2().nullable(),
+  reason: string2().optional(),
   path: string2().optional(),
   files: number2().int().optional(),
   diff: string2().optional(),
@@ -8852,6 +8874,19 @@ var ChatRequestSummarySchema = object({
   createdAt: number2(),
   approval: ChatRequestApprovalSchema.optional(),
   question: object({ questions: array(ChatQuestionSchema), async: boolean2().optional() }).optional()
+});
+var ChatSubagentStatusSchema = _enum(["running", "done", "failed"]);
+var HOST_TASK_ORIGIN = "ruimte";
+var ChatSubagentSummarySchema = object({
+  id: string2(),
+  toolUseId: string2(),
+  title: string2(),
+  status: ChatSubagentStatusSchema,
+  stopped: boolean2().optional(),
+  origin: _enum(["native", HOST_TASK_ORIGIN]).optional(),
+  childId: string2().optional(),
+  parentToolUseId: string2().optional(),
+  native: object({ agentId: string2() }).optional()
 });
 var ChatInfoSchema = object({
   chatId: ChatIdSchema,
@@ -8873,14 +8908,19 @@ var ChatInfoSchema = object({
   queue: array(ChatQueuedMessageSchema).optional(),
   queuePaused: boolean2().optional(),
   queueHeld: object({ task: string2().min(1).optional() }).optional(),
+  queueStarted: array(ChatStartedTaskSchema).optional(),
+  queueStops: boolean2().optional(),
+  queueAsked: object({ turnId: string2().min(1) }).optional(),
   background: array(ChatBackgroundTaskSchema).optional(),
   delegating: boolean2().optional(),
+  subagents: array(ChatSubagentSummarySchema).optional(),
   usage: ChatUsageSchema,
   suggestedTitle: SuggestedTitleSchema.optional(),
   hidden: boolean2().optional(),
   forkOf: object({ chatId: ChatIdSchema, turnId: string2().min(1), at: number2() }).optional(),
   resumeAtReset: boolean2().optional(),
   limit: ChatTurnLimitSchema.optional(),
+  failure: ChatFailureSchema.optional(),
   resumeAt: number2().optional(),
   requests: array(ChatRequestSummarySchema).optional(),
   goal: ChatGoalSchema.optional(),
@@ -8909,9 +8949,10 @@ var ChatUserItemSchema = object({
   chats: array(string2()).optional(),
   attachments: array(ChatAttachmentSchema).optional(),
   uiChoice: ChatUiChoiceOriginSchema.optional(),
-  quoteSource: ChatQuoteSourceSchema.optional(),
+  quotes: array(ChatQuoteSchema).optional(),
   references: array(string2()).optional(),
-  referenceNames: record(string2(), string2()).optional()
+  referenceNames: record(string2(), string2()).optional(),
+  requestId: string2().optional()
 });
 var ChatUiQueryReadingSchema = object({
   state: _enum(["fresh", "failed", "refused"]),
@@ -8929,23 +8970,13 @@ var ChatUiDiffReadingSchema = object({
   code: string2().optional(),
   reason: string2().optional()
 });
-var ChatUiPlaceReadingSchema = object({
-  state: _enum(["found", "missing"]),
-  address: string2(),
-  lat: number2().min(-90).max(90).optional(),
-  lon: number2().min(-180).max(180).optional(),
-  label: string2().optional(),
-  code: string2().optional(),
-  reason: string2().optional()
-});
 var ChatUiQueryStateSchema = object({
   authorChatId: string2(),
   blocks: record(string2(), object({
     revision: string2(),
     readings: record(string2(), ChatUiQueryReadingSchema),
     fallback: string2(),
-    links: record(string2(), ChatUiLinkReadingSchema).optional(),
-    places: record(string2(), ChatUiPlaceReadingSchema).optional()
+    links: record(string2(), ChatUiLinkReadingSchema).optional()
   }))
 });
 var ChatAssistantItemSchema = object({
@@ -8978,7 +9009,6 @@ var ChatFileChangeSchema = object({
   kind: _enum(["add", "update", "delete"]),
   diff: string2()
 });
-var ChatSubagentStatusSchema = _enum(["running", "done", "failed"]);
 var ChatWorkflowPhaseSchema = object({
   index: number2().int(),
   title: string2()
@@ -9020,6 +9050,7 @@ var ChatToolItemSchema = object({
   output: string2().nullable(),
   state: ChatToolStateSchema,
   stopped: boolean2().optional(),
+  outcomeUnknown: boolean2().optional(),
   parentToolUseId: string2().nullable(),
   progress: ChatToolProgressSchema.optional(),
   changes: array(ChatFileChangeSchema).optional(),
@@ -9031,7 +9062,6 @@ var ChatSubagentUsageSchema = object({
   toolUses: number2().int().nonnegative(),
   durationMs: number2().int().nonnegative()
 });
-var HOST_TASK_ORIGIN = "ruimte";
 var ChatSubagentItemSchema = object({
   ...base,
   kind: literal("subagent"),
@@ -9042,6 +9072,7 @@ var ChatSubagentItemSchema = object({
   prompt: string2().nullable(),
   background: boolean2(),
   status: ChatSubagentStatusSchema,
+  stopped: boolean2().optional(),
   startedAt: number2(),
   finishedAt: number2().nullable(),
   summary: string2().nullable(),
@@ -9064,6 +9095,7 @@ var ChatApprovalItemSchema = object({
   toolName: string2(),
   input: unknown(),
   description: string2().nullable(),
+  reason: string2().optional(),
   canAllowAlways: boolean2(),
   allowAlways: object({ label: string2(), description: string2() }).optional(),
   decision: ChatApprovalDecisionSchema
@@ -9097,6 +9129,7 @@ var ChatTurnItemSchema = object({
   selection: ModelSelectionSchema.optional(),
   label: string2().optional(),
   taskToolUseId: string2().optional(),
+  taskFailed: literal(true).optional(),
   wakeup: boolean2().optional(),
   endedAt: number2().nullable(),
   costUsd: number2().nonnegative(),
@@ -9131,7 +9164,11 @@ var ChatNoteItemSchema = object({
   from: ChatIdSchema.optional(),
   message: ChatNoteMessageSchema.optional(),
   said: literal(true).optional(),
-  stops: string2().min(1).optional()
+  stops: string2().min(1).optional(),
+  signIn: object({ account: string2().min(1) }).optional(),
+  mcpServers: array(string2()).optional(),
+  limit: ChatTurnLimitSchema.optional(),
+  parentToolUseId: string2().optional()
 });
 var ChatCompactionItemSchema = object({
   ...base,
@@ -9286,18 +9323,25 @@ var ChatAttachResultSchema = object({
   suggestion: string2().min(1).optional()
 });
 var ChatDeliverySchema = _enum(["steer", "queue"]);
-var ChatSendPayloadSchema = object({
+var ChatMessageFieldsSchema = object({
   chatId: ChatIdSchema,
   text: string2(),
   delivery: ChatDeliverySchema.optional(),
   mentions: array(string2().min(1)).max(64).optional(),
   skills: array(string2().min(1)).max(16).optional(),
   chats: array(ChatIdSchema).max(16).optional(),
-  quoteSource: ChatQuoteSourceSchema.optional(),
+  quotes: array(ChatQuoteSchema).optional(),
   attachments: ChatAttachmentUploadsSchema.optional(),
   references: array(string2().min(1)).max(16).optional(),
-  requestId: string2().min(1).max(128).optional()
-}).refine((payload) => payload.text.trim() !== "" || (payload.attachments?.length ?? 0) > 0, { message: "A message needs text or an attachment" });
+  referenceNames: record(string2(), string2()).optional(),
+  requestId: string2().min(1).max(128).optional(),
+  listed: boolean2().optional()
+});
+var MESSAGE_CONTENT_ERROR = { message: "A message needs text or an attachment" };
+function hasMessageContent(payload) {
+  return payload.text.trim() !== "" || (payload.attachments?.length ?? 0) > 0;
+}
+var ChatSendPayloadSchema = ChatMessageFieldsSchema.refine(hasMessageContent, MESSAGE_CONTENT_ERROR);
 var ChatSendResultSchema = object({ queued: boolean2(), turnId: string2().min(1).optional() });
 var ChatUiChoicePayloadSchema = object({
   chatId: ChatIdSchema,
@@ -9325,18 +9369,16 @@ var ChatQueuePayloadSchema = object({
 var ChatUnqueueResultSchema = object({
   message: ChatQueuedMessageSchema.optional()
 });
-var ChatEditQueuedPayloadSchema = object({
-  chatId: ChatIdSchema,
-  messageId: string2().min(1),
-  text: string2(),
-  mentions: array(string2().min(1)).max(64).optional(),
-  skills: array(string2().min(1)).max(16).optional(),
-  chats: array(ChatIdSchema).max(16).optional(),
-  attachments: ChatAttachmentUploadsSchema.optional(),
-  references: array(string2().min(1)).max(16).optional()
-}).refine((payload) => payload.text.trim() !== "" || (payload.attachments?.length ?? 0) > 0, { message: "A message needs text or an attachment" });
+var ChatEditQueuedPayloadSchema = ChatMessageFieldsSchema.omit({ delivery: true, requestId: true, listed: true }).extend({ messageId: string2().min(1) }).refine(hasMessageContent, MESSAGE_CONTENT_ERROR);
 var ChatEditQueuedResultSchema = object({
   message: ChatQueuedMessageSchema.nullable()
+});
+var ChatMoveQueuedPayloadSchema = ChatQueuePayloadSchema.extend({ after: string2().min(1).nullable() });
+var ChatMoveQueuedResultSchema = object({ moved: boolean2() });
+var ChatStopQueuePayloadSchema = object({
+  chatId: ChatIdSchema,
+  stops: boolean2(),
+  seq: number2().int().nonnegative().optional()
 });
 var ChatApprovePayloadSchema = object({
   chatId: ChatIdSchema,
@@ -9418,6 +9460,10 @@ var GeneratedImageInputSchema = object({
   revisedPrompt: string2().optional(),
   transparentBackground: boolean2().optional()
 });
+
+// packages/contracts/src/agent.ts
+var SubagentStopPayloadSchema = ChatStopSubagentPayloadSchema.extend({ childId: string2().min(1).optional() });
+
 // packages/contracts/src/extension-results.ts
 function isExtensionErrorCode(code) {
   return EXTENSION_ERROR_CODES.includes(code);
@@ -9647,7 +9693,7 @@ var MAX_EVERY_MS = 2 ** 31 - 1;
 function everyMs(every) {
   const match = /^(\d+)([smh])$/.exec(every);
   const ms = match === null ? 0 : Number(match[1]) * UNITS[match[2]];
-  if (!Number.isFinite(ms) || ms < MIN_EVERY_MS || ms > MAX_EVERY_MS) {
+  if (ms < MIN_EVERY_MS || ms > MAX_EVERY_MS) {
     throw new Error(`schedule takes something like 30s, 5m or 1h, of at least 10 seconds and at most 596h, not ${every}`);
   }
   return ms;
@@ -10316,6 +10362,9 @@ function diagramProblemIn(content) {
         return `The group "${group.id}" wraps "${id}", which is not a node`;
       }
       const other = groupOf.get(id);
+      if (other === group.id) {
+        return `The group "${group.id}" wraps "${id}" twice`;
+      }
       if (other !== undefined) {
         return `The node "${id}" is in two groups, "${other}" and "${group.id}"`;
       }
@@ -10370,17 +10419,7 @@ var KIND_FIELDS = {
 };
 var DrawingElementPatchSchema = strictObject({
   id: string2().min(1),
-  x: number2().optional(),
-  y: number2().optional(),
-  w: number2().optional(),
-  h: number2().optional(),
-  angle: number2().optional(),
-  stroke: DrawingColorSchema.optional(),
-  strokeWidth: DrawingStrokeWidthSchema.optional(),
-  strokeStyle: DrawingStrokeStyleSchema.optional(),
-  fill: DrawingFillSchema.optional(),
-  fillColor: DrawingColorSchema.optional(),
-  roughness: DrawingRoughnessSchema.optional(),
+  ...object(placed).partial().shape,
   radius: number2().nonnegative().optional(),
   points: array(pressurePoint).min(1).optional(),
   arrowStart: boolean2().optional(),
@@ -10657,6 +10696,7 @@ var DevicePowerResultSchema = object({ power: DevicePowerSchema.nullable() });
 var DeviceActionTarget = DeviceTargetPayloadSchema.shape;
 var DeviceAppIdSchema = string2().trim().min(1).max(256);
 var DeviceMachinePathSchema = string2().min(1).max(4096);
+var DEVICE_ADD_MEDIA_MAX = 20;
 var DeviceActionPayloadSchema = discriminatedUnion("action", [
   object({ ...DeviceActionTarget, action: literal("setAppearance"), value: DeviceAppearanceSchema }),
   object({ ...DeviceActionTarget, action: literal("setTextSize"), value: DeviceTextSizeSchema }),
@@ -10694,7 +10734,7 @@ var DeviceActionPayloadSchema = discriminatedUnion("action", [
   object({ ...DeviceActionTarget, action: literal("memoryWarning") }),
   object({ ...DeviceActionTarget, action: literal("setAllPermissions"), appId: DeviceAppIdSchema, decision: DevicePermissionDecisionSchema }),
   object({ ...DeviceActionTarget, action: literal("installApp"), path: DeviceMachinePathSchema }),
-  object({ ...DeviceActionTarget, action: literal("addMedia"), paths: array(DeviceMachinePathSchema).min(1).max(20) }),
+  object({ ...DeviceActionTarget, action: literal("addMedia"), paths: array(DeviceMachinePathSchema).min(1).max(DEVICE_ADD_MEDIA_MAX) }),
   object({ ...DeviceActionTarget, action: literal("erase") }),
   object({ ...DeviceActionTarget, action: literal("setFold"), value: DeviceFoldPoseSchema }),
   object({ ...DeviceActionTarget, action: literal("setHinge"), degrees: DeviceHingeSchema }),
@@ -10711,6 +10751,7 @@ var DeviceCaptureResultSchema = object({
   width: number2().int().min(1).max(32768),
   height: number2().int().min(1).max(32768)
 });
+var DEVICE_IMPORT_CAPTURE_MAX_BYTES = 8 * 1024 * 1024;
 var DeviceImportCapturePayloadSchema = object({
   deviceId: DeviceIdSchema,
   data: string2().max(11 * 1024 * 1024)
@@ -10843,7 +10884,8 @@ var BytesReadResultSchema = object({
 });
 var BytesReadHeaderSchema = BytesReadResultSchema.omit({ data: true });
 var BytesReplyHeaderSchema = BytesReadHeaderSchema.extend({
-  encoding: BytesEncodingSchema.optional()
+  encoding: BytesEncodingSchema.optional(),
+  yields: literal(true).optional()
 });
 var BytesReplyHeadSchema = object({ id: string2().min(1), result: BytesReplyHeaderSchema });
 var COMPRESSIBLE_MIME = new Set([
@@ -10863,23 +10905,49 @@ var COMPRESSIBLE_MIME = new Set([
 var BYTES_REPLY_MAX_BYTES = BYTES_CHUNK_MAX + 16 * 1024;
 
 // packages/contracts/src/git.ts
+var WorktreeTestsSchema = object({
+  pending: object({ state: _enum(["running", "waiting", "approval"]), launchId: string2(), name: string2() }).optional(),
+  result: object({
+    launchId: string2(),
+    name: string2(),
+    exitCode: number2().int(),
+    endedAt: number2(),
+    commit: string2(),
+    changed: boolean2(),
+    commitsSince: number2().int().positive().optional()
+  }).optional()
+});
+var WorktreeSizeSchema = object({
+  files: number2().int().nonnegative(),
+  added: number2().int().nonnegative(),
+  deleted: number2().int().nonnegative()
+});
+var WorktreeSchema3 = WorktreeSchema.extend({
+  tests: WorktreeTestsSchema.optional(),
+  size: WorktreeSizeSchema.optional(),
+  port: number2().int().optional()
+});
 var WorktreeAddPayloadSchema = object({
   repo: string2().min(1),
   branch: string2().min(1),
   projectId: string2().optional(),
-  base: string2().min(1).optional()
+  base: string2().min(1).optional(),
+  port: number2().int().min(1).max(65535).optional()
 });
+var UncopiedFileSchema = object({ path: string2(), message: string2() });
 var WorktreeAddResultSchema = object({
-  worktree: WorktreeSchema,
+  worktree: WorktreeSchema3,
   created: boolean2(),
-  skipped: array(string2()).optional()
+  skipped: array(string2()).optional(),
+  uncopied: array(UncopiedFileSchema).optional()
 });
 var WorktreeListPayloadSchema = object({
   repo: string2().min(1),
-  inspect: boolean2().optional()
+  inspect: boolean2().optional(),
+  paths: array(string2()).optional()
 });
 var WorktreeListResultSchema = object({
-  worktrees: array(WorktreeSchema)
+  worktrees: array(WorktreeSchema3)
 });
 var WorktreeRemovePayloadSchema = object({
   repo: string2().min(1),
@@ -10896,14 +10964,21 @@ var GitWorktreesEventSchema = object({
   repo: string2()
 });
 var WorktreeSetsPayloadSchema = object({
-  folder: string2().min(1)
+  folder: string2().min(1),
+  loose: boolean2().optional()
 });
 var WorktreeSetMemberSchema = object({
   label: string2(),
   main: string2(),
   path: string2(),
   missing: boolean2().optional(),
-  work: WorktreeWorkSchema.optional()
+  work: WorktreeWorkSchema.optional(),
+  tests: WorktreeTestsSchema.optional(),
+  size: WorktreeSizeSchema.optional()
+});
+var WorktreeSetLooseSchema = object({
+  files: number2().int().nonnegative(),
+  unreadable: array(string2())
 });
 var WorktreeSetSchema = object({
   path: string2(),
@@ -10911,7 +10986,8 @@ var WorktreeSetSchema = object({
   nodeId: string2().optional(),
   projectId: string2().optional(),
   members: array(WorktreeSetMemberSchema),
-  skipped: array(string2())
+  skipped: array(string2()),
+  loose: WorktreeSetLooseSchema.optional()
 });
 var WorktreeSetsResultSchema = object({
   sets: array(WorktreeSetSchema)
@@ -11015,7 +11091,8 @@ var GitCommitSchema = object({
   committedAt: number2().int().optional(),
   refs: array(string2()),
   authorEmail: string2().optional(),
-  remoteRefs: array(string2()).optional()
+  remoteRefs: array(string2()).optional(),
+  body: string2().optional()
 });
 var GitDiffResultSchema = GitDiffFileSchema.extend({
   files: array(GitDiffFileSchema).optional(),
@@ -11047,12 +11124,13 @@ var GitBlameResultSchema = object({
 var GitIdentityPayloadSchema = object({
   paths: array(string2().min(1)).max(50)
 });
+var GIT_IDENTITY_MAX_COMMITS = 50;
 var GitIdentitySchema = object({
   path: string2(),
-  rootCommits: array(string2()).max(50),
+  rootCommits: array(string2()).max(GIT_IDENTITY_MAX_COMMITS),
   remoteUrl: string2().optional(),
   branch: string2().optional(),
-  heads: array(string2()).max(50)
+  heads: array(string2()).max(GIT_IDENTITY_MAX_COMMITS)
 });
 var GitIdentityMissSchema = object({
   path: string2(),
@@ -11104,11 +11182,27 @@ var GitLogPayloadSchema = object({
   cwd: string2().min(1),
   limit: number2().int().positive().max(200).optional(),
   cursor: string2().optional(),
-  within: gitWithin
+  within: gitWithin,
+  withBody: boolean2().optional()
 });
 var GitLogResultSchema = object({
   commits: array(GitCommitSchema),
   cursor: string2().nullable()
+});
+var GIT_FIND_COMMITS_MAX = 100;
+var GitFindCommitsPayloadSchema = object({
+  cwd: string2().min(1),
+  folder: string2().min(1).optional(),
+  hashes: array(string2().regex(/^[0-9a-f]{7,64}$/)).min(1).max(GIT_FIND_COMMITS_MAX)
+});
+var GitFoundCommitSchema = object({
+  hash: string2(),
+  sha: string2(),
+  subject: string2(),
+  cwd: string2()
+});
+var GitFindCommitsResultSchema = object({
+  commits: array(GitFoundCommitSchema)
 });
 var GitAuthorsResultSchema = object({
   authors: array(object({
@@ -11175,7 +11269,6 @@ var GitCloneResultSchema = object({
   output: string2()
 });
 var IGNORED_COPY_MAX_BYTES = 1024 * 1024;
-var GitIgnoredFilesPayloadSchema = object({ cwd: string2().min(1) });
 var GitIgnoredFilesResultSchema = object({
   root: string2(),
   prefix: string2(),
@@ -11187,6 +11280,36 @@ var GitIgnoredFilesResultSchema = object({
   })),
   truncated: boolean2()
 });
+var WorktreeFilesChoiceSchema = object({
+  files: array(string2().min(1).max(4096)).max(2000),
+  peers: boolean2()
+});
+var WorktreeFilesPayloadSchema = object({ projectId: string2().min(1) });
+var WorktreeFilesResultSchema = object({
+  choice: WorktreeFilesChoiceSchema.nullable(),
+  files: array(object({ path: string2(), size: number2(), link: boolean2() })),
+  truncated: boolean2()
+});
+var WorktreeFilesSavePayloadSchema = WorktreeFilesChoiceSchema.extend({ projectId: string2().min(1) });
+var WorktreeFilesCopyPayloadSchema = object({ projectId: string2().min(1), path: string2().min(1) });
+var WorktreeFilesCopyResultSchema = object({ uncopied: array(UncopiedFileSchema) });
+var WorktreePortSettingsSchema = object({
+  on: boolean2(),
+  variable: string2().max(64).regex(/^[A-Za-z_][A-Za-z0-9_]*$/)
+});
+var WorktreePortPayloadSchema = object({
+  projectId: string2().min(1),
+  port: number2().int().min(1).max(65535).optional()
+});
+var WorktreePortTakenSchema = object({
+  by: _enum(["launch", "worktree", "ruimte", "other"]),
+  name: string2().optional()
+});
+var WorktreePortResultSchema = WorktreePortSettingsSchema.extend({
+  port: number2().int(),
+  taken: WorktreePortTakenSchema.optional()
+});
+var WorktreePortSavePayloadSchema = WorktreePortSettingsSchema.extend({ projectId: string2().min(1) });
 var GitCapabilitiesResultSchema = object({
   gh: boolean2(),
   messageProvider: AgentKindSchema.nullable(),
@@ -11271,7 +11394,6 @@ var WorktreeMergePayloadSchema = object({
 var WorktreeMergeResultSchema = GitActionResultSchema.extend({
   cwd: string2().optional(),
   into: string2().optional(),
-  conflicts: array(string2()).optional(),
   removed: boolean2().optional(),
   branchDeleted: boolean2().optional(),
   kept: string2().optional()
@@ -11294,7 +11416,13 @@ var MergeProposalSchema = object({
   hooks: array(MergeHookSchema).max(64),
   stale: boolean2(),
   createdAt: number2(),
-  expiresAt: number2()
+  expiresAt: number2(),
+  worktree: object({
+    path: string2().min(1),
+    base: string2().optional(),
+    size: WorktreeSizeSchema.optional(),
+    tests: WorktreeTestsSchema.optional()
+  }).optional()
 });
 var MergeProposalsSchema = object({ proposals: array(MergeProposalSchema).max(100) });
 var MergeProposalAnswerPayloadSchema = object({ proposalId: MergeProposalSchema.shape.proposalId });
@@ -11333,7 +11461,8 @@ var GitFetchBundlePayloadSchema = object({
 var GitFetchBundleResultSchema = object({
   path: string2().optional(),
   branch: string2(),
-  commit: string2()
+  commit: string2(),
+  uncopied: array(UncopiedFileSchema).optional()
 });
 var GitCompareModeSchema = _enum(["merge-base", "tips"]);
 var CommitOidSchema = string2().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
@@ -11380,6 +11509,16 @@ var GitBlobResultSchema = object({
   omitted: _enum(["missing", "binary", "too-large", "gitlink", "not-file"]).optional(),
   symlink: boolean2().optional(),
   language: string2().optional()
+});
+var GitWorkingAgentsPayloadSchema = object({
+  paths: array(string2().min(1)).max(100)
+});
+var GitWorkingAgentSchema = object({
+  nodeId: string2(),
+  title: string2()
+});
+var GitWorkingAgentsResultSchema = object({
+  agents: array(GitWorkingAgentSchema)
 });
 
 // packages/contracts/src/project-icons.ts
@@ -11553,7 +11692,217 @@ var PROJECT_ICON_NAMES = [
   "gift",
   "dumbbell",
   "bike",
-  "paw-print"
+  "paw-print",
+  "tag",
+  "link",
+  "eye",
+  "search",
+  "hash",
+  "crown",
+  "gem",
+  "award",
+  "face-slightly-smiling",
+  "thumbs-up",
+  "clock",
+  "clover",
+  "command",
+  "parentheses",
+  "asterisk",
+  "file-braces",
+  "file-diff",
+  "folder-git-2",
+  "git-commit-horizontal",
+  "git-compare",
+  "combine",
+  "refresh-cw",
+  "toggle-right",
+  "construction",
+  "message-circle",
+  "speech",
+  "brain-cog",
+  "waypoints",
+  "route",
+  "split",
+  "scan-text",
+  "drama",
+  "shopping-bag",
+  "credit-card",
+  "qr-code",
+  "rss",
+  "at-sign",
+  "send",
+  "share-2",
+  "text-cursor-input",
+  "monitor-smartphone",
+  "user-round",
+  "person-wheelchair-mobility",
+  "cookie",
+  "database-backup",
+  "server-crash",
+  "cloud-upload",
+  "logs",
+  "radar",
+  "siren",
+  "triangle-exclamation-point",
+  "shield-check",
+  "key-round",
+  "globe-lock",
+  "vault",
+  "power",
+  "chart-area",
+  "chart-scatter",
+  "chart-network",
+  "chart-candlestick",
+  "trending-up",
+  "percent",
+  "funnel",
+  "pi",
+  "infinity",
+  "microscope",
+  "magnet",
+  "binoculars",
+  "tv",
+  "speaker",
+  "joystick",
+  "nfc",
+  "cctv",
+  "drone",
+  "fan",
+  "solar-panel",
+  "plug-zap",
+  "battery-charging",
+  "pipette",
+  "contrast",
+  "blend",
+  "spline",
+  "vector-square",
+  "ruler",
+  "crop",
+  "paint-roller",
+  "stamp",
+  "images",
+  "aperture",
+  "projector",
+  "mic-signal",
+  "radio",
+  "volume-2",
+  "disc-3",
+  "piano",
+  "guitar",
+  "drum",
+  "cassette-tape",
+  "pen",
+  "feather",
+  "highlighter",
+  "sticky-note",
+  "book-open",
+  "scroll",
+  "text-initial",
+  "signature",
+  "school",
+  "lectern",
+  "list-checks",
+  "clipboard-check",
+  "calendar-check",
+  "alarm-clock",
+  "map-pin",
+  "repeat",
+  "goal",
+  "vote",
+  "contact",
+  "banknote",
+  "coins",
+  "receipt",
+  "piggy-bank",
+  "hand-coins",
+  "landmark",
+  "building-complex",
+  "factory",
+  "warehouse",
+  "truck",
+  "scale",
+  "gavel",
+  "id-card",
+  "hard-hat",
+  "dices",
+  "swords",
+  "chess-knight",
+  "spade",
+  "ghost",
+  "skull",
+  "castle",
+  "toy-brick",
+  "volleyball",
+  "ferris-wheel",
+  "party-popper",
+  "ticket",
+  "sofa",
+  "lamp",
+  "bed-double",
+  "bath",
+  "door-open",
+  "refrigerator",
+  "washing-machine",
+  "heater",
+  "toolbox",
+  "shovel",
+  "heart-pulse",
+  "stethoscope",
+  "pill",
+  "syringe",
+  "hospital",
+  "baby",
+  "person-arms-spread",
+  "footprints",
+  "utensils",
+  "chef-hat",
+  "cooking-pot",
+  "soup",
+  "salad",
+  "sandwich",
+  "croissant",
+  "cake-slice",
+  "ice-cream-cone",
+  "apple",
+  "cherry",
+  "carrot",
+  "wheat",
+  "egg",
+  "beer",
+  "wine",
+  "car",
+  "bus",
+  "train-front",
+  "motorbike",
+  "sailboat",
+  "caravan",
+  "helicopter",
+  "tent",
+  "luggage",
+  "backpack",
+  "hotel",
+  "fuel",
+  "earth",
+  "flower-2",
+  "tree-pine",
+  "tree-palm",
+  "waves-horizontal",
+  "volcano",
+  "snowflake",
+  "cloud-sun",
+  "cloud-lightning",
+  "wind",
+  "droplets",
+  "umbrella",
+  "rainbow",
+  "cat",
+  "dog",
+  "bird",
+  "fish",
+  "rabbit",
+  "turtle",
+  "squirrel",
+  "snail"
 ];
 function isProjectIconName(value) {
   return PROJECT_ICON_NAMES.includes(value);
@@ -11644,7 +11993,8 @@ var ProjectNodeSchema = keepingUnknown(object({
   machine: string2().min(1).optional(),
   artifact: object({ id: string2().min(1).max(64), version: string2().min(1).max(64).optional() }).optional(),
   routine: string2().min(1).max(64).optional(),
-  chats: array(RawEntrySchema).optional()
+  chats: array(RawEntrySchema).optional(),
+  accentStrength: string2().optional()
 }));
 function storedNodeOf(node) {
   if (node.kind !== UNKNOWN_KIND || !node.raw) {
@@ -11718,9 +12068,6 @@ function readLine(value) {
     return value;
   }
   const entry = isRecord(value.raw) ? storedLineOf(value) : value;
-  if (!isRecord(entry)) {
-    return entry;
-  }
   const unreadable = LINE_STYLE_KEYS.filter((key) => !isReadableLineStyle(key, entry[key]));
   if (unreadable.length === 0) {
     return entry;
@@ -11774,7 +12121,7 @@ var ViewBaseSchema = keepingUnknown(object({
   icon: ProjectIconChoiceSchema.optional(),
   createdBy: CreatedBySchema
 }));
-var StandaloneNodeSchema = pickKeepingUnknown(ProjectNodeSchema, {
+var STANDALONE_FIELDS = {
   cwd: true,
   command: true,
   resume: true,
@@ -11783,8 +12130,11 @@ var StandaloneNodeSchema = pickKeepingUnknown(ProjectNodeSchema, {
   providerFixed: true,
   runtimeMode: true,
   accent: true,
-  artifact: true
-});
+  artifact: true,
+  accentStrength: true
+};
+var STANDALONE_KEYS = Object.keys(STANDALONE_FIELDS);
+var StandaloneNodeSchema = pickKeepingUnknown(ProjectNodeSchema, STANDALONE_FIELDS);
 var ProjectCanvasViewSchema = ViewBaseSchema.extend({
   kind: literal("canvas"),
   nodes: array(CanvasNodeSchema),
@@ -12213,6 +12563,7 @@ var ProjectAgentFolderEventSchema = object({
   fromProjectId: ProjectIdSchema,
   by: string2().min(1)
 });
+var ICON_MAX_BYTES = 256 * 1024;
 var ProjectSetIconPayloadSchema = object({
   projectId: ProjectIdSchema,
   image: object({
@@ -12427,10 +12778,14 @@ var ArtifactSchema = object({
 var ArtifactSummarySchema = ArtifactSchema.extend({
   latest: ArtifactVersionSchema,
   versionCount: number2().int().positive(),
-  totalBytes: number2().int().nonnegative()
+  totalBytes: number2().int().nonnegative(),
+  chatIds: array(string2().min(1)).optional()
 });
 var ArtifactListPayloadSchema = object({ projectId: string2().min(1).optional(), chatId: string2().min(1).optional() });
-var ArtifactListResultSchema = object({ artifacts: array(ArtifactSummarySchema) });
+var ArtifactListResultSchema = object({
+  artifacts: array(ArtifactSummarySchema),
+  elsewhere: array(ArtifactSummarySchema).optional()
+});
 var ArtifactGetPayloadSchema = object({ artifactId: ArtifactIdSchema });
 var ArtifactGetResultSchema = object({
   artifact: ArtifactSchema,
@@ -12799,7 +13154,8 @@ var RoutineListPayloadSchema = object({ projectId: ProjectIdSchema.optional() })
 var RoutineListResultSchema = object({
   routines: array(RoutineEntrySchema),
   revs: record(string2(), number2().int().nonnegative()),
-  timeZone: string2()
+  timeZone: string2(),
+  accounts: record(string2(), ProjectAccountsSchema).optional()
 });
 var RoutineTargetPayloadSchema = object({ projectId: ProjectIdSchema, routineId: string2().min(1) });
 var RoutineGetResultSchema = object({ routine: RoutineEntrySchema, rev: number2().int().nonnegative(), timeZone: string2() });
@@ -13421,7 +13777,7 @@ function findsFile(options) {
 }
 
 // apps/server/src/extensions/test-project.ts
-import { readFileSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import { join as join2 } from "path";
 class Refused extends Error {
   code;
@@ -13451,15 +13807,19 @@ function agentIn(kind, agent) {
 function wire(value) {
   return value === undefined ? undefined : extensionValueFromJson(JSON.parse(JSON.stringify(extensionValueToJson(value))));
 }
-function manifestIn(folder) {
-  try {
-    return JSON.parse(readFileSync(join2(folder, "manifest.json"), "utf8"));
-  } catch {
-    return {};
-  }
-}
 function errorText(e) {
   return e instanceof Error ? e.message : String(e);
+}
+function projectJson(folder, path) {
+  const file = join2(folder, path);
+  if (!existsSync(file)) {
+    return null;
+  }
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch (e) {
+    throw new Error(`${path} could not be read: ${errorText(e)}`);
+  }
 }
 function searchPattern(text, { regex, caseSensitive, wholeWord }) {
   const source = regex === true ? text.trim() : text.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -13519,7 +13879,7 @@ class TestProject {
   state;
   defaults;
   constructor(options, folder, defaults, machine = new TestMachineProjects) {
-    const manifest = { ...manifestIn(folder), ...options.manifest };
+    const manifest = { ...projectJson(folder, "manifest.json"), ...options.manifest };
     const provenance = options.provenance ?? "dev-link";
     this.id = manifest.id ?? "test.extension";
     this.name = manifest.name ?? this.id;
@@ -13721,8 +14081,21 @@ class TestProject {
   }
   takeOut(ids) {
     this.tellingNodes(() => {
-      const gone = ids.filter((id) => this.nodes.delete(id));
-      refill(this.edges, this.edges.filter((edge) => !gone.includes(edge.from) && !gone.includes(edge.to)));
+      const gone = new Set(ids.filter((id) => this.nodes.has(id)));
+      for (const { groupId } of [...gone].flatMap((id) => this.nodes.get(id) ?? [])) {
+        if (groupId !== null && [...this.nodes.values()].every((node) => node.groupId !== groupId || gone.has(node.id))) {
+          gone.add(groupId);
+        }
+      }
+      for (const node of this.nodes.values()) {
+        if (node.groupId !== null && gone.has(node.groupId)) {
+          node.groupId = null;
+        }
+      }
+      for (const id of gone) {
+        this.nodes.delete(id);
+      }
+      refill(this.edges, this.edges.filter((edge) => !gone.has(edge.from) && !gone.has(edge.to)));
       this.changed();
     });
   }
@@ -13964,7 +14337,7 @@ class TestProject {
   }
   freeId(kind) {
     let id = `${kind}-${this.state.nextId}`;
-    while (this.nodes.has(id) || this.texts.has(id) || this.views.some((view) => view.id === id) || this.terminals.some((terminal) => terminal.id === id)) {
+    while (this.nodes.has(id) || this.chats.has(id) || this.texts.has(id) || this.views.some((view) => view.id === id) || this.terminals.some((terminal) => terminal.id === id)) {
       this.state.nextId += 1;
       id = `${kind}-${this.state.nextId}`;
     }
@@ -14005,7 +14378,7 @@ class TestProject {
     });
   }
   addChatView(title, provider, hidden = false) {
-    const view = hidden ? { id: `chat-${this.chats.size + 1}` } : this.addView("chat", title);
+    const view = hidden ? { id: this.freeId("chat") } : this.addView("chat", title);
     this.chats.set(view.id, { id: view.id, title, text: "", provider, status: "running" });
     return view;
   }
@@ -14611,8 +14984,13 @@ var CALLS = {
   },
   "canvas.link": {
     answer(project, from, to) {
-      project.nodeOnCanvas(from);
-      project.nodeOnCanvas(to);
+      const { viewId } = project.nodeOnCanvas(from);
+      if (project.nodes.get(to.id)?.viewId !== viewId) {
+        throw new Refused("not-found", `No node ${to.id} on the canvas of ${from.id}`);
+      }
+      if (from.id === to.id) {
+        throw new Refused("refused", "No line goes from a node to itself, or to or from a folded one");
+      }
       project.tellingNodes(() => {
         project.addEdge(from.id, to.id);
         project.changed();
@@ -14622,11 +15000,10 @@ var CALLS = {
   "canvas.unlink": {
     answer(project, from, to) {
       project.nodeOnCanvas(from);
-      const between = (one, other) => project.edges.findIndex((edge) => edge.from === one && edge.to === other);
-      const at = between(from.id, to.id) >= 0 ? between(from.id, to.id) : between(to.id, from.id);
-      if (at >= 0) {
+      const kept = project.edges.filter((edge) => !(edge.from === from.id && edge.to === to.id || edge.from === to.id && edge.to === from.id));
+      if (kept.length < project.edges.length) {
         project.tellingNodes(() => {
-          project.edges.splice(at, 1);
+          project.edges.splice(0, project.edges.length, ...kept);
           project.changed();
         });
       }
@@ -16000,10 +16377,7 @@ async function createTestServer(options = {}) {
 
 // apps/server/src/extensions/test-client.ts
 function assertLazy(surface, what) {
-  const problem = lazyComponentProblem(surface, what);
-  if (problem !== null) {
-    throw new TypeError(problem);
-  }
+  assertShape(lazyComponentProblem(surface, what));
 }
 function assertFileExtensions(call, extensions) {
   const problem = fileExtensionsProblem(call, extensions);
@@ -17019,10 +17393,6 @@ function store(host, scope) {
   };
 }
 
-// apps/server/src/extensions/test-host.ts
-import { readFileSync as readFileSync3 } from "fs";
-import { join as join6 } from "path";
-
 // packages/contracts/src/extension-answers.ts
 class KeptAnswers {
   kept = new Map;
@@ -17086,13 +17456,7 @@ class KeptAnswers {
 // apps/server/src/extensions/test-host.ts
 var NODE_PLACES = ["node", "nodes", "from", "to"];
 function wordsIn(folder, language) {
-  const read = (name) => {
-    try {
-      return JSON.parse(readFileSync3(join6(folder, "locales", `${name}.json`), "utf8"));
-    } catch {
-      return {};
-    }
-  };
+  const read = (name) => projectJson(folder, `locales/${name}.json`) ?? {};
   return wordsOver(read("en"), read(language));
 }
 
@@ -17258,6 +17622,13 @@ class TestHost extends TestProject {
   }
   viewAgent(id) {
     return this.viewAgents.get(id)?.agent;
+  }
+  addChatView(title, provider, hidden = false) {
+    const view = super.addChatView(title, provider, hidden);
+    if (!hidden) {
+      this.viewAgents.set(view.id, { agent: { provider, status: "running" } });
+    }
+    return view;
   }
   say(text) {
     return extensionText(this.words, this.language, text, (key) => {
@@ -17674,6 +18045,9 @@ class TestHost extends TestProject {
   async run(definition, place, extra) {
     const context = this.context(place, extra);
     const entry = this.entry(definition);
+    if (entry.kind !== "action") {
+      throw new TypeError(`${entry.title} is no action`);
+    }
     const shown = this.shown(entry, place, context);
     if (shown === null) {
       return { ok: false, error: { code: "refused", message: `${entry.title} does not show in ${place} here` } };
@@ -17827,6 +18201,15 @@ function currentApi() {
   }
   return current2.api;
 }
+function follows(base, target) {
+  return new Proxy(base, {
+    get: (_base, key) => {
+      const now = target();
+      const value = Reflect.get(now, key);
+      return typeof value === "function" ? value.bind(now) : value;
+    }
+  });
+}
 function forwarded() {
   const template = clientApi(new TestHost({}, process.cwd()));
   const forward = (name, member) => {
@@ -17836,13 +18219,7 @@ function forwarded() {
     if (typeof member === "function") {
       return (...args) => currentApi()[name](...args);
     }
-    return new Proxy(member, {
-      get: (_target, key) => {
-        const target = currentApi()[name];
-        const value = Reflect.get(target, key);
-        return typeof value === "function" ? value.bind(target) : value;
-      }
-    });
+    return follows(member, () => currentApi()[name]);
   };
   return Object.fromEntries(Object.entries(template).map(([name, member]) => [name, forward(name, member)]));
 }
@@ -17851,7 +18228,7 @@ function entryIn(folder, entry) {
   if (entry !== undefined) {
     return resolve2(folder, entry);
   }
-  return ["index.ts", "index.tsx"].map((name) => join7(folder, "client", name)).find((path) => existsSync(path)) ?? null;
+  return ["index.ts", "index.tsx"].map((name) => join6(folder, "client", name)).find((path) => existsSync2(path)) ?? null;
 }
 function publicHost(host, api) {
   const created = () => host.createdIds.filter((id) => host.nodes.has(id)).map((id) => host.info(id));
@@ -18077,7 +18454,7 @@ async function createTestHost(options = {}) {
 function proposedModule(module, load) {
   let proposed = [];
   try {
-    proposed = JSON.parse(readFileSync4(join8(process.cwd(), "manifest.json"), "utf8")).proposed ?? [];
+    proposed = JSON.parse(readFileSync3(join7(process.cwd(), "manifest.json"), "utf8")).proposed ?? [];
   } catch {}
   const refused = proposedModuleRefusal({ proposed }, module);
   if (refused !== null) {
@@ -18089,13 +18466,7 @@ function through(name) {
   return (...args) => currentServer()[name](...args);
 }
 function forwarded2(name) {
-  return new Proxy({}, {
-    get: (_target, key) => {
-      const target = currentServer()[name];
-      const value = Reflect.get(target, key);
-      return typeof value === "function" ? value.bind(target) : value;
-    }
-  });
+  return follows({}, () => currentServer()[name]);
 }
 var server = {
   defineServer: through("defineServer"),

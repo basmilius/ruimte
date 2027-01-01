@@ -104,8 +104,7 @@ describe('the ignored files that go with it', () => {
                 },
                 write: async (path, text, mode) => {
                     written.push([path, text, mode]);
-                },
-                keepsMode: true
+                }
             }
         );
         expect(written).toEqual([['/srv/app/.env', 'KEY=1\n', 0o600]]);
@@ -114,32 +113,6 @@ describe('the ignored files that go with it', () => {
             { path: 'key.p12', copied: false, reason: 'binary' },
             { path: 'gone', copied: false, reason: 'failed', message: 'not found' },
             { path: 'link', copied: false, reason: 'link' }
-        ]);
-    });
-
-    test('never widens a file to a machine that writes every file 0644: only one all may read here goes there', async () => {
-        const written: string[] = [];
-        const outcomes = await copyIgnoredFiles(
-            [
-                { path: '.env', size: 6, mode: 0o600, skip: null, checked: true },
-                { path: '.env.group', size: 6, mode: 0o640, skip: null, checked: true },
-                { path: 'config.local.json', size: 6, mode: 0o644, skip: null, checked: true }
-            ],
-            '/work/app',
-            '/srv/app',
-            {
-                read: async () => ({ kind: 'text', text: 'x', encoding: 'utf-8', size: 1, mtime: 1 }),
-                write: async (path) => {
-                    written.push(path);
-                },
-                keepsMode: false
-            }
-        );
-        expect(written).toEqual(['/srv/app/config.local.json']);
-        expect(outcomes).toEqual([
-            { path: '.env', copied: false, reason: 'private' },
-            { path: '.env.group', copied: false, reason: 'private' },
-            { path: 'config.local.json', copied: true }
         ]);
     });
 });

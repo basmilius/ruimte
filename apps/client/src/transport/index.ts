@@ -12,11 +12,11 @@ import { recordPageMetric, reportConnectionProblem } from '@/telemetry/report';
 import { rememberTicket } from '@/transport-api/credentials';
 import type { Transport } from '../transport-api/transport';
 import { ActiveTransport } from './active-transport';
-import { brokerSignaling } from './broker-signaling';
+import { brokerSignaling, brokerSockets } from './broker-signaling';
 import { directProof } from './direct-auth';
 import { DormantTransport } from './dormant-transport';
 import { lanSignaling } from './lan-signaling';
-import { LinkTransport, type LinkOpener } from './link-transport';
+import { LinkTransport, RECONNECT_AWAY_MAX_MS, RECONNECT_QUICK_MAX_MS, type LinkOpener } from './link-transport';
 import { bothMeters, linkUsage, localUsage } from './local-usage';
 import { MachineTransports } from './machine-transport';
 import { TransportPool } from './pool';
@@ -25,22 +25,22 @@ import type { SignalingOpener } from './signaling';
 import { webRtcLink, type WebRtcLinkOptions } from './webrtc-link';
 import { socketLink } from './websocket-transport';
 
-export type { ConnectionState, SignalRoute, Transport, TransportStatus } from '../transport-api/transport';
-export { fireAndForget, orNull, TransportError } from '../transport-api/transport';
+export type { ConnectionState, Transport, TransportStatus } from '../transport-api/transport';
+export { TransportError } from '../transport-api/transport';
 
 /* What a direct connection to a row needs whatever carries its signals. */
-function directOptions(endpointId: () => string): Omit<WebRtcLinkOptions, 'signaling'> {
+function directOptions(endpointId: string): Omit<WebRtcLinkOptions, 'signaling'> {
     return {
         iceServers: iceServersFrom(useSettings.getState().directStunServers),
-        prove: (challenge, binding) => directProof(endpointId(), challenge, binding),
+        prove: (challenge, binding) => directProof(endpointId, challenge, binding),
         accepted: (ticket) => {
             if (ticket !== null) {
-                rememberTicket(endpointId(), ticket);
+                rememberTicket(endpointId, ticket);
             }
-            useEndpoints.getState().settleStatement(endpointId());
+            useEndpoints.getState().settleStatement(endpointId);
         },
         // The next attempt carries a statement again, which is how a client comes back once the machine forgot it.
-        unknownKey: () => useEndpoints.getState().requireStatement(endpointId())
+        unknownKey: () => useEndpoints.getState().requireStatement(endpointId)
     };
 }
 
@@ -71,13 +71,15 @@ function routesOf(endpoint: Endpoint): { lan: SignalingOpener[]; broker: Signali
  * broker. Decided per attempt rather than per transport, so a change of route reconnects the
  * transport every session and chat client is already built on instead of replacing it.
  */
-function linkFor(endpointId: () => string): LinkOpener {
+function linkFor(endpointId: string): LinkOpener {
+    const gathering = { full: false };
+
     return (url, events) => {
-        const endpoint = endpointById(endpointId());
+        const endpoint = endpointById(endpointId);
         if (!endpoint || (endpoint.id === LOCAL_ENDPOINT_ID && endpoint.direct !== true)) {
             return socketLink(url, events);
         }
-        const options = directOptions(endpointId);
+        const options = { ...directOptions(endpointId), gathering };
         if (endpoint.id === LOCAL_ENDPOINT_ID) {
             return webRtcLink(options)(url, events);
         }
@@ -92,6 +94,12 @@ function linkFor(endpointId: () => string): LinkOpener {
     };
 }
 
+/* What the ways to a machine remember of the network they were tried on, which says nothing about the next one. */
+export function forgetNetwork(): void {
+    lanSkips.clear();
+    brokerSockets.networkChanged();
+}
+
 /* What a crash report says of the link to a machine: never its name or address. */
 function linkKindOf(endpointId: string): { machine: MachineKind; link: LinkKind } {
     const endpoint = endpointById(endpointId);
@@ -104,7 +112,7 @@ function linkKindOf(endpointId: string): { machine: MachineKind; link: LinkKind 
  * ticket signed for over HTTP. Every other machine is reached through a route, which asks nothing of
  * an address that from another network is not there to ask, so the broker URL only names the attempt.
  */
-export function connectionAddressFor(endpointId: string): Promise<string> {
+function connectionAddressFor(endpointId: string): Promise<string> {
     return endpointId === LOCAL_ENDPOINT_ID ? socketAddressFor(endpointId) : Promise.resolve(endpointById(endpointId)?.brokerUrl ?? '');
 }
 
@@ -117,20 +125,25 @@ export const machineUsage = localUsage(() => pool.peek(LOCAL_ENDPOINT_ID));
  * On the web client the row of this machine opens nothing, since no daemon answers on the page's own origin.
  */
 export const pool = new TransportPool({
-    open: (endpoint: Endpoint, currentId: () => string) =>
-        !hasLocalMachine() && endpoint.id === LOCAL_ENDPOINT_ID
+    open: ({ id }: Endpoint) =>
+        !hasLocalMachine() && id === LOCAL_ENDPOINT_ID
             ? new DormantTransport()
-            : new LinkTransport(() => connectionAddressFor(currentId()), linkFor(currentId), {
-                  report: (problem) => reportConnectionProblem({ ...problem, ...linkKindOf(currentId()) }),
+            : new LinkTransport(() => connectionAddressFor(id), linkFor(id), {
+                  maxPauseMs: id === LOCAL_ENDPOINT_ID ? RECONNECT_QUICK_MAX_MS : RECONNECT_AWAY_MAX_MS,
+                  report: (problem) => reportConnectionProblem({ ...problem, ...linkKindOf(id) }),
                   meter: bothMeters(
-                      linkMetrics(recordPageMetric, () => linkKindOf(currentId()).link === 'socket'),
-                      linkUsage(machineUsage, currentId, (link) => `connections.${linkPathOf({ ...link, socket: linkKindOf(currentId()).link === 'socket' })}`)
+                      linkMetrics(recordPageMetric, () => linkKindOf(id).link === 'socket'),
+                      linkUsage(
+                          machineUsage,
+                          () => id,
+                          (link) => `connections.${linkPathOf({ ...link, socket: linkKindOf(id).link === 'socket' })}`
+                      )
                   )
               })
 });
 
 /* The machine the person is working on, as one transport. Everything cwd-shaped and node-shaped talks through it. */
-export const transport: Transport = new ActiveTransport({
+export const transport = new ActiveTransport({
     source: pool,
     activeId: () => useEndpoints.getState().activeId,
     subscribeActive: (handler) =>
@@ -154,9 +167,4 @@ const machineTransports = new MachineTransports(pool);
 
 export function machineTransport(endpointId: string): Transport {
     return machineTransports.of(endpointId);
-}
-
-/* Before `pool.rekey`, so the clients on the transport of a row that learned its daemon id keep their link. */
-export function rekeyMachineTransport(oldId: string, newId: string): void {
-    machineTransports.rekey(oldId, newId);
 }

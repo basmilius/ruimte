@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 
 @testable import RuimtePulsar
@@ -58,6 +59,33 @@ final class ChatUiDeltaTests: XCTestCase {
         XCTAssertNil(progressed.output)
     }
 
+    func testRunningToolKeepsTheSameTailOfItsOutputAsTheMachine() throws {
+        func repeated(_ text: JSONValue?) throws -> String {
+            try XCTUnwrap(text?.arrayValue).map { part in
+                String(
+                    repeating: try XCTUnwrap(part.arrayValue?.first?.stringValue),
+                    count: Int(try XCTUnwrap(part.arrayValue?.last?.numberValue)))
+            }.joined()
+        }
+        let cases = try XCTUnwrap(wireFixture()["toolOutput"]?.arrayValue)
+        XCTAssertFalse(cases.isEmpty)
+        for (index, sample) in cases.enumerated() {
+            let output = sample["output"] == .null ? nil : try repeated(sample["output"])
+            let tool = ChatItem.tool(
+                ChatToolItem(
+                    id: "tool", createdAt: 0, turnId: nil, toolUseId: "use", name: "Bash", input: .null, output: nil,
+                    state: .running, parentToolUseId: nil,
+                    progress: ChatToolItemProgress(startedAt: nil, description: nil, output: output)))
+            guard case .tool(let progressed) = ChatUiDelta.apply(delta(try repeated(sample["text"])), to: tool) else {
+                return XCTFail("The tool call came back as another kind")
+            }
+            let kept = try XCTUnwrap(progressed.progress?.output)
+            let hash = SHA256.hash(data: Data(kept.utf8)).map { String(format: "%02x", $0) }.joined()
+            XCTAssertEqual(Double(kept.utf16.count), sample["length"]?.numberValue, "case \(index)")
+            XCTAssertEqual(hash, sample["sha256"]?.stringValue, "case \(index)")
+        }
+    }
+
     func testTreesReachOnlyAStreamingReplyAndQueryMetadataOnlyAReply() throws {
         let queries = ChatUiQueryState(authorChatId: "chat", blocks: [:])
         let event = delta(textLength: 2, ui: [block("block")], uiQueries: queries)
@@ -83,6 +111,5 @@ final class ChatUiDeltaTests: XCTestCase {
         let newer = try decode(future)
         XCTAssertEqual(newer, older)
         XCTAssertEqual(newer.blocks["block"]?.fallback, "Utrecht")
-        XCTAssertNil(newer.blocks["block"]?.places)
     }
 }

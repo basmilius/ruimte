@@ -1,7 +1,6 @@
 import { Shortcut } from '@/components/docs/Shortcut.tsx';
 import { ComputerPrompt } from '@/components/docs/guide/ComputerPrompt.tsx';
 import { ComputerUseVignette } from '@/components/features/ComputerUseVignette.tsx';
-import { Note } from '@/components/docs/guide/ui.tsx';
 
 export const metadata = { title: 'Computer use' };
 
@@ -34,15 +33,29 @@ Ruimte asks in every permission mode, Full access included. Settings, Agents, Co
 
 ## While an agent works
 
-The agent works with its own cursor, behind your windows where it can. A small sign beside the cursor shows when it thinks, needs you, is paused or is done. One agent operates the Mac at a time.
+The agent works with its own cursor, behind your windows where it can. A small sign beside the cursor shows when it thinks, needs you, is paused or is done.
+
+Several agents can work at the same time, each in an app of its own. Two agents that want the same app take turns. An agent that has the app loses it once it does nothing there for ten seconds while another waits.
 
 <ComputerUseVignette />
 
+## Give agents a screen of their own
+
+An app built on web technology, such as Slack or VS Code, stops drawing once you switch to another Space. With **Separate screen for agents** on, in Settings, Agents, Computer use, an app an agent opens goes to a screen you don't see, where it keeps drawing. Follow it on the card in the chat. **Bring here** on that card puts the window back on your screen and gives you control.
+
+An app that was open already stays where it is. When its picture stops updating, **Move to agent screen** on the card sends that window over. Every window goes back to its old place once the agent is done.
+
+This needs **Displays have separate Spaces** in System Settings, Desktop & Dock.
+
+## Pause or stop
+
 | Shortcut | Action |
 | --- | --- |
-| <Shortcut keys="Alt+Space" /> | Pause the agent, so you can take over |
-| <Shortcut keys="Alt+Escape" /> | Stop it |
+| <Shortcut keys="Alt+Space" /> | Pause every agent, so you can take over |
+| <Shortcut keys="Alt+Escape" /> | Stop them all |
 
-A click in the window the agent works in takes over, and so does bringing its app to the front. Once your mouse and keys rest for five seconds, the agent carries on where it stopped. If the agent worked behind your windows, its app stays yours as long as it is in front. A pause lasts until you resume it.
+The chat shows the work as one card, with a small picture of the window the agent is in and its last actions. **Pause** and **Stop** are on the card, and at the Mac itself **Take over** brings the app to you. Click the picture to see it larger, and the arrow to see every action. The card never shows the text an agent types, but the picture shows the window as it is. Once the agent is done, the card shows its last picture and how many steps it took. The picture is not kept with the chat, so after you close Ruimte the card shows the icon of the app instead.
 
-While an agent operates the Mac, Ruimte's item in the menu bar shows how long it has been at work, and turns amber with **Needs you** when it waits for you. Its menu says what the agent does and has **Pause**, **Resume**, **Take over** and **Stop session**.
+A click in the window an agent works in takes over from that agent alone, and so does bringing its app to the front. Once your mouse and keys rest for five seconds, the agent continues where it stopped. If the agent worked behind your windows, its app stays yours as long as it is in front. A pause lasts until you resume it.
+
+While an agent operates the Mac, Ruimte's item in the menu bar shows how long it has been at work, and turns amber with **Needs you** when it waits for you. Its menu says what the agent does and has **Pause**, **Resume**, **Take over** and **Stop session**. With several agents at work the item counts them, and its menu has a line for each with the same choices. The cursor sign at the top of a chat pauses or stops only the agent of that chat.

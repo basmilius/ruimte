@@ -7,7 +7,7 @@ import RuimtePulsar
 /// the one, Observatory and Homey Flows on the other, the accounts Personal and Work with their limits, and the cards
 /// Release notes and Retention job.
 @MainActor enum DesignSample {
-    private static let now = Date.now.timeIntervalSince1970 * 1000
+    private static let now = (Date.now.timeIntervalSince1970 * 1000).rounded()
     private static let minute = 60_000.0
 
     static let macBook: DesignAnswers = { request, payload in
@@ -32,7 +32,7 @@ import RuimtePulsar
         ],
         closed: [("ruimte-plans", "ruimte-plans"), ("aftermotion", "aftermotion")],
         chats: [
-            info("composer-queue", provider: "claude", account: "personal", status: "running", since: 0),
+            info("composer-queue", provider: "claude", account: "personal", status: "running", since: 46),
             info(
                 "release-notes", provider: "claude", account: "personal", status: "needs-you", since: 2,
                 requests: [approval("release-notes", command: "bun run check")]),
@@ -105,13 +105,14 @@ import RuimtePulsar
 
     // MARK: - The project Ruimte, opened
 
-    private static let ruimteFolder = "/Users/bas/Development/Projects/ruimte"
     static let projectsFolder = "/Users/bas/Development/Projects"
+    static let ruimteFolder = "\(projectsFolder)/ruimte"
 
     private static func entry(name: String, path: String, kind: String) -> JSONValue {
         .object([
-            "name": .string(name), "path": .string(path), "kind": .string(kind), "size": .null,
-            "mtime": .number(now), "hidden": .bool(name.hasPrefix(".")), "ignored": .bool(false),
+            "name": .string(name), "path": .string(path), "kind": .string(kind),
+            "size": kind == "file" ? .number(1_024) : .null, "mtime": .number(now),
+            "hidden": .bool(name.hasPrefix(".")), "ignored": .bool(false),
         ])
     }
 
@@ -537,15 +538,7 @@ import RuimtePulsar
             }
             return .object([
                 "path": .string(path),
-                "entries": .array(
-                    listing.map { name, kind in
-                        .object([
-                            "name": .string(name), "path": .string("\(path)/\(name)"), "kind": .string(kind),
-                            "size": kind == "file" ? .number(1_024) : .null, "mtime": .number(now),
-                            "hidden": .bool(false),
-                            "ignored": .bool(false),
-                        ])
-                    }),
+                "entries": .array(listing.map { entry(name: $0, path: "\(path)/\($0)", kind: $1) }),
                 "truncated": .bool(false),
             ])
         default:
@@ -644,7 +637,7 @@ import RuimtePulsar
         return Project(
             summary: .object([
                 "projectId": .string(id), "name": .string(name), "color": .string(color),
-                "folder": .string("/Users/bas/Development/Projects/\(id)"),
+                "folder": .string("\(projectsFolder)/\(id)"),
                 "lastOpenedAt": .number(now - opened * minute),
                 "available": .bool(true), "icon": .object(["kind": .string("lucide"), "value": .string(icon)]),
                 "nameSource": .string("chosen"),
@@ -687,6 +680,14 @@ import RuimtePulsar
                 "contextTokens": .number(0), "contextWindow": .null, "costUsd": .number(0), "turns": .number(1),
             ]),
             "requests": .array(requests), "createdAt": .number(now - minutes * minute),
+            // A turn has no start on the wire, only what runs beside it.
+            "background": status == "running"
+                ? .array([
+                    .object([
+                        "id": .string("\(id)-tests"), "kind": .string("shell"), "description": .string("bun run test"),
+                        "command": .string("bun run test"), "startedAt": .number(now - minutes * minute),
+                    ])
+                ]) : .array([]),
         ])
     }
 

@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { visualFileName } from '@adecore/agents/chat';
 import { ManualClock } from '@adecore/agents/testing';
 import { fileExists } from '@adecore/utils/fs';
 import { VISUAL_LIMITS, type ChatVisual } from '@ruimte/contracts';
 import type { ProjectStore } from '../projects/project-store.ts';
-import { bootTestDaemon, invokeTool, releasedProject, type TestDaemon } from '../testing/test-daemon.ts';
+import { bootTestDaemon, invokeTool, releasedProject, stopAll, type TestDaemon } from '../testing/test-daemon.ts';
 import { refusalCode } from '../tools/tool-test-helpers.ts';
 import { SHOWN_LINE } from '../tools/visual-tools.ts';
 import type { VisualHost } from '../visuals/agent-host.ts';
@@ -31,16 +31,10 @@ beforeEach(async () => {
     running = [];
 });
 
-afterEach(async () => {
-    for (const daemon of running) {
-        await daemon.stop();
-    }
-    store.closeAll();
-    await rm(root, { recursive: true, force: true });
-});
+afterEach(() => stopAll(running, store, root));
 
 async function boot(
-    options: { installed?: ('claude' | 'codex')[]; visualReplies?: boolean; visualRender?: Pick<VisualHost, 'preview' | 'measure'> } = {}
+    options: { installed?: ('claude' | 'codex')[]; visualReplies?: boolean; visualRender?: Partial<Pick<VisualHost, 'preview' | 'measure'>> } = {}
 ): Promise<TestDaemon> {
     const daemon = await bootTestDaemon({
         home,
@@ -318,12 +312,7 @@ describe('previews and measured heights', () => {
     });
 
     test('without a browser the preview is refused under a code of its own, and show still works', async () => {
-        const daemon = await bootWithChat();
-        const lines = await invokeTool(daemon, 'chat-lead', 'visual_preview', { html: PAGE });
-        expect(lines).toEqual(['refused\tpreview-unavailable\tThis machine renders no previews; show the page with visual_show without a preview']);
-        await shown(daemon, 'Bars');
-
-        const refusing = await bootWithChat({
+        const daemon = await bootWithChat({
             visualRender: {
                 preview: async () => {
                     throw new VisualRenderError(
@@ -333,9 +322,10 @@ describe('previews and measured heights', () => {
                 }
             }
         });
-        expect(await invokeTool(refusing, 'chat-lead', 'visual_preview', { html: PAGE })).toEqual([
+        expect(await invokeTool(daemon, 'chat-lead', 'visual_preview', { html: PAGE })).toEqual([
             'refused\tpreview-unavailable\tThis machine has no Chrome to render a preview with; show the page with visual_show without a preview'
         ]);
+        await shown(daemon, 'Bars');
     });
 
     test('a preview is refused for a terminal, with visual replies off, for an empty page and for flags out of range', async () => {

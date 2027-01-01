@@ -41,17 +41,13 @@ const linkNew = defineActionTool('link', {
 
 const linkDelete = defineActionTool('link', {
     name: 'link_delete',
-    action: 'link.delete',
+    action: 'link.deleteMany',
     description: 'Removes lines whose ends are both yours.',
     annotations: { destructive: true },
     input: z.object({ edge_id: idsInput('edge_id', 'lines to remove'), view: VIEW_INPUT }),
     async run(input, call) {
         const viewId = await canvasIdFor(call, placeOf(call), input.view, OFF_CANVAS);
-        const [first, ...rest] = input.edge_id;
-        const edges =
-            first !== undefined && rest.length === 0
-                ? [await runAction(call, 'link.delete', { viewId, edgeId: first })]
-                : (await runAction(call, 'link.deleteMany', { viewId, edgeIds: input.edge_id })).edges;
+        const { edges } = await runAction(call, 'link.deleteMany', { viewId, edgeIds: input.edge_id });
 
         return edges.map((edge) => ['deleted', edge.edgeId, edge.from, edge.to, field(edge.label ?? '')].join('\t'));
     }

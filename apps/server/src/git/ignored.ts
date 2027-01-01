@@ -12,12 +12,15 @@ const RUIMTE_STATE = /(^|\/)\.ruimte\//;
 
 const LIST = ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'];
 
-/* The folders a rule of the checkout ignores themselves (`node_modules/`), of these; git answers 1 when it matched none. */
-async function ignoredWhole(root: string, folders: readonly string[]): Promise<Set<string>> {
-    if (folders.length === 0) {
+/*
+ * The paths a rule of the checkout ignores, of these; git answers 1 when it matched none. A folder ends in a slash
+ * (`node_modules/`), and a file git tracks is not among them.
+ */
+export async function ignoredPaths(root: string, paths: readonly string[]): Promise<Set<string>> {
+    if (paths.length === 0) {
         return new Set();
     }
-    const checked = await runGit(['check-ignore', '-z', '--stdin'], root, { stdin: `${folders.join('\0')}\0` });
+    const checked = await runGit(['check-ignore', '-z', '--stdin'], root, { stdin: `${paths.join('\0')}\0` });
     if (checked.code !== 0 && checked.code !== 1) {
         throw new GitError('git-failed', checked.stderr.trim() || 'git check-ignore failed');
     }
@@ -43,7 +46,7 @@ async function filesUnder(root: string, folder: string, room: number): Promise<s
                 }
             }
         }
-        const whole = await ignoredWhole(root, next);
+        const whole = await ignoredPaths(root, next);
         level = next.filter((path) => !whole.has(path));
     }
     return found;
@@ -68,7 +71,7 @@ export async function listIgnoredFiles(cwd: string): Promise<GitIgnoredFilesResu
     }
     const entries = listed.stdout.split('\0').filter((path) => path !== '');
     const folders = entries.filter((path) => path.endsWith('/'));
-    const whole = await ignoredWhole(root, folders);
+    const whole = await ignoredPaths(root, folders);
     const wholeFolders = [...whole];
     const inWhole = (path: string): boolean => wholeFolders.some((folder) => path.startsWith(folder));
     const paths = new Set(entries.filter((path) => !path.endsWith('/') && !inWhole(path) && !RUIMTE_STATE.test(path)));

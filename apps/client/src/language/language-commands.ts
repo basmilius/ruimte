@@ -45,10 +45,10 @@ const RUNNERS: Record<LanguageCommandId, (language: EditorLanguage) => void> = {
     'save-as-live-template': (language) => void language.templates.saveSelection()
 };
 
-/* Ghost text, inline edit, explain and the selection to chat wait for a document a language server serves. */
-const SERVED_ONLY = new Set<LanguageCommandId>(['selection-to-chat', 'inline-edit', 'show-inline-edit', 'explain', 'suggest-inline']);
+/* Ghost text, inline edit and explain wait for a document a language server serves. */
+const SERVED_ONLY = new Set<LanguageCommandId>(['inline-edit', 'show-inline-edit', 'explain', 'suggest-inline']);
 
-interface LanguageCommandRow {
+export interface LanguageCommandRow {
     id: string;
     label: string;
     shortcut?: Shortcut;

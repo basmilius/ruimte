@@ -1,4 +1,12 @@
-import { ANSWER_TIMEOUT_MS, encodeLiveFrame, type DeviceFrame, type LiveFrame, type ServerFrame, type SessionOutputEvent } from '@ruimte/contracts';
+import {
+    ANSWER_TIMEOUT_MS,
+    encodeLiveFrame,
+    type DeviceFrame,
+    type LiveFrame,
+    type RequestType,
+    type ServerFrame,
+    type SessionOutputEvent
+} from '@ruimte/contracts';
 import type { Timers } from './timers.ts';
 
 // A client that is this far behind is not going to catch up by having more frames queued for it;
@@ -15,14 +23,17 @@ export const SOCKET_BACKPRESSURE_LIMIT = 16 * 1_048_576;
 
 export interface BackpressuredSocket {
     // Bun answers 0 when the frame was dropped, -1 when it was queued under backpressure, else the byte count.
-    send(data: string | Uint8Array): number;
+    send(data: string | Uint8Array, repeats?: RequestType): number;
     getBufferedAmount(): number;
 }
 
-export type DeviceStream = Pick<DeviceFrame, 'backendId' | 'deviceId'>;
+type DeviceStream = Pick<DeviceFrame, 'backendId' | 'deviceId'>;
 
-/* A stream of whole pictures: a device that sends no video, or a page. */
-export type PictureStream = DeviceStream | { browserId: string };
+/* A stream of video, whose frames after a lost one only decode again from a key frame. */
+export type VideoStream = DeviceStream | { watchId: string };
+
+/* A stream of whole pictures: a device that sends no video, a page, or a watched page of an agent's own browser. */
+export type PictureStream = DeviceStream | { browserId: string } | { watchId: string };
 
 /*
  * How a channel that carries less than a terminal prints shares itself between sessions: once it holds
@@ -51,11 +62,9 @@ interface OutputGateOptions {
      */
     screenOf(sessionId: string, deliver: (screen: string) => void): boolean;
     /* A video stream this client lost frames of decodes again only from a key frame. */
-    requestKeyFrame?(stream: DeviceStream): void;
+    requestKeyFrame?(stream: VideoStream): void;
     /* A picture stream sends only what changed, so the picture this client lost is asked for again. */
     resendPicture?(stream: PictureStream): void;
-    highWaterMark?: number;
-    lowWaterMark?: number;
     /* Without one, every frame goes to the socket in the order it was sent. */
     share?: OutputShare;
 }
@@ -76,7 +85,14 @@ function deviceStreamKey(stream: DeviceStream): string {
     return JSON.stringify([stream.backendId, stream.deviceId]);
 }
 
+function videoStreamKey(stream: VideoStream): string {
+    return 'watchId' in stream ? JSON.stringify([stream.watchId]) : deviceStreamKey(stream);
+}
+
 function pictureStreamKey(stream: PictureStream): string {
+    if ('watchId' in stream) {
+        return JSON.stringify(['watch', stream.watchId]);
+    }
     return 'browserId' in stream ? JSON.stringify([stream.browserId]) : deviceStreamKey(stream);
 }
 
@@ -115,14 +131,12 @@ export class OutputGate {
     private readonly screenOf: OutputGateOptions['screenOf'];
     private readonly requestKeyFrame: OutputGateOptions['requestKeyFrame'] | null;
     private readonly resendPicture: OutputGateOptions['resendPicture'] | null;
-    private readonly highWaterMark: number;
-    private readonly lowWaterMark: number;
     private paused = false;
     private resyncing = false;
     // Sessions whose stream has a hole in it; each needs a screen before its output may flow again.
     private readonly stale = new Set<string>();
     // Video streams that lost a frame; nothing but a key frame gets through until one does.
-    private readonly awaitingKeyFrame = new Map<string, DeviceStream>();
+    private readonly awaitingKeyFrame = new Map<string, VideoStream>();
     // Picture streams whose last frame never left; an unchanged screen sends no other.
     private readonly lostPictures = new Map<string, PictureStream>();
     private readonly share: OutputShare | null;
@@ -134,8 +148,6 @@ export class OutputGate {
         this.screenOf = options.screenOf;
         this.requestKeyFrame = options.requestKeyFrame ?? null;
         this.resendPicture = options.resendPicture ?? null;
-        this.highWaterMark = options.highWaterMark ?? HIGH_WATER_MARK;
-        this.lowWaterMark = options.lowWaterMark ?? LOW_WATER_MARK;
         this.share = options.share ?? null;
     }
 
@@ -149,7 +161,7 @@ export class OutputGate {
         return [...this.queues.keys()];
     }
 
-    send(frame: ServerFrame): void {
+    send(frame: ServerFrame, repeats?: RequestType): void {
         const device = deviceFrameOf(frame);
         if (device !== null) {
             this.sendDeviceFrame(device, () => frame);
@@ -182,7 +194,7 @@ export class OutputGate {
             queue.entries.push({ kind: 'event', frame: JSON.stringify(frame) });
             return;
         }
-        this.write(frame, sessionId);
+        this.write(frame, sessionId, repeats);
     }
 
     /* A screen was taken for this session; the output still waiting for it is in that screen. */
@@ -196,7 +208,12 @@ export class OutputGate {
             this.sendDeviceFrame(live.payload, () => encodeLiveFrame(live));
             return;
         }
-        this.sendPicture({ browserId: live.payload.browserId }, () => encodeLiveFrame(live));
+        if (live.event === 'computer.video') {
+            this.sendVideo({ watchId: live.payload.watchId }, live.payload.keyFrame, () => encodeLiveFrame(live));
+            return;
+        }
+        const stream = live.event === 'browserRun.frame' ? { watchId: live.payload.watchId } : { browserId: live.payload.browserId };
+        this.sendPicture(stream, () => encodeLiveFrame(live));
     }
 
     /* A binary reply is never dropped, as no reply is. */
@@ -207,7 +224,7 @@ export class OutputGate {
     /* Bun's `drain`: the socket has room again, so the sessions that lost output get their screen. */
     onDrain(): void {
         if (this.paused) {
-            if (this.socket.getBufferedAmount() > this.lowWaterMark) {
+            if (this.socket.getBufferedAmount() > LOW_WATER_MARK) {
                 return;
             }
             this.paused = false;
@@ -223,27 +240,32 @@ export class OutputGate {
     }
 
     private behind(): boolean {
-        return this.paused || this.socket.getBufferedAmount() > this.highWaterMark;
+        return this.paused || this.socket.getBufferedAmount() > HIGH_WATER_MARK;
     }
 
     // A picture stands in for the one before it; a video frame without `keyFrame` cannot be skipped to.
     private sendDeviceFrame(device: Pick<DeviceFrame, 'backendId' | 'deviceId' | 'keyFrame'>, frame: () => ServerFrame | Uint8Array): void {
-        const key = deviceStreamKey(device);
-        if (this.awaitingKeyFrame.has(key) && device.keyFrame !== true) {
-            return;
+        const stream = { backendId: device.backendId, deviceId: device.deviceId };
+        if (device.keyFrame !== undefined) {
+            this.sendVideo(stream, device.keyFrame, frame);
+        } else if (!this.awaitingKeyFrame.has(deviceStreamKey(device))) {
+            this.sendPicture(stream, frame);
         }
-        if (device.keyFrame === undefined) {
-            this.sendPicture({ backendId: device.backendId, deviceId: device.deviceId }, frame);
+    }
+
+    private sendVideo(stream: VideoStream, keyFrame: boolean, frame: () => ServerFrame | Uint8Array): void {
+        const key = videoStreamKey(stream);
+        if (this.awaitingKeyFrame.has(key) && !keyFrame) {
             return;
         }
         if (this.behind()) {
             this.paused = true;
-            this.awaitingKeyFrame.set(key, { backendId: device.backendId, deviceId: device.deviceId });
+            this.awaitingKeyFrame.set(key, stream);
             return;
         }
         this.awaitingKeyFrame.delete(key);
         if (this.write(frame(), null) === 0) {
-            this.awaitingKeyFrame.set(key, { backendId: device.backendId, deviceId: device.deviceId });
+            this.awaitingKeyFrame.set(key, stream);
         }
     }
 
@@ -371,13 +393,13 @@ export class OutputGate {
         return this.stale.values().next().value;
     }
 
-    private write(frame: ServerFrame | Uint8Array | string, sessionId: string | null): number {
-        const status = this.socket.send(frame instanceof Uint8Array || typeof frame === 'string' ? frame : JSON.stringify(frame));
+    private write(frame: ServerFrame | Uint8Array | string, sessionId: string | null, repeats?: RequestType): number {
+        const status = this.socket.send(frame instanceof Uint8Array || typeof frame === 'string' ? frame : JSON.stringify(frame), repeats);
         if (status === 0 && sessionId !== null) {
             // Dropped rather than queued, so this session has a hole again whatever the queue does next.
             this.markStale(sessionId);
         }
-        if (status <= 0 || this.socket.getBufferedAmount() > this.highWaterMark) {
+        if (status <= 0 || this.socket.getBufferedAmount() > HIGH_WATER_MARK) {
             this.paused = true;
         }
         return status;
@@ -385,7 +407,7 @@ export class OutputGate {
 }
 
 /* What a turn needs of a client: how much its channel holds, and when it has room again. */
-export interface TurnClient {
+interface TurnClient {
     readonly id: string;
     readonly closed?: boolean;
     bufferedAmount?(): number;

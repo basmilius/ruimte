@@ -1,9 +1,10 @@
 import type { TerminalViewHandle } from '@adecore/terminal';
-import { Button, ButtonGroup, cameThroughPortal, ContextMenu, copyText, Icon, Menu, PanelEmpty, useNow, messageOf, isApplePlatform } from '@adecore/ui';
+import { Button, ButtonGroup, ContextMenu, copyText, Icon, IconButton, Menu, PanelEmpty, useNow, messageOf } from '@adecore/ui';
 import { formatAgo, formatDuration } from '@adecore/ui/format';
+import type { LaunchStatus } from '@ruimte/contracts';
 import clsx from 'clsx';
 import i18next from 'i18next';
-import { ChevronDown, Copy, ExternalLink, Link, Play, Plus, Smartphone } from 'lucide-react';
+import { ChevronDown, Copy, ExternalLink, Link, MessageSquarePlus, Play, Plus, Smartphone } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDeviceList } from '@/clients/devices/state';
@@ -12,6 +13,7 @@ import { titleHere } from '@/i18n/title-here';
 import type { Translate } from '@/i18n/translate';
 import { openLaunchAddress, showLaunchDevice, startLaunch } from '@/launches/actions';
 import { deviceTargetOf, matchLaunchDevice, type DeviceTarget } from '@/launches/device-target';
+import { offerFailedLaunch, offerLaunchSelection } from '@/launches/launch-to-chat';
 import { LaunchMenu } from '@/launches/LaunchChip';
 import { LaunchButtons, LaunchStatusIcon } from '@/launches/LaunchControls';
 import { chosenLaunch, launchSourceOf, othersOf, outputOf, shortAddress, shownLaunches, type LaunchView } from '@/launches/model';
@@ -23,10 +25,10 @@ import { useSettings } from '@/state/settings';
 import { useUi } from '@/state/ui';
 import { NodeNotice } from '@/surface/nodes/NodeNotice';
 import { PanelHeaderActions, PanelHeaderSlot } from '@/surface/PanelHeaderSlot';
-import { isAppShortcut, isTerminalPaste, macMotionSequence } from '@/surface/terminal-keymap';
+import { ignorePortalContextMenu } from '@/surface/portal-context-menu';
 import { MachineTerminal } from '@/terminal/MachineTerminal';
 import { TerminalMenu } from '@/terminal/TerminalMenu';
-import { drawSession, fittedGrid } from '@/terminal/xterm';
+import { bindTerminalKeys, drawSession, fittedGrid } from '@/terminal/xterm';
 import { LaunchesScene } from '@/ui/EmptyScenes';
 import { deviceClientFor, sessionClientFor } from '@/workspace/connections';
 
@@ -62,7 +64,8 @@ function pickerDetail(view: LaunchView, now: number, t: Translate): string {
  */
 export function LaunchesPanel() {
     const { t } = useTranslation('launches');
-    const { key, document, views } = useProjectLaunches();
+    const { key, document, views, worktreeViews } = useProjectLaunches();
+    const shownRun = useLaunches((s) => (key === null ? null : (s.shownRuns[key] ?? null)));
     const chosenId = useUi((s) => (key === null ? undefined : s.chosenLaunches[key]));
 
     if (document === null) {
@@ -88,25 +91,27 @@ export function LaunchesPanel() {
     }
 
     const chosen = chosenLaunch(document, chosenId);
-    const view = chosen === null ? null : (views.get(chosen.id) ?? null);
-    const output = chosen === null ? null : outputOf(views, chosen);
+    const run = shownRun === null ? null : (worktreeViews.get(shownRun) ?? null);
+    const view = run ?? (chosen === null ? null : (views.get(chosen.id) ?? null));
+    const output = run ?? (chosen === null ? null : outputOf(views, chosen));
 
     return (
         <div className="flex min-h-0 grow flex-col">
-            {view !== null && <LaunchPicker view={view} />}
+            {view !== null && <LaunchPicker view={view} failed={output?.phase === 'failed' ? output.status : null} />}
             <SourceFailures document={document} className={FAILURES_CLASS} />
             {output === null ? null : <LaunchOutput view={output} />}
         </div>
     );
 }
 
-/* The chosen launch with its buttons, in the panel's header; the others are one click away in the same menu as the chip's. */
-function LaunchPicker({ view }: { view: LaunchView }) {
-    const { t } = useTranslation('launches');
+/* The chosen launch with its buttons, in the panel's header, and the run that failed when the output shows one; the others are one click away in the same menu as the chip's. */
+function LaunchPicker({ view, failed }: { view: LaunchView; failed: LaunchStatus | null }) {
+    const { t } = useTranslation(['launches', 'chat']);
+    const endpointId = useEndpointId();
     const now = useNow(1_000);
-    const { folder, views } = useProjectLaunches();
+    const { folder, views, worktreeViews } = useProjectLaunches();
     const { repos } = useProjectRepos(folder);
-    const others = othersOf(views, view.launch);
+    const others = othersOf(new Map([...views, ...worktreeViews]), view.launch, view.worktree);
     const detail = pickerDetail(view, now, t);
     const menu = useLaunchMenuOpen();
 
@@ -117,7 +122,7 @@ function LaunchPicker({ view }: { view: LaunchView }) {
                     aria-label={t('menu.open')}
                     className="flex h-7 min-w-0 items-center gap-1.5 rounded-md pr-1.5 pl-2 text-left text-xs hover:bg-surface-hover data-[popup-open]:bg-surface-active"
                 >
-                    <LaunchStatusIcon view={view} size={14} />
+                    <LaunchStatusIcon view={view} />
                     <span className="min-w-0 truncate text-text">{view.launch.name}</span>
                     {detail !== '' && <span className="min-w-0 shrink-[4] truncate text-text-faint">{detail}</span>}
                     {others.count > 0 && (
@@ -134,8 +139,21 @@ function LaunchPicker({ view }: { view: LaunchView }) {
                 </Menu.Popup>
             </Menu.Root>
             <PanelHeaderActions>
+                {failed !== null && (
+                    <ButtonGroup>
+                        <IconButton
+                            icon={MessageSquarePlus}
+                            size="xs"
+                            label={t('chat:selection.title')}
+                            onClick={(event) => {
+                                const { left, bottom } = event.currentTarget.getBoundingClientRect();
+                                void offerFailedLaunch({ endpointId, projectId: failed.projectId }, failed, { x: left, y: bottom });
+                            }}
+                        />
+                    </ButtonGroup>
+                )}
                 <ButtonGroup>
-                    <LaunchButtons view={view} size="xs" />
+                    <LaunchButtons view={view} />
                 </ButtonGroup>
             </PanelHeaderActions>
         </PanelHeaderSlot>
@@ -195,15 +213,7 @@ function LaunchLineMenu({ command, address, reachable, className, children }: La
 
     return (
         <ContextMenu.Root>
-            <ContextMenu.Trigger
-                className={className}
-                onContextMenu={(event) => {
-                    // The device picker's menu is a child here as well, and a right-click in it is not one on the line.
-                    if (cameThroughPortal(event)) {
-                        event.preventBaseUIHandler();
-                    }
-                }}
-            >
+            <ContextMenu.Trigger className={className} onContextMenu={ignorePortalContextMenu}>
                 {children}
             </ContextMenu.Trigger>
             <ContextMenu.Popup>
@@ -236,7 +246,8 @@ function LaunchOutput({ view }: { view: LaunchView }) {
     const reachable = useAddressReachable();
     const { document } = useProjectLaunches();
     const { launch, status } = view;
-    const address = view.phase === 'running' && launch.url !== undefined ? launch.url : null;
+    // The run knows the address with its own port in it, which the launch only names.
+    const address = view.phase === 'running' ? (status?.url ?? launch.url ?? null) : null;
     const { command } = launch;
     const device = command === undefined ? null : deviceTargetOf(command);
     const source = launchSourceOf(document, launch.id);
@@ -283,19 +294,21 @@ function LaunchOutput({ view }: { view: LaunchView }) {
                 </PanelEmpty>
             ) : (
                 // A start makes a fresh session under the same id, so a new start time mounts a fresh terminal.
-                <LaunchTerminal key={`${status.sessionId}:${status.startedAt}`} sessionId={status.sessionId} />
+                <LaunchTerminal key={`${status.sessionId}:${status.startedAt}`} status={status} />
             )}
         </div>
     );
 }
 
-function LaunchTerminal({ sessionId }: { sessionId: string }) {
+function LaunchTerminal({ status }: { status: LaunchStatus }) {
+    const { sessionId, projectId } = status;
     const viewRef = useRef<TerminalViewHandle>(null);
     const [failure, setFailure] = useState<string | null>(null);
     const fontSize = useSettings((s) => s.fontSize);
     const lineHeight = useSettings((s) => s.terminalLineHeight);
     const endpointId = useEndpointId();
     // Taken once, so a panel that closes after the window moved to another machine still detaches from its own.
+    const hoveredUrl = useRef<string | null>(null);
     const [sessions] = useState(() => sessionClientFor(endpointId));
 
     useEffect(() => {
@@ -306,27 +319,7 @@ function LaunchTerminal({ sessionId }: { sessionId: string }) {
         }
 
         // Typing reaches the launch, since some dev servers listen for a key; the app keeps the shortcuts it moves between views with.
-        term.attachCustomKeyEventHandler((e) => {
-            const apple = isApplePlatform();
-            if (isAppShortcut(e, apple)) {
-                return false;
-            }
-            e.stopPropagation();
-            if (e.type !== 'keydown') {
-                return true;
-            }
-            // Neither written nor prevented, so the browser's own paste lands in xterm's textarea.
-            if (isTerminalPaste(e, apple)) {
-                return false;
-            }
-            const motion = apple ? macMotionSequence(e, term.modes.applicationCursorKeysMode) : null;
-            if (motion) {
-                e.preventDefault();
-                sessions.write(sessionId, motion);
-                return false;
-            }
-            return true;
-        });
+        bindTerminalKeys(term, { write: (data) => sessions.write(sessionId, data), leaves: false, plainEnter: true });
 
         let cancelled = false;
         const stopDrawing = drawSession(sessions, sessionId, view);
@@ -352,11 +345,19 @@ function LaunchTerminal({ sessionId }: { sessionId: string }) {
     }, [sessions, sessionId]);
 
     return (
-        <TerminalMenu view={viewRef} className="relative min-h-0 grow bg-term-bg">
+        <TerminalMenu
+            view={viewRef}
+            hoveredUrl={hoveredUrl}
+            className="relative min-h-0 grow bg-term-bg"
+            onAddToChat={(text, at) => offerLaunchSelection({ endpointId, projectId }, status, text, at, () => viewRef.current?.focus())}
+        >
             {sessions && (
                 <MachineTerminal
                     ref={viewRef}
                     endpointId={endpointId}
+                    onUrlHover={(url) => {
+                        hoveredUrl.current = url;
+                    }}
                     className="absolute inset-0"
                     fontSize={fontSize}
                     lineHeight={lineHeight}

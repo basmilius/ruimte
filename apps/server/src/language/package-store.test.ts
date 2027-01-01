@@ -13,7 +13,7 @@ beforeEach(async () => {
     root = await newHome();
 });
 
-const runtime = { command: '/ruimte', args: [], env: {} };
+const runtime = { command: '/ruimte', env: {} };
 const dependencies = { 'vscode-langservers-extracted': '4.10.0' };
 const entries = ['vscode-langservers-extracted/bin/vscode-css-language-server'];
 
@@ -34,8 +34,8 @@ function installing(calls: string[] = []): RunCommand {
     };
 }
 
-function storeOf(run: RunCommand, now = () => 1000): PackageStore {
-    return new PackageStore({ root, runtime, run, now, platform: 'darwin', arch: 'arm64' });
+function storeOf(run: RunCommand): PackageStore {
+    return new PackageStore({ root, runtime, run, now: () => 1000, platform: 'darwin', arch: 'arm64' });
 }
 
 describe('package store', () => {
@@ -65,14 +65,12 @@ describe('package store', () => {
             private: true,
             dependencies
         });
-        expect(await store.readRecord(first.setId)).toEqual({
+        expect(JSON.parse(await readFile(join(first.folder, 'set.json'), 'utf8'))).toEqual({
             format: 1,
             dependencies,
             platform: 'darwin',
             arch: 'arm64',
-            installedAt: 1000,
-            files: 1,
-            bytes: 7
+            installedAt: 1000
         });
         expect(await readdir(join(root, 'packages', '.staging'))).toEqual([]);
     });
@@ -95,7 +93,7 @@ describe('package store', () => {
         await expect(store.ensure(dependencies, more, () => undefined)).rejects.toThrow('did not leave');
         expect(calls).toHaveLength(2);
         // The set that was there is replaced only when the new one is whole, so it stays for the first caller.
-        expect(await store.readRecord(lease.setId)).not.toBeNull();
+        expect(await readdir(lease.folder)).toContain('set.json');
     });
 
     it('leaves nothing but staging when the install fails, and recover clears it', async () => {
@@ -113,6 +111,17 @@ describe('package store', () => {
         await store.recover();
 
         expect(await readdir(join(root, 'packages')).catch(() => [])).toEqual([]);
+    });
+
+    it.each(['', '{"fr'])('starts over from an adoption journal cut off at %p', async (text) => {
+        const store = storeOf(installing());
+        const journal = join(root, 'packages', '.journal');
+
+        await mkdir(journal, { recursive: true });
+        await writeFile(join(journal, `${store.setIdOf(dependencies)}.json`), text);
+        await store.recover();
+
+        expect(await readdir(journal)).toEqual([]);
     });
 
     it('uses the set another run published first and discards its own staging', async () => {

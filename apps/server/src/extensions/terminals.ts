@@ -1,10 +1,19 @@
 import { CodedError } from '@adecore/agents';
-import { DEFAULT_TITLES, isCanvasView, sessionNodesOfView, withoutNode, type ProjectContent, type ProjectNode, type ProjectView } from '@ruimte/contracts';
+import {
+    DEFAULT_TITLES,
+    isCanvasView,
+    rectBeside,
+    sessionNodesOfView,
+    withoutNode,
+    type ProjectContent,
+    type ProjectNode,
+    type ProjectView
+} from '@ruimte/contracts';
 import { z } from 'zod';
 import type { ProjectHost } from '../agent-calls/host.ts';
 import { checkCwd } from '../agent-calls/project-paths.ts';
 import { MAX_CANVAS_NODES } from '../canvas/nodes.ts';
-import { placeBeside, placeFree } from '../canvas/placement.ts';
+import { placeFree } from '../canvas/placement.ts';
 import { JsonFileStore } from '../json-file-store.ts';
 import { newId } from '../projects/ids.ts';
 import { MAX_PROJECT_VIEWS } from '../views/views.ts';
@@ -203,7 +212,7 @@ export function extensionTerminalOpener(deps: TerminalOpenerDeps) {
             const anchor = canvas.nodes.find((node) => node.id === open.beside);
             const rect =
                 anchor !== undefined
-                    ? placeBeside(anchor, size)
+                    ? rectBeside(anchor, size, 'right')
                     : open.at !== undefined
                       ? { x: Math.round(open.at.x - size.w / 2), y: Math.round(open.at.y - size.h / 2), ...size }
                       : placeFree(canvas.nodes, size, null);

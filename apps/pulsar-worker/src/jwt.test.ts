@@ -2,35 +2,18 @@ import { describe, expect, test } from 'bun:test';
 import { generateKeyPairSync } from 'node:crypto';
 import { fromBase64Url, toBase64Url } from '@ruimte/pulsar';
 import { decodeJwt, importP8, signEs256Jwt, verifyRs256 } from './jwt.ts';
+import { jwtPart, rsaPair, signRs256 } from './test/rs256.ts';
 
 const encoder = new TextEncoder();
-
-function part(value: unknown): string {
-    return toBase64Url(encoder.encode(JSON.stringify(value)));
-}
-
-async function rsaPair(): Promise<CryptoKeyPair> {
-    return crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, [
-        'sign',
-        'verify'
-    ]);
-}
 
 // Node's and the Workers' JsonWebKey types differ only in which members are optional.
 async function publicJwk(pair: CryptoKeyPair): Promise<JsonWebKey> {
     return (await crypto.subtle.exportKey('jwk', pair.publicKey)) as JsonWebKey;
 }
 
-async function signRs256(key: CryptoKey, payload: Record<string, unknown>): Promise<string> {
-    const signingInput = `${part({ alg: 'RS256', kid: 'key-1' })}.${part(payload)}`;
-    const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, encoder.encode(signingInput));
-
-    return `${signingInput}.${toBase64Url(signature)}`;
-}
-
 describe('decodeJwt', () => {
     test('reads the header, the claims and what was signed', () => {
-        const token = `${part({ alg: 'RS256' })}.${part({ sub: 'someone' })}.${toBase64Url(new Uint8Array([1, 2, 3]))}`;
+        const token = `${jwtPart({ alg: 'RS256' })}.${jwtPart({ sub: 'someone' })}.${toBase64Url(new Uint8Array([1, 2, 3]))}`;
         const decoded = decodeJwt(token);
         expect(decoded?.header).toEqual({ alg: 'RS256' });
         expect(decoded?.payload).toEqual({ sub: 'someone' });
@@ -39,14 +22,14 @@ describe('decodeJwt', () => {
     });
 
     test('a malformed token is no token', () => {
-        const header = part({ alg: 'RS256' });
-        const claims = part({ sub: 'someone' });
+        const header = jwtPart({ alg: 'RS256' });
+        const claims = jwtPart({ sub: 'someone' });
         for (const token of [
             `${header}.${claims}`,
             `${header}.${claims}.not+base64url`,
             `${toBase64Url(encoder.encode('{not json'))}.${claims}.sig`,
-            `${header}.${part('a string')}.sig`,
-            `${part(null)}.${claims}.sig`
+            `${header}.${jwtPart('a string')}.sig`,
+            `${jwtPart(null)}.${claims}.sig`
         ]) {
             expect(decodeJwt(token)).toBeNull();
         }
@@ -56,18 +39,18 @@ describe('decodeJwt', () => {
 describe('verifyRs256', () => {
     test('a token signed with the key passes', async () => {
         const pair = await rsaPair();
-        expect(await verifyRs256(await publicJwk(pair), decodeJwt(await signRs256(pair.privateKey, { sub: 'someone' }))!)).toBe(true);
+        expect(await verifyRs256(await publicJwk(pair), decodeJwt(await signRs256(pair.privateKey, { sub: 'someone' }, 'key-1'))!)).toBe(true);
     });
 
     test('claims changed after signing are refused', async () => {
         const pair = await rsaPair();
-        const [header, , signature] = (await signRs256(pair.privateKey, { sub: 'someone' })).split('.');
-        expect(await verifyRs256(await publicJwk(pair), decodeJwt(`${header}.${part({ sub: 'somebody else' })}.${signature}`)!)).toBe(false);
+        const [header, , signature] = (await signRs256(pair.privateKey, { sub: 'someone' }, 'key-1')).split('.');
+        expect(await verifyRs256(await publicJwk(pair), decodeJwt(`${header}.${jwtPart({ sub: 'somebody else' })}.${signature}`)!)).toBe(false);
     });
 
     test('a key that is no RSA key refuses instead of throwing', async () => {
         const pair = await rsaPair();
-        const decoded = decodeJwt(await signRs256(pair.privateKey, { sub: 'someone' }))!;
+        const decoded = decodeJwt(await signRs256(pair.privateKey, { sub: 'someone' }, 'key-1'))!;
         expect(await verifyRs256({ kty: 'EC', crv: 'P-256', x: 'AA', y: 'AA' }, decoded)).toBe(false);
     });
 });

@@ -1,33 +1,37 @@
 import { Button, ButtonGroup, EmptyState, Icon, IconButton, Input, Select, formatShortcut, KEY_SHORTCUTS, isApplePlatform } from '@adecore/ui';
-import { normalizeUrl } from '@ruimte/contracts';
+import { isLocalNetworkUrl, normalizeUrl } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { ArrowLeft, ArrowRight, Code, ExternalLink, Globe, Lock, RotateCw, Unplug, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { BrowserPlate } from '@/browser/BrowserPlate';
-import { BrowserSplash } from '@/browser/BrowserSplash';
+import { BrowserSignInPlate } from '@/browser/BrowserSignInPlate';
 import { BrowserStream } from '@/browser/BrowserStream';
 import { ERROR_ICON } from '@/browser/error-icons';
-import { classifyLoadError } from '@/browser/load-error';
+import { PageStart, PageWithoutServer } from '@/browser/LaunchSlots';
+import { classifyLoadError, isCertificateError } from '@/browser/load-error';
 import { drivePage, openPage } from '@/browser/open-page';
 import { usePageFar } from '@/browser/page-snapshots';
+import { PageErrorCounter } from '@/browser/PageErrors';
 import { prettyUrl } from '@/browser/pretty-url';
 import { browserStreamScaleLimit, browserStreamScaleOptions, clampBrowserStreamScale, useBrowserStreamQuality } from '@/browser/stream-quality';
+import { unreachableAddress } from '@/browser/unreachable';
 import { CapturePageButton } from '@/capture/CapturePageButton';
 import { isMachinePageUrl } from '@/clients/browser/machine-pages';
 import { browserRouteAvailable, machinePageRouteAvailable } from '@/clients/browser/owner-route';
-import { browserRegistry, useBrowserRow } from '@/clients/browser/registry';
+import { browserRegistry, useBrowserRow, type LoadFailure } from '@/clients/browser/registry';
 import { useSwipeOverlay } from '@/clients/browser/swipe-overlay';
 import { desktop, isDesktop } from '@/desktop/bridge';
 import { nodeInfoOf } from '@/extensions/slots';
 import { SlotRow } from '@/extensions/SlotSurfaces';
 import { useLocalDaemonId, usePage } from '@/nodes/use-page';
 import { useEndpointId } from '@/state/current-endpoint';
-import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
+import { LOCAL_ENDPOINT_ID, useEndpointLabel } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
 import { useServers } from '@/state/server';
 import { useNodeHost } from '@/surface/nodes/node-host';
+import { fireAndForget } from '@/transport-api/transport';
 import { useMachineAnswers } from '@/transport/features';
 
 export function BrowserToolbar({ id, focused }: { id: string; focused: boolean }) {
@@ -52,7 +56,7 @@ export function BrowserToolbar({ id, focused }: { id: string; focused: boolean }
     // A local server of another machine: the address stays localhost, and the bar says whose it is.
     useMachineAnswers(endpointId, 'port.open');
     const onMachine = native && current !== '' && machinePageRouteAvailable(endpointId, current, host?.browserOwner);
-    const machine = useEndpoints((store) => store.endpoints.find((endpoint) => endpoint.id === endpointId)?.label ?? '');
+    const machine = useEndpointLabel(endpointId) ?? '';
     const secure = url.startsWith('https://');
     const scaleLimit = browserStreamScaleLimit();
     const scale = clampBrowserStreamScale(preferredScale, scaleLimit);
@@ -122,6 +126,7 @@ export function BrowserToolbar({ id, focused }: { id: string; focused: boolean }
                     rather than fills: it says the wait is the page's, not how far along it is. */}
                 {state?.loading && <div className="progress-line absolute inset-x-0 bottom-0" role="progressbar" aria-label={t('browser.loading')} />}
             </div>
+            <PageErrorCounter id={id} />
             <ButtonGroup>
                 {!native && (
                     <Select
@@ -165,29 +170,79 @@ export function BrowserToolbar({ id, focused }: { id: string; focused: boolean }
             {/* The bar is the one piece a browser node and a browser view both mount, and the plate
                 it draws lands in the parked host either way, never in the bar itself. */}
             <BrowserErrorPlate id={id} />
+            <BrowserSignInPlate id={id} focused={focused} />
             <SwipeArrow id={id} />
         </>
     );
 }
 
+function RetryButton({ id }: { id: string }) {
+    const { t } = useTranslation('common');
+
+    return (
+        <Button variant="secondary" size="sm" onClick={() => drivePage(id, 'reload', true)}>
+            {t('action.retry')}
+        </Button>
+    );
+}
+
+/* The launch a page waits for, over a page the machine runs, which says any other failure itself. */
+function StreamLaunchPlate({ id }: { id: string }) {
+    const endpointId = useEndpointId();
+    const address = useBrowserRow(id, (row) => unreachableAddress(endpointId, row));
+
+    return <PageWithoutServer address={address} actions={<RetryButton id={id} />} otherwise={() => null} />;
+}
+
 /*
- * What a page that did not load says, over Chromium's own error page, which has no way back to this
+ * What a page that did not load or crashed says, over Chromium's own error page, which has no way back to this
  * app. It goes in the parked host, which the layer puts over a node and a browser view's column alike.
  */
 function BrowserErrorPlate({ id }: { id: string }) {
     const { t } = useTranslation('canvas');
     const failure = useBrowserRow(id, (row) => row?.error ?? null);
     const endpointId = useEndpointId();
+    const address = useBrowserRow(id, (row) => unreachableAddress(endpointId, row));
     const owner = useNodeHost(id)?.browserOwner;
-    const key = endpointKey(endpointId, id);
     // The host is the page's parent, adopted by the layer long before any load can fail.
-    const host = failure === null ? null : (browserRegistry.get(key)?.parentElement ?? null);
-    if (!failure || !host) {
+    const host = failure === null && address === null ? null : (browserRegistry.get(endpointKey(endpointId, id))?.parentElement ?? null);
+    if (!host) {
         return null;
     }
-    const address = <span className="block break-all text-text-muted">{prettyUrl(failure.url)}</span>;
-    const error = failure.ownerRoute ? null : classifyLoadError(failure.code, failure.description);
+    const external = failure !== null && !machinePageRouteAvailable(endpointId, failure.url, owner) && (
+        <Button variant="secondary" size="sm" onClick={() => void desktop()?.openExternal(failure.url)}>
+            {t('browser.error.openExternal')}
+        </Button>
+    );
     return createPortal(
+        <PageWithoutServer
+            address={address}
+            actions={
+                <>
+                    <RetryButton id={id} />
+                    {external}
+                </>
+            }
+            otherwise={(output) =>
+                failure !== null && (
+                    <LoadErrorPlate id={id} failure={failure}>
+                        {external}
+                        {output}
+                    </LoadErrorPlate>
+                )
+            }
+        />,
+        host
+    );
+}
+
+/* `children` are the ways out beside another try. */
+function LoadErrorPlate({ id, failure, children }: { id: string; failure: LoadFailure; children: ReactNode }) {
+    const { t } = useTranslation('canvas');
+    const key = endpointKey(useEndpointId(), id);
+    const address = <span className="block break-all text-text-muted">{prettyUrl(failure.url)}</span>;
+    const error = failure.ownerRoute ? null : classifyLoadError(failure.code, failure.description, failure.crashed);
+    return (
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-bg" role="alert">
             {error === null ? (
                 <EmptyState icon={Unplug} title={t('browser.ownerUnavailable')}>
@@ -200,27 +255,27 @@ function BrowserErrorPlate({ id }: { id: string }) {
                     title={error.title}
                     action={
                         <div className="flex items-center gap-2">
-                            {error.retryable && (
-                                <Button variant="secondary" size="sm" onClick={() => drivePage(id, 'reload', true)}>
-                                    {t('common:action.retry')}
+                            {error.retryable && <RetryButton id={id} />}
+                            {isCertificateError(failure.code) && isLocalNetworkUrl(failure.url) && desktop()?.acceptBrowserCertificate && (
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => void fireAndForget('browser.acceptCertificate', browserRegistry.acceptCertificate(key))}
+                                >
+                                    {t('browser.error.acceptCertificate')}
                                 </Button>
                             )}
-                            {!machinePageRouteAvailable(endpointId, failure.url, owner) && (
-                                <Button variant="secondary" size="sm" onClick={() => void desktop()?.openExternal(failure.url)}>
-                                    {t('browser.error.openExternal')}
-                                </Button>
-                            )}
+                            {children}
                         </div>
                     }
                 >
                     {address}
                     {error.hint && <span className="mt-2 block">{error.hint}</span>}
                     {/* Chromium's own name for it: the one part of this that is worth searching for. */}
-                    <span className="mt-2 block font-mono text-text-faint">{error.symbol}</span>
+                    {error.symbol && <span className="mt-2 block font-mono text-text-faint">{error.symbol}</span>}
                 </EmptyState>
             )}
-        </div>,
-        host
+        </div>
     );
 }
 
@@ -270,7 +325,7 @@ export function BrowserFallback({ id, className }: { id: string; className?: str
     const far = usePageFar(id);
     const endpointId = useEndpointId();
     const localDaemonId = useLocalDaemonId();
-    const machine = useEndpoints((store) => store.endpoints.find((endpoint) => endpoint.id === endpointId)?.label ?? '');
+    const machine = useEndpointLabel(endpointId) ?? '';
     const localServersOff = useServers((store) => store.byEndpoint[endpointId]?.devicesOpenLocalServers === false);
     // The machine said no to every device: that is the person's switch there, not a page that failed.
     if (isDesktop() && localServersOff && endpointId !== LOCAL_ENDPOINT_ID && isMachinePageUrl(normalizeUrl(saved))) {
@@ -292,10 +347,15 @@ export function BrowserFallback({ id, className }: { id: string; className?: str
         );
     }
     if (saved === '') {
-        return <BrowserSplash id={id} className={className} />;
+        return <PageStart id={id} className={className} />;
     }
     if (!isDesktop()) {
-        return <BrowserStream id={id} initialUrl={saved} className={className} />;
+        return (
+            <div className={clsx('relative h-full', className)}>
+                <BrowserStream id={id} initialUrl={saved} />
+                <StreamLaunchPlate id={id} />
+            </div>
+        );
     }
     // Past the render distance the page is hidden in its layer and still running; its picture stands in.
     if (far) {

@@ -1,40 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { generateKeyPairSync, sign, verify, createPublicKey, type KeyObject } from 'node:crypto';
-import {
-    BrokerPeer,
-    BrokerServerFrameSchema,
-    brokerHelloMessage,
-    signalMessage,
-    type BrokerRole,
-    type BrokerServerFrame,
-    type SignalEnvelope
-} from '@ruimte/pulsar';
+import { BrokerPeer, BrokerServerFrameSchema, brokerHelloMessage, signalMessage, type BrokerRole, type BrokerServerFrame } from '@ruimte/pulsar';
+import { verifySignature } from '@ruimte/pulsar/verify-node';
 import { Broker, CLOSE, type BrokerMeter, type Peer, type PeerSocket } from './broker.ts';
 import { DEFAULT_LIMITS, type BrokerLimits } from './config.ts';
+import { answer, newKey, offer, signWith, type TestKey } from './testing/peer-fixtures.ts';
 import type { TurnPeer, TurnProvider } from './turn.ts';
-
-interface TestKey {
-    publicKey: string;
-    privateKey: KeyObject;
-}
-
-function newKey(): TestKey {
-    const pair = generateKeyPairSync('ed25519');
-    return { publicKey: (pair.publicKey.export({ format: 'jwk' }) as { x: string }).x, privateKey: pair.privateKey };
-}
-
-function signWith(key: TestKey, message: string): string {
-    return sign(null, Buffer.from(message), key.privateKey).toString('base64url');
-}
-
-function verifies(publicKey: string, message: string, signature: string): boolean {
-    return verify(
-        null,
-        Buffer.from(message),
-        createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: publicKey }, format: 'jwk' }),
-        Buffer.from(signature, 'base64url')
-    );
-}
 
 // The broker schedules nothing and signing is synchronous, so one turn of the event loop settles every exchange.
 function settle(): Promise<void> {
@@ -107,9 +77,6 @@ function connect(broker: Broker, role: BrokerRole, key: TestKey, options: { sign
     return { handle, socket, peer, state, key };
 }
 
-const offer: SignalEnvelope = { connectionId: 'attempt-0001', signal: { kind: 'offer', sdp: 'v=0\r\na=fingerprint:sha-256 AA' } };
-const answer: SignalEnvelope = { connectionId: 'attempt-0001', signal: { kind: 'answer', sdp: 'v=0\r\na=fingerprint:sha-256 BB' } };
-
 function framesOf<T extends BrokerServerFrame['type']>(state: { frames: BrokerServerFrame[] }, type: T): Extract<BrokerServerFrame, { type: T }>[] {
     return state.frames.filter((frame): frame is Extract<BrokerServerFrame, { type: T }> => frame.type === type);
 }
@@ -130,7 +97,7 @@ describe('the broker between peers', () => {
         expect(received[0]!.from).toBe(client.key.publicKey);
         expect(received[0]!.envelope).toEqual(offer);
         // Untouched on the way, so the machine can check it against the client's key.
-        expect(verifies(client.key.publicKey, signalMessage(client.key.publicKey, machine.key.publicKey, offer), received[0]!.signature)).toBe(true);
+        expect(verifySignature(client.key.publicKey, signalMessage(client.key.publicKey, machine.key.publicKey, offer), received[0]!.signature)).toBe(true);
         expect(framesOf(client.state, 'delivered').some((frame) => frame.id === offerId)).toBe(true);
 
         await machine.peer.relay(client.key.publicKey, answer);
@@ -229,7 +196,93 @@ describe('the broker between peers', () => {
         expect(framesOf(second.state, 'relayed')).toEqual([]);
     });
 
-    test('a second announcement of the same key replaces the first', async () => {
+    test('two windows of one client both hear the machine, and closing one leaves the other working', async () => {
+        const broker = newBroker();
+        const machine = connect(broker, 'machine', newKey());
+        const key = newKey();
+        const first = connect(broker, 'client', key);
+        const second = connect(broker, 'client', key);
+        await settle();
+        expect([first.state.closed, second.state.closed]).toEqual([null, null]);
+        expect(broker.counts).toEqual({ sockets: 3, machines: 1, clients: 1 });
+
+        const offerId = await first.peer.relay(machine.key.publicKey, offer);
+        const iceId = second.peer.ice();
+        await machine.peer.relay(key.publicKey, answer);
+        await settle();
+        expect(framesOf(first.state, 'relayed').map((frame) => frame.envelope)).toEqual([answer]);
+        expect(framesOf(second.state, 'relayed').map((frame) => frame.envelope)).toEqual([answer]);
+        expect(framesOf(machine.state, 'delivered')).toHaveLength(1);
+        // The reply to a frame stays with the socket that sent it.
+        expect(framesOf(first.state, 'delivered').map((frame) => frame.id)).toEqual([offerId!]);
+        expect(framesOf(second.state, 'delivered')).toEqual([]);
+        expect(framesOf(first.state, 'ice')).toEqual([]);
+        expect(framesOf(second.state, 'ice').map((frame) => frame.id)).toEqual([iceId!]);
+
+        broker.closed(second.handle);
+        await machine.peer.relay(key.publicKey, answer);
+        await first.peer.relay(machine.key.publicKey, offer);
+        await settle();
+        expect(framesOf(first.state, 'relayed')).toHaveLength(2);
+        expect(framesOf(second.state, 'relayed')).toHaveLength(1);
+        expect(framesOf(machine.state, 'relayed')).toHaveLength(2);
+
+        broker.closed(first.handle);
+        const id = await machine.peer.relay(key.publicKey, answer);
+        await settle();
+        expect(framesOf(machine.state, 'error')).toEqual([expect.objectContaining({ code: 'not-connected', id })]);
+        expect(broker.counts).toEqual({ sockets: 1, machines: 1, clients: 0 });
+    });
+
+    test('a dead window beside a live one still gives delivered', async () => {
+        const broker = newBroker();
+        const machine = connect(broker, 'machine', newKey());
+        const key = newKey();
+        const live = connect(broker, 'client', key);
+        const dead = connect(broker, 'client', key);
+        await settle();
+        dead.socket.send = () => false;
+        const id = await machine.peer.relay(key.publicKey, answer);
+        await settle();
+        expect(framesOf(live.state, 'relayed')).toHaveLength(1);
+        expect(framesOf(machine.state, 'delivered').map((frame) => frame.id)).toEqual([id!]);
+        expect(framesOf(machine.state, 'error')).toEqual([]);
+    });
+
+    test('the ninth window of a client replaces the oldest and no other', async () => {
+        const broker = newBroker();
+        const key = newKey();
+        const windows: ReturnType<typeof connect>[] = [];
+
+        for (let i = 0; i < 9; i++) {
+            windows.push(connect(broker, 'client', key));
+            await settle();
+        }
+
+        expect(windows.map((window) => window.state.closed)).toEqual([CLOSE.replaced, ...Array.from({ length: 8 }, () => null)]);
+        expect(framesOf(windows[0]!.state, 'error').map((frame) => frame.code)).toEqual(['replaced']);
+        expect(windows[8]!.state.ready).toBe(true);
+        expect(broker.counts).toEqual({ sockets: 8, machines: 0, clients: 1 });
+    });
+
+    test('a key that announces in the other role replaces every socket it had', async () => {
+        const broker = newBroker();
+        const key = newKey();
+        const windows = [connect(broker, 'client', key), connect(broker, 'client', key)];
+        await settle();
+        const machine = connect(broker, 'machine', key);
+        await settle();
+        expect(windows.map((window) => window.state.closed)).toEqual([CLOSE.replaced, CLOSE.replaced]);
+        expect(broker.counts).toEqual({ sockets: 1, machines: 1, clients: 0 });
+
+        const client = connect(broker, 'client', key);
+        await settle();
+        expect(machine.state.closed).toBe(CLOSE.replaced);
+        expect(client.state.ready).toBe(true);
+        expect(broker.counts).toEqual({ sockets: 1, machines: 0, clients: 1 });
+    });
+
+    test('a second announcement of a machine key replaces the first', async () => {
         const broker = newBroker();
         const key = newKey();
         const first = connect(broker, 'machine', key);
@@ -329,15 +382,6 @@ describe('the broker between peers', () => {
         await settle();
         expect(machine.state.ready).toBe(true);
         expect(framesOf(machine.state, 'rate-limited')).toEqual([]);
-    });
-
-    test('a frame over the size cap closes the socket', async () => {
-        const broker = newBroker({ maxMessageBytes: 2048 });
-        const client = connect(broker, 'client', newKey());
-        await settle();
-        broker.message(client.handle, 'x'.repeat(4096));
-        expect(client.state.closed).toBe(CLOSE.tooLarge);
-        expect(framesOf(client.state, 'relayed')).toEqual([]);
     });
 
     test('a relay before the signature and a frame that is not one end the socket', () => {

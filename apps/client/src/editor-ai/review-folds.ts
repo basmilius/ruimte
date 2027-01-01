@@ -1,7 +1,7 @@
 import type { EditorFolds } from '@adecore/editor';
 
 /* The unchanged lines kept on each side of a change. */
-export const REVIEW_CONTEXT = 3;
+const REVIEW_CONTEXT = 3;
 
 /* The fewest lines worth a fold: hiding one or two would save no room and cost a chip. */
 const MIN_HIDDEN = 3;

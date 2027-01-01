@@ -1,18 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import type { DeviceInfo, DevicePower } from '@ruimte/contracts';
 import { ManualTimers } from '../computer/computer-test-helpers.ts';
+import { settle } from '../testing/settle.ts';
 import type { SessionEvent } from '../wire.ts';
 import { SIMULATOR } from './device-test-helpers.ts';
 import { DEVICE_WATCH_MS, DeviceWatch } from './device-watch.ts';
 
 const PHONE: DeviceInfo = { ...SIMULATOR, deviceId: 'phone-1', kind: 'physical' };
-
-/* The survey is async, so a turn of the timers is followed by a few turns of the queue. */
-async function settle(): Promise<void> {
-    for (let turn = 0; turn < 10; turn += 1) {
-        await Promise.resolve();
-    }
-}
 
 function setup() {
     const timers = new ManualTimers();

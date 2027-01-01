@@ -94,18 +94,12 @@ export class ClientExtensions {
 
     /*
      * One change of the installations at a time, from the first file it unpacks to the last it removes, and links
-     * beside them: two windows that change one extension at once land in the order they asked.
-     */
-    private serial<T>(work: () => Promise<T>): Promise<T> {
-        return this.changes.run(work);
-    }
-
-    /*
-     * `serial`, and word to every window as part of it once `work` called `touched`: what a window loads changed, also
-     * when a later step of the change failed, and the next change only begins after the word went out.
+     * beside them: two windows that change one extension at once land in the order they asked. Every window hears of it
+     * once `work` called `touched`: what a window loads changed, also when a later step of the change failed, and the
+     * next change only begins after the word went out.
      */
     private change<T>(work: (touched: () => void) => Promise<T>): Promise<T> {
-        return this.serial(async () => {
+        return this.changes.run(async () => {
             let touched = false;
 
             try {
@@ -118,7 +112,7 @@ export class ClientExtensions {
         });
     }
 
-    /* Inside `serial` only. */
+    /* Inside `change` only. */
     private async writeIndex(entries: IndexEntry[]): Promise<void> {
         await mkdir(this.root, { recursive: true });
         await writeAtomic(join(this.root, 'index.json'), JSON.stringify(entries));
@@ -223,15 +217,23 @@ export class ClientExtensions {
                 }
             }
 
+            const previous = entries.find((each) => each.id === manifest.id);
             const added = {
                 id: manifest.id,
                 hash,
-                enabled: entries.find((each) => each.id === manifest.id)?.enabled ?? true,
+                enabled: previous?.enabled ?? true,
                 ...(fromStore ? { fromStore: true } : {})
             };
 
             await this.writeIndex([...entries.filter((each) => each.id !== manifest.id), added]);
             touched();
+
+            if (previous !== undefined && previous.hash !== hash) {
+                // The new version is in place by now, so a folder that will not go only costs disk space.
+                await rm(join(this.root, manifest.id, previous.hash), { recursive: true, force: true }).catch((e: unknown) =>
+                    console.warn(`The previous version of ${manifest.id} stays on disk`, e)
+                );
+            }
 
             return added;
         });

@@ -20,11 +20,13 @@
         "failed": "Kon Output niet laden.",
         "tooOld": "Werk deze machine bij om Output te gebruiken.",
         "emptyTitle": "Nog niets bewaard",
-        "empty": "Toont wat agents publiceren en de pagina's en afbeeldingen die je uit een chat bewaart.",
+        "empty": "Wat agents publiceren, en wat jij uit een chat bewaart.",
         "noMatch": "Niets past bij deze filters.",
         "shown_one": "{{count}} getoond, {{size}}",
         "shown_other": "{{count}} getoond, {{size}}",
         "storage": "Opslag",
+        "storageOf": "Opslag van {{machine}}",
+        "machineLine": "{{machine}}: {{what}}",
         "versions_one": "{{count}} versie",
         "versions_other": "{{count}} versies",
         "groups": {
@@ -63,6 +65,9 @@
             }
         }
     },
+    "open": {
+        "projectFailed": "Kon het project van deze output niet openen."
+    },
     "view": {
         "failed": "Kon dit niet tonen",
         "openInRoutine": "Openen in routine",
@@ -84,6 +89,8 @@
         "noChange": "Geen wijzigingen.",
         "info": "Herkomst",
         "download": "Downloaden",
+        "downloadNamed": "{{name}} downloaden",
+        "downloadAll": "Alles als zip downloaden",
         "downloadTooLarge": "Te groot om te downloaden. Kopieer het naar het project.",
         "pinToCanvas": "Op canvas vastzetten",
         "downloadFailed": "Kon het bestand niet downloaden",
@@ -91,20 +98,19 @@
         "downloadProgress": "{{done}} van {{total}}",
         "downloaded": "{{name}} gedownload",
         "readFailed": "Kon dit bestand niet lezen",
-        "noPreview": "Geen voorbeeld.",
+        "noPreviewSize": "Geen voorbeeld, {{size}}",
         "files": "Bestanden"
     },
     "copyHere": {
         "action": "Kopiëren naar deze machine",
         "copying": "Kopiëren",
-        "tip": "Bewaart hier een kopie in Output van {{project}}.",
         "copied": "Gekopieerd naar deze machine",
         "copiedDetail": "In Output van {{project}}.",
         "failed": "Niet gekopieerd",
         "unreachable": "{{machine}} is niet bereikbaar.",
         "unlinked": "Dit project is niet meer gekoppeld aan {{machine}}.",
         "gone": "Deze versie staat niet meer op {{machine}}.",
-        "mismatch": "De kopie van {{machine}} was beschadigd. Er is niets gekopieerd.",
+        "mismatch": "De kopie van {{machine}} was beschadigd, dus er is niets gekopieerd.",
         "diskFull": "De schijf is vol.",
         "tooLarge": "Deze versie is te groot.",
         "other": "Probeer het opnieuw."
@@ -122,6 +128,7 @@
         "removedDetail": "Staat niet meer in Output."
     },
     "info": {
+        "file": "Bestand",
         "maker": "Gemaakt door",
         "makers": {
             "agent": "Agent",
@@ -152,7 +159,7 @@
     },
     "card": {
         "saved": "Bewaard in Output",
-        "savedVersion": "Versie {{number}} bewaard in Output",
+        "version": "versie {{number}}",
         "row": "{{title}}, {{what}}",
         "showAll": "Alles tonen",
         "showLess": "Minder tonen"
@@ -182,6 +189,7 @@
         "removed": "Verwijderd",
         "freed": "{{size}} vrijgemaakt",
         "failed": "Kon dit niet verwijderen",
-        "failedMany": "Kon deze niet verwijderen"
+        "failedMany": "Kon deze niet verwijderen",
+        "outdated": "Werk deze machine bij om er meer tegelijk te verwijderen."
     }
 }

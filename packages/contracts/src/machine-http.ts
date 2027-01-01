@@ -43,15 +43,6 @@ export interface BuildIdentity {
     build: string | null;
 }
 
-/* Null for anything that is not a daemon's `/health`, an empty build read as none. */
-export function buildIdentityOf(body: unknown): BuildIdentity | null {
-    const parsed = HealthResultSchema.safeParse(body);
-    if (!parsed.success) {
-        return null;
-    }
-    return { version: parsed.data.version, build: parsed.data.build ?? null };
-}
-
 const CountSchema = z.number().int().nonnegative();
 
 /*

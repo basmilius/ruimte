@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { ProjectView, SplitLayout } from '@ruimte/contracts';
 import { useDesignChat } from '@/state/design-chat';
-import { nodesInSightOf, type SightWorkspace } from '@/state/in-sight';
+import { chatsInSight, nodesInSightOf, type SightWorkspace } from '@/state/in-sight';
 
 describe('what a person has in sight of a design', () => {
     const layout = (...viewIds: string[]): SplitLayout => ({
@@ -31,7 +31,7 @@ describe('what a person has in sight of a design', () => {
     };
 
     beforeEach(() => {
-        useDesignChat.setState({ picked: {} });
+        useDesignChat.setState({ picked: {}, listing: {} });
     });
 
     test('a design in sight is the chat it shows, the newest unless a person picked another', () => {
@@ -42,5 +42,13 @@ describe('what a person has in sight of a design', () => {
         useDesignChat.setState({ picked: { 'design-node': 'later-1', 'design-view': 'design-view' } });
 
         expect(nodesInSightOf(workspace)).toEqual([['later-1', 'term'], ['design-view']]);
+    });
+
+    test('no chat of a design is in sight while it shows the list of them', () => {
+        useDesignChat.getState().showList('design-node', true);
+        useDesignChat.getState().showList('design-view', true);
+
+        expect(nodesInSightOf(workspace)).toEqual([['term']]);
+        expect(chatsInSight(workspace, { planWidth: 0 })).toEqual(new Set());
     });
 });

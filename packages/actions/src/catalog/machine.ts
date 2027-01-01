@@ -4,7 +4,7 @@ import {
     AgentKindSchema,
     UsageProviderSchema,
     DeviceReferenceSchema,
-    ComputerControlActionSchema,
+    ComputerControlPayloadSchema,
     DeviceControlModeSchema,
     DeviceControlPayloadSchema,
     EndpointSetIdentityPayloadSchema,
@@ -336,7 +336,7 @@ export const MACHINE_ACTIONS = {
             device: DeviceReferenceSchema,
             // False when this machine has no such device right now; everything below is then empty.
             present: z.boolean(),
-            state: z.enum(['booted', 'shutdown', 'transitioning']).nullable(),
+            state: DeviceStateSchema.nullable(),
             // The picture the last shot took, which is what coordinates are counted in; null before a shot.
             screen: deviceSize.nullable(),
             buttons: z.array(z.string()),
@@ -668,13 +668,14 @@ export const MACHINE_ACTIONS = {
     },
     'computer.control': {
         title: "Pause, resume or stop an agent's computer use",
-        description: "Pause the agent that operates an app on the Mac, let it go on, or stop it, as from Ruimte's menu bar item there.",
+        description:
+            "Pause an agent that operates an app on the Mac, let it go on, or stop it, as from Ruimte's menu bar item there, or bring its window here or to the screen for agents. Without a node it is about every such agent.",
         effect: 'external',
         domain: 'machine',
         // The person's own hand on the menu bar item; an agent never lets itself go on.
         actors: PERSON,
-        input: z.object({ endpointId: givenMachine, action: ComputerControlActionSchema }),
-        output: z.object({ endpointId: z.string(), action: ComputerControlActionSchema })
+        input: ComputerControlPayloadSchema.extend({ endpointId: givenMachine }),
+        output: ComputerControlPayloadSchema.extend({ endpointId: z.string() })
     },
     'device.control': {
         title: 'Pause, resume or take over a device an agent operates',
@@ -693,7 +694,7 @@ export const MACHINE_ACTIONS = {
         domain: 'machine',
         actors: PERSON_AND_VOICE,
         input: z.object({ alertId: z.string().min(1).describe('The warning, by the alertId process.alerts gives') }),
-        output: z.object({ alertId: z.string(), kind: ProcessAlertKindSchema })
+        output: z.object({ alertId: z.string(), kind: z.enum([...ProcessAlertKindSchema.options, 'disk']) })
     },
     'process.signal': {
         title: 'Signal process',

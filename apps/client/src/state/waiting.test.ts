@@ -63,7 +63,7 @@ describe('what waits on a person, oldest first', () => {
     ];
 
     test('dates a request by when it came, a bare wait by its first sighting, and puts what nothing dates last', () => {
-        const order = oldestWaitingFirst(nodes, sessions, chats, new Map([[key('api'), 100]]), ENDPOINT);
+        const order = oldestWaitingFirst(nodes, sessions, chats, new Map([[key('api'), 100]]), ENDPOINT, new Map());
         expect(order).toEqual([
             { id: 'api', since: 100 },
             { id: 'ios', since: 200 },
@@ -72,8 +72,13 @@ describe('what waits on a person, oldest first', () => {
         ]);
     });
 
+    test('dates a chat that waits on a card of Ruimte by the card', () => {
+        const order = oldestWaitingFirst(nodes, sessions, chats, new Map([[key('api'), 100]]), ENDPOINT, new Map([[key('old'), 50]]));
+        expect(order.map((entry) => entry.id)).toEqual(['old', 'api', 'ios', 'docs']);
+    });
+
     test('invalid request dates stay unknown, including zero timestamps from older metadata', () => {
-        expect(oldestWaitingFirst([{ id: 'docs', kind: 'chat' }], {}, { [key('docs')]: chat([0, -1, Infinity]) }, new Map(), ENDPOINT)).toEqual([
+        expect(oldestWaitingFirst([{ id: 'docs', kind: 'chat' }], {}, { [key('docs')]: chat([0, -1, Infinity]) }, new Map(), ENDPOINT, new Map())).toEqual([
             { id: 'docs', since: Infinity }
         ]);
         expect(nextWaitingSince({ [key('api')]: { attached: false, agent: agent('needs-you', 0) } }, new Map()).get(key('api'))).toBe(Infinity);

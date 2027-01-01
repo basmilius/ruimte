@@ -19,7 +19,7 @@ import { FIND_BEHAVIORS } from '@/find/commands';
 import { GIT_BEHAVIORS } from '@/git/commands';
 import { languagePaletteRows } from '@/language/commands';
 import { PROBLEMS_BEHAVIORS } from '@/language/problems-commands';
-import { afterSettlePaletteRows, LAUNCH_BEHAVIORS, launchPaletteRows } from '@/launches/commands';
+import { afterSettlePaletteRows, beforeStartPaletteRows, LAUNCH_BEHAVIORS, launchPaletteRows } from '@/launches/commands';
 import { OUTPUT_BEHAVIORS } from '@/output/commands';
 import { PROCESS_BEHAVIORS } from '@/processes/commands';
 import { ROUTINE_BEHAVIORS } from '@/routines/commands';
@@ -77,6 +77,7 @@ export function installWorkspaceCommands(replacing: boolean = import.meta.hot !=
         'node-moves': nodeMovePaletteRows,
         layouts: layoutPaletteRows,
         launches: launchPaletteRows,
+        'before-start': beforeStartPaletteRows,
         'after-settle': afterSettlePaletteRows
     });
     registerKeyHandlers(...VIEW_KEY_HANDLERS, ...BROWSER_KEY_HANDLERS, ...CHAT_KEY_HANDLERS);

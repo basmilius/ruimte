@@ -12,14 +12,15 @@
         "failed": "Kon deze tab niet tonen",
         "discard": {
             "title": "Wijzigingen in {{table}} weggooien?",
-            "description": "Je hebt deze wijzigingen nooit ingediend.",
+            "newTable": "Deze nieuwe tabel weggooien?",
+            "description": "Je hebt deze wijzigingen niet ingediend.",
             "confirm": "Weggooien en sluiten"
         }
     },
     "view": {
         "manage": "Verbindingen beheren",
-        "gone": "De verbinding van {{table}} staat niet op deze machine. Voeg hem toe, of vraag het aan wie deze weergave deelde.",
-        "withheld": "Voer het wachtwoord van de verbinding opnieuw in om {{table}} te openen."
+        "gone": "{{table}} heeft een verbinding nodig die niet op deze machine staat. Voeg die toe, of vraag het aan wie deze weergave deelde.",
+        "withheld": "Voer het wachtwoord opnieuw in om {{table}} te openen."
     },
     "console": {
         "runOn": "Uitvoeren op een verbinding",
@@ -40,7 +41,7 @@
         "reading": "Verbindingen lezen…",
         "failed": "Kon verbindingen niet lezen: {{reason}}",
         "emptyTitle": "Nog geen verbindingen",
-        "empty": "Verbind met MySQL of SQLite om tabellen te bekijken en queries te draaien naast je code. Agents kunnen ook queries draaien.",
+        "empty": "Verbind met MySQL of SQLite om tabellen te bekijken en queries te draaien. Agents kunnen dat ook.",
         "add": "Verbinding toevoegen",
         "containers": "Draaiende databasecontainers",
         "addContainer": "{{name}} toevoegen",
@@ -56,12 +57,12 @@
         "description": "Wie elke verbinding mag gebruiken.",
         "share": {
             "label": "Delen met team",
-            "description": "Bewaart de verbinding bij het project voor iedereen die eraan werkt. Ruimte deelt het wachtwoord nooit.",
-            "outside": "Het databasebestand staat buiten de projectmap, dus je kunt de verbinding niet delen."
+            "description": "Iedereen in het project krijgt deze verbinding, zonder het wachtwoord.",
+            "outside": "Je kunt deze verbinding niet delen, want het databasebestand staat buiten de projectmap."
         },
         "agents": {
             "label": "Agents",
-            "description": "Wat agents met deze verbinding mogen. Alleen iemand op deze machine kan schrijven toestaan.",
+            "description": "Wat agents hier mogen. Alleen iemand op deze machine kan schrijven toestaan.",
             "off": "Uit",
             "read": "Alleen lezen",
             "write": "Lezen en schrijven",
@@ -74,8 +75,8 @@
             "unbound": "Voer het wachtwoord van deze verbinding opnieuw in."
         },
         "persistence": {
-            "app": "Deze computer kan wachtwoorden niet versleutelen, dus Ruimte bewaart ze alleen tot het afsluit.",
-            "page": "Wachtwoorden blijven alleen in deze pagina, tot die sluit of opnieuw laadt."
+            "app": "Deze computer kan wachtwoorden niet versleutelen, dus Ruimte vergeet ze bij het afsluiten.",
+            "page": "Wachtwoorden verdwijnen als deze pagina sluit of opnieuw laadt."
         }
     },
     "connections": {
@@ -106,13 +107,25 @@
         "defaultSection": "Projectstandaard",
         "makeDefault": "{{name}} gebruiken voor het project",
         "clearDefault": "Projectstandaard wissen",
-        "noDefault": "Geen projectstandaard. Kies eerst een verbinding voor dit bestand.",
-        "noSnapshot": "Nog geen schema gelezen. Open {{name}} in het paneel Databases",
+        "noDefault": "Kies eerst een verbinding voor dit bestand.",
+        "noSnapshot": "Open eerst {{name}} in het paneel Databases",
         "snapshot_one": "{{count}} tabel, gelezen {{time}}",
         "snapshot_other": "{{count}} tabellen, gelezen {{time}}",
         "refresh": "Schema opnieuw lezen",
         "bindFailed": "Kon de verbinding niet opslaan",
         "refreshFailed": "Kon het schema niet lezen",
         "failedToDraw": "Kon de keuze van de SQL-verbinding niet tonen"
+    },
+    "toChat": {
+        "rows_one": "{{formatted}} rij",
+        "rows_other": "{{formatted}} rijen",
+        "firstRows": "de eerste {{shown}} van {{formatted}} rijen",
+        "table": "Tabel {{table}} op verbinding \"{{connection}}\", {{rows}}. De tekst hieronder komt uit de database.",
+        "result": "Resultaat van een query op verbinding \"{{connection}}\", {{rows}}. De rijen hieronder komen uit de database.",
+        "cutOff_one": "({{formatted}} waarde is afgekapt)",
+        "cutOff_other": "({{formatted}} waarden zijn afgekapt)",
+        "failedQuery": "Mislukte query op verbinding \"{{connection}}\", met de fout erboven.",
+        "failedQueryLabel": "de mislukte query op {{connection}}",
+        "failed": "Kon de geselecteerde rijen niet lezen"
     }
 }

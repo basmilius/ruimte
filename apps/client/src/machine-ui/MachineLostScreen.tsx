@@ -10,6 +10,7 @@ import { offersMachineRestart } from '@/machines/machine-lost';
 import { MachineCard } from '@/machines/MachineCard';
 import { useMachineEntry } from '@/machines/use-machine-entry';
 import { useEndpointId } from '@/state/current-endpoint';
+import { auxWindowId } from '@/state/window-target';
 import { pool } from '@/transport/index';
 import { useEndpointConnection } from '@/transport/status';
 import { leaveWorkspace, showStart } from '@/workspace/connections';
@@ -27,6 +28,7 @@ export function MachineLostScreen() {
     const lost = useMachineLost();
     const entry = useMachineEntry(endpointId);
     const [confirming, setConfirming] = useState(false);
+    const [unsaved, setUnsaved] = useState(false);
     const service = desktop()?.backgroundService ?? null;
     const serviceState = useBackgroundServiceState();
 
@@ -44,15 +46,18 @@ export function MachineLostScreen() {
                 line={retrying ? t('machineLost.retrying', { machine }) : (connection.failure ?? t('machineLost.silent', { machine }))}
                 failed={!retrying}
             >
-                <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => {
-                        void leaveWorkspace().then(showStart);
-                    }}
-                >
-                    {t('machineLost.openAnother')}
-                </Button>
+                {/* An auxiliary window never leaves its project and has no Home to pick another in. */}
+                {auxWindowId() === null && (
+                    <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                            void leaveWorkspace().then(showStart, () => setUnsaved(true));
+                        }}
+                    >
+                        {t('machineLost.openAnother')}
+                    </Button>
+                )}
                 <Button size="sm" variant="primary" disabled={retrying} onClick={() => pool.reconnect(endpointId)}>
                     {t('common:action.retry')}
                 </Button>
@@ -73,6 +78,15 @@ export function MachineLostScreen() {
                             throw new Error(next.failure);
                         }
                     }}
+                />
+                {/* Nothing can be saved or kept, and waiting for the machine is not the only way on. */}
+                <ConfirmDialog
+                    open={unsaved}
+                    onOpenChange={setUnsaved}
+                    title={t('machineLost.leaveUnsaved.title')}
+                    description={t('machineLost.leaveUnsaved.description')}
+                    confirmLabel={t('machineLost.leaveUnsaved.confirm')}
+                    onConfirm={async () => showStart()}
                 />
             </MachineCard>
         </div>

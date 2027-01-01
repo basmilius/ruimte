@@ -2,16 +2,19 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { registerTurnJumper, useSubagentView } from '@adecore/agents-react/chat';
 import { useChats } from '@adecore/agents-react/state';
 import { isApplePlatform, shortcut } from '@adecore/ui';
-import type { ProjectCanvasView, ProjectNode, ProviderInfo } from '@ruimte/contracts';
+import type { ProjectCanvasView, ProjectNode } from '@ruimte/contracts';
 import { act } from 'react';
+import { CHAT_HOST } from '@/chat/host';
 import { runBehavior } from '@/commands/behavior';
 import { focusedCanvas } from '@/state/canvas';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
-import { removeOverrideOf, setOverride } from '@/surface/shortcut-overrides';
+import { rebind, removeOverrideOf } from '@/surface/shortcut-overrides';
 import { chatInfoOf } from '../../testing/chat-info';
 import { mount, until, type Mounted } from '../../testing/dom';
+import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
+import { claudeProvider, EFFORT_MODEL } from '../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
 const REMOTE = 'machine-b';
@@ -21,35 +24,9 @@ const MAIN: ProjectCanvasView = { kind: 'canvas', id: 'main', name: 'Main', node
 const KEY = endpointKey(REMOTE, LEAD.id);
 
 const CLAUDE = {
-    kind: 'claude',
-    name: 'Claude Code',
-    installed: true,
-    version: '2.1.0',
-    models: [
-        {
-            slug: 'model',
-            name: 'Model',
-            legacy: false,
-            isDefault: true,
-            options: [
-                {
-                    id: 'effort',
-                    label: 'Reasoning',
-                    type: 'select',
-                    defaultChoice: 'medium',
-                    choices: [
-                        { id: 'low', label: 'Low' },
-                        { id: 'medium', label: 'Medium' },
-                        { id: 'high', label: 'High' }
-                    ]
-                }
-            ]
-        }
-    ],
-    defaultModel: 'model',
-    capabilities: { chat: true, terminal: true, hooks: true, diffs: 'before-after', slashCommands: true },
-    resumeCommand: 'claude --resume {id}'
-} as unknown as ProviderInfo;
+    ...claudeProvider({ chat: true, terminal: true, hooks: true, diffs: 'before-after', slashCommands: true }),
+    models: [EFFORT_MODEL]
+};
 
 const ITEMS = [
     { id: 'turn-1', kind: 'turn', createdAt: 1, turnId: 'turn-1', state: 'done', endedAt: 2, costUsd: 0 },
@@ -91,15 +68,7 @@ beforeEach(async () => {
     here = machine();
     there = machine();
     there.answer('chat.attach', ({ chatId }) => ({ info: chatInfoOf(chatId), items: ITEMS, seq: 2 }) as never);
-    useEndpoints.getState().add({
-        id: REMOTE,
-        label: 'MacBook Pro',
-        httpBaseUrl: 'http://127.0.0.1:2',
-        wsBaseUrl: 'ws://127.0.0.1:2',
-        reachability: 'lan',
-        daemonId: null,
-        daemonPublicKey: null
-    });
+    useEndpoints.getState().add(remoteEndpoint(REMOTE, 'MacBook Pro'));
     disconnectThere = connectFakeMachine(there, REMOTE);
     workspace = await openFakeWorkspace(here, { views: [MAIN] }, { activeViewId: MAIN.id, views: {} });
     page = mount();
@@ -116,6 +85,15 @@ afterEach(async () => {
     disconnectThere();
     useEndpoints.getState().setActive(LOCAL_ENDPOINT_ID);
     useEndpoints.getState().remove(REMOTE);
+});
+
+test('a choice in a reply goes to the machine the chat runs on', async () => {
+    there.answer('chat.uiChoice', () => ({ queued: false, turnId: 'turn-3' }));
+    const payload = { chatId: LEAD.id, itemId: 'reply', blockId: 'block', revision: 'revision', choiceId: 'choice', values: {} };
+
+    expect(await CHAT_HOST.intelligentUi!.sendChoice!(REMOTE, payload)).toBe('sent');
+    expect(there.requests('chat.uiChoice')).toEqual([payload]);
+    expect(here.requests('chat.uiChoice')).toEqual([]);
 });
 
 describe('the commands that act on a focused chat that runs on another machine', () => {
@@ -156,8 +134,8 @@ describe('the commands that act on a focused chat that runs on another machine',
         const apple = isApplePlatform();
         const jumps: string[] = [];
 
-        setOverride('chat-turn-previous', shortcut('Mod+Alt+Shift+ArrowUp'));
-        setOverride('chat-turn-next', shortcut('Mod+Alt+Shift+ArrowDown'));
+        rebind('chat-turn-previous', shortcut('Mod+Alt+Shift+ArrowUp'));
+        rebind('chat-turn-next', shortcut('Mod+Alt+Shift+ArrowDown'));
         const stop = registerTurnJumper(KEY, (turnId, target) => jumps.push(`${turnId} ${target}`));
 
         try {

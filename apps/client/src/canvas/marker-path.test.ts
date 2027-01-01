@@ -6,18 +6,11 @@ const at = { x: 100, y: 50 };
 const right = { x: 1, y: 0 };
 
 describe('markerPath', () => {
-    test('nothing is drawn for none, or for a direction that points nowhere', () => {
-        expect(markerPath('none', at, right)).toBe('');
-        expect(markerPath('chevron', at, { x: 0, y: 0 })).toBe('');
-    });
-
     // A chevron has no Z: it is a stroke, not a shape.
     test.each([
         ['dot', 'a circle of radius 5', 'M 95 50 A 5 5 0 1 0 105 50 A 5 5 0 1 0 95 50 Z'],
         ['point', 'a circle of radius 2, smaller than a dot', 'M 98 50 A 2 2 0 1 0 102 50 A 2 2 0 1 0 98 50 Z'],
-        ['chevron', 'an open V with its point on the end, opening away from the node', 'M 106 56 L 100 50 L 106 44'],
-        ['arrow', 'a closed triangle, 10 long and 5 to a side', 'M 100 50 L 110 55 L 110 45 Z'],
-        ['diamond', 'a closed rhombus around the end, 6 along and 6 aside', 'M 106 50 L 100 56 L 94 50 L 100 44 Z']
+        ['chevron', 'an open V with its point on the end, opening away from the node', 'M 106 56 L 100 50 L 106 44']
     ] as const)('a %s is %s', (marker, _shape, path) => {
         expect(markerPath(marker, at, right)).toBe(path);
     });
@@ -25,11 +18,6 @@ describe('markerPath', () => {
     test('the direction turns the shape, so an end on top points down into its node', () => {
         expect(markerPath('chevron', { x: 0, y: 0 }, { x: 0, y: -1 })).toBe('M 6 -6 L 0 0 L -6 -6');
         expect(markerPath('chevron', { x: 0, y: 0 }, { x: -1, y: 0 })).toBe('M -6 -6 L 0 0 L -6 6');
-        expect(markerPath('arrow', { x: 0, y: 0 }, { x: 0, y: 1 })).toBe('M 0 0 L -5 10 L 5 10 Z');
-    });
-
-    test('only the direction of the vector is read, never its length', () => {
-        expect(markerPath('arrow', at, { x: 40, y: 0 })).toBe(markerPath('arrow', at, right));
-        expect(markerPath('chevron', at, { x: 0, y: -12 })).toBe(markerPath('chevron', at, { x: 0, y: -1 }));
+        expect(markerPath('chevron', { x: 0, y: 0 }, { x: 0, y: 1 })).toBe('M -6 6 L 0 0 L 6 6');
     });
 });

@@ -7,9 +7,10 @@ import { extensionActionCall } from '../actions/context.ts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import { ManualTimers } from '../computer/computer-test-helpers.ts';
-import { DEVICE_READY_WAIT_MS, DeviceDriver } from '../devices/agent-driver.ts';
-import { ReadingBackend, RecordingBackend, SIMULATOR, pngOf } from '../devices/device-test-helpers.ts';
-import { DeviceManager } from '../devices/manager.ts';
+import { DeviceDriver } from '../devices/agent-driver.ts';
+import { CLAIM_IDLE_MS } from '../devices/device-claims.ts';
+import { nextTurn, OPEN_GATE, pngOf, ReadingBackend, RecordingBackend, SIMULATOR } from '../devices/device-test-helpers.ts';
+import { DEVICE_READY_WAIT_MS, DeviceManager } from '../devices/manager.ts';
 import { deviceToolkit } from './device-tools.ts';
 import { toolAnswer, toolCall } from './tool-test-helpers.ts';
 
@@ -38,7 +39,9 @@ function content(): ProjectContent {
         color: '#123456',
         views: [
             { kind: 'canvas', id: 'main', name: 'Canvas', nodes, texts: [], edges, layouts: [] },
-            { kind: 'canvas', id: 'other', name: 'Other', nodes: [{ ...PHONE, id: 'phone-2' }], texts: [], edges: [], layouts: [] }
+            { kind: 'canvas', id: 'other', name: 'Other', nodes: [{ ...PHONE, id: 'phone-2' }], texts: [], edges: [], layouts: [] },
+            { kind: 'device', id: 'phone-view', name: 'Phone', device: PHONE.device! },
+            { kind: 'device', id: 'gone-view', name: 'Gone', device: { ...PHONE.device!, name: 'iPhone 6' } }
         ]
     };
 }
@@ -71,6 +74,7 @@ function driverWith(backends: RecordingBackend[], options: Partial<ConstructorPa
     return new DeviceDriver({
         home,
         manager: new DeviceManager(backends),
+        gate: OPEN_GATE,
         timers: new ManualTimers(),
         sleep: async () => undefined,
         tempFolders: [],
@@ -244,6 +248,12 @@ describe('device tools', () => {
         expect(backend.source.inputs).toHaveLength(4);
     });
 
+    test('operates the device of a device view by the id of the view, and says when this machine does not have it', async () => {
+        expect((await run('device_state', { device: 'phone-view' }))[0]).toBe('device\tsim-1\tiPhone 18 Pro\tios\tsimulator\tiOS 27.0');
+        expect((await run('device_shot', { device: 'phone-view' }))[0]).not.toStartWith('refused');
+        expect((await run('device_shot', { device: 'gone-view' }))[0]).toStartWith('refused\tdevice-missing\tThis machine has no iPhone 6');
+    });
+
     test('refuses an id that is neither a device of this machine nor a device node, offering the devices it has', async () => {
         expect(await run('device_state', { device: 'nothing' })).toEqual([
             'refused\tunknown-device\tnothing is not a device of this machine right now',
@@ -278,7 +288,6 @@ describe('device tools', () => {
         const timers = new ManualTimers();
         const waits: string[] = [];
         let finish: () => void = () => undefined;
-        const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
         host = { ...host, devices: driverWith([backend], { timers }) } as AgentHost;
         backend.info = { ...SIMULATOR, state: 'shutdown' };
         Object.assign(backend, {
@@ -292,12 +301,12 @@ describe('device tools', () => {
         });
 
         const first = run('device_start', { device: 'sim-1' });
-        await settle();
+        await nextTurn();
         finish();
         expect(await first).toEqual(['started\tsim-1\tiPhone 18 Pro\tbooted', 'next\tdevice_state\twhat the device can do now']);
 
         const second = run('device_start', { device: 'sim-1' });
-        await settle();
+        await nextTurn();
         timers.advance(DEVICE_READY_WAIT_MS);
         expect(await second).toEqual([
             'started\tsim-1\tiPhone 18 Pro\tstarting',
@@ -330,8 +339,8 @@ describe('device tools', () => {
     test('holds a device for the first agent until its terminal or chat ends, and tells another nothing of it', async () => {
         await run('device_shot', { device: 'sim-1' });
         expect(await run('device_input', { action: 'tap', device: 'sim-1', at: '1,1' }, 'chat-2')).toEqual([
-            'refused\tdevice-in-use\tAnother agent operates iPhone 18 Pro right now, and a device takes one agent at a time',
-            'note\tPick another device with device_list, or wait until that agent is done and call again'
+            'refused\tdevice-in-use\tAnother agent used iPhone 18 Pro less than a minute ago, and a device takes one agent at a time',
+            'note\tPick another device with device_list, or call again later: this one is free once that agent ends or leaves it alone for 10 minutes'
         ]);
         expect((await run('device_start', { device: 'phone-1' }, 'chat-2'))[0]).toStartWith('refused\tdevice-in-use\t');
         expect((await run('device_list', {}, 'chat-2'))[0]).toStartWith('device\tsim-1\t');
@@ -361,6 +370,32 @@ describe('device tools', () => {
         (host.devices as DeviceDriver).nodeClosed('chat-1');
         expect(await serverActions.execute('device.tap', tap, extension())).toMatchObject({ status: 'completed' });
         expect((await run('device_shot', { device: 'phone-1' }, 'chat-2'))[0]).toStartWith('shot\t');
+    });
+
+    test('frees a device its agent left alone for ten minutes, unless a person paused that agent there', async () => {
+        let now = 0;
+        let paused = false;
+
+        host.devices = driverWith([backend], {
+            now: () => now,
+            gate: { ...OPEN_GATE, recheck: () => (paused ? { code: 'device-paused', message: 'Paused' } : null) }
+        });
+
+        await run('device_shot', { device: 'sim-1' });
+        now = CLAIM_IDLE_MS / 2;
+        await run('device_shot', { device: 'sim-1' });
+        now += CLAIM_IDLE_MS - 1;
+        expect((await run('device_shot', { device: 'sim-1' }, 'chat-2'))[0]).toBe(
+            'refused\tdevice-in-use\tAnother agent used iPhone 18 Pro 9 minutes ago, and a device takes one agent at a time'
+        );
+
+        now += 1;
+        paused = true;
+        expect((await run('device_shot', { device: 'sim-1' }, 'chat-2'))[0]).toStartWith('refused\tdevice-in-use\t');
+
+        paused = false;
+        expect((await run('device_shot', { device: 'sim-1' }, 'chat-2'))[0]).toStartWith('shot\t');
+        expect((await run('device_shot', { device: 'sim-1' }))[0]).toStartWith('refused\tdevice-in-use\t');
     });
 
     test('refuses a node that points at no device yet', async () => {

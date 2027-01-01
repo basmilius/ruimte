@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { EventEmitter } from 'node:events';
-import { heedBodyless } from './net-response';
+import { heedBodyless, heedUpdater } from './net-response';
 
 /* A response as `net.fetch` builds it, with the message it read the headers from. */
 function fetched(status: number, body: string | null): { response: Response; message: EventEmitter } {
@@ -27,4 +27,22 @@ describe('a response from the shell', () => {
 
         expect(message.listenerCount('error')).toBe(0);
     });
+});
+
+test('a response the updater leaves unread takes a connection that fails later without throwing', () => {
+    const message = new EventEmitter();
+    const seen: EventEmitter[] = [];
+    const updater = heedUpdater({
+        httpExecutor: {
+            answer: message,
+            createRequest(_options: unknown, onResponse: (response: EventEmitter) => void) {
+                onResponse(this.answer);
+            }
+        }
+    });
+
+    updater.httpExecutor.createRequest({}, (response) => seen.push(response));
+
+    expect(seen).toEqual([message]);
+    expect(() => message.emit('error', new Error('net::ERR_NETWORK_CHANGED'))).not.toThrow();
 });

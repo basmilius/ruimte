@@ -8,15 +8,15 @@ import { serviceDefinition as definitionFor, type ServiceManager } from '@adecor
 import type { BuildIdentity } from '@ruimte/contracts';
 import type { BackgroundServiceState, MachineMode, MachineStopPreview, ServiceSupport } from '@ruimte/desktop-bridge';
 import { probeHealth, settledHealth, waitForHealth } from '@ruimte/service/health';
-import { localKeyPath } from '@ruimte/service/home';
+import { localKeyPath, readHomeHolder } from '@ruimte/service/home';
 import { commandLineServiceProgram, daemonServiceSpec, platformServiceManager, serviceLogFile } from '@ruimte/service/host';
 import { BUILD_FILE } from '@ruimte/service/runtime';
 import { openDaemonLog, type DaemonLog } from '../daemon-log';
-import { askDaemonWork, proveDaemon, stopDaemonGently, type DaemonPort } from '../daemon-proof';
+import { askDaemonWork, homeHolderElsewhere, proveDaemon, stopDaemonGently, type DaemonPort } from '../daemon-proof';
 import { electron } from '../electron';
 import { askLoginShellPath, fileLoginPathCache, loadLoginPath } from '../login-path';
 import { removeOwnDefinition, secretFor, tildeHome } from '../machine-mode';
-import { createServiceController, probedPortOf, type ProbedPort, type ServiceController } from '../service/controller';
+import { createServiceController, HomeInUseError, probedPortOf, type ProbedPort, type ServiceController } from '../service/controller';
 import { keepRunningSetting, serviceSupport } from '../service/settings';
 import { createSecretGate } from '../startup';
 import type { DaemonStartupDiagnostics } from '../telemetry';
@@ -53,8 +53,6 @@ export interface Machine {
     stopsOnQuit(): boolean;
     /* On Windows, where ending a process writes nothing: what a daemon this quit ends still has to save. */
     settleBeforeQuit(): Promise<void>;
-    /* A quit that was turned down stops nothing at the next one. */
-    keepOnQuit(): void;
     /* Whether the next quit takes the machine down, set without quitting. */
     stopOnQuit(stop: boolean): void;
     /* Takes the definition of this installation away when the app ran its own daemon; throws when it cannot. */
@@ -73,7 +71,7 @@ async function askRestartUnproven(): Promise<boolean> {
         defaultId: 1,
         cancelId: 1,
         message: 'Ruimte was updated. Restart the machine to keep working.',
-        detail: 'Restarting ends the terminals and agents running on it. If you quit instead, the machine restarts by itself once nothing runs on it.'
+        detail: 'Restarting ends its terminals and agents. If you quit instead, it restarts by itself once nothing runs on it.'
     });
     return response === 0;
 }
@@ -233,6 +231,7 @@ export function createMachine(options: MachineOptions): Machine {
         settle: settleDaemon,
         work: () => askDaemonWork(daemonPort),
         verify: () => proveDaemon(daemonPort),
+        elsewhere: () => homeHolderElsewhere(daemonPort, readHomeHolder(ruimteHome)),
         askRestart: askRestartUnproven,
         waitForHealth: waitForDaemon,
         spawnDaemon,
@@ -310,11 +309,14 @@ export function createMachine(options: MachineOptions): Machine {
                 }
                 return await controller.start();
             } catch (e) {
-                reportShellProblem({
-                    kind: 'daemon-start-failed',
-                    reason: e instanceof Error ? e.message : 'The background service did not start',
-                    daemon: startupDiagnostics()
-                });
+                if (!(e instanceof HomeInUseError)) {
+                    reportShellProblem({
+                        kind: 'daemon-start-failed',
+                        reason: e instanceof Error ? e.message : 'The background service did not start',
+                        daemon: startupDiagnostics()
+                    });
+                }
+
                 throw e;
             } finally {
                 starting = false;
@@ -345,9 +347,6 @@ export function createMachine(options: MachineOptions): Machine {
             if (process.platform === 'win32' && !controller.survivesQuit(stopMachineOnQuit)) {
                 await stopGently();
             }
-        },
-        keepOnQuit() {
-            stopMachineOnQuit = false;
         }
     };
 }

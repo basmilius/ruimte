@@ -1,29 +1,12 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import { answerQuestion } from '@adecore/agents/coordination';
 import type { ActionHandlers } from '@ruimte/actions';
-import { chatNameOf, isAgentKind, isCanvasView, nodeChats, viewChats, type CanvasNodeKind, type ProjectView } from '@ruimte/contracts';
+import { isAgentKind, isCanvasView, nodeChats, viewChats, type CanvasNodeKind, type ProjectView } from '@ruimte/contracts';
 import { externalActorTitle } from '../agent-calls/external-caller.ts';
 import { field } from '../agent-calls/host.ts';
 import { refuseOtherMachine } from '../canvas/remote-node.ts';
+import { titleIn } from '../projects/project-index.ts';
 import { hostService, type ServerActionContext } from './context.ts';
-
-/* The caller's name as a message signs it: any chat by its own name, a later one of a design too, else its node on a canvas or the view it is. */
-function titleOf(views: readonly ProjectView[], caller: string): string {
-    const chatName = chatNameOf(views, caller);
-    if (chatName !== null) {
-        return chatName;
-    }
-    for (const view of views) {
-        if (view.id === caller) {
-            return view.name ?? '';
-        }
-        const node = isCanvasView(view) ? view.nodes.find((candidate) => candidate.id === caller) : undefined;
-        if (node) {
-            return node.title;
-        }
-    }
-    return '';
-}
 
 /* What a message to this id would reach: an agent, the kind of a node that has none, or null where the project has no such id. */
 function messageTarget(views: readonly ProjectView[], id: string): 'agent' | CanvasNodeKind | null {
@@ -99,8 +82,8 @@ export const agentActions: ActionHandlers<ServerActionContext> = {
             context.external !== undefined
                 ? externalActorTitle(context.external)
                 : own === null
-                  ? (host.hiddenAgents?.get(caller)?.node.title ?? titleOf(content.views, caller))
-                  : `${titleOf(own.views, caller)} in ${own.name}`;
+                  ? (host.hiddenAgents?.get(caller)?.node.title ?? titleIn(content.views, caller) ?? '')
+                  : `${titleIn(own.views, caller) ?? ''} in ${own.name}`;
 
         const delivery = await host.messages.notify({
             projectId: place.projectId,
@@ -110,7 +93,7 @@ export const agentActions: ActionHandlers<ServerActionContext> = {
             text
         });
 
-        const title = (hidden?.node.title ?? titleOf(content.views, nodeId)).replace(/\s+/g, ' ').trim();
+        const title = (hidden?.node.title ?? titleIn(content.views, nodeId) ?? '').replace(/\s+/g, ' ').trim();
 
         return { output: { nodeId, at: delivery.at, detail: delivery.detail, ...(title === '' ? {} : { title }) } };
     }

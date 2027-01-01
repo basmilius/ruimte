@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, stat, symlink, truncate, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { VISUAL_LIMITS } from '@ruimte/contracts';
-import { VISUAL_IMAGE_BYTES, embedLocalImages, findImageReferences, imageType, prepareVisualPage, readAtMost, type ImageFiles } from './visual-images.ts';
+import { AgentFiles } from './files.ts';
+import { VISUAL_IMAGE_BYTES, embedLocalImages, findImageReferences, imageType, prepareVisualPage, type ImageFiles } from './visual-images.ts';
+
+const MIB = 1024 * 1024;
 
 function bytesOf(...parts: (string | number[] | Uint8Array)[]): Uint8Array {
     return Buffer.concat(parts.map((part) => (typeof part === 'string' ? Buffer.from(part, 'latin1') : Buffer.from(part))));
@@ -195,14 +198,15 @@ describe('embedLocalImages', () => {
         folder = await mkdtemp(join(tmpdir(), 'ruimte-visual-images-'));
         sized = [];
         reads = [];
+        const images = (await AgentFiles.of(folder, [], [])).images();
         files = {
-            size: async (path) => {
+            size: (path) => {
                 sized.push(path);
-                return (await stat(path)).size;
+                return images.size(path);
             },
             read: (path, into) => {
                 reads.push(path);
-                return readAtMost(path, into);
+                return images.read(path, into);
             }
         };
     });
@@ -219,7 +223,9 @@ describe('embedLocalImages', () => {
 
     test('a page without local images comes back as it was, and nothing is read', async () => {
         const html = '<img src="https://example.com/a.png"><img src="data:image/png;base64,AA==">';
-        expect(await embedLocalImages(html, { partial: false })).toEqual({ html, problems: [], overflow: null });
+        expect(await embedLocalImages(html, { partial: false, files })).toEqual({ html, problems: [], overflow: null });
+        expect(sized).toEqual([]);
+        expect(reads).toEqual([]);
     });
 
     test('each path is read once and every place that names it gets the image, typed by its bytes', async () => {
@@ -247,7 +253,7 @@ describe('embedLocalImages', () => {
         const gone = join(folder, 'gone.png');
         const shot = await file('shot.png', PNG);
         const html = `"${gone}" "${renamed}" "${linked}" "${shelf}" "${shot}"`;
-        const page = await embedLocalImages(html, { partial: true });
+        const page = await embedLocalImages(html, { partial: true, files });
         expect(page.html).toBe(`"${gone}" "${renamed}" "${linked}" "${shelf}" "${dataUri('image/png', PNG)}"`);
         const notAnImage = 'its bytes are not a PNG, JPEG, GIF, WebP, AVIF, HEIF, SVG, BMP or ICO image';
         expect(page.problems).toEqual([
@@ -262,7 +268,7 @@ describe('embedLocalImages', () => {
         const shot = await file('shot.png', PNG);
         const linked = join(folder, 'linked.png');
         await symlink(shot, linked);
-        expect((await embedLocalImages(`"${linked}"`, { partial: false })).html).toBe(`"${dataUri('image/png', PNG)}"`);
+        expect((await embedLocalImages(`"${linked}"`, { partial: false, files })).html).toBe(`"${dataUri('image/png', PNG)}"`);
     });
 
     test('an image past the limit is turned away on its size, before anything reads it', async () => {
@@ -274,21 +280,29 @@ describe('embedLocalImages', () => {
     });
 
     test('a file that grew after its size was taken is read one byte past the limit and no further', async () => {
-        const grown = await file('grown.png', bytesOf(PNG, new Array(100).fill(0)));
-        const into = Buffer.alloc(51);
-        expect(await readAtMost(grown, into)).toBe(51);
-        const page = await embedLocalImages(`"${grown}"`, { partial: true, imageBytes: 50, files: { ...files, size: async () => 10 } });
-        expect(page.problems).toMatchObject([{ path: grown, kind: 'too-large' }]);
-        expect(page.problems[0]!.reason).toStartWith('more than the ');
+        const grown = await file('grown.png', PNG);
+        await truncate(grown, VISUAL_IMAGE_BYTES + 100);
+        const lengths: number[] = [];
+        const read = async (path: string, into: Buffer): Promise<number> => {
+            const length = await files.read(path, into);
+            lengths.push(length);
+            return length;
+        };
+        const page = await embedLocalImages(`"${grown}"`, { partial: true, files: { size: async () => 10, read } });
+        expect(lengths).toEqual([VISUAL_IMAGE_BYTES + 1]);
+        expect(page.problems).toEqual([{ path: grown, kind: 'too-large', reason: 'more than the 10 MiB an image may be' }]);
         expect(page.html).toBe(`"${grown}"`);
     });
 
     test('a whole embed stops before reading anything once the page cannot hold every image', async () => {
-        const first = await file('first.png', bytesOf(PNG, new Array(300).fill(0)));
-        const second = await file('second.png', bytesOf(PNG, new Array(300).fill(0)));
+        const first = await file('first.png', PNG);
+        const second = await file('second.png', PNG);
+        // Either one fits on its own, at four thirds of its size.
+        await truncate(first, 7 * MIB);
+        await truncate(second, 7 * MIB);
         const html = `"${first}" "${second}"`;
-        const page = await embedLocalImages(html, { partial: false, files, pageBytes: 600 });
-        expect(page.overflow).toBeGreaterThan(600);
+        const page = await embedLocalImages(html, { partial: false, files });
+        expect(page.overflow).toBeGreaterThan(VISUAL_LIMITS.bytes);
         expect(page.html).toBe(html);
         expect(reads).toEqual([]);
         expect(sized).toEqual([first, second]);
@@ -296,13 +310,13 @@ describe('embedLocalImages', () => {
 
     test('a partial embed leaves out the image that does not fit and embeds the ones after it that do', async () => {
         const small = await file('small.png', PNG);
-        const large = await file('large.png', bytesOf(PNG, new Array(600).fill(0)));
+        const large = await file('large.png', PNG);
+        await truncate(large, 9 * MIB);
         const last = await file('last.gif', GIF);
-        const html = `"${small}" "${large}" "${last}"`;
-        const page = await embedLocalImages(html, { partial: true, files, pageBytes: 600 });
-        expect(page.html).toBe(`"${dataUri('image/png', PNG)}" "${large}" "${dataUri('image/gif', GIF)}"`);
-        expect(page.problems).toMatchObject([{ path: large, kind: 'too-large' }]);
-        expect(page.problems[0]!.reason).toStartWith('with it the page would pass the ');
+        const fill = 'x'.repeat(5 * MIB);
+        const page = await embedLocalImages(`${fill}"${small}" "${large}" "${last}"`, { partial: true, files });
+        expect(page.html.slice(fill.length)).toBe(`"${dataUri('image/png', PNG)}" "${large}" "${dataUri('image/gif', GIF)}"`);
+        expect(page.problems).toEqual([{ path: large, kind: 'too-large', reason: 'with it the page would pass the 16 MiB a visual may be' }]);
         expect(page.overflow).toBeNull();
         expect(reads).toEqual([small, last]);
     });
@@ -312,10 +326,10 @@ describe('embedLocalImages', () => {
         const uri = dataUri('image/png', PNG);
         const reference = `"${shot}"`;
         const fill = VISUAL_LIMITS.bytes - (reference.length - shot.length) - uri.length;
-        const exact = await embedLocalImages(`${'x'.repeat(fill)}${reference}`, { partial: false });
+        const exact = await embedLocalImages(`${'x'.repeat(fill)}${reference}`, { partial: false, files });
         expect(exact.overflow).toBeNull();
         expect(Buffer.byteLength(exact.html)).toBe(VISUAL_LIMITS.bytes);
-        const over = await embedLocalImages(`é${'x'.repeat(fill - 1)}${reference}`, { partial: false });
+        const over = await embedLocalImages(`é${'x'.repeat(fill - 1)}${reference}`, { partial: false, files });
         expect(over.overflow).toBe(VISUAL_LIMITS.bytes + 1);
     });
 });
@@ -332,9 +346,10 @@ describe('prepareVisualPage', () => {
     });
 
     test('a show is refused when an image cannot go along, and a preview names the image it left as written', async () => {
+        const files = (await AgentFiles.of(folder, [], [])).images();
         const missing = join(folder, 'missing.png');
-        await expect(prepareVisualPage('show', `<img src="${missing}">`)).rejects.toMatchObject({ code: 'visual-images-missing' });
-        const preview = await prepareVisualPage('preview', `<img src="${missing}">`);
+        await expect(prepareVisualPage('show', `<img src="${missing}">`, files)).rejects.toMatchObject({ code: 'visual-images-missing' });
+        const preview = await prepareVisualPage('preview', `<img src="${missing}">`, files);
         expect(preview.html).toBe(`<img src="${missing}">`);
         expect(preview.lines).toHaveLength(1);
         expect(preview.lines[0]).toStartWith(`missing\t${missing}\tnot embedded: `);

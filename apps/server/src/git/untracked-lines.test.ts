@@ -28,6 +28,17 @@ async function counted(name: string, content: string | Uint8Array): Promise<unkn
     return await untrackedNumstat(root, name);
 }
 
+/* Makes `lstat` of one file report these stamps, read at every call; the rest of its answer stays real. */
+function fakeStamps(absolute: string, stamps: () => { mtimeNs: bigint; ctimeNs: bigint }) {
+    const original = fs.lstat;
+
+    return spyOn(fs, 'lstat').mockImplementation(async (path, options) => {
+        const stat = await original(path, options);
+
+        return path === absolute ? Object.assign(Object.create(stat), stamps()) : stat;
+    });
+}
+
 describe('openFlags', () => {
     // Windows has no O_NONBLOCK or O_NOFOLLOW in `constants`, so the POSIX flags are only checked where they exist.
     test.skipIf(process.platform === 'win32')('opens read-only without blocking or following a link', () => {
@@ -108,12 +119,7 @@ describe('untrackedNumstat', () => {
         const absolute = join(root, name);
         await writeFile(absolute, 'a\nb\n');
         let version = 1n;
-        const original = fs.lstat;
-        const metadata = spyOn(fs, 'lstat').mockImplementation(async (path, options) => {
-            const stat = await original(path, options);
-
-            return path === absolute ? Object.assign(Object.create(stat), { mtimeNs: 10n, ctimeNs: version }) : stat;
-        });
+        const metadata = fakeStamps(absolute, () => ({ mtimeNs: 10n, ctimeNs: version }));
 
         try {
             expect(await untrackedNumstat(root, name)).toMatchObject({ added: 2 });
@@ -131,12 +137,7 @@ describe('untrackedNumstat', () => {
         const absolute = join(root, name);
         await writeFile(absolute, 'a\nb\n');
         let mtimeNs = 1_000_000_000n;
-        const original = fs.lstat;
-        const metadata = spyOn(fs, 'lstat').mockImplementation(async (path, options) => {
-            const stat = await original(path, options);
-
-            return path === absolute ? Object.assign(Object.create(stat), { mtimeNs, ctimeNs: 1_000_000_000n }) : stat;
-        });
+        const metadata = fakeStamps(absolute, () => ({ mtimeNs, ctimeNs: 1_000_000_000n }));
         const opens = spyOn(fs, 'open');
 
         try {
@@ -169,12 +170,7 @@ describe('untrackedNumstat', () => {
         const replacement = join(root, 'replacement.txt');
         await writeFile(absolute, 'a\nb\n');
         await writeFile(replacement, 'abcd');
-        const original = fs.lstat;
-        const metadata = spyOn(fs, 'lstat').mockImplementation(async (path, options) => {
-            const stat = await original(path, options);
-
-            return path === absolute ? Object.assign(Object.create(stat), { mtimeNs: 10n, ctimeNs: 10n }) : stat;
-        });
+        const metadata = fakeStamps(absolute, () => ({ mtimeNs: 10n, ctimeNs: 10n }));
 
         try {
             expect(await untrackedNumstat(root, name)).toMatchObject({ added: 2 });

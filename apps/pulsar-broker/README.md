@@ -57,7 +57,9 @@ One JSON frame per WebSocket message, shapes in `packages/pulsar/src/broker.ts`:
 3. peer `relay { id, to, envelope, signature }`, broker `delivered { id }` to the sender and `relayed { from, envelope, signature }` to the receiver, or `error not-connected` with the id
 4. peer `ice { id }`, broker `ice { id, servers, expiresAt }` (no servers without TURN), `rate-limited` or `error internal` with the id
 
-A machine relays only to clients and a client only to machines. A second announcement of a key replaces the first socket, which hears `error replaced`.
+A machine relays only to clients and a client only to machines. A second announcement of a machine's key replaces the first socket, which hears `error replaced`.
+
+The windows of one client share a key and each has a socket, so a client's key holds up to eight. A signal to that key goes to all of them, and `delivered` follows once one takes it. The ninth replaces the oldest. A key that announces in the other role replaces every socket it had. An `ice` answer or an error goes only to the socket that asked. Limits count per key and per address, however many sockets a key holds, and `clients` in `/health` counts keys.
 
 | Close code | Reason |
 | --- | --- |
@@ -121,7 +123,7 @@ The unit raises the descriptor limit to 65536, one socket per online machine. To
 
 ## TURN
 
-When ICE cannot make a direct pair, a TURN relay carries the connection. The broker hands out TURN REST credentials (`use-auth-secret`) bound to the asking key in its `ice` frame, valid for an hour. ICE still prefers a direct pair. Nothing changes until `--turn` is set.
+When ICE cannot make a direct pair, a TURN relay carries the connection. The broker hands out TURN REST credentials (`use-auth-secret`) bound to the asking key in its `ice` frame, valid for an hour. A connection may open on the relay when that answers first. The machine then moves it to a direct pair as soon as one works, and gives its own place on the relay back once the direct pair has held for 30 seconds (`apps/server/src/pulsar/prefer-direct.ts`). Nothing changes until `--turn` is set.
 
 To run coturn on the broker's host:
 

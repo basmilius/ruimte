@@ -4,9 +4,8 @@ import { PortStreams } from '../ports/port-streams.ts';
 import { base64Of, FakeNetwork, FakeTimers, testAccess } from '../ports/port-test-helpers.ts';
 import type { ClientAccess } from '../wire.ts';
 import { portsArea } from './ports.ts';
-import { askOnce } from './test-helpers.ts';
+import { askOnce, GUEST } from './test-helpers.ts';
 
-const ACCOUNT: ClientAccess = { reachability: 'lan', sessionId: 'session-1' };
 const PEER: ClientAccess = { reachability: 'lan', sessionId: 'session-2', peer: { machineId: 'machine-b' } };
 
 function setup() {
@@ -23,7 +22,7 @@ function setup() {
 describe('port handlers', () => {
     test('a client of the account opens any port without asking, on 127.0.0.1 unless it names ::1', async () => {
         const { dispatcher, network } = setup();
-        const client = { id: 'a', access: ACCOUNT };
+        const client = { id: 'a', access: GUEST };
 
         expect(await askOnce(dispatcher, client, 'port.open', { streamId: 'stream-01', port: 3000 })).toMatchObject({
             ok: true,
@@ -38,7 +37,7 @@ describe('port handlers', () => {
 
     test('refuses every port while the switch is off, and a port of Ruimte itself with its own code', async () => {
         const { dispatcher, access, network } = setup();
-        const client = { id: 'a', access: ACCOUNT };
+        const client = { id: 'a', access: GUEST };
 
         expect(await askOnce(dispatcher, client, 'port.open', { streamId: 'stream-01', port: 4210 })).toMatchObject({
             ok: false,
@@ -72,7 +71,7 @@ describe('port handlers', () => {
 
     test('writes decoded bytes and refuses an empty write', async () => {
         const { dispatcher, network } = setup();
-        const client = { id: 'a', access: ACCOUNT };
+        const client = { id: 'a', access: GUEST };
 
         await askOnce(dispatcher, client, 'port.open', { streamId: 'stream-01', port: 3000 });
 

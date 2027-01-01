@@ -79,7 +79,7 @@ function counting(screen: TestScreen): ContractScreen {
 const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
     const nodes: TestNode[] = (seed.nodes ?? []).map((node) =>
         node.kind === 'extension'
-            ? { id: node.id, extension: { type: node.type, data: node.data, ...(node.dataVersion === undefined ? {} : { dataVersion: node.dataVersion }) } }
+            ? { id: node.id, extension: { type: node.type, data: node.data } }
             : {
                   id: node.id,
                   kind: node.kind,
@@ -119,7 +119,6 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         ...(seed.files === undefined ? {} : { files: seed.files }),
         machine: SEED.machine,
         ...(seed.providers === undefined ? {} : { providers: seed.providers }),
-        ...(seed.visible === undefined ? {} : { canvas: { visible: seed.visible } }),
         answers: {
             'agents.run': (_prompt, { signal }) => {
                 asked.resolve();

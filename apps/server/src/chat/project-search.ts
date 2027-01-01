@@ -19,13 +19,43 @@ interface SearchableChat {
     title: string;
 }
 
-export interface ProjectChatSearchDeps {
-    holds(clientId: string, projectId: string): Promise<boolean>;
-    chatsOf(projectId: string): SearchableChat[];
+/* How a search reads the thread of a chat without attaching to it or starting its CLI. */
+export interface ChatThreads {
     /* The thread of a chat the daemon runs now; null when no session of it is loaded. */
     loadedItems(chatId: string): readonly ChatItem[] | null;
-    /* The thread as it is on disk, the log played over the snapshot; null when it cannot be read. */
+    /* The thread as it is on disk, the log played over the snapshot: empty for a chat with nothing there, null when it cannot be read. */
     readStored(chatId: string): Promise<readonly ChatItem[] | null>;
+}
+
+export interface ProjectChatSearchDeps extends ChatThreads {
+    holds(clientId: string, projectId: string): Promise<boolean>;
+    chatsOf(projectId: string): SearchableChat[];
+}
+
+export function chatThreadsOf(chats: Pick<ChatCore, 'get' | 'readChat' | 'hasStored'>): ChatThreads {
+    return {
+        loadedItems: (chatId) => chats.get(chatId)?.thread.list() ?? null,
+        // A chat node a teammate shared has no thread on this machine, which is no chat that failed to read.
+        readStored: async (chatId) => (await chats.readChat(chatId))?.items ?? ((await chats.hasStored(chatId)) ? null : [])
+    };
+}
+
+/* The thread as the daemon holds it, else as it is on disk; null when it cannot be read. */
+export async function itemsOfChat(threads: ChatThreads, chatId: string): Promise<readonly ChatItem[] | null> {
+    const loaded = threads.loadedItems(chatId);
+
+    if (loaded !== null) {
+        // Nothing here waits on the disk, so a search over many loaded chats would keep every other request waiting.
+        await new Promise((resolve) => setImmediate(resolve));
+
+        return threads.loadedItems(chatId) ?? loaded;
+    }
+
+    try {
+        return await threads.readStored(chatId);
+    } catch {
+        return null;
+    }
 }
 
 const DEFAULT_LIMIT = 200;
@@ -108,7 +138,7 @@ export class ProjectChatSearch {
                     result.truncated = true;
                     break;
                 }
-                const items = this.deps.loadedItems(chat.chatId) ?? (await this.read(chat.chatId));
+                const items = await itemsOfChat(this.deps, chat.chatId);
                 if (items === null) {
                     result.failed.push({ chatId: chat.chatId, title: chat.title, reason: 'The chat could not be read' });
                     continue;
@@ -130,27 +160,18 @@ export class ProjectChatSearch {
             this.cancelled.delete(key);
         }
     }
-
-    private async read(chatId: string): Promise<readonly ChatItem[] | null> {
-        try {
-            return await this.deps.readStored(chatId);
-        } catch {
-            return null;
-        }
-    }
 }
 
 /* The search over the chats this daemon runs and keeps, for whoever `holds` lets look in a project. */
 export function projectChatSearch(
     index: Pick<ProjectIndex, 'viewsOf' | 'locate'>,
-    chats: Pick<ChatCore, 'get' | 'readChat'>,
+    chats: Parameters<typeof chatThreadsOf>[0],
     holds: ProjectChatSearchDeps['holds']
 ): ProjectChatSearch {
     return new ProjectChatSearch({
         holds,
         // The same rule holdsProject applies: a chat id written into this project's file may be another project's chat.
         chatsOf: (projectId) => chatsLocatedIn(chatsOfViews(index.viewsOf(projectId) ?? []), projectId, (chatId) => index.locate(chatId)),
-        loadedItems: (chatId) => chats.get(chatId)?.thread.list() ?? null,
-        readStored: async (chatId) => (await chats.readChat(chatId))?.items ?? null
+        ...chatThreadsOf(chats)
     });
 }

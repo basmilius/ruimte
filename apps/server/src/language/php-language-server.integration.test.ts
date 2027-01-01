@@ -5,14 +5,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Diagnostic } from '@adecore/lsp';
 import type { LanguageRequestResult } from '@ruimte/contracts';
+import type { FileDownload } from '../disk/download.ts';
 import { MachineHome } from '../disk/machine-home.ts';
 import { tarGz } from '../disk/test-archives.ts';
 import type { SessionEvent } from '../wire.ts';
 import { LanguageHost } from './host.ts';
-import { cargoCommand, NativePolicy, phpLanguageServerCheckout, type Download } from './native.ts';
+import { cargoCommand, NativePolicy, phpLanguageServerCheckout } from './native.ts';
 import { sweepPhpCache } from './php-cache.ts';
 import { spawnLanguageProcess } from './runtime.ts';
-import { eventually, positionOf } from './test-integration.ts';
+import { diagnosticsOf, eventually, positionOf, serverReady } from './test-integration.ts';
 
 /*
  * The standalone PHP server, built from its checkout with Cargo as Install does in development
@@ -81,12 +82,7 @@ function ask(path: string, method: string, params: unknown): Promise<LanguageReq
     return host.request({ projectId: 'p1', path, method: method as never, params });
 }
 
-function diagnosticsOf(path: string): Diagnostic[] {
-    const report = events.findLast((event) => event.event === 'language.diagnostics' && event.payload.path === path);
-    return report && report.event === 'language.diagnostics' ? (report.payload.diagnostics as Diagnostic[]) : [];
-}
-
-const download: Download = async (_url, destination) => {
+const download: FileDownload = async (_url, destination) => {
     await writeFile(destination, STUBS);
 };
 
@@ -138,11 +134,7 @@ describe.skipIf(!hasCargo || checkout === null)('the standalone PHP server in Ru
         const text = '<?php\nnew Gener;\n';
         await writeFile(join(project, 'watched.php'), text);
         await host.open('c1', { projectId: 'p1', path: 'watched.php', languageId: 'php', text });
-        await eventually(
-            'the server ready',
-            async () => (await host.status('p1')).find((status) => status.server === 'php-native')?.state,
-            (state) => state === 'ready'
-        );
+        await serverReady(host, 'p1', 'php-native');
         let created = 0;
         const symbols = await eventually(
             'the new class in workspace symbols',
@@ -161,11 +153,7 @@ describe.skipIf(!hasCargo || checkout === null)('the standalone PHP server in Ru
         const text = FILES['main.php']!;
         const opened = await host.open('c1', { projectId: 'p1', path: 'main.php', languageId: 'php', text });
         expect(opened.servers).toEqual(['php-native']);
-        await eventually(
-            'the server ready',
-            async () => (await host.status('p1')).find((status) => status.server === 'php-native')?.state,
-            (state) => state === 'ready'
-        );
+        await serverReady(host, 'p1', 'php-native');
 
         const hover = await eventually(
             'a hover on a class of the project',
@@ -183,7 +171,7 @@ describe.skipIf(!hasCargo || checkout === null)('the standalone PHP server in Ru
         expect(JSON.stringify(library.result)).toContain('strlen');
 
         await eventually('the initial diagnostics', () => events.some((event) => event.event === 'language.diagnostics' && event.payload.path === 'main.php'));
-        expect(diagnosticsOf('main.php').filter((item) => item.severity === 1)).toEqual([]);
+        expect(diagnosticsOf(events, 'main.php').filter((item) => item.severity === 1)).toEqual([]);
         const reportStart = events.length;
         const end = { line: 8, character: 0 };
         const changed = await host.change({

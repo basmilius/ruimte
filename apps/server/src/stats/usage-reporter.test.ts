@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { type UsageReportBatch as UsageBatch, type UsageReportDay } from '@ruimte/pulsar';
-import { UsageCounter, type UsageStateStore } from './usage-counter.ts';
-import { sendToObservatory, usageBatchesOf, UsageReporter, UsageSendError, usageDayOf } from './usage-reporter.ts';
+import { UsageSendError, type UsageReportBatch as UsageBatch } from '@ruimte/pulsar';
+import { usageCounterAt } from './usage-counter-test-helpers.ts';
+import type { UsageCounter } from './usage-counter.ts';
+import { usageDayOf, UsageReporter } from './usage-reporter.ts';
 
 const DAY = 86_400_000;
 const MINUTE = 60_000;
@@ -11,10 +12,8 @@ let sent: UsageBatch[];
 let answer: () => Promise<void>;
 let enabled: boolean;
 
-const store: UsageStateStore = { read: async () => null, write: async () => undefined };
-
 function counterOf(): UsageCounter {
-    return new UsageCounter({ store, describe: () => ({ version: '1.2.3', launcher: 'service' }), now: () => clock, schedule: () => () => undefined });
+    return usageCounterAt(() => clock, 'service');
 }
 
 function reporterOf(counter: UsageCounter): UsageReporter {
@@ -38,7 +37,7 @@ beforeEach(() => {
 });
 
 describe('sending the usage counts', () => {
-    test('sends the finished days once, as the address book takes them', async () => {
+    test('sends the finished days once, as the ingest takes them', async () => {
         const counter = counterOf();
         const reporter = reporterOf(counter);
         counter.count('projects.opened');
@@ -136,7 +135,7 @@ describe('sending the usage counts', () => {
     });
 });
 
-describe('a day as the address book takes it', () => {
+describe('a day as the ingest takes it', () => {
     const record = {
         date: '2026-10-14',
         version: '1.2.3',
@@ -160,61 +159,5 @@ describe('a day as the address book takes it', () => {
 
     test('is none for a version that is not a release', () => {
         expect(usageDayOf({ ...record, version: 'dev' }, '2026-W40')).toBeNull();
-    });
-});
-
-describe('days as batches', () => {
-    const dayOn = (date: string, counters: number): UsageReportDay => ({
-        date,
-        version: '1.2.3',
-        platform: 'linux',
-        arch: 'x64',
-        launcher: 'service',
-        signedIn: false,
-        firstThisWeek: false,
-        firstThisMonth: false,
-        cohortWeek: '2026-W40',
-        counts: Object.fromEntries(['verbs.read', 'verbs.agent', 'chats.claude', 'turns.claude'].slice(0, counters).map((name) => [name, 1]))
-    });
-
-    test('go as one batch while they fit, and at most a week each', () => {
-        const week = Array.from({ length: 8 }, (_, i) => dayOn(`2026-10-${String(10 + i)}`, 2));
-        expect(usageBatchesOf(week).map((batch) => batch.days.length)).toEqual([7, 1]);
-    });
-
-    test('split at the byte cap before a week is full', () => {
-        // The batcher takes typed days without validation, so a long version stands in for a day that grew.
-        const day = { ...dayOn('2026-10-10', 4), version: '1.2.3-' + 'x'.repeat(12_000) };
-        const many = Array.from({ length: 3 }, (_, i) => ({ ...day, date: `2026-10-${String(10 + i)}` }));
-        const batches = usageBatchesOf(many);
-        expect(batches.map((batch) => batch.days.length)).toEqual([2, 1]);
-        expect(batches.flatMap((batch) => batch.days)).toEqual(many);
-    });
-});
-
-describe('sending to Observatory', () => {
-    const batch: UsageBatch = { days: [] };
-
-    test('posts the batch to the daemon app usage ingest without a token', async () => {
-        const calls: { url: string; init: RequestInit }[] = [];
-        const send = async (url: string, init: RequestInit): Promise<Response> => {
-            calls.push({ url, init });
-            return new Response(null, { status: 204 });
-        };
-        await sendToObservatory(batch, send as typeof fetch);
-        expect(calls[0]!.init.method).toBe('POST');
-        expect(new Headers(calls[0]!.init.headers).has('authorization')).toBe(false);
-        expect(JSON.parse(String(calls[0]!.init.body))).toEqual(batch);
-    });
-
-    test('fails with the status and the Retry-After of an answer other than 2xx', async () => {
-        const answerWith = (response: Response) => (async () => response) as unknown as typeof fetch;
-        const limited = await sendToObservatory(batch, answerWith(new Response(null, { status: 429, headers: { 'retry-after': '3600' } }))).catch(
-            (e: unknown) => e
-        );
-        expect(limited).toBeInstanceOf(UsageSendError);
-        expect(limited).toMatchObject({ status: 429, retryAfterMs: 3_600_000 });
-        const refused = await sendToObservatory(batch, answerWith(new Response(null, { status: 400 }))).catch((e: unknown) => e);
-        expect(refused).toMatchObject({ status: 400, retryAfterMs: null });
     });
 });

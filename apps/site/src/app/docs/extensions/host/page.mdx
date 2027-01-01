@@ -147,7 +147,7 @@ A chat is drawn as its whole thread, however long it is and whatever part of it 
 
 It needs `files.read` for the pictures of the project its thread shows. A picture on the web or outside the project, such as one an agent made in its own folder, is drawn as a placeholder that says "Image not included" with its alt text. A file or a note with such a picture answers `outside-project` instead, since you chose what it shows.
 
-A chat node on another machine is read on that machine while Ruimte is connected to it; otherwise it answers `unavailable` and says why. A chat on a machine from before this release answers `unavailable` too.
+A chat node on another machine is read on that machine while Ruimte is connected to it; otherwise it answers `unavailable` and says why. A chat on a machine older than 0.33.0 answers `unavailable` too.
 
 ### A canvas
 
@@ -155,7 +155,7 @@ A canvas is drawn whole, in the order its nodes are stacked and where they stand
 
 A canvas asks for what each node on it needs, before it reads any of them: one file node or note makes it need `files.read`, and one chat `chats.read` and `files.read`. A node added while it draws stays out.
 
-A chat shows the end of its thread, as much as its frame holds, as it does on the canvas, and a file shows its beginning. Each note lies on its own paper. A node Ruimte does not render, such as a terminal, is drawn as its frame and title and needs nothing. So is a node it cannot draw, with a line that says why: a file such as a PDF, a file outside the project or no longer there, a picture larger than 32 MiB, a chat it cannot read, or a note with a picture on the web. The rest of the canvas is drawn around it. A missing permission or a timeout fails the whole canvas.
+A chat shows the end of its thread, as much as its frame holds, as it does on the canvas, and a file shows its beginning. Each note lies on its own paper. A node Ruimte does not render, such as a terminal, is drawn as its frame and title and needs nothing. So is a node it cannot draw, with a line that says why: a file such as a PDF, a file outside the project or no longer there, a picture larger than 32 MiB, a chat it cannot read, a note with a picture on the web, or one with a diagram or picture that is broken. The rest of the canvas is drawn around it. A missing permission or a timeout fails the whole canvas.
 
 A PNG is as wide as what the canvas holds, one pixel per unit of the canvas before `scale`, and needs the desktop app. A canvas wider than 8192 units renders too, within the bounds of a PNG below. So for a wide canvas, lower `scale`: one 12000 units wide fits at `scale: 1`, not at 2.
 

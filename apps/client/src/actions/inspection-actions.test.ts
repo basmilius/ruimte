@@ -1,12 +1,11 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { ActionRegistry } from '@ruimte/actions';
 import type { ChatInfo, ProjectCanvasView, SessionInfo } from '@ruimte/contracts';
+import { VOICE_ACTION_CALL } from '@/action-port/perform';
 import { useDocument } from '@/state/document';
 import { pool } from '@/transport';
 import type { Transport } from '@/transport-api/transport';
 import { inspectionActions } from './inspection-actions';
-
-const call = { actor: { kind: 'voice' as const, id: 'test' }, context: undefined };
 
 afterEach(() => {
     useDocument.getState().load(null, null);
@@ -45,7 +44,7 @@ describe('voice inspection actions', () => {
             subscribeStatus: () => () => {}
         };
         const actions = new ActionRegistry(inspectionActions(useDocument, { transport: () => transport }));
-        const result = await actions.execute('agents.inspect', {}, call);
+        const result = await actions.execute('agents.inspect', {}, VOICE_ACTION_CALL);
         expect(result).toMatchObject({
             status: 'completed',
             output: {
@@ -103,7 +102,7 @@ describe('inspection of a node on another machine', () => {
         const far = machineWith([{ chatId: 'chat-far', status: 'running' }] as ChatInfo[], asked, 'far');
         const actions = new ActionRegistry(inspectionActions(useDocument, { transport: (endpointId) => (endpointId === FAR ? far : here) }));
 
-        const result = await actions.execute('agents.inspect', {}, call);
+        const result = await actions.execute('agents.inspect', {}, VOICE_ACTION_CALL);
 
         expect(result).toMatchObject({
             status: 'completed',
@@ -146,7 +145,7 @@ describe('inspection of a node on another machine', () => {
         };
         for (const farLink of [far, null]) {
             const actions = new ActionRegistry(inspectionActions(useDocument, { transport: (endpointId) => (endpointId === FAR ? farLink : here) }));
-            expect(await actions.execute('agents.inspect', {}, call)).toMatchObject(expected);
+            expect(await actions.execute('agents.inspect', {}, VOICE_ACTION_CALL)).toMatchObject(expected);
         }
     });
 
@@ -156,7 +155,7 @@ describe('inspection of a node on another machine', () => {
         const here = machineWith([], asked, 'here');
         const actions = new ActionRegistry(inspectionActions(useDocument, { transport: () => here }));
 
-        const result = await actions.execute('agent.activity', { agentId: 'chat-far', limit: 5, toolId: null }, call);
+        const result = await actions.execute('agent.activity', { agentId: 'chat-far', limit: 5, toolId: null }, VOICE_ACTION_CALL);
 
         expect(result).toMatchObject({ status: 'failed', error: { code: 'no-machine' } });
         expect(asked).toEqual([]);

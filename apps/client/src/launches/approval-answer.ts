@@ -5,7 +5,7 @@ import { titleHere } from '@/i18n/title-here';
 import { followStart, startAfterApprovalFailed } from '@/launches/actions';
 import { shownLaunches } from '@/launches/model';
 import { useLaunches, type LaunchOwner } from '@/launches/state';
-import type { LaunchApprovalAnswers } from '@/prompts/ruimte-prompts';
+import type { LaunchApprovalAnswers } from '@/prompts/launch-answers';
 import { endpointKey } from '@/state/keys';
 import { useToasts } from '@/state/toasts';
 import { visibleText } from '@/surface/visible-text';
@@ -133,7 +133,7 @@ export const launchApprovalAnswers: LaunchApprovalAnswers = {
         if (result.failed !== undefined) {
             startAfterApprovalFailed(approval.name, result.failed);
         } else if (result.start !== undefined) {
-            followStart(owner, approval.launchId, { restart: approval.restart, replace: false, approve: false, cards: true }, result.start);
+            followStart(owner, approval.launchId, { restart: approval.restart, replace: false, approve: false, cards: true }, result.start, approval.name);
         }
 
         return true;

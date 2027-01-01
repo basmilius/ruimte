@@ -113,9 +113,8 @@ export function readNodeHost(id: string): NodeHost | null {
     if (node) {
         return hostOfNode(node);
     }
-    const views = useDocument.getState().views;
-    const owner = views.flatMap((view) => nodesOfView(view)).find((candidate) => ownsChat(candidate, id));
-    return owner === undefined ? hostOfViewId(views, id) : hostOfDesignChat(owner, id);
+    const owner = designNodeOwning(id);
+    return owner === undefined ? hostOfViewId(useDocument.getState().views, id) : hostOfDesignChat(owner, id);
 }
 
 /* Whether a view stands for this id: itself, or a design view holding it as a later chat. Reads the raw list, since every change of the document asks again. */
@@ -190,7 +189,7 @@ export function useSuggestedTitle(id: string, suggestion: string | undefined): v
     }, [id, title, source, suggestion]);
 }
 
-export function updateHost(id: string, patch: Partial<Pick<NodeHost, 'url' | 'cwd' | 'command' | 'resume' | 'provider'>>): void {
+export function updateHost(id: string, patch: Partial<Pick<NodeHost, 'url' | 'resume' | 'provider'>>): void {
     const canvas = canvasOfNode(id);
     if (canvas !== null) {
         canvas.getState().updateNode(id, patch);

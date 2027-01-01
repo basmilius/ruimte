@@ -1,16 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { readDraft, useDrafts } from '@adecore/agents-react/chat';
 import { providerSinkFor } from '@adecore/agents-react/state';
-import type { ProjectDocument, ProviderInfo } from '@ruimte/contracts';
+import type { ProjectDocument } from '@ruimte/contracts';
 import { currentEndpointId } from '@/state/current-endpoint';
+import { fakeProvider } from '../../testing/fake-provider';
 import { focusedCanvas } from '../state/canvas';
 import { useDocument } from '../state/document';
 import { useFiles } from '../state/files';
 import { askAgentAboutDiagram, newFileViewsAfter, openSessionInKind, promoteLooseDatabase, promoteLooseFile } from './views';
-
-function installed(kind: string, name: string) {
-    return { kind, name, installed: true, capabilities: { chat: true, terminal: true } } as unknown as ProviderInfo;
-}
 
 const document: ProjectDocument = {
     version: 3,
@@ -60,7 +57,7 @@ describe('the same session in the other kind of view', () => {
     };
 
     beforeEach(() => {
-        providerSinkFor(currentEndpointId()).setProviders([installed('claude', 'Claude Code'), installed('codex', 'Codex')]);
+        providerSinkFor(currentEndpointId()).setProviders([fakeProvider('claude', 'Claude Code'), fakeProvider('codex', 'Codex')]);
     });
 
     afterEach(() => {
@@ -110,7 +107,7 @@ describe('files dropped on the list', () => {
     });
 
     test('a loose file becomes a view of the project, in the cell and the gap it was let go of', async () => {
-        useFiles.setState({ tabs: [], recent: [] });
+        useFiles.setState({ tabs: [] });
         useDocument.getState().load(document, { activeViewId: 'main', views: {} });
         const key = useFiles.getState().dropFile('/elsewhere/a.md', 5, { column: 0, cell: 0 }, 'right')!;
         expect(await promoteLooseFile(key, 'main')).toBe(true);
@@ -120,12 +117,11 @@ describe('files dropped on the list', () => {
         expect(useDocument.getState().layout!.columns.map((column) => column.cells.map((cell) => cell.viewId))).toEqual([['main'], [views[1]!.id]]);
         expect(useDocument.getState().activeViewId).toBe(views[1]!.id);
         expect(useFiles.getState().tabs).toEqual([]);
-        expect(useFiles.getState().recent).toEqual([]);
         expect(useDocument.getState().fileViews()).toEqual(views);
     });
 
     test('a loose file inside a host keeps its tab in it', async () => {
-        useFiles.setState({ tabs: [], recent: [] });
+        useFiles.setState({ tabs: [] });
         useDocument.getState().load(document, { activeViewId: 'main', views: {} });
         useFiles.getState().open('/elsewhere/a.md', 5);
         // A pinned file is not replaced, so the next one grows a host with it.
@@ -139,7 +135,7 @@ describe('files dropped on the list', () => {
     });
 
     test('a diff is no file to make a view of', async () => {
-        useFiles.setState({ tabs: [], recent: [] });
+        useFiles.setState({ tabs: [] });
         useDocument.getState().load(document, { activeViewId: 'main', views: {} });
         useFiles.getState().open('/repo/a.ts', 5, { kind: 'diff', cwd: '/repo', scope: 'worktree', staged: false });
         expect(await promoteLooseFile('diff:/repo/a.ts', null)).toBe(false);
@@ -152,7 +148,7 @@ describe('a loose table kept in the sidebar', () => {
     const ORDERS = { connectionId: 'shop', schema: 'shop', table: 'orders' };
 
     beforeEach(() => {
-        useFiles.setState({ tabs: [], recent: [], unsubmitted: {}, discarding: null });
+        useFiles.setState({ tabs: [], unsubmitted: {}, discarding: null });
         useDocument.getState().load(document, { activeViewId: 'main', views: {} });
     });
 
@@ -171,7 +167,6 @@ describe('a loose table kept in the sidebar', () => {
         expect(useDocument.getState().layout!.columns.map((column) => column.cells.map((cell) => cell.viewId))).toEqual([[views[1]!.id]]);
         expect(useDocument.getState().activeViewId).toBe(views[1]!.id);
         expect(useFiles.getState().tabs).toEqual([]);
-        expect(useFiles.getState().recent).toEqual([]);
     });
 
     test('goes last when the menu asks and no gap is named', async () => {

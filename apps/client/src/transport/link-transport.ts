@@ -23,11 +23,25 @@ import type { LinkMeter, ReconnectReason } from '@/telemetry/metrics';
 import type { BytesPiece } from '../transport-api/piece';
 import { TransportError, type ConnectionState, type LiveFrameHandler, type SignalRoute, type TransportStatus } from '../transport-api/transport';
 import { inflateRaw } from './inflate';
-import type { PooledTransport } from './pool';
+import type { PooledTransport, RetryReason } from './pool';
 import { protocolGate } from './protocol';
 
 const RECONNECT_MIN_MS = 500;
-const RECONNECT_MAX_MS = 10_000;
+
+/* The longest pause while a machine may be back any second: one that just dropped, and this computer's own. */
+export const RECONNECT_QUICK_MAX_MS = 10_000;
+
+/* The longest pause for a machine that stays away, and so how long one that comes on goes unnoticed. */
+export const RECONNECT_AWAY_MAX_MS = 60_000;
+
+// How long a machine that dropped is expected back: a restart, an update, a short loss of the network.
+const EXPECTED_BACK_MS = 2 * 60_000;
+
+/* A reason to try at once starts no attempt sooner than this after the last one, however often it repeats. */
+export const RETRY_SPACING_MS = 5_000;
+
+// A timer stands still while the computer sleeps, so a pause runs in steps that each look at the clock.
+const PAUSE_STEP_MS = 5_000;
 
 // A daemon address that has not resolved by then (a fetch for a ticket that hangs) is an attempt that failed, not one to wait on.
 const ADDRESS_TIMEOUT_MS = 20_000;
@@ -37,6 +51,12 @@ const GATE_TIMEOUT_MS = 20_000;
 
 // A drop the reconnect mends within this time (a daemon restart, a Mac waking) is only a metric, not a report.
 const DROP_GRACE_MS = 30_000;
+
+// A busy page runs a timer a little late; one this much later means the computer slept.
+const SLEPT_AFTER_MS = 5_000;
+
+// A hidden page runs a step of a pause up to a minute late and no attempt takes longer, so past this the computer slept.
+const ASLEEP_AFTER_MS = 90_000;
 
 /*
  * Whether a request's wait says how quick the link is. One that waits on a network, a model or a database says how
@@ -97,12 +117,12 @@ export interface Link {
 export interface LinkEvents {
     /* `signaled` says which way a direct connection's signals went, when they went over a route rather than the machine's own socket. */
     open(signaled?: SignalRoute): void;
-    /* A text frame, or a binary one (a `bytes.read` or `fs.readBytes` reply that asked for it). */
+    /* A text frame, or a binary one: a piece reply that asked for it or a live frame. */
     message(data: string | Uint8Array): void;
     /* The path of an open link changed: through a TURN relay or not. Only a direct connection says. */
     route?(relayed: boolean): void;
-    /* The link is gone. `failure` says why when that is worth showing a person; null for an ordinary close. `code` is a socket's close code. */
-    close(failure: string | null, code?: number): void;
+    /* The link is gone. `failure` says why when that is worth showing a person; null for an ordinary close. `code` is a socket's close code, `absent` says the machine itself is away. */
+    close(failure: string | null, code?: number, absent?: boolean): void;
 }
 
 /* Opens a link on an address the transport resolved for this attempt. The transport runs the protocol check on whatever it returns. */
@@ -113,6 +133,7 @@ interface LinkTransportOptions {
     gateTimeoutMs?: number;
     requestTimeoutMs?: number;
     dropGraceMs?: number;
+    maxPauseMs?: number;
     // Spreads the reconnects of many clients after a daemon restart; a test passes a fixed one.
     random?: () => number;
     now?: () => number;
@@ -133,7 +154,33 @@ interface Pending {
     // Asked by `readBytes` or `readFileBytes`, which resolve with the `BytesPiece` of a binary reply; a JSON answer is no reply to it.
     // The length it asked for, which a piece never passes and so a deflated one never inflates past.
     pieceBytes?: number;
-    timer?: ReturnType<typeof setTimeout>;
+    stopTimer?: () => void;
+}
+
+/*
+ * Runs `run` after `ms` and answers how to call it off. A timer that fires far too late slept along with the computer,
+ * so what it waits for never had its time either: it starts over. Only once, since a hidden page runs its timers late too.
+ */
+function afterAwake(ms: number, now: () => number, run: () => void): () => void {
+    let timer: ReturnType<typeof setTimeout>;
+
+    const arm = (startsOver: boolean): void => {
+        const armedAt = now();
+
+        timer = setTimeout(() => {
+            if (startsOver && now() - armedAt > ms + SLEPT_AFTER_MS) {
+                arm(false);
+
+                return;
+            }
+
+            run();
+        }, ms);
+    };
+
+    arm(true);
+
+    return () => clearTimeout(timer);
 }
 
 /*
@@ -156,18 +203,27 @@ export class LinkTransport implements PooledTransport {
     private readonly gateTimeoutMs: number;
     private readonly requestTimeoutMs: number;
     private readonly dropGraceMs: number;
-    private dropTimer: ReturnType<typeof setTimeout> | null = null;
+    private stopDrop: (() => void) | null = null;
+    // Whether the last attempt ended on a machine that is itself away: asleep, or turned off.
+    private machineAbsent = false;
     private readonly log: Pick<Console, 'info' | 'warn'>;
     private readonly report: (problem: LinkProblem) => void;
     private readonly meter: LinkMeter;
     // A machine that sends one bad event sends it on every change, so each kind is reported once per transport.
     private readonly unreadReported = new Set<string>();
     private attemptStartedAt = 0;
+    private abandonedAt: number | null = null;
     private nextId = 1;
     private addressTimer: ReturnType<typeof setTimeout> | null = null;
     private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    // When the running step of the pause should end, which a timer that slept is long past.
+    private stepDueAt = 0;
+    // The pause after the next attempt that fails, before the ceiling and the jitter.
+    private pauseMs = RECONNECT_MIN_MS;
+    private expectedBackUntil = 0;
+    private readonly maxPauseMs: number;
     private disposed = false;
-    private address: SocketAddress;
+    private readonly address: SocketAddress;
     private readonly random: () => number;
     private readonly now: () => number;
     // Bumped by anything that makes an attempt stale, so an address resolved slowly cannot open a link nobody wants.
@@ -180,6 +236,7 @@ export class LinkTransport implements PooledTransport {
         this.gateTimeoutMs = options.gateTimeoutMs ?? GATE_TIMEOUT_MS;
         this.requestTimeoutMs = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
         this.dropGraceMs = options.dropGraceMs ?? DROP_GRACE_MS;
+        this.maxPauseMs = options.maxPauseMs ?? RECONNECT_AWAY_MAX_MS;
         this.log = options.log ?? console;
         this.report = options.report ?? (() => undefined);
         this.meter = options.meter ?? NO_METER;
@@ -196,28 +253,17 @@ export class LinkTransport implements PooledTransport {
         return this.currentConnection;
     }
 
-    /*
-     * Says where the next connection goes without touching the one that is open. A socket that moved to
-     * another endpoint id needs exactly this, since the machine did not change, only what this client
-     * calls it, and closing would drop every session attached to it.
-     */
-    retarget(address: SocketAddress): void {
-        this.address = address;
-    }
-
-    switchTo(address: SocketAddress): void {
-        if (address === this.address) {
-            return;
-        }
-        this.address = address;
-        this.reconnect();
-    }
-
     reconnect(): void {
         if (this.disposed) {
             return;
         }
         this.generation += 1;
+
+        if (this.status === 'open') {
+            this.expectBack();
+        }
+
+        this.pauseMs = RECONNECT_MIN_MS;
         this.setConnection({ attempts: 0, retryAt: null, failure: null });
         this.stopReconnectTimer();
 
@@ -225,6 +271,61 @@ export class LinkTransport implements PooledTransport {
             this.log.info('Reconnecting to the machine');
         }
 
+        this.releaseLink();
+        this.meter.reconnecting('switch');
+        this.connect();
+    }
+
+    retry(reason: RetryReason): void {
+        if (this.disposed || this.status === 'open') {
+            return;
+        }
+
+        if (reason === 'network' || this.slept()) {
+            this.startPausesOver();
+        }
+
+        const { retryAt } = this.currentConnection;
+        const now = this.now();
+
+        if (this.reconnectTimer === null || retryAt === null) {
+            if (this.status === 'connecting' && (reason === 'network' || now - this.attemptStartedAt > ASLEEP_AFTER_MS)) {
+                this.startAttemptOver(now);
+            }
+
+            return;
+        }
+
+        const at = Math.max(now, this.attemptStartedAt + RETRY_SPACING_MS);
+
+        if (at >= retryAt) {
+            return;
+        }
+
+        this.stopReconnectTimer();
+
+        if (at === now) {
+            this.connect();
+
+            return;
+        }
+
+        this.setConnection({ retryAt: at });
+        this.waitOut(at - now, at);
+    }
+
+    /*
+     * An attempt that began on another network, or before the computer slept, mostly waits out its whole timeout for
+     * nothing. A network that comes and goes ends at most one per spacing, so an attempt gets the time to succeed.
+     */
+    private startAttemptOver(now: number): void {
+        if (this.abandonedAt !== null && now - this.abandonedAt < RETRY_SPACING_MS) {
+            return;
+        }
+
+        this.abandonedAt = now;
+        this.generation += 1;
+        this.log.info('The network changed, so the attempt at the machine starts over');
         this.releaseLink();
         this.meter.reconnecting('switch');
         this.connect();
@@ -250,15 +351,11 @@ export class LinkTransport implements PooledTransport {
     }
 
     readBytes(payload: BytesReadPayload): Promise<BytesPiece> {
-        const { acceptEncoding: _ignored, ...rest } = payload;
-
-        return this.askPiece('bytes.read', rest, payload.length);
+        return this.askPiece('bytes.read', payload, payload.length);
     }
 
     readFileBytes(payload: FsReadBytesPayload): Promise<BytesPiece> {
-        const { acceptEncoding: _ignored, ...rest } = payload;
-
-        return this.askPiece('fs.readBytes', rest, payload.length);
+        return this.askPiece('fs.readBytes', payload, payload.length);
     }
 
     dispose(): void {
@@ -281,26 +378,24 @@ export class LinkTransport implements PooledTransport {
         link?.close();
     }
 
-    /* The first drop of a run of failed reconnects is the one reported, once the grace passed without a link. */
+    /* The first drop of a run of failed reconnects is the one reported, once the grace passed without a link. A machine that went away is no fault. */
     private reportDropUnlessMended(code: number | null): void {
-        if (this.dropTimer !== null) {
+        if (this.stopDrop !== null) {
             return;
         }
 
-        this.dropTimer = setTimeout(() => {
-            this.dropTimer = null;
+        this.stopDrop = afterAwake(this.dropGraceMs, this.now, () => {
+            this.stopDrop = null;
 
-            if (!this.disposed && this.currentConnection.status !== 'open') {
+            if (!this.disposed && this.currentConnection.status !== 'open' && !this.machineAbsent) {
                 this.report({ kind: 'dropped', code });
             }
-        }, this.dropGraceMs);
+        });
     }
 
     private stopDropTimer(): void {
-        if (this.dropTimer !== null) {
-            clearTimeout(this.dropTimer);
-            this.dropTimer = null;
-        }
+        this.stopDrop?.();
+        this.stopDrop = null;
     }
 
     private stopReconnectTimer(): void {
@@ -405,6 +500,7 @@ export class LinkTransport implements PooledTransport {
                 stopGateTimer();
                 if (this.linkToken === token) {
                     this.stopDropTimer();
+                    this.pauseMs = RECONNECT_MIN_MS;
                     this.meter.connected({ relayed, signaled }, 'ok', this.now() - this.attemptStartedAt);
                     if (degraded !== undefined) {
                         this.reportDegraded({ request: 'endpoint.info' }, degraded);
@@ -449,14 +545,16 @@ export class LinkTransport implements PooledTransport {
                     gate.received(data);
                 }
             },
-            close: (failure, code) => {
+            close: (failure, code, absent = false) => {
                 stopGateTimer();
                 if (this.linkToken !== token) {
                     return;
                 }
+                this.machineAbsent = absent;
                 // A link this transport let go of reports no more, so whatever closes here closed on its own.
                 const wasOpen = this.currentConnection.status === 'open';
                 if (wasOpen && !this.disposed) {
+                    this.expectBack();
                     this.reportDropUnlessMended(code ?? null);
                 }
                 if (!this.disposed) {
@@ -516,21 +614,61 @@ export class LinkTransport implements PooledTransport {
         if (this.disposed || this.reconnectTimer) {
             return;
         }
-        // Equal jitter: half the backoff is certain, the other half is spread.
-        const base = Math.min(RECONNECT_MIN_MS * 2 ** this.currentConnection.attempts, RECONNECT_MAX_MS);
+        const now = this.now();
+
+        if (this.status !== 'open' && now - this.attemptStartedAt > ASLEEP_AFTER_MS) {
+            this.startPausesOver();
+        }
+
+        const ceiling = now < this.expectedBackUntil ? Math.min(RECONNECT_QUICK_MAX_MS, this.maxPauseMs) : this.maxPauseMs;
+        const base = Math.min(this.pauseMs, ceiling);
+        // Equal jitter: half the pause is certain, the other half is spread.
         const delay = base / 2 + (this.random() * base) / 2;
-        this.setConnection({ attempts: this.currentConnection.attempts + 1, retryAt: this.now() + delay });
+
+        this.pauseMs = base * 2;
+        this.setConnection({ attempts: this.currentConnection.attempts + 1, retryAt: now + delay });
+        this.waitOut(delay, now + delay);
+    }
+
+    /* Connects once `left` has run on the timers or the clock passed `at`, whichever is first. */
+    private waitOut(left: number, at: number): void {
+        const step = Math.min(left, PAUSE_STEP_MS);
+
+        this.stepDueAt = this.now() + step;
         this.reconnectTimer = setTimeout(() => {
             this.reconnectTimer = null;
+
+            if (this.slept()) {
+                this.startPausesOver();
+            } else if (step < left && this.now() < at) {
+                this.waitOut(left - step, at);
+
+                return;
+            }
+
             this.connect();
-        }, delay);
+        }, step);
+    }
+
+    private slept(): boolean {
+        return this.currentConnection.retryAt !== null && this.now() - this.stepDueAt > ASLEEP_AFTER_MS;
+    }
+
+    /* Short pauses again, but never as short as after a drop: what brought this on may repeat every second. */
+    private startPausesOver(): void {
+        this.pauseMs = Math.min(this.pauseMs, RETRY_SPACING_MS);
+    }
+
+    private expectBack(): void {
+        this.pauseMs = RECONNECT_MIN_MS;
+        this.expectedBackUntil = this.now() + EXPECTED_BACK_MS;
     }
 
     /* A piece as a binary reply, deflated where this client can inflate one. */
     private askPiece(type: RequestType, payload: object, length: number): Promise<BytesPiece> {
         const acceptEncoding = typeof DecompressionStream === 'function' ? ('deflate-raw' as const) : undefined;
 
-        return this.ask(type, { ...payload, binary: true, ...(acceptEncoding === undefined ? {} : { acceptEncoding }) }, length);
+        return this.ask(type, { ...payload, binary: true, acceptEncoding }, length);
     }
 
     private ask<R>(type: RequestType, payload: unknown, pieceBytes?: number): Promise<R> {
@@ -556,7 +694,7 @@ export class LinkTransport implements PooledTransport {
                 ...(pieceBytes === undefined ? {} : { pieceBytes })
             };
             if (!UNBOUNDED_REQUESTS.has(type)) {
-                entry.timer = setTimeout(() => {
+                entry.stopTimer = afterAwake(this.requestTimeoutMs, this.now, () => {
                     this.pending.delete(id);
                     this.report({ kind: 'timeout', request: type });
                     reject(
@@ -565,14 +703,14 @@ export class LinkTransport implements PooledTransport {
                             cause: callSite
                         })
                     );
-                }, this.requestTimeoutMs);
+                });
             }
             this.pending.set(id, entry);
             try {
                 link.send(JSON.stringify({ id, type, payload }));
             } catch (e) {
                 this.pending.delete(id);
-                clearTimeout(entry.timer);
+                entry.stopTimer?.();
                 reject(new TransportError('send-failed', messageOf(e), { request: type, cause: callSite }));
             }
         });
@@ -585,7 +723,7 @@ export class LinkTransport implements PooledTransport {
             return undefined;
         }
         this.pending.delete(id);
-        clearTimeout(entry.timer);
+        entry.stopTimer?.();
         // Only an answer comes here; a request that timed out was taken off the list by its timer.
         if (measuredRequest(entry.type)) {
             const link = this.currentConnection;
@@ -599,7 +737,7 @@ export class LinkTransport implements PooledTransport {
         const entries = [...this.pending.values()];
         this.pending.clear();
         for (const entry of entries) {
-            clearTimeout(entry.timer);
+            entry.stopTimer?.();
             entry.reject(new TransportError(code, message, { request: entry.type, cause: entry.callSite }));
         }
     }

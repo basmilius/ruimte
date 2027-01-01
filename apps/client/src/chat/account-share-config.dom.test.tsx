@@ -9,7 +9,7 @@ import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-worksp
 import { emptyCanvas } from '../../testing/project-fixtures';
 
 const MAIN = emptyCanvas();
-const LABEL = 'Use the setup of the default account';
+const LABEL = "Use the setup of Claude Code's own account";
 
 type ProviderAccounts = EventMap['accounts.changed'];
 
@@ -64,7 +64,7 @@ function shareSwitch(): HTMLElement | null {
     return dialog().querySelector(`[role="switch"][aria-label="${LABEL}"]`);
 }
 
-describe('sharing the setup of the default account', () => {
+describe("sharing the setup of the CLI's own account", () => {
     test('an extra Claude account has the switch and sends the request when it is turned on', async () => {
         await start((fake) => {
             fake.answer('accounts.shareConfig', ({ id, shared }) => ({
@@ -74,7 +74,7 @@ describe('sharing the setup of the default account', () => {
         });
         await openAccount('Work');
         await until(() => shareSwitch() !== null);
-        expect(dialog().textContent).toContain('Instructions, skills, agents and commands come from the default');
+        expect(dialog().textContent).toContain("Instructions, skills, agents and commands come from Claude Code's own account");
         expect(shareSwitch()?.getAttribute('aria-checked')).toBe('false');
 
         await clickOn(shareSwitch());
@@ -84,7 +84,7 @@ describe('sharing the setup of the default account', () => {
         await until(() => shareSwitch()?.getAttribute('aria-checked') === 'true');
     });
 
-    test('the default account and an extra account of another CLI have no switch', async () => {
+    test("the CLI's own account and an extra account of another CLI have no switch", async () => {
         await start();
         await openAccount('Personal');
         await until(() => dialog().textContent?.includes('Remove') === true);

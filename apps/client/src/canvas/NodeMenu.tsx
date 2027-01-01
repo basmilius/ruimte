@@ -1,8 +1,22 @@
 import { EMPTY_DRAFT, writeDraft } from '@adecore/agents-react/chat';
 import { BookmarkSubmenu } from '@adecore/agents-react/chat/ui';
 import { useChatRow, useProviders } from '@adecore/agents-react/state';
-import { DisabledReason, Icon, Kbd, ContextMenu, ScrollArea } from '@adecore/ui';
-import { nodeColorOf, type NodeAccent, type ProviderInfo, type Task, resolveStoredPath, taskRowId } from '@ruimte/contracts';
+import { DisabledReason, Icon, Kbd, ContextMenu, messageOf, ScrollArea } from '@adecore/ui';
+import {
+    accentStrengthOf,
+    canOpenAsView,
+    designNodeChats,
+    isNodeAccent,
+    nodeColorOf,
+    NODE_ACCENT_STRENGTHS,
+    takesAccentStrength,
+    type NodeAccent,
+    type NodeAccentStrength,
+    type ProviderInfo,
+    type Task,
+    resolveStoredPath,
+    taskRowId
+} from '@ruimte/contracts';
 import {
     ChevronsDownUp,
     ChevronsUpDown,
@@ -30,11 +44,11 @@ import {
     Terminal,
     Trash
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ignoreRefusal, perform } from '@/action-port/perform';
 import { arrangeGroupAction, clearTerminalAction, colorNodeAction, createNodeAction, duplicateNodeAction, linkNodesAction } from '@/action-port/person-actions';
-import { ChatAgentSubmenu } from '@/agents/AgentMenus';
+import { AgentSubmenu } from '@/agents/AgentMenus';
 import { askBeforeClearingChat, askBeforeStoppingTask } from '@/agents/end-children';
 import { accentLabel, NODE_ACCENTS } from '@/canvas-model/accents';
 import type { Point } from '@/canvas-model/math';
@@ -54,7 +68,7 @@ import { useGroupWorktrees, useWorktreeOf } from '@/controllers/worktrees';
 import { NodeMenuSlot } from '@/extensions/SlotSurfaces';
 import { FileActionItems } from '@/files/FileActionItems';
 import { FlagSubmenu } from '@/project/FlagSubmenu';
-import { askOpenAsView, canOpenAsView, showView } from '@/project/views';
+import { askOpenAsView, showView } from '@/project/views';
 import { setRunsHidden, useRunsHidden } from '@/routines/runs-hidden';
 import { canvasOfNode, maximizedNodeOf, useCanvas, useCanvasStore, type CanvasNode } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
@@ -67,8 +81,8 @@ import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
 import { useViewNodes } from '@/state/view-nodes';
 import { WORKSPACE_SHORTCUTS } from '@/surface/canvas/shortcuts';
+import { revealFile } from '@/surface/reveal-file';
 import { RowKbd } from '@/surface/RowKbd';
-import { fireAndForget } from '@/transport-api/transport';
 import { useWorkspace } from '@/workspace/connections';
 import { useTransport } from '@/workspace/context';
 import { NodeMachineScope } from '@/workspace/node-machine';
@@ -202,13 +216,13 @@ function NodeMenuContent({ id, viewId: targetViewId, node, onRename, snooze, cre
         });
     };
     const clearChat = (): void => {
-        void askBeforeClearingChat(transport, chatId, node.title, () => {
+        void askBeforeClearingChat(transport, chatId, designNodeChats(node).find((chat) => chat.id === chatId)?.name ?? node.title, () => {
             // The dialog already said that a running turn stops, so the composer's busy-turn question is skipped.
             perform('chat.clear', { chatId, force: true }).catch((error: unknown) =>
                 useToasts.getState().show({
                     kind: 'error',
                     title: t('menu.clearFailed', { what: node.title }),
-                    description: error instanceof Error ? error.message : undefined
+                    description: messageOf(error)
                 })
             );
         });
@@ -256,8 +270,7 @@ function NodeMenuContent({ id, viewId: targetViewId, node, onRename, snooze, cre
 
     // A collapsed group is only its header, which is no size to start a group at.
     const sizable = !(node.kind === 'group' && node.collapsed);
-    const worktreeOf = nodeWorktree && projectFolder !== null ? nodeWorktree : null;
-    const groupWorktreePaths = groupWorktrees.length > 0 && projectFolder !== null ? groupWorktrees.map((worktree) => worktree.path) : [];
+    const groupWorktreePaths = groupWorktrees.map((worktree) => worktree.path);
     const place = canOpenAsView(node.kind) || workingFolder !== null || filePath !== null;
     // A chat that has not run a turn yet has nothing to put under Conversation.
     const isChat = node.kind === 'chat' || node.kind === 'design';
@@ -359,27 +372,27 @@ function NodeMenuContent({ id, viewId: targetViewId, node, onRename, snooze, cre
                     </ContextMenu.Popup>
                 </ContextMenu.SubmenuRoot>
             )}
-            {(worktreeOf !== null || groupWorktreePaths.length > 0) && projectFolder !== null && (
+            {(nodeWorktree !== null || groupWorktreePaths.length > 0) && projectFolder !== null && (
                 <ContextMenu.SubmenuRoot>
                     <ContextMenu.SubmenuTrigger>
                         <Icon icon={GitBranch} size={14} /> {t('menu.worktree')}
                     </ContextMenu.SubmenuTrigger>
                     <ContextMenu.Popup>
-                        {worktreeOf !== null && (
+                        {nodeWorktree !== null && (
                             <ContextMenu.Item
                                 onClick={() => {
                                     // Selecting the node is what points the git panel at the worktree it works in.
                                     canvas().getState().select([id]);
                                     useUi.getState().setPanel({ open: true, kind: 'git' });
-                                    const tab = worktreeDiffTab(worktreeOf);
+                                    const tab = worktreeDiffTab(nodeWorktree);
                                     useFiles.getState().open(tab.path, useSettings.getState().filesTabLimit, tab.view);
                                 }}
                             >
                                 <Icon icon={GitBranch} size={14} /> {t('menu.viewWorktree')}
-                                <ContextMenu.Hint className="font-mono">{worktreeOf.branch}</ContextMenu.Hint>
+                                <ContextMenu.Hint className="font-mono">{nodeWorktree.branch}</ContextMenu.Hint>
                             </ContextMenu.Item>
                         )}
-                        <WorktreeItems folder={projectFolder} paths={worktreeOf !== null ? [worktreeOf.path] : groupWorktreePaths} />
+                        <WorktreeItems folder={projectFolder} paths={nodeWorktree !== null ? [nodeWorktree.path] : groupWorktreePaths} />
                     </ContextMenu.Popup>
                 </ContextMenu.SubmenuRoot>
             )}
@@ -415,10 +428,11 @@ function NodeMenuContent({ id, viewId: targetViewId, node, onRename, snooze, cre
                 </ContextMenu.Item>
             )}
             {node.kind === 'note' && (
-                <ChatAgentSubmenu
+                <AgentSubmenu
+                    target="chat"
                     label={t('menu.startAgentFromNote')}
-                    icon={<Icon icon={Sparkles} size={14} />}
-                    onPick={(provider, account) => void startAgentFromNote(provider, account)}
+                    icon={Sparkles}
+                    onPick={(_target, provider, account) => void startAgentFromNote(provider, account)}
                 />
             )}
             {node.kind === 'routine' && viewId !== null && (
@@ -432,7 +446,11 @@ function NodeMenuContent({ id, viewId: targetViewId, node, onRename, snooze, cre
                 </ContextMenu.Item>
             )}
             <ContextMenu.Separator />
-            <AccentSubmenu picked={nodeColorOf(node) ?? undefined} onPick={(accent) => colorNodeAction(canvas().getState().viewId, id, accent)} />
+            <AccentSubmenu
+                picked={nodeColorOf(node) ?? undefined}
+                strength={takesAccentStrength(node.kind) ? accentStrengthOf(node) : null}
+                onPick={(accent, strength) => colorNodeAction(canvas().getState().viewId, id, accent, strength)}
+            />
             <FlagSubmenu id={id} />
             {place && <ContextMenu.Separator />}
             {canOpenAsView(node.kind) && (
@@ -447,7 +465,7 @@ function NodeMenuContent({ id, viewId: targetViewId, node, onRename, snooze, cre
                 </ContextMenu.Item>
             )}
             {workingFolder && (
-                <ContextMenu.Item onClick={() => void fireAndForget('fs.reveal', transport.request('fs.reveal', { path: workingFolder }))}>
+                <ContextMenu.Item onClick={() => revealFile(transport, workingFolder)}>
                     <Icon icon={CornerUpRight} size={14} /> {t('menu.openIn', { app: fileManagerName(platform) })}
                 </ContextMenu.Item>
             )}
@@ -480,8 +498,64 @@ function WorktreeItems({ folder, paths }: { folder: string; paths: string[] }) {
     );
 }
 
-function AccentSubmenu({ picked, onPick }: { picked: string | undefined; onPick(accent: NodeAccent | null): void }) {
+/*
+ * The strength of the color, as two rows of the menu that stand side by side. Not a `Segmented`: the arrow keys of a menu
+ * reach only its own rows, and Tab leaves it.
+ */
+function StrengthSwitch({ value, onPick }: { value: NodeAccentStrength; onPick(strength: NodeAccentStrength): void }) {
     const { t } = useTranslation('canvas');
+    // Sideways as well as up and down. Left on the first one is still the menu's, which closes the submenu.
+    const step = (e: KeyboardEvent<HTMLElement>): void => {
+        const next = e.key === 'ArrowRight' ? e.currentTarget.nextElementSibling : e.key === 'ArrowLeft' ? e.currentTarget.previousElementSibling : null;
+        if (next instanceof HTMLElement) {
+            e.preventDefault();
+            e.stopPropagation();
+            next.focus();
+        }
+    };
+    return (
+        <ContextMenu.RadioGroup
+            value={value}
+            onValueChange={onPick}
+            aria-label={t('menu.accentStrength.label')}
+            className="mb-1 flex shrink-0 rounded-md bg-surface-sunken p-0.5 text-xs font-medium dark:bg-surface-idle"
+        >
+            {NODE_ACCENT_STRENGTHS.map((strength) => (
+                <ContextMenu.RadioItem
+                    key={strength}
+                    unstyled
+                    value={strength}
+                    closeOnClick={false}
+                    className="focus-ring flex min-h-6 grow basis-0 items-center justify-center rounded-sm px-2.5 text-text-muted transition-colors data-checked:bg-surface-raised data-checked:text-text data-checked:shadow-raised data-highlighted:text-text"
+                    onKeyDown={step}
+                >
+                    {t(`menu.accentStrength.${strength}`)}
+                </ContextMenu.RadioItem>
+            ))}
+        </ContextMenu.RadioGroup>
+    );
+}
+
+/* `strength` is what the node wears its color in, null for a kind that has only one look. */
+function AccentSubmenu({
+    picked,
+    strength,
+    onPick
+}: {
+    picked: string | undefined;
+    strength: NodeAccentStrength | null;
+    onPick(accent: NodeAccent | null, strength?: NodeAccentStrength): void;
+}) {
+    const { t } = useTranslation('canvas');
+    // What a node without a color will wear its next one in, for as long as this menu is open.
+    const [waiting, setWaiting] = useState<NodeAccentStrength>('quiet');
+    const shown = isNodeAccent(picked) ? strength : waiting;
+    const pick = (accent: NodeAccent | null): void => {
+        if (accent === null) {
+            setWaiting('quiet');
+        }
+        onPick(accent, strength === null || accent === null ? undefined : (shown ?? undefined));
+    };
     return (
         <ContextMenu.SubmenuRoot>
             <ContextMenu.SubmenuTrigger>
@@ -489,9 +563,12 @@ function AccentSubmenu({ picked, onPick }: { picked: string | undefined; onPick(
             </ContextMenu.SubmenuTrigger>
             {/* The same list as Flag; only the colors scroll, so None stays in sight in a short window. */}
             <ContextMenu.Popup className="flex min-w-44 flex-col overflow-hidden">
+                {strength !== null && shown !== null && (
+                    <StrengthSwitch value={shown} onPick={(next) => (isNodeAccent(picked) ? onPick(picked, next) : setWaiting(next))} />
+                )}
                 <ScrollArea viewportClassName="overscroll-contain">
                     {NODE_ACCENTS.map((accent) => (
-                        <ContextMenu.Item key={accent.id} closeOnClick={false} onClick={() => onPick(accent.id)}>
+                        <ContextMenu.Item key={accent.id} closeOnClick={false} onClick={() => pick(accent.id)}>
                             <ContextMenu.Check kind="radio" checked={picked === accent.id} />
                             <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: accent.color }} aria-hidden />
                             <span className="grow">{accentLabel(accent.id)}</span>
@@ -499,7 +576,7 @@ function AccentSubmenu({ picked, onPick }: { picked: string | undefined; onPick(
                     ))}
                 </ScrollArea>
                 <ContextMenu.Separator />
-                <ContextMenu.Item closeOnClick={false} onClick={() => onPick(null)}>
+                <ContextMenu.Item closeOnClick={false} onClick={() => pick(null)}>
                     <ContextMenu.Check kind="radio" checked={!picked} /> {t('menu.noAccent')}
                 </ContextMenu.Item>
             </ContextMenu.Popup>

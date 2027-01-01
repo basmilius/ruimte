@@ -1,15 +1,8 @@
 import { ipcSubscriber } from '@adecore/shell/bridge';
 import type { DesktopBridge } from '@ruimte/desktop-bridge';
 import type { EventArgs, EventChannel, InvokeArgs, InvokeChannel, InvokeResult, SendArgs, SendChannel } from '@ruimte/desktop-bridge/ipc';
-import { modeFromArgv } from './machine-argument';
-
-// A plain require: the bundler's ESM interop copies enumerable keys, and electron's are getters.
-const { contextBridge, ipcRenderer, webUtils } = require('electron') as typeof import('electron');
-
-/* Where the main process puts the system's region and languages on the command line of this renderer. */
-const LOCALE_ARGUMENT = '--ruimte-system-locale=';
-const LANGUAGES_ARGUMENT = '--ruimte-system-languages=';
-const DAEMON_URL_ARGUMENT = '--ruimte-daemon-url=';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import { DAEMON_URL_ARGUMENT, LANGUAGES_ARGUMENT, LOCALE_ARGUMENT, modeFromArgv, SPLASH_ARGUMENT } from './machine-argument';
 
 function argument(prefix: string): string | undefined {
     return process.argv.find((arg) => arg.startsWith(prefix))?.slice(prefix.length) || undefined;
@@ -75,6 +68,7 @@ const bridge = {
     platform: process.platform,
     bindBrowserRoute: (binding) => invoke('browser:bind-route', binding),
     onBrowserRouteBlocked: on('browser:route-blocked'),
+    browserDriven: (webContentsId) => send('browser:driven', webContentsId),
     openMachinePorts: (request) => invoke('machine-ports:open', request),
     closeMachinePorts: (id) => send('machine-ports:close', id),
     machinePortsSend: (message) => send('machine-ports:send', message),
@@ -85,6 +79,7 @@ const bridge = {
     systemLocale: argument(LOCALE_ARGUMENT),
     systemLanguages: argument(LANGUAGES_ARGUMENT)?.split(','),
     daemonUrl: argument(DAEMON_URL_ARGUMENT),
+    splash: process.argv.includes(SPLASH_ARGUMENT),
     pickFolder: (initialPath) => invoke('dialog:pick-folder', initialPath),
     openExternal: (url) => invoke('shell:open-external', url),
     openSystemSettings: (url) => invoke('shell:open-system-settings', url),
@@ -114,6 +109,9 @@ const bridge = {
     onCaptureHoldAnswer: on('capture:hold-answer'),
     onBrowserContextMenu: on('browser:context-menu'),
     browserContextAction: (action) => send('browser:context-action', action),
+    onBrowserSignIn: on('browser:sign-in'),
+    answerBrowserSignIn: (answer) => send('browser:sign-in-answer', answer),
+    acceptBrowserCertificate: (webContentsId) => invoke('browser:accept-certificate', webContentsId),
     onEditMenu: on('page:edit-menu'),
     editAction: (action) => send('page:edit-action', action),
     onGuestFocus: on('guest:focus'),
@@ -131,6 +129,8 @@ const bridge = {
     moveToNewWindow: (at) => invoke('window:move-to-new', at ?? null),
     setWindowState: (state) => send('window:state', state),
     closeWindowIfOthers: () => invoke('window:close-if-others'),
+    onWindowClosing: on('window:closing'),
+    answerWindowClosing: (answer) => send('window:close-answer', answer),
     holdTabs: (keys) => invoke('window:hold', keys),
     tabDrag: (phase, key, grab, whole, tabWidth) => invoke('window:tab-drag', phase, key, grab, whole, tabWidth ?? null),
     onShowProject: on('window:show-project'),
@@ -144,8 +144,6 @@ const bridge = {
     onAuxWindowClosed: on('window:aux-closed'),
     postToWindow: (to, message) => invoke('window:post', to, message),
     onWindowMessage: on('window:message'),
-    setKeepAwake: (keep) => send('power:keep-awake', keep),
-    requestKeepAwake: (request) => send('power:keep-awake-request', request),
     idleState: (thresholdSeconds) => invoke('power:idle-state', thresholdSeconds),
     setAgentActivity: (activity) => send('agents:activity', activity),
     saveFile: (suggestedName, bytes, mime) => invoke('dialog:save-file', suggestedName, bytes, mime),
@@ -163,11 +161,7 @@ const bridge = {
     chooseSavePath: (request) => invoke('dialog:choose-save-path', request),
     chooseOpenPath: (request) => invoke('dialog:choose-open-path', request),
     openFile: (request) => invoke('dialog:open-file', request),
-    /* Only where the shell knows how to reach the file manager's clipboard (`file-clipboard.ts`), so elsewhere the client offers no copy. */
-    copyFiles:
-        process.platform === 'darwin' || process.platform === 'linux' || process.platform === 'win32'
-            ? (paths: string[]) => invoke('clipboard:copy-files', paths)
-            : undefined,
+    copyFiles: (paths) => invoke('clipboard:copy-files', paths),
     updateState: () => invoke('update:state'),
     onUpdateState: on('update:state'),
     configureUpdates: (autoDownload) => invoke('update:configure', autoDownload),
@@ -206,7 +200,8 @@ const bridge = {
     machine: {
         mode: machineMode,
         stopPreview: () => invoke('machine:stop-preview'),
-        settleCaptures: () => invoke('machine:settle-captures'),
+        settleWindows: () => invoke('machine:settle-windows'),
+        calledOff: () => send('machine:called-off'),
         choose: (mode) => invoke('machine:choose', mode)
     },
     ...(machineMode === 'local' ? localMachineBridge : {}),

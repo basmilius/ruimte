@@ -1,11 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { join, resolve } from 'node:path';
 import type { GitStatus } from '@ruimte/contracts';
-import { movesStatus, statusRefs, type GitLayout } from './checkout-paths.ts';
+import { movesStatus, statusRefs } from './checkout-paths.ts';
+import type { GitDirs } from './run.ts';
 
 const common = resolve('/work/repo/.git');
-const main: GitLayout = { gitDir: common, commonDir: common };
-const linked: GitLayout = { gitDir: join(common, 'worktrees', 'feature'), commonDir: common };
+const main: GitDirs = { own: common, common };
+const linked: GitDirs = { own: join(common, 'worktrees', 'feature'), common };
 
 const status: GitStatus = {
     repo: true,
@@ -102,7 +103,7 @@ describe('movesStatus', () => {
         expect(movesStatus(path, linked, featureRefs)).toBe(true);
     });
 
-    test('every ref counts while no status named them yet, and everything while the layout is unknown', () => {
+    test('every ref counts while no status named them yet, and everything while the git folders are unknown', () => {
         expect(movesStatus(at('refs', 'heads', 'other'), main, null)).toBe(true);
         expect(movesStatus(at('worktrees', 'other', 'HEAD'), null, mainRefs)).toBe(true);
     });

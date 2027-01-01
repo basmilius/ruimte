@@ -3,7 +3,7 @@ import { ManualTimers, settle } from '@adecore/editor-react/testing';
 import { FakeEditorEngine } from '@adecore/editor/fake';
 import { RUIMTE_EDITOR_KEYMAP } from '@/surface/editor-keymap';
 import { installWorkspaceRegistries } from '@/wiring/workspace-registries';
-import { FakeLanguageTransport } from './fake-daemon';
+import { FakeLanguageTransport, readOnlyFiles } from './fake-daemon';
 import { createEditorLanguage } from './ruimte-editor-language';
 import { RuimteProject } from './ruimte-project';
 
@@ -28,7 +28,7 @@ describe('Adecore over the Ruimte language wire', () => {
             server: 'typescript',
             version: 1
         }));
-        const project = new RuimteProject(transport, 'p1', '/work/app');
+        const project = new RuimteProject(transport, 'p1', '/work/app', readOnlyFiles());
         const editor = new FakeEditorEngine().mount({} as HTMLElement, { text: 'consumerCom', theme: 'light' });
         editor.moveCaret({ line: 0, character: 11 });
         const timers = new ManualTimers();
@@ -51,7 +51,7 @@ describe('Adecore over the Ruimte language wire', () => {
 
     test('keeps machine diagnostics from documents another client owns', () => {
         const transport = new FakeLanguageTransport();
-        const project = new RuimteProject(transport, 'p1', '/work/app');
+        const project = new RuimteProject(transport, 'p1', '/work/app', readOnlyFiles());
         transport.emit('language.diagnostics', {
             projectId: 'p1',
             path: 'other.ts',

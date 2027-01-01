@@ -39,7 +39,7 @@ describe('the grammar of a language an extension defines', () => {
             permissions: { 'languages.provide': 'Colors its files' },
             provides: { languages: ['pack-probe'] }
         };
-        const extension: LoadedExtension = { manifest, base: '/extensions/acme.pack/', disposers: [], settings: null };
+        const extension: LoadedExtension = { manifest, base: '/extensions/acme.pack/', disposers: [] };
 
         answer(GRAMMAR);
         clientApiFor(extension).defineLanguage({ id: 'pack-probe', name: 'Probe', extensions: ['probe'], grammar: 'assets/probe.tmLanguage.json' });

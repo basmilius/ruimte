@@ -38,6 +38,19 @@ export function parentOf(path: string, sep: string): string | null {
     return cut === 0 ? sep : trimmed.slice(0, cut + 1);
 }
 
+/* The folder a path stands in, named the way a machine names a folder: without a separator on the end, except at a root. */
+export function folderAbove(path: string, sep: string): string | null {
+    const parent = parentOf(path, sep);
+
+    if (parent === null) {
+        return null;
+    }
+
+    const trimmed = withoutTrailing(parent, sep);
+
+    return trimmed === '' || trimmed.endsWith(':') ? parent : trimmed;
+}
+
 export function lastSegment(path: string, sep: string): string {
     const trimmed = withoutTrailing(path, sep);
     const cut = lastSeparator(trimmed, sep);

@@ -36,7 +36,7 @@ const WATCH = 'tells a watch of a folder that a file under it changed, until it 
 const IN_FRONT = 'says nothing when it opens the view in front, and shows no failure for an action a person stopped';
 const HEARS = 'hears a machine event only with its permission, and says why not in the log';
 const DEAF = 'hears no more of an event once it stops following it';
-const LOADS = 'answers what its module awaits as it loads, and keeps what it stored then';
+const LOADS = 'goes on after its own code prints, also what reads as a message, and keeps what its module stored after an await';
 const SENDS = 'sends a chat at most 20 messages an hour, each with the turn it starts';
 const NOT_ASKED = 'refuses what the manifest does not ask for, in the words of the machine';
 const NOTIFIES = 'sends a notification about a view, a node or a panel or the project alone, ten an hour whatever its process does';
@@ -456,7 +456,7 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'server/provider/defineNodeContext': { scenario: 'tells an agent what a node of its own holds, and nothing of a node it says nothing about' },
     'server/provider/defineAgentTool': { scenario: TOOL, refusal: TOOL },
     'server/provider/defineTerminalProfile': { scenario: PROFILE, refusal: DEFINES },
-    'server/provider/defineServer': { scenario: 'goes on after its own code prints, also what reads as a message' }
+    'server/provider/defineServer': { scenario: LOADS }
 };
 
 function gaps(reason: string, rows: readonly ExtensionApiRow[]): Partial<Record<ExtensionApiRow, string>> {

@@ -1,6 +1,6 @@
 import { MountedRegistry, type MountedEntry } from '@adecore/agents-react';
 import { messageOf } from '@adecore/ui';
-import type { BrowserInfo, BrowserInput, LiveFrameHeader, LiveStreamFrame } from '@ruimte/contracts';
+import type { BrowserInfo, BrowserInput, LiveFrameHeader, LiveStreamFrame, PageErrors } from '@ruimte/contracts';
 import { bytesOfBase64 } from '@ruimte/contracts/base64';
 import i18next from 'i18next';
 import { eventStreamFields, LatestFrames } from '@/clients/devices/latest-frames';
@@ -63,13 +63,7 @@ export class BrowserClient {
         };
         this.mounted.set(browserId, mounted);
         try {
-            const info = await this.transport.request('browser.open', this.openPayload(browserId, mounted));
-            if (this.mounted.get(browserId) !== mounted) {
-                this.detachIfGone(browserId);
-                return;
-            }
-            mounted.attached = true;
-            this.apply(info);
+            await this.attach(browserId, mounted);
         } catch (error) {
             if (!isConnectionError(error)) {
                 if (this.mounted.get(browserId) === mounted) {
@@ -100,6 +94,7 @@ export class BrowserClient {
 
     async kill(browserId: string): Promise<void> {
         this.mounted.delete(browserId);
+        this.frames.forget(browserId);
         useBrowser.getState().forget(endpointKey(this.endpointId, browserId));
         await fireAndForget('browser.kill', this.transport.request('browser.kill', { browserId }));
     }
@@ -145,6 +140,11 @@ export class BrowserClient {
         });
     }
 
+    /* What the page put on its console since it loaded, null when the machine no longer runs it. Only asked once a status counted some, which a machine without this never does. */
+    async errors(browserId: string): Promise<PageErrors | null> {
+        return (await this.transport.request('browser.errors', { browserId })).pageErrors;
+    }
+
     onFrame(browserId: string, handler: (frame: LiveStreamFrame) => void): () => void {
         return this.frames.listen(browserId, handler);
     }
@@ -170,6 +170,7 @@ export class BrowserClient {
             canGoBack: info.canGoBack,
             canGoForward: info.canGoForward,
             streamError: info.error,
+            pageErrors: info.pageErrors ?? null,
             ...('streamId' in info ? { streamId: info.streamId ?? null } : {}),
             ...('favicon' in info ? { favicon: info.favicon ?? null } : {})
         });
@@ -192,19 +193,23 @@ export class BrowserClient {
 
     private async reopen(browserId: string, mounted: MountedBrowser): Promise<void> {
         try {
-            const info = await this.transport.request('browser.open', this.openPayload(browserId, mounted));
-            // The node may have left the canvas while the reopen was on the wire.
-            if (this.mounted.get(browserId) !== mounted) {
-                this.detachIfGone(browserId);
-                return;
-            }
-            mounted.attached = true;
-            this.apply(info);
+            await this.attach(browserId, mounted);
         } catch (error) {
             if (!isConnectionError(error)) {
                 this.fail(browserId, error);
             }
         }
+    }
+
+    private async attach(browserId: string, mounted: MountedBrowser): Promise<void> {
+        const info = await this.transport.request('browser.open', this.openPayload(browserId, mounted));
+        // The node may have left the canvas while the open was on the wire.
+        if (this.mounted.get(browserId) !== mounted) {
+            this.detachIfGone(browserId);
+            return;
+        }
+        mounted.attached = true;
+        this.apply(info);
     }
 
     /* The page opened after its node left, when the detach had nothing to detach yet. A node mounted again since keeps it. */

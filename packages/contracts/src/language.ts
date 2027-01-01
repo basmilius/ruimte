@@ -40,7 +40,9 @@ export const LanguageServerKindSchema = z.enum([
     // lua-language-server, a pinned release of someone else's server.
     'lua',
     // zls as the Zig installation brings it; found, never installed.
-    'zig'
+    'zig',
+    // wgsl-analyzer, a pinned release of someone else's server.
+    'wgsl'
 ]);
 export type LanguageServerKind = z.infer<typeof LanguageServerKindSchema>;
 
@@ -89,7 +91,7 @@ export const LanguageServerStatusSchema = z.object({
     sidecars: z
         .array(z.object({ name: z.string(), title: z.string(), state: z.enum(['idle', 'starting', 'ready', 'crashed']), message: z.string().optional() }))
         .optional(),
-    // Only for a kind that has an alternative serving the same language (PHP): whether the machine uses this one for it.
+    // Only from a machine of an older release, for a kind that has an alternative serving the same language: whether the machine uses this one for it.
     chosen: z.boolean().optional(),
     // There is no build of the kind to install in this release of Ruimte yet, so Install has nothing to download.
     unavailable: z.boolean().optional(),
@@ -467,7 +469,7 @@ export const LANGUAGE_REQUEST_SCHEMAS = {
     'language.status': { payload: LanguageStatusPayloadSchema, result: LanguageStatusResultSchema },
     // Only a person's request installs: the daemon never installs a server on its own, and no verb does.
     'language.install': { payload: LanguageInstallPayloadSchema, result: LanguageServerStatusResultSchema },
-    // The machine's choice between two servers of one language; any client may switch it, since both were installed by a person.
+    // For a machine of an older release, which may have two servers of one language to choose between; this release refuses it.
     'language.prefer': { payload: LanguagePreferPayloadSchema, result: LanguageServerStatusResultSchema },
     // A person's step back from an update; like an install, never the daemon's own or a verb's.
     'language.rollback': { payload: LanguageRollbackPayloadSchema, result: LanguageServerStatusResultSchema },

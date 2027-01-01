@@ -1,16 +1,14 @@
-import { canvas, nodeColorValue, useCanvasView, useInView, useLocale, useNodes, type CanvasArea, type NodeInfo } from '@ruimte/extension/client';
-import { Tooltip } from '@ruimte/extension/ui';
-import clsx from 'clsx';
+import { nodeColorValue, useCanvasView, useInView, useNodes, type NodeInfo } from '@ruimte/extension/client';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { petLabel } from '../figure-support';
-import { KID_HEIGHT, KID_SPACING } from '../kids';
+import { KidRow } from '../KidRow';
 import type { PetLook } from '../paint';
 import { usePetSettings } from '../pet-settings';
-import { PET_HEIGHT, PET_PAINT_WIDTH, PET_WIDTH, type PetMood } from '../pet-state';
+import { PET_HEIGHT, PET_PAINT_WIDTH, type PetMood } from '../pet-state';
 import { PetFigure } from '../PetFigure';
 import { useDeparting } from '../teleport';
 import { usePetLook } from '../use-pet-look';
-import { PET_HIT_HEIGHT, PET_HIT_TOP, petBlocked, petCrowded, petNodeKey, petNodeOf, petPlace, type PetNode, type Standing } from './placement';
+import { PetButton } from './PetButton';
+import { petBlocked, petCrowded, petNodeKey, petNodeOf, petPlace, type Standing } from './placement';
 import { useNodePet } from './use-node-pet';
 import { createVisitor, VISIT_MS, visitSpot, type VisitSpot } from './visitor';
 import './pets.css';
@@ -52,27 +50,15 @@ function PetBox({
     children?: ReactNode;
 }) {
     const place = petPlace(petNodeOf(last.standing.node));
-    const leaving = beam === 'out';
 
     return (
         <div
             data-pet-box={id}
-            data-pet-leaving={leaving || undefined}
+            data-pet-leaving={beam === 'out' || undefined}
             className="absolute"
             style={{ left: place.x, top: place.y, width: PET_PAINT_WIDTH, height: PET_HEIGHT }}
         >
-            {inView &&
-                last.kids.map((kid, index) => (
-                    <div
-                        key={index}
-                        data-pet-kid={leaving ? undefined : id}
-                        data-pet-mood={kid}
-                        className="absolute"
-                        style={{ left: -(index + 1) * KID_SPACING, top: PET_HEIGHT - KID_HEIGHT }}
-                    >
-                        <PetFigure look={look} mood={kid} crowded={false} accent={last.accent} small beam={beam} />
-                    </div>
-                ))}
+            {inView && <KidRow id={id} look={look} moods={last.kids} accent={last.accent} beam={beam} />}
             {inView && (
                 // Positioned as its kids are, so it stands in front of them.
                 <div className="relative">
@@ -92,7 +78,6 @@ function PetBox({
  * (`crowded`) it goes beside the pet. The kids of its sub-agents stand in a row behind it, paint only.
  */
 export function NodePet({ id, on }: { id: string; on: boolean }) {
-    const { t } = useLocale();
     const nodes = useNodes();
     const boxes = nodes.map(petNodeOf);
     const key = petNodeKey(nodes);
@@ -118,34 +103,10 @@ export function NodePet({ id, on }: { id: string; on: boolean }) {
         return null;
     }
 
-    const label = petLabel(t, last.standing.node, pet.mood);
-
     return (
         <PetBox id={id} look={look} last={last} beam={beam} inView={inView}>
             {/* A pet on its way out is only a picture: it leads nowhere any more. */}
-            {!leaving && (
-                <Tooltip label={label}>
-                    <button
-                        type="button"
-                        data-pet={id}
-                        data-pet-mood={pet.mood}
-                        data-pet-blocked={blocked || undefined}
-                        aria-label={label}
-                        className={clsx(
-                            'absolute left-0 cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent',
-                            blocked || aiming ? 'pointer-events-none' : 'pointer-events-auto'
-                        )}
-                        style={{ top: PET_HIT_TOP, width: PET_WIDTH, height: PET_HIT_HEIGHT }}
-                        // A press on a pet is not the start of a box or a pan on the canvas under it.
-                        onPointerDown={(event) => event.stopPropagation()}
-                        onDoubleClick={(event) => event.stopPropagation()}
-                        onClick={(event) => {
-                            event.stopPropagation();
-                            canvas.reveal({ id });
-                        }}
-                    />
-                </Tooltip>
-            )}
+            {!leaving && <PetButton node={last.standing.node} mood={pet.mood} blocked={blocked} passes={blocked || aiming} />}
         </PetBox>
     );
 }
@@ -175,54 +136,96 @@ function DepartedPet({ id }: { id: string }) {
 /* For a beam's length, a pet for every node that left, so it beams out where it stood. */
 function DepartedPets() {
     const key = petNodeKey(useNodes());
-    const { gone } = useDeparting(key === '' ? [] : key.split('\n'));
+    const { all, gone } = useDeparting(key === '' ? [] : key.split('\n'));
+    const drawn = useRef(all);
+
+    useEffect(() => {
+        drawn.current = all;
+    });
+
+    // A canvas that closes takes its nodes along without a `DepartedPet` to forget them.
+    useEffect(
+        () => () => {
+            for (const id of drawn.current) {
+                lastSeen.delete(id);
+            }
+        },
+        []
+    );
 
     return [...gone].map((id) => <DepartedPet key={id} id={id} />);
+}
+
+/*
+ * Looks over the canvas once, for a place a visitor can stand. Mounted only for that look: whatever reads the nodes and the
+ * view draws again with every step of a pan, and a visit comes once in twenty minutes at most.
+ */
+function VisitLook({ onLooked }: { onLooked(spot: VisitSpot | null): void }) {
+    const boxes = useNodes().map(petNodeOf);
+    const { visible, gesture } = useCanvasView((each) => each);
+    const looked = useRef(false);
+
+    useEffect(() => {
+        if (looked.current) {
+            return;
+        }
+
+        looked.current = true;
+        onLooked(gesture === 'none' ? visitSpot(boxes, { x: visible.x, y: visible.y, w: visible.width, h: visible.height }, Math.random) : null);
+    });
+
+    return null;
 }
 
 /* Now and then, while Pets is off, a pet stands beside a node for a moment and goes again. It takes no press and asks nothing. */
 function PetVisitor() {
     const [visit, setVisit] = useState<VisitSpot | null>(null);
+    // Set while the clock waits for this canvas to say whether it has room.
+    const [asked, setAsked] = useState<{ pass(): void } | null>(null);
     // From the set the node it visits would have, so a visitor is one of the figures a person picked.
     const look = usePetLook(undefined, visit?.nodeId ?? '');
-    const boxes = useNodes().map(petNodeOf);
-    const view = useCanvasView((each) => each);
-    // What the canvas holds when the clock calls, which comes long after this drew.
-    const now = useRef<{ boxes: readonly PetNode[]; visible: CanvasArea; busy: boolean }>({ boxes, visible: view.visible, busy: false });
+
+    useEffect(
+        () =>
+            visitor.host((pass) => {
+                if (document.visibilityState === 'visible') {
+                    setAsked({ pass });
+                } else {
+                    pass();
+                }
+            }),
+        []
+    );
 
     useEffect(() => {
-        now.current = { boxes, visible: view.visible, busy: view.gesture !== 'none' };
-    });
+        if (visit === null) {
+            return;
+        }
 
-    useEffect(() => {
-        let leave: ReturnType<typeof setTimeout> | null = null;
-        const stop = visitor.host(() => {
-            const { boxes: nodes, visible, busy } = now.current;
-            if (document.visibilityState !== 'visible' || busy) {
-                return false;
-            }
-            const spot = visitSpot(nodes, { x: visible.x, y: visible.y, w: visible.width, h: visible.height }, Math.random);
-            if (spot === null) {
-                return false;
-            }
-            setVisit(spot);
-            leave = setTimeout(() => setVisit(null), VISIT_MS);
-            return true;
-        });
-        return () => {
-            stop();
-            if (leave !== null) {
-                clearTimeout(leave);
-            }
-        };
-    }, []);
+        const leave = setTimeout(() => setVisit(null), VISIT_MS);
 
+        return () => clearTimeout(leave);
+    }, [visit]);
+
+    if (asked !== null) {
+        return (
+            <VisitLook
+                onLooked={(spot) => {
+                    setAsked(null);
+                    setVisit(spot);
+
+                    if (spot === null) {
+                        asked.pass();
+                    }
+                }}
+            />
+        );
+    }
     if (visit === null) {
         return null;
     }
     return (
         <div
-            data-pet-visitor={visit.nodeId}
             className="pet-visitor"
             // The fade runs over the visit, so the figure is gone when the visit ends.
             style={{ left: visit.x, top: visit.y, '--pet-visit-duration': `${VISIT_MS}ms` } as CSSProperties}

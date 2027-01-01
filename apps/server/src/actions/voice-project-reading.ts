@@ -1,19 +1,17 @@
-import type { ActionOutput } from '@ruimte/actions';
 import {
     isCanvasView,
     isChatHostView,
     viewChats,
     isHiddenCanvasView,
     isOpenableView,
-    isUnknownNode,
-    isUnknownView,
     type ProjectCanvasView,
     type ProjectContent,
-    type ProjectNode,
     type ProjectSummary,
     type ProjectView,
     nodeChats
 } from '@ruimte/contracts';
+import type { AgentHost } from '../agent-calls/host.ts';
+import { errorText } from '../error-text.ts';
 import type { IndexedPlace, ProjectIndex } from '../projects/project-index.ts';
 import type { VoiceOpenProject } from './context.ts';
 
@@ -22,10 +20,6 @@ import type { VoiceOpenProject } from './context.ts';
  * canvases they see. A hidden canvas (another machine's nodes) and a hidden chat view (an inline edit)
  * are no part of it, so no name of the model ever reaches one.
  */
-
-export type VoiceTarget = ActionOutput<'target.resolve'>['found'][number];
-type ViewKind = ActionOutput<'workspace.inspect'>['views'][number]['kind'];
-type NodeKind = NonNullable<ActionOutput<'workspace.inspect'>['canvas']>['nodes'][number]['kind'];
 
 /* A chat or a terminal of the project, a node on a canvas or a view of its own. */
 export interface VoiceAgentPlace {
@@ -36,26 +30,8 @@ export interface VoiceAgentPlace {
     view: string;
 }
 
-const PLACED = { endpointId: null, machine: null };
-
-export function viewKindOf(view: ProjectView): ViewKind {
-    return isUnknownView(view) ? 'unknown' : view.kind;
-}
-
-export function nodeKindOf(node: ProjectNode): NodeKind {
-    return isUnknownNode(node) ? 'unknown' : node.kind;
-}
-
 export function openableViews(content: ProjectContent): ProjectView[] {
     return content.views.filter(isOpenableView);
-}
-
-export function viewTarget(view: ProjectView): VoiceTarget {
-    return { id: view.id, name: view.name ?? view.id, kind: viewKindOf(view), viewId: null, view: null, ...PLACED };
-}
-
-export function nodeTarget(node: ProjectNode, view: ProjectView): VoiceTarget {
-    return { id: node.id, name: node.title, kind: nodeKindOf(node), viewId: view.id, view: view.name ?? view.id, ...PLACED };
 }
 
 /* The canvas of this id when a person sees it; null for none, a hidden one or another kind of view. */
@@ -95,6 +71,44 @@ export function openProjects(summaries: readonly ProjectSummary[]): VoiceOpenPro
         .filter((summary) => summary.closedAt == null && summary.available && summary.scratch !== true)
         .sort((left, right) => right.lastOpenedAt - left.lastOpenedAt)
         .map((summary) => ({ projectId: summary.projectId, name: summary.name, folder: summary.folder }));
+}
+
+/* The Chats project, also when no client has it open: its chats are the person's own wherever Voice works. */
+export function chatsProject(summaries: readonly ProjectSummary[]): VoiceOpenProject | null {
+    const summary = summaries.find((candidate) => candidate.scratch === true && candidate.available);
+
+    return summary === undefined ? null : { projectId: summary.projectId, name: summary.name, folder: summary.folder };
+}
+
+export interface VoiceLooseChats {
+    project: VoiceOpenProject;
+    chats: VoiceAgentPlace[];
+}
+
+/*
+ * The chats outside any project: the chat views of the Chats project (`chatsProject`), without a hidden one such
+ * as a chat of Home. Null where Voice works in that project already, which then lists them as its own.
+ */
+export async function readLooseChats(
+    host: Pick<AgentHost, 'projects'>,
+    project: VoiceOpenProject | null,
+    currentProjectId: string | null
+): Promise<VoiceLooseChats | null> {
+    if (project === null || project.projectId === currentProjectId) {
+        return null;
+    }
+
+    try {
+        const content = await host.projects.read(project.projectId);
+        const views = openableViews(content).filter((view) => view.kind === 'chat');
+
+        return { project, chats: views.map(({ id, name }) => ({ id, name, kind: 'chat', viewId: id, view: name })) };
+    } catch (e) {
+        // A Chats project that cannot be read must not take the current project down with it.
+        console.warn(`Voice could not read the chats outside any project: ${errorText(e)}`);
+
+        return null;
+    }
 }
 
 /*

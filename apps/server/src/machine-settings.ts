@@ -37,6 +37,7 @@ export interface SettingPorts {
     describe(): SettingDescription;
     keepAwakeChanged(): void;
     streamingChanged(allowed: boolean): void;
+    agentBrowsersChanged(on: boolean): Promise<void>;
     localServersChanged(on: boolean): void;
     resumeChanged(on: boolean): void;
     usageStatsChanged(on: boolean): Promise<void>;
@@ -76,6 +77,7 @@ interface ServerRow<Key extends MachineSettingKey> {
 const keepAwakeChanged: Effect = (_values, ports) => ports.keepAwakeChanged();
 
 const SERVER_ROWS: { readonly [Key in MachineSettingKey]?: ServerRow<Key> } = {
+    agentsUseBrowsers: { changed: (values, ports) => ports.agentBrowsersChanged(values.agentsUseBrowsers) },
     streamingAllowed: { changed: (values, ports) => ports.streamingChanged(values.streamingAllowed) },
     devicesOpenLocalServers: {
         ownerAction: 'let your devices open its local servers',
@@ -103,7 +105,7 @@ const SERVER_ROWS: { readonly [Key in MachineSettingKey]?: ServerRow<Key> } = {
                     throw new CodedError('closed-lid-unavailable', 'Only a Mac can stay awake with its lid closed');
                 }
                 if (!(await context.closedLid.rule())) {
-                    throw new CodedError('closed-lid-no-rule', 'Allow it on the Mac first: Ruimte there installs the rule with an administrator password');
+                    throw new CodedError('closed-lid-no-rule', 'Allow it on the Mac first. Ruimte asks for an administrator password there');
                 }
             }
 

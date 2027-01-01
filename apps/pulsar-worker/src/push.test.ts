@@ -44,12 +44,33 @@ function signed(changes: Partial<PushEnvelope> = {}): PushEnvelope {
     return push;
 }
 
+/* The collapse id of a machine's own activity, the one a device that opted in for all of them gets. */
+function collapse(machineId: string): string {
+    return createHash('sha256').update(pushCollapseIdMessage(machineId, MACHINE_ACTIVITY_NODE)).digest('base64url');
+}
+
+function apnsKeyPem(): string {
+    return generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+}
+
+function insertSession(id: string, accessToken: string): void {
+    sqlite
+        .query('INSERT INTO session (id, account_id, access_hash, access_expires_at, refresh_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(
+            id,
+            'account',
+            createHash('sha256').update(accessToken).digest('base64url'),
+            Number.MAX_SAFE_INTEGER,
+            `refresh-${id}`,
+            Number.MAX_SAFE_INTEGER,
+            NOW
+        );
+}
+
 beforeEach(() => {
     sqlite = migratedDatabase();
     sqlite.query('INSERT INTO account (id, provider, subject, created_at) VALUES (?, ?, ?, ?)').run('account', 'github', 'subject', NOW);
-    sqlite
-        .query('INSERT INTO session (id, account_id, access_hash, access_expires_at, refresh_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run('session', 'account', createHash('sha256').update(access).digest('base64url'), Number.MAX_SAFE_INTEGER, 'refresh', Number.MAX_SAFE_INTEGER, NOW);
+    insertSession('session', access);
     sqlite
         .query('INSERT INTO machine (account_id, id, name, public_key, created_at) VALUES (?, ?, ?, ?, ?)')
         .run('account', 'machine', 'Computer', machinePublicKey, NOW);
@@ -95,17 +116,7 @@ describe('push authorization and routing', () => {
         expect((await changePushDevice(request({ token: 'ab'.repeat(32), machineId: 'machine', collapseId }, 'PUT'), env, handle, 'start')).status).toBe(204);
         expect(sqlite.query('SELECT token FROM push_activity').get()).toEqual({ token: 'ef'.repeat(32) });
         const otherAccess = 'b'.repeat(43);
-        sqlite
-            .query('INSERT INTO session (id, account_id, access_hash, access_expires_at, refresh_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-            .run(
-                'other',
-                'account',
-                createHash('sha256').update(otherAccess).digest('base64url'),
-                Number.MAX_SAFE_INTEGER,
-                'refresh-other',
-                Number.MAX_SAFE_INTEGER,
-                NOW
-            );
+        insertSession('other', otherAccess);
         expect(
             (await changePushDevice(request({ machineId: 'machine', collapseId, token: 'aa'.repeat(32) }, 'PUT', otherAccess), env, handle, 'update')).status
         ).toBe(404);
@@ -158,11 +169,7 @@ describe('push authorization and routing', () => {
             if (index === 0) {
                 continue;
             }
-            sqlite
-                .query(
-                    'INSERT INTO session (id, account_id, access_hash, access_expires_at, refresh_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-                )
-                .run(`session-${index}`, 'account', `access-${index}`, Number.MAX_SAFE_INTEGER, `refresh-${index}`, Number.MAX_SAFE_INTEGER, NOW);
+            insertSession(`session-${index}`, `access-${index}`);
             sqlite
                 .query('INSERT INTO push_device (handle, account_id, session_id, token, environment, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
                 .run(deviceHandle, 'account', `session-${index}`, 'ab'.repeat(32), 'sandbox', NOW);
@@ -215,13 +222,11 @@ describe('push authorization and routing', () => {
         const activity = { title: 'Build', phase: 'running' as const, startedAt: NOW };
         const token = 'ef'.repeat(32);
         expect((await changePushDevice(request({ token, machineId: 'machine', collapseId: 'c'.repeat(43) }, 'PUT'), env, handle, 'start')).status).toBe(204);
-        expect(
-            (await sendPush(request(signed({ pushType: 'liveactivity', activity, collapseId: 'x'.repeat(43) } as Partial<PushEnvelope>)), env, seams)).status
-        ).toBe(404);
-        expect((await sendPush(request(signed({ pushType: 'liveactivity', activity } as Partial<PushEnvelope>)), env, seams)).status).toBe(204);
+        expect((await sendPush(request(signed({ pushType: 'liveactivity', activity, collapseId: 'x'.repeat(43) })), env, seams)).status).toBe(404);
+        expect((await sendPush(request(signed({ pushType: 'liveactivity', activity })), env, seams)).status).toBe(204);
         await changePushDevice(request({ machineId: 'machine', collapseId: 'c'.repeat(43), token }, 'PUT'), env, handle, 'update');
         await changePushDevice(request({ token: null }, 'PUT'), env, handle, 'start');
-        expect((await sendPush(request(signed({ pushType: 'liveactivity', activity } as Partial<PushEnvelope>)), env, seams)).status).toBe(404);
+        expect((await sendPush(request(signed({ pushType: 'liveactivity', activity })), env, seams)).status).toBe(404);
         expect((await changePushDevice(request({ machineId: 'machine', collapseId: 'c'.repeat(43), token }, 'PUT'), env, handle, 'update')).status).toBe(404);
         expect(delivered.length).toBe(1);
     });
@@ -233,7 +238,7 @@ describe('push authorization and routing', () => {
         expect(await first.json()).toEqual({ reserved: true });
         expect(await (await changePushDevice(request(body, 'PUT'), env, handle, 'update', seams)).json()).toEqual({ reserved: false });
         const activity = { title: 'Build', phase: 'running' as const, startedAt: NOW };
-        const push = () => signed({ pushType: 'liveactivity', activity } as Partial<PushEnvelope>);
+        const push = () => signed({ pushType: 'liveactivity', activity });
         await sendPush(request(push()), env, seams);
         expect(delivered.length).toBe(0);
         await changePushDevice(request({ ...body, reserve: false, release: true }, 'PUT'), env, handle, 'update', seams);
@@ -247,15 +252,15 @@ describe('push authorization and routing', () => {
         ).toBe(404);
         sqlite.query('UPDATE push_device SET start_token = ?').run('ef'.repeat(32));
         const activity = { title: 'Build', phase: 'running' as const, startedAt: NOW };
-        await sendPush(request(signed({ pushType: 'liveactivity', activity } as Partial<PushEnvelope>)), env, seams);
-        await sendPush(request(signed({ pushType: 'liveactivity', activity: { ...activity, phase: 'done' } } as Partial<PushEnvelope>)), env, seams);
+        await sendPush(request(signed({ pushType: 'liveactivity', activity })), env, seams);
+        await sendPush(request(signed({ pushType: 'liveactivity', activity: { ...activity, phase: 'done' } })), env, seams);
         expect(delivered.length).toBe(1);
         expect(sqlite.query('SELECT pending_push FROM push_activity_start').get()).not.toBeNull();
         await changePushDevice(request({ machineId: 'machine', collapseId: 'c'.repeat(43), token: 'ab'.repeat(32) }, 'PUT'), env, handle, 'update', seams);
         expect(delivered.at(-1)).toMatchObject({ activity: { phase: 'done' } });
         expect(sqlite.query('SELECT * FROM push_activity_start').all()).toEqual([]);
         expect(sqlite.query('SELECT * FROM push_activity').all()).toEqual([]);
-        await sendPush(request(signed({ pushType: 'liveactivity', activity } as Partial<PushEnvelope>)), env, seams);
+        await sendPush(request(signed({ pushType: 'liveactivity', activity })), env, seams);
         expect(delivered.length).toBe(3);
     });
 
@@ -270,7 +275,7 @@ describe('push authorization and routing', () => {
             machineId: 'other-machine',
             pushType: 'liveactivity',
             activity: { title: 'Wrong machine', phase: 'running', startedAt: NOW }
-        } as Partial<PushEnvelope>);
+        });
         expect((await sendPush(request(push), env, seams)).status).toBe(404);
         expect(delivered).toEqual([]);
     });
@@ -279,7 +284,7 @@ describe('push authorization and routing', () => {
         sqlite
             .query('INSERT INTO push_activity (handle, collapse_id, token, updated_at, machine_id) VALUES (?, ?, ?, ?, ?)')
             .run(handle, 'c'.repeat(43), 'ef'.repeat(32), NOW, 'machine');
-        const push = signed({ pushType: 'liveactivity', activity: { title: 'Build app', phase: 'done', startedAt: NOW - 10_000 } } as Partial<PushEnvelope>);
+        const push = signed({ pushType: 'liveactivity', activity: { title: 'Build app', phase: 'done', startedAt: NOW - 10_000 } });
         let selected: unknown;
         expect(
             (
@@ -293,14 +298,14 @@ describe('push authorization and routing', () => {
             ).status
         ).toBe(204);
         expect(selected).toEqual({ token: 'ef'.repeat(32), environment: 'sandbox', startsActivity: false });
-        expect(apnsPayload(push, false)).toMatchObject({
+        expect(apnsPayload(push, false, NOW)).toMatchObject({
             aps: { event: 'end', 'content-state': { title: 'Build app', phase: 'done', startedAt: NOW - 10_000 }, 'dismissal-date': NOW / 1000 + 900 }
         });
     });
 });
 
 test('APNs provider signs with the configured topic and environment, and enforces the 4 KB payload', async () => {
-    const key = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const key = apnsKeyPem();
     const apnsEnv = { ...env, APNS_SANDBOX_KEY: key };
     let called: { url: string; headers: Headers; body: string } | null = null;
     const send = (async (url: string | URL | Request, init?: RequestInit) => {
@@ -390,7 +395,7 @@ describe('the shared APNs provider token', () => {
     };
     const withNewKey = (): Env => ({
         ...env,
-        APNS_SANDBOX_KEY: generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
+        APNS_SANDBOX_KEY: apnsKeyPem()
     });
     const insert = (issuedAt: number, token: string) =>
         sqlite
@@ -426,7 +431,6 @@ describe('the shared APNs provider token', () => {
 });
 
 describe('automatic activity routing', () => {
-    const collapse = (machineId: string) => createHash('sha256').update(pushCollapseIdMessage(machineId, MACHINE_ACTIVITY_NODE)).digest('base64url');
     const activity = { title: 'Computer', phase: 'running' as const, startedAt: NOW, runningCount: 2, attentionCount: 0 };
 
     test('device opts in once and accepts a machine summary without selecting a conversation', async () => {
@@ -465,12 +469,12 @@ describe('automatic activity routing', () => {
         await changePushDevice(request({ token: null }, 'PUT'), env, handle, 'start');
         const push = signed({ pushType: 'liveactivity', collapseId: collapse('machine'), activity });
         expect((await sendPush(request(push), env, seams)).status).toBe(404);
-        expect(apnsPayload(push, true)).toMatchObject({ aps: { event: 'start', 'content-state': activity } });
+        expect(apnsPayload(push, true, NOW)).toMatchObject({ aps: { event: 'start', 'content-state': activity } });
     });
 });
 
 test('the latest count is retained while an automatic activity waits for its update token', async () => {
-    const collapseId = createHash('sha256').update(pushCollapseIdMessage('machine', MACHINE_ACTIVITY_NODE)).digest('base64url');
+    const collapseId = collapse('machine');
     sqlite.query("UPDATE push_device SET activity_scope = 'machines', start_token = ?").run('cd'.repeat(32));
     for (const runningCount of [1, 2, 3]) {
         await sendPush(
@@ -497,7 +501,7 @@ test('read synchronization uses a silent, low-priority device push and a separat
     const push = signed({ pushType: 'background' });
     expect((await sendPush(request(push), env, seams)).status).toBe(204);
     expect(delivered).toEqual([push]);
-    const key = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const key = apnsKeyPem();
     const send = (async (_url: string | URL | Request, init?: RequestInit) => {
         const headers = new Headers(init?.headers);
         expect(headers.get('apns-push-type')).toBe('background');
@@ -513,7 +517,7 @@ test('read synchronization uses a silent, low-priority device push and a separat
 });
 
 test('an unconfirmed legacy activity start cannot block a new run or flush its old end', async () => {
-    const collapseId = createHash('sha256').update(pushCollapseIdMessage('machine', MACHINE_ACTIVITY_NODE)).digest('base64url');
+    const collapseId = collapse('machine');
     sqlite.query("UPDATE push_device SET activity_scope = 'machines', start_token = ?").run('cd'.repeat(32));
     const oldEnd = signed({ pushType: 'liveactivity', collapseId, activity: { title: 'Computer', phase: 'done', startedAt: NOW - 60_000 } });
     sqlite
@@ -530,7 +534,7 @@ test('an unconfirmed legacy activity start cannot block a new run or flush its o
 });
 
 test('an undelivered start can retry after its APNs delivery window', async () => {
-    const collapseId = createHash('sha256').update(pushCollapseIdMessage('machine', MACHINE_ACTIVITY_NODE)).digest('base64url');
+    const collapseId = collapse('machine');
     sqlite.query("UPDATE push_device SET activity_scope = 'machines', start_token = ?").run('cd'.repeat(32));
     const activity = { title: 'Computer', phase: 'running' as const, startedAt: NOW };
     await sendPush(request(signed({ pushType: 'liveactivity', collapseId, activity })), env, seams);
@@ -542,8 +546,256 @@ test('an undelivered start can retry after its APNs delivery window', async () =
     expect(delivered.length).toBe(2);
 });
 
+describe('an automatic activity whose update token does not come', () => {
+    const collapseId = collapse('machine');
+    const MINUTE = 60_000;
+    let starts: number[];
+    let updates: PushEnvelope[];
+    let startResult: { ok: boolean; status: number };
+    let updateResult: { ok: boolean; status: number };
+    let duringStart: () => Promise<void>;
+
+    const at = (now: number): PushDeliverySeams => ({
+        now: () => now,
+        send: async (_env, target, push) => {
+            if (target.startsActivity) {
+                starts.push((now - NOW) / MINUTE);
+                await duringStart();
+
+                return startResult;
+            }
+
+            updates.push(push);
+
+            return updateResult;
+        }
+    });
+
+    const send = async (
+        minute: number,
+        activity: { startedAt?: number; phase?: 'running' | 'done'; runningCount?: number },
+        fields: { updateOnly?: true } = {}
+    ): Promise<number> => {
+        const now = NOW + minute * MINUTE;
+        const push = signed({
+            pushType: 'liveactivity',
+            collapseId,
+            issuedAt: now,
+            expiresAt: now + 110_000,
+            activity: { title: 'Computer', phase: 'running', startedAt: NOW, ...activity },
+            ...fields
+        });
+
+        // The fake limiter never forgets, and these pushes are minutes apart.
+        return (await sendPush(request(push), { ...env, ...fakeRateLimits() }, at(now))).status;
+    };
+
+    const change = async (minute: number, activity: Parameters<typeof send>[1] = {}): Promise<void> => {
+        expect(await send(minute, activity)).toBe(204);
+    };
+
+    const refresh = async (minute: number): Promise<void> => {
+        expect(await send(minute, {}, { updateOnly: true })).toBe(204);
+    };
+
+    const putToken = async (minute: number, token: string | null): Promise<number> => {
+        const body = { machineId: 'machine', collapseId, token, startedAt: NOW };
+
+        return (await changePushDevice(request(body, 'PUT'), env, handle, 'update', at(NOW + minute * MINUTE))).status;
+    };
+
+    const register = async (minute: number): Promise<void> => {
+        expect(await putToken(minute, 'ef'.repeat(32))).toBe(204);
+    };
+
+    /* Runs once, when the next push has found no activity and has not claimed a start yet. */
+    const beforeNextClaim = (run: () => Promise<unknown>): void => {
+        const database = env.DB;
+
+        env.DB = {
+            prepare: (sql: string) => {
+                const statement = database.prepare(sql);
+
+                if (!sql.includes('push_receipt')) {
+                    return statement;
+                }
+
+                env.DB = database;
+
+                return {
+                    bind: (...values: unknown[]) => ({
+                        run: async () => {
+                            await run();
+
+                            return statement.bind(...values).run();
+                        }
+                    })
+                };
+            }
+        } as unknown as D1Database;
+    };
+
+    beforeEach(() => {
+        starts = [];
+        updates = [];
+        startResult = { ok: true, status: 200 };
+        updateResult = { ok: true, status: 200 };
+        duringStart = async () => {};
+        sqlite.query("UPDATE push_device SET activity_scope = 'machines', start_token = ?").run('cd'.repeat(32));
+    });
+
+    test('is started again after 2 minutes and then every 15, with a change every 30 seconds for 2 hours', async () => {
+        for (let minute = 0; minute < 120; minute += 0.5) {
+            await change(minute, { runningCount: 1 + ((minute * 2) % 2) });
+        }
+
+        expect(starts).toEqual([0, 2, 17, 32, 47, 62, 77, 92, 107]);
+    });
+
+    test('starts a new round at once, which may be tried again after 2 minutes', async () => {
+        await change(0);
+        await change(2);
+        await change(3, { startedAt: NOW + 3 * MINUTE });
+        await change(4, { startedAt: NOW + 3 * MINUTE });
+        await change(5, { startedAt: NOW + 3 * MINUTE });
+        expect(starts).toEqual([0, 2, 3, 5]);
+    });
+
+    test('starts a replacement at once when a token that did come is refused', async () => {
+        await change(0);
+        await change(2);
+        await register(3);
+        updateResult = { ok: false, status: 410 };
+        await change(4);
+        expect(starts).toEqual([0, 2, 4]);
+    });
+
+    test.each(['running', 'done'] as const)('sends the latest held push once the token comes late, also when it is %s', async (phase) => {
+        await change(0);
+        await change(2);
+        await change(5, { runningCount: 2 });
+        await change(10, { phase, runningCount: 3 });
+        await register(16);
+        expect(starts).toEqual([0, 2]);
+        expect(updates).toMatchObject([{ activity: { phase, runningCount: 3 } }]);
+    });
+
+    test('is started once by a refresh after the claim when a change is held', async () => {
+        await change(0);
+        await change(2);
+        await change(6);
+        for (const minute of [16, 26, 36, 46, 56]) {
+            await refresh(minute);
+        }
+
+        expect(starts).toEqual([0, 2, 26]);
+    });
+
+    test('is not started by a refresh without a held change, nor by one after a held end', async () => {
+        await change(0);
+        await change(2);
+        await refresh(12);
+        await refresh(22);
+        await change(23);
+        await change(24, { phase: 'done' });
+        await refresh(40);
+        expect(starts).toEqual([0, 2, 23]);
+    });
+
+    test('is started once when two refreshes meet', async () => {
+        await change(0);
+        await change(2);
+        await change(6);
+        beforeNextClaim(() => refresh(20));
+        await refresh(20);
+        await refresh(40);
+        expect(starts).toEqual([0, 2, 20]);
+    });
+
+    test.each([
+        { delivery: 'takes', status: 200, registered: 204 },
+        { delivery: 'does not take', status: 503, registered: 500 }
+    ])('is not started by a refresh when its token comes in between and APNs $delivery the held change', async ({ status, registered }) => {
+        await change(0);
+        await change(2);
+        await change(6);
+        updateResult = { ok: status === 200, status };
+        beforeNextClaim(async () => expect(await putToken(20, 'ef'.repeat(32))).toBe(registered));
+        await refresh(20);
+        expect(updates).toHaveLength(1);
+        expect(starts).toEqual([0, 2]);
+    });
+
+    test('is not brought back by a refresh once a person dismissed it, and its claim stays', async () => {
+        await change(0);
+        await change(2);
+        await change(6);
+        updateResult = { ok: false, status: 503 };
+        expect(await putToken(7, 'ef'.repeat(32))).toBe(500);
+        expect(await putToken(8, null)).toBe(204);
+        expect(sqlite.query('SELECT expires_at, pending_push FROM push_activity_start').get()).toEqual({ expires_at: NOW + 17 * MINUTE, pending_push: null });
+        await refresh(18);
+        await refresh(28);
+        expect(starts).toEqual([0, 2]);
+    });
+
+    test('keeps a newer change that came while the start of a refresh failed', async () => {
+        await change(0);
+        await change(2);
+        await change(6);
+        startResult = { ok: false, status: 503 };
+        duringStart = () => change(20, { runningCount: 5 });
+        expect(await send(20, {}, { updateOnly: true })).toBe(500);
+        await register(21);
+        expect(updates).toMatchObject([{ activity: { runningCount: 5 } }]);
+    });
+
+    test('is started by the next refresh when APNs did not take the start of the last one', async () => {
+        await change(0);
+        await change(2);
+        await change(6);
+        startResult = { ok: false, status: 503 };
+        expect(await send(20, {}, { updateOnly: true })).toBe(500);
+        startResult = { ok: true, status: 200 };
+        await refresh(22);
+        await refresh(42);
+        expect(starts).toEqual([0, 2, 20, 22]);
+    });
+
+    test('is started again every 2 minutes when it belongs to one conversation', async () => {
+        sqlite.query('UPDATE push_device SET activity_scope = NULL, start_collapse_id = ?').run(collapseId);
+        for (let minute = 0; minute < 6; minute++) {
+            await change(minute);
+        }
+
+        expect(starts).toEqual([0, 2, 4]);
+        expect(sqlite.query('SELECT started_at FROM push_activity_start').get()).toEqual({ started_at: null });
+    });
+
+    test('takes over an old eight-hour lease of the same round', async () => {
+        sqlite
+            .query('INSERT INTO push_activity_start (handle, machine_id, collapse_id, expires_at, started_at) VALUES (?, ?, ?, ?, ?)')
+            .run(handle, 'machine', collapseId, NOW + 8 * 60 * MINUTE, NOW);
+        await change(0);
+        expect(starts).toEqual([0]);
+    });
+
+    test('is not reserved by the app while a repeated start is out', async () => {
+        await change(0);
+        await change(2);
+        const reserve = async (minute: number): Promise<unknown> => {
+            const body = { machineId: 'machine', collapseId, token: null, reserve: true, startedAt: NOW };
+
+            return (await changePushDevice(request(body, 'PUT'), env, handle, 'update', at(NOW + minute * MINUTE))).json();
+        };
+
+        expect(await reserve(3)).toEqual({ reserved: false });
+        expect(await reserve(17)).toEqual({ reserved: true });
+    });
+});
+
 test('a verified pending activity can end after its original delivery window', async () => {
-    const key = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const key = apnsKeyPem();
     const later = NOW + 600_000;
     const push = signed({ pushType: 'liveactivity', activity: { title: 'Computer', phase: 'done', startedAt: NOW - 1000 } });
     const send = (async (_url: string | URL | Request, init?: RequestInit) => {
@@ -560,7 +812,7 @@ test('a verified pending activity can end after its original delivery window', a
 });
 
 test('an expired activity token starts a replacement instead of blocking every later run', async () => {
-    const collapseId = createHash('sha256').update(pushCollapseIdMessage('machine', MACHINE_ACTIVITY_NODE)).digest('base64url');
+    const collapseId = collapse('machine');
     sqlite.query("UPDATE push_device SET activity_scope = 'machines', start_token = ?").run('cd'.repeat(32));
     sqlite
         .query('INSERT INTO push_activity (handle, machine_id, collapse_id, token, updated_at) VALUES (?, ?, ?, ?, ?)')
@@ -582,6 +834,66 @@ test('an expired activity token starts a replacement instead of blocking every l
     expect(sqlite.query('SELECT expires_at FROM push_activity_start').get()).toEqual({ expires_at: NOW + 120000 });
 });
 
+describe('an update-only activity push', () => {
+    const collapseId = collapse('machine');
+    const refresh = (changes: Partial<PushEnvelope> = {}) =>
+        signed({
+            pushType: 'liveactivity',
+            collapseId,
+            activity: { title: 'Computer', phase: 'running', startedAt: NOW, runningCount: 1, attentionCount: 0 },
+            updateOnly: true,
+            ...changes
+        } as Partial<PushEnvelope>);
+    let starts: boolean[];
+    let result: { ok: boolean; status: number };
+    const recording: PushDeliverySeams = {
+        now: () => NOW,
+        send: async (_env, target) => {
+            starts.push(target.startsActivity);
+
+            return result;
+        }
+    };
+
+    const register = (): void => {
+        sqlite
+            .query('INSERT INTO push_activity (handle, machine_id, collapse_id, token, updated_at, started_at) VALUES (?, ?, ?, ?, ?, ?)')
+            .run(handle, 'machine', collapseId, 'ef'.repeat(32), NOW, NOW);
+    };
+
+    beforeEach(() => {
+        starts = [];
+        result = { ok: true, status: 200 };
+        sqlite.query("UPDATE push_device SET activity_scope = 'machines', start_token = ?").run('cd'.repeat(32));
+    });
+
+    test('updates the activity that is there', async () => {
+        register();
+        expect((await sendPush(request(refresh()), env, recording)).status).toBe(204);
+        expect(starts).toEqual([false]);
+    });
+
+    test('starts nothing once the activity was swiped away', async () => {
+        expect((await sendPush(request(refresh()), env, recording)).status).toBe(204);
+        expect(starts).toEqual([]);
+        expect(sqlite.query('SELECT * FROM push_activity_start').all()).toEqual([]);
+    });
+
+    test('forgets a token APNs no longer knows and starts no replacement', async () => {
+        register();
+        result = { ok: false, status: 410 };
+        expect((await sendPush(request(refresh()), env, recording)).status).toBe(204);
+        expect(starts).toEqual([false]);
+        expect(sqlite.query('SELECT * FROM push_activity').all()).toEqual([]);
+    });
+
+    test('is refused when the field is taken off on the way', async () => {
+        const { updateOnly: _updateOnly, ...stripped } = refresh() as Extract<PushEnvelope, { pushType: 'liveactivity' }>;
+        expect((await sendPush(request(stripped), env, recording)).status).toBe(403);
+        expect(starts).toEqual([]);
+    });
+});
+
 test('a provider failure retains the activity token and never starts a duplicate', async () => {
     const collapseId = 'c'.repeat(43);
     sqlite
@@ -599,7 +911,7 @@ test('a provider failure retains the activity token and never starts a duplicate
 });
 
 test('APNs rejection reasons reach the token recovery decision', async () => {
-    const key = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const key = apnsKeyPem();
     const send = (async () => Response.json({ reason: 'BadDeviceToken' }, { status: 400 })) as unknown as typeof fetch;
     const result = await deliverApns(
         { ...env, APNS_SANDBOX_KEY: key },
@@ -612,7 +924,7 @@ test('APNs rejection reasons reach the token recovery decision', async () => {
 });
 
 test('a new machine work round replaces a token even when APNs would accept the old token', async () => {
-    const collapseId = createHash('sha256').update(pushCollapseIdMessage('machine', MACHINE_ACTIVITY_NODE)).digest('base64url');
+    const collapseId = collapse('machine');
     sqlite.query("UPDATE push_device SET activity_scope = 'machines', start_token = ?").run('cd'.repeat(32));
     const round = (startedAt: number, phase: 'running' | 'done' = 'running') =>
         signed({
@@ -649,7 +961,7 @@ test('a new machine work round replaces a token even when APNs would accept the 
 });
 
 test('an old round cannot queue its end or register while the new round waits for a token', async () => {
-    const collapseId = createHash('sha256').update(pushCollapseIdMessage('machine', MACHINE_ACTIVITY_NODE)).digest('base64url');
+    const collapseId = collapse('machine');
     sqlite.query("UPDATE push_device SET activity_scope = 'machines', start_token = ?").run('cd'.repeat(32));
     const round = (startedAt: number, phase: 'running' | 'done') =>
         signed({ pushType: 'liveactivity', collapseId, activity: { title: 'Computer', phase, startedAt } });
@@ -684,7 +996,7 @@ test('activity cards deliver signed agent rows and reject a substituted session 
         }
     });
     expect((await sendPush(request(push), env, seams)).status).toBe(204);
-    expect(apnsPayload(delivered[0]!, true)).toMatchObject({
+    expect(apnsPayload(delivered[0]!, true, NOW)).toMatchObject({
         aps: { 'content-state': { agents: push.pushType === 'liveactivity' ? push.activity.agents : [] } }
     });
     if (push.pushType !== 'liveactivity') {

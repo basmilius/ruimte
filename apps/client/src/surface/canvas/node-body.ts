@@ -20,7 +20,7 @@ export function isInNodeBody(el: EventTarget | null): boolean {
 }
 
 /*
- * The node a card beside it belongs to (`data-derived-of`, `canvas/DerivedCards.tsx`). Such a card is
+ * The node a card beside it belongs to (`data-derived-of`, `surface/canvas/DerivedSet.tsx`). Such a card is
  * drawn from that node's data and is no node itself: a press in it hands that node the keyboard and
  * the wheel, and nothing selects, moves or links it.
  */

@@ -2,6 +2,7 @@ import { CodedError } from '@adecore/agents';
 import { CLOSED_LID_BATTERY_FLOOR } from '@ruimte/contracts';
 import { bestEffort } from '../best-effort.ts';
 import { errorText } from '../error-text.ts';
+import { shellQuote } from '../shell-quote.ts';
 import { keepAwakeWanted, type KeepAwakeSetting } from './keep-awake.ts';
 
 /*
@@ -88,10 +89,6 @@ export function closedLidRule(user: string): string {
     ].join('\n');
 }
 
-function shellQuote(value: string): string {
-    return `'${value.replaceAll("'", `'\\''`)}'`;
-}
-
 /*
  * Runs as root. The rule is written under a name with a dot, which sudo skips, checked by visudo and
  * only then moved into place, so sudo never reads half a rule or one that would break it.
@@ -137,7 +134,7 @@ export function adminCancelled(stderr: string): boolean {
 
 export const DEFAULT_ADMIN_PROMPT = {
     install: 'Ruimte wants to let this Mac stay awake with its lid closed. It installs a rule that lets it turn sleep off and on again, and nothing else.',
-    remove: 'Ruimte wants to remove the rule that lets it keep this Mac awake with its lid closed.'
+    remove: 'Ruimte wants to give up its permission to keep this Mac awake with its lid closed.'
 } as const;
 
 /*
@@ -207,7 +204,8 @@ export type AdminResult = { ok: true } | { ok: false; cancelled: boolean; messag
 
 /* Everything outside the process the closed lid touches; a test hands in a fake, so no test runs sudo or pmset. */
 export interface ClosedLidSystem {
-    rulePresent(): Promise<boolean>;
+    /* Tells one rule file from the next, also when an install put a new one in its place; null when none is there. */
+    ruleStamp(): Promise<string | null>;
     /* `pmset -g`: whether sleep is off right now. */
     sleepDisabled(): Promise<boolean>;
     /* `sudo -n pmset -a disablesleep 1` or `0`; false when sudo or pmset refused. */
@@ -248,7 +246,7 @@ export class ClosedLid {
     private readonly options: ClosedLidOptions;
     private started = false;
     private stopped = false;
-    private rule = false;
+    private rule: string | null = null;
     // sudo refused the rule that is there; it stays unusable until its file changes or it is installed again.
     private refused = false;
     // Lets go for as long as the dialog that removes the rule is up, while sudo still takes it.
@@ -270,7 +268,7 @@ export class ClosedLid {
 
     /* Whether the daemon can turn sleep off: the rule is there and sudo took it the last time it was asked. */
     get ruleInstalled(): boolean {
-        return this.rule && !this.refused;
+        return this.rule !== null && !this.refused;
     }
 
     get holding(): boolean {
@@ -284,7 +282,7 @@ export class ClosedLid {
         }
         try {
             await this.recover();
-            this.rule = await this.options.system.rulePresent();
+            this.rule = await this.options.system.ruleStamp();
         } catch (e) {
             this.options.log(`Reading whether this Mac may stay awake with its lid closed failed: ${errorText(e)}`);
         }
@@ -305,7 +303,7 @@ export class ClosedLid {
         return this.work;
     }
 
-    /* Reads the rule again, which `endpoint.info` and `ruimte status` ask for; only a file that came or went costs more than a stat. */
+    /* Reads the rule again, which `endpoint.info` and `ruimte status` ask for; only a file that changed costs more than a stat. */
     refreshRule(): Promise<boolean> {
         if (!this.available) {
             return Promise.resolve(false);
@@ -362,19 +360,19 @@ export class ClosedLid {
 
     private async readRule(announce = false): Promise<boolean> {
         const before = this.ruleInstalled;
-        let present: boolean;
+        let rule: string | null;
         try {
-            present = await this.options.system.rulePresent();
+            rule = await this.options.system.ruleStamp();
         } catch (e) {
             this.options.log(`Reading the closed-lid rule failed: ${errorText(e)}`);
             return this.ruleInstalled;
         }
-        if (present !== this.rule) {
-            this.rule = present;
+        if (rule !== this.rule) {
+            this.rule = rule;
             this.refused = false;
         }
         if (announce || this.ruleInstalled !== before) {
-            this.options.ruleChanged(present);
+            this.options.ruleChanged(rule !== null);
             this.check();
         }
         return this.ruleInstalled;
@@ -466,7 +464,7 @@ export class ClosedLid {
             this.target = false;
             this.refused = true;
             log(`sudo did not let this user turn sleep off; the rule in ${closedLidRulePath(this.options.uid)} needs installing again`);
-            this.options.ruleChanged(this.rule);
+            this.options.ruleChanged(this.rule !== null);
             return;
         }
         this.held = watchdog;

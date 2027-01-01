@@ -6,7 +6,7 @@
         "available": "Versie {{version}} is beschikbaar",
         "downloading": "{{version}} downloaden…",
         "ready": "Versie {{version}} staat klaar",
-        "readyDetail": "Ruimte start opnieuw op om hem te installeren. Wat je open hebt staan blijft staan.",
+        "readyDetail": "Ruimte start opnieuw om hem te installeren. Alles wat je open hebt komt terug.",
         "failed": "Kon niet op updates controleren",
         "failedDetail": "Geen reden opgegeven.",
         "noFeed": "Geen gepubliceerde release gevonden.",
@@ -24,6 +24,9 @@
         "available": "Beschikbaar",
         "downloading": "Downloaden",
         "ready": "Klaar om te installeren"
+    },
+    "releaseNotes": {
+        "missing": "Nog geen notities bij versie {{version}}"
     },
     "taskEdge": {
         "open": "taak",

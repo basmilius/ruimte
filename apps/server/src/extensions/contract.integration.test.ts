@@ -32,7 +32,7 @@ import { bootTestDaemon, type TestDaemon } from '../testing/test-daemon.ts';
 import { ExtensionAgentProviders } from './agent-providers.ts';
 import type { ExtensionActionsPort, ExtensionChatsPort, ProjectCallMachine } from './calls/call.ts';
 import { extensionChatStarter } from './extension-chat.ts';
-import { ExtensionHost, type ExtensionProject } from './extension-host.ts';
+import { ExtensionHost, NODE_FILES, type ExtensionProject } from './extension-host.ts';
 import { extensionNodes } from './extension-nodes.ts';
 import { isClosedToExtensions } from './file-rules.ts';
 import { linuxArchOf } from './linux-runtime.ts';
@@ -490,8 +490,19 @@ const openWorld: OpenServerWorld = async (
         drawings: () => daemon.host.drawings as DrawingStore,
         diagrams: () => daemon.host.diagrams as DiagramStore
     };
+    const appends: Promise<void>[] = [];
     const host: ExtensionHost = new ExtensionHost({
         store,
+        files: {
+            ...NODE_FILES,
+            append: (file, text) => {
+                const append = NODE_FILES.append(file, text);
+
+                appends.push(append);
+
+                return append;
+            }
+        },
         projectOf: async () => project,
         openProjects: async () => (opened ? [project] : []),
         machine,
@@ -749,10 +760,14 @@ const openWorld: OpenServerWorld = async (
                 messages: file.problems.map((problem) => problem.message)
             })),
         writeFile: async (path, text) => files.write(path, text),
-        logs: async () =>
-            readFileSync(store.logFile(ID), 'utf8')
+        logs: async () => {
+            // The host answers a call without waiting for what it logged.
+            await Promise.all(appends);
+
+            return readFileSync(store.logFile(ID), 'utf8')
                 .split('\n')
-                .filter((line) => line !== '')
+                .filter((line) => line !== '');
+        }
     };
 };
 

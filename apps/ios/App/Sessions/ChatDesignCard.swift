@@ -17,6 +17,7 @@ struct ChatDesignOpen: Identifiable, Hashable {
 /// there from the start so the thread never jumps, and the pages with the way into the design under it.
 struct ChatDesignTaskCard: View {
     let item: ChatSubagentItem
+    let crumb: SubagentCrumb
     let agentID: String
     let folder: String
     let workspace: MobileWorkspace
@@ -37,28 +38,21 @@ struct ChatDesignTaskCard: View {
         let inProgress = state == .running ? newestFirst.first : nil
         let shown = DesignAgentPages.cardPage(newestFirst, picked: picked, result: state == .done ? item.result : nil)
         VStack(alignment: .leading, spacing: 0) {
-            Button {
-                presentation.conversationRequest = SubagentCrumb(item)
-            } label: {
-                ChatTaskLine(item: item, sources: sources, open: false, line: line(state, pages: names, inProgress))
-            }
-            .buttonStyle(.plain)
+            ChatTaskLine(
+                item: item, sources: sources, press: .leads { presentation.conversationRequest = crumb },
+                line: line(state, pages: names, inProgress)
+            )
             .accessibilityHint("Opens the conversation")
             .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 4)
-            frame(shown, entries: entries)
+            frame(shown, entries: entries, working: state == .running)
                 .padding(.horizontal, 12)
             footer(names: names, shown: shown, inProgress: inProgress, stopped: state == .failed || state == .cancelled)
                 .padding(.horizontal, 12).padding(.vertical, 10)
         }
-        .background(MobileStyle.panel, in: RoundedRectangle(cornerRadius: 12))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(MobileStyle.border) }
-        .modifier(DesignListingWatch(client: workspace.client, folder: folder, watched: watched, listing: $listing))
-    }
-
-    /// The project folder sees the design's folder come; a folder outside it is watched itself.
-    private var watched: String {
-        folder.hasPrefix(workspace.folder + "/") ? workspace.folder : folder
+        .modifier(ChatCardFrame())
+        .modifier(
+            DesignListingWatch(
+                client: workspace.client, folder: folder, projectFolder: workspace.folder, listing: $listing))
     }
 
     private func line(_ state: TaskRowState, pages: [String], _ inProgress: String?) -> String? {
@@ -71,7 +65,7 @@ struct ChatDesignTaskCard: View {
         return nil
     }
 
-    private func frame(_ shown: String?, entries: [FsEntry]) -> some View {
+    private func frame(_ shown: String?, entries: [FsEntry], working: Bool) -> some View {
         Color.clear
             .aspectRatio(16 / 9, contentMode: .fit)
             .frame(maxWidth: .infinity)
@@ -82,7 +76,7 @@ struct ChatDesignTaskCard: View {
                         project: workspace.projectID,
                         writtenAt: entries.first { $0.name == shown }?.mtime ?? 0)
                 } else {
-                    DesignPagePlaceholder()
+                    DesignPagePlaceholder(working: working)
                 }
             }
             .background(MobileStyle.inset)
@@ -249,12 +243,11 @@ struct DesignPageFrame: View {
     }
 }
 
-/// A page that is not there yet: a bar, a heading beside an image, a row of three, under a slow light. It looks like no
-/// design on purpose, so nothing in it is mistaken for what the agent makes.
+/// A page that is not there yet: a bar, a heading beside an image, a row of three, under a slow light while the agent
+/// works. It looks like no design on purpose, so nothing in it is mistaken for what the agent makes.
 private struct DesignPagePlaceholder: View {
+    let working: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var visible = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -285,33 +278,55 @@ private struct DesignPagePlaceholder: View {
                 .frame(height: size.height * 0.16)
             }
             .padding(.horizontal, size.width * 0.05).padding(.vertical, size.height * 0.04)
-            .overlay { shine(width: size.width) }
+            .overlay { if working { DesignShine(still: reduceMotion).allowsHitTesting(false) } }
             .clipped()
         }
-        .onAppear { visible = true }
-        .onDisappear { visible = false }
         .accessibilityHidden(true)
     }
 
     private func block(width: CGFloat, height: CGFloat) -> some View {
         RoundedRectangle(cornerRadius: 3).fill(MobileStyle.active).frame(width: width, height: height)
     }
+}
 
-    /// The light the desktop's `design-shine` sweeps across once every 3.2 seconds, eased at both ends.
-    private func shine(width: CGFloat) -> some View {
-        TimelineView(.animation(paused: reduceMotion || !visible || scenePhase != .active)) { context in
-            let cycle = 3.2
-            let time = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: cycle) / cycle
-            let eased = time * time * (3 - 2 * time)
-            LinearGradient(
-                stops: [
-                    .init(color: .clear, location: 0.35), .init(color: MobileStyle.hover, location: 0.5),
-                    .init(color: .clear, location: 0.65),
-                ], startPoint: .leading, endPoint: .trailing
-            )
-            .opacity(reduceMotion ? 0 : 0.35)
-            .offset(x: (eased * 2 - 1) * width)
+/// The light the desktop's `design-shine` sweeps across once every 3.2 seconds, eased at both ends.
+private struct DesignShine: UIViewRepresentable {
+    let still: Bool
+
+    func makeUIView(context: Context) -> DesignShineView { DesignShineView() }
+
+    func updateUIView(_ view: DesignShineView, context: Context) { view.still = still }
+}
+
+private final class DesignShineView: LoopingLayersView {
+    private let light = CAGradientLayer()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        light.startPoint = CGPoint(x: 0, y: 0.5)
+        light.endPoint = CGPoint(x: 1, y: 0.5)
+        light.locations = [0.35, 0.5, 0.65]
+        light.opacity = 0.35
+        layer.addSublayer(light)
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: DesignShineView, _) in
+            view.setNeedsLayout()
         }
-        .allowsHitTesting(false)
+    }
+
+    override func place() {
+        // A layer keeps the color it was given, so it is resolved again when the appearance changes.
+        let color = UIColor(MobileStyle.hover).resolvedColor(with: traitCollection)
+        light.colors = [color.withAlphaComponent(0).cgColor, color.cgColor, color.withAlphaComponent(0).cgColor]
+        light.frame = bounds
+        light.isHidden = still
+    }
+
+    override func loop() {
+        let sweep = CABasicAnimation(keyPath: "transform.translation.x")
+        sweep.fromValue = -bounds.width
+        sweep.toValue = bounds.width
+        sweep.timingFunction = CAMediaTimingFunction(controlPoints: 1 / 3, 0, 2 / 3, 1)
+        sweep.loops(every: 3.2, frames: 60)
+        light.add(sweep, forKey: "shine")
     }
 }

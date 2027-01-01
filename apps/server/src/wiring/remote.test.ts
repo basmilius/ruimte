@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AuthStore } from '../auth/auth-store.ts';
 import type { EndpointIdentity } from '../endpoint-id.ts';
 import { OutboxStore } from '../outbox/outbox.ts';
 import { PeerKey } from '../peer/giver/peer-key.ts';
 import { PendingAdmissions } from '../peer/giver/pending-admissions.ts';
+import { tempHomes } from '../temp-home-test-helpers.ts';
 import type { MachineBundle } from './machine.ts';
 import type { NetworkBundle } from './network.ts';
 import { wireRemote } from './remote.ts';
@@ -15,17 +15,17 @@ let home: string;
 let auth: AuthStore;
 let machine: MachineBundle;
 const NOW = Date.UTC(2026, 9, 1);
+const newHome = tempHomes('ruimte-wire-remote-');
 
 beforeEach(async () => {
     setSystemTime(NOW);
-    home = await mkdtemp(join(tmpdir(), 'ruimte-wire-remote-'));
+    home = await newHome();
     auth = new AuthStore(home);
     machine = { auth, peerKey: new PeerKey(home), pendingAdmissions: new PendingAdmissions() } as unknown as MachineBundle;
 });
 
-afterEach(async () => {
+afterEach(() => {
     setSystemTime();
-    await rm(home, { recursive: true, force: true });
 });
 
 describe('what this machine holds of the machines it works in', () => {
@@ -59,7 +59,7 @@ describe('what this machine holds of the machines it works in', () => {
 
         await auth.leaveAccount();
 
-        expect(remote.machines.all()).toEqual([]);
+        expect(remote.machines.get('machine-b')).toBeNull();
         expect(machine.pendingAdmissions.peek('machine-b')).toBeNull();
         expect(left).toEqual(['reconnect']);
         await expect(stat(join(home, 'peer-key.json'))).rejects.toThrow();

@@ -52,11 +52,7 @@ type Lazy = { component?: unknown; frame?: unknown };
 type ProjectAreas = Pick<typeof PublicClient, keyof PublicClient.ProjectApi>;
 
 function assertLazy(surface: Lazy, what: string): void {
-    const problem = lazyComponentProblem(surface, what);
-
-    if (problem !== null) {
-        throw new TypeError(problem);
-    }
+    assertShape(lazyComponentProblem(surface, what));
 }
 
 /* A list of `extensions` the API takes, or a throw that says how to write one, as Ruimte throws it. */

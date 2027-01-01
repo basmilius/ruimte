@@ -1,22 +1,22 @@
 import { containerIds, groupFrame, groupsGrownAround, spellsOutMembers, withMemberIds, type ProjectCanvasLine } from '@ruimte/contracts';
 import { parentGroupOf } from '@/canvas-model/editable-gaps';
 import { snapLine } from '@/canvas-model/line-geometry';
-import { snapToGrid, unionOf, type Point } from '@/canvas-model/math';
+import { snapToGrid, unionOf, type Point, type Rect } from '@/canvas-model/math';
 import type { CanvasNode, CanvasState } from '@/state/canvas';
+import { withoutStep } from '@/state/canvas-history';
 import {
     boundsOfElement,
     carriedByGroups,
     droppedIntoGroups,
-    HISTORY_LIMIT,
     membersOf,
+    pushed,
     remember,
     snapshotOf,
     withMembersWritten,
     withoutMembersOutside,
     type CanvasGet,
     type CanvasSet,
-    type MoveUnderWay,
-    type Snapshot
+    type MoveUnderWay
 } from '@/state/canvas-model';
 import { gapFrames } from '@/state/element-frames';
 
@@ -31,17 +31,19 @@ function withMembersAs(now: CanvasNode, was: CanvasNode): CanvasNode {
     };
 }
 
-/*
- * `content` with what the move carried back where the move picked it up, and the member lists its first step wrote
- * out as they were. Only where the move put things: another writer's change taken in meanwhile is nothing this move made.
- */
-function withMoveTakenBack<Content extends Pick<Snapshot, 'nodes' | 'texts' | 'lines'>>(content: Content, move: MoveUnderWay): Content {
-    const before = move.step;
+function sameRect(first: Rect, second: Rect): boolean {
+    return first.x === second.x && first.y === second.y && first.w === second.w && first.h === second.h;
+}
+
+type Placed = Pick<CanvasState, 'nodes' | 'texts' | 'lines'>;
+
+/* What `content` places, with everything in `origins` back where it stood, a line with both of its ends. */
+function putBack(content: Placed, origins: MoveUnderWay['origins']): Placed {
     const nodes = { ...content.nodes };
     const texts = { ...content.texts };
     const lines = { ...content.lines };
 
-    for (const [id, origin] of Object.entries(move.origins)) {
+    for (const [id, origin] of Object.entries(origins)) {
         if (nodes[id] !== undefined) {
             nodes[id] = { ...nodes[id], ...origin };
         } else if (texts[id] !== undefined) {
@@ -50,6 +52,17 @@ function withMoveTakenBack<Content extends Pick<Snapshot, 'nodes' | 'texts' | 'l
             lines[id] = { ...lines[id], ...origin };
         }
     }
+
+    return { nodes, texts, lines };
+}
+
+/*
+ * `content` with what the move carried back where the move picked it up, and the member lists its first step wrote
+ * out as they were. Only where the move put things: another writer's change taken in meanwhile is nothing this move made.
+ */
+function withMoveTakenBack<Content extends Placed>(content: Content, move: MoveUnderWay): Content {
+    const before = move.step;
+    const { nodes, texts, lines } = putBack(content, move.origins);
 
     // A list another writer has set since is theirs, and stays.
     for (const [id, members] of Object.entries(move.wrote)) {
@@ -61,10 +74,8 @@ function withMoveTakenBack<Content extends Pick<Snapshot, 'nodes' | 'texts' | 'l
         }
     }
 
-    return { ...content, nodes, texts, ...(content.lines === undefined ? {} : { lines }) };
+    return { ...content, nodes, texts, lines };
 }
-
-type Placed = Pick<CanvasState, 'nodes' | 'texts' | 'lines'>;
 
 /* What a move of the selection places: the selection, and what its groups carry as they stand. */
 function placedBy(state: Placed & Pick<CanvasState, 'selection'>): string[] {
@@ -240,44 +251,55 @@ export function createCanvasGestureSlice(
             set({ ...placed, moveUnderWay: null, past: [...s.past.slice(0, at), ...since], ...(since.length === 0 ? { future: move.future } : {}) });
         },
         resizeNode(id, rect) {
-            const { nodes, locks } = get();
-            if (locks.resize || !nodes[id]) {
-                return;
-            }
-            set({ nodes: { ...nodes, [id]: { ...nodes[id], ...rect } } });
+            get().resizeNodes({ [id]: rect });
         },
         resizeNodes(rects) {
-            const { nodes, locks } = get();
-            if (locks.resize) {
+            const s = get();
+            const changes = Object.entries(rects).filter(([id, rect]) => s.nodes[id] !== undefined && !sameRect(s.nodes[id], rect));
+            if (s.locks.resize || changes.length === 0) {
                 return;
             }
-            const resized = Object.entries(rects).flatMap(([id, rect]) => (nodes[id] === undefined ? [] : [[id, { ...nodes[id], ...rect }] as const]));
-            set({ nodes: { ...nodes, ...Object.fromEntries(resized) } });
+            const resized = (nodes: CanvasState['nodes']): CanvasState['nodes'] => ({
+                ...nodes,
+                ...Object.fromEntries(changes.map(([id, rect]) => [id, { ...nodes[id]!, ...rect }]))
+            });
+            const homes = s.resizeHomes;
+            if (homes === null || !changes.some(([id]) => homes.ids.includes(id))) {
+                set(withoutStep(s, { nodes: resized(s.nodes) }));
+                return;
+            }
+            if (homes.started) {
+                set({ nodes: resized(s.nodes) });
+                return;
+            }
+            // What a group holds is written out before its frame changes, or it would follow the frame.
+            const group = s.resizing === null ? undefined : s.nodes[s.resizing];
+            const nodes =
+                group?.kind === 'group' && !spellsOutMembers(group)
+                    ? { ...s.nodes, [group.id]: withMemberIds(group, membersOf(group, s.nodes, s.texts, s.lines)) }
+                    : s.nodes;
+            set({ nodes: resized(nodes), resizeHomes: { ...homes, started: true }, ...remember(s) });
         },
         setResizing(id, also = []) {
             set((s) => {
                 if (id === null) {
-                    if (s.resizing === null) {
+                    if (s.resizing === null || s.resizeHomes?.started !== true) {
                         return { resizing: null, resizeHomes: null };
                     }
-                    const grown = s.resizeHomes === null ? s.nodes : grownAround(s, [...s.resizeHomes.ids], s.resizeHomes.containers);
+                    const grown = grownAround(s, [...s.resizeHomes.ids], s.resizeHomes.containers);
                     return { resizing: null, resizeHomes: null, nodes: withoutMembersOutside({ ...s, nodes: grown }, s.resizing) };
                 }
                 if (s.resizing !== null || s.nodes[id] === undefined) {
                     return { resizing: id };
                 }
-                // The handle goes down before the first resize, so this is where the old size is remembered, and what a group holds before it is resized.
-                const group = s.nodes[id];
-                const members = group.kind === 'group' && !spellsOutMembers(group) ? membersOf(group, s.nodes, s.texts, s.lines) : null;
                 return {
                     resizing: id,
                     // Which group each node is in is read now: a frame that reads positions may no longer hold a node that grew.
                     resizeHomes: {
                         ids: [id, ...also],
-                        containers: containerIds(Object.values(s.nodes), [...Object.values(s.nodes), ...Object.values(s.texts)])
-                    },
-                    ...(members === null ? {} : { nodes: { ...s.nodes, [id]: withMemberIds(group, members) } }),
-                    ...remember(s)
+                        containers: containerIds(Object.values(s.nodes), [...Object.values(s.nodes), ...Object.values(s.texts)]),
+                        started: false
+                    }
                 };
             });
         },
@@ -329,13 +351,7 @@ export function createCanvasGestureSlice(
                     }
                 }
             }
-            const origins: Record<string, Point> = {};
-            for (const id of [...ids, ...Object.keys(carried)]) {
-                const element = state.nodes[id] ?? state.texts[id] ?? state.lines[id];
-                if (element) {
-                    origins[id] = { x: element.x, y: element.y };
-                }
-            }
+            const origins = withOrigins({}, state, [...ids, ...Object.keys(carried)]);
             const parentIds = new Set<string>();
             const nodes = Object.values(frames);
             for (const id of ids) {
@@ -386,7 +402,7 @@ export function createCanvasGestureSlice(
                     if (lines === state.lines) {
                         lines = { ...state.lines };
                     }
-                    const original = move.snapshot.lines?.[id] ?? lines[id];
+                    const original = move.snapshot.lines[id]!;
                     lines[id] = snapLine({ ...lines[id], ...point, endX: original.endX + offset.x, endY: original.endY + offset.y });
                 }
             }
@@ -400,33 +416,13 @@ export function createCanvasGestureSlice(
             if (move === null) {
                 return;
             }
-            let nodes = state.nodes;
-            let texts = state.texts;
-            let lines = state.lines;
+            let { nodes, texts, lines } = state;
             const changed = Object.entries(move.origins).some(([id, point]) => {
                 const element = nodes[id] ?? texts[id] ?? lines[id];
                 return element !== undefined && (element.x !== point.x || element.y !== point.y);
             });
             if (cancel) {
-                for (const [id, point] of Object.entries(move.origins)) {
-                    if (nodes[id]) {
-                        if (nodes === state.nodes) {
-                            nodes = { ...state.nodes };
-                        }
-                        nodes[id] = { ...nodes[id]!, ...point };
-                    } else if (texts[id]) {
-                        if (texts === state.texts) {
-                            texts = { ...state.texts };
-                        }
-                        texts[id] = { ...texts[id]!, ...point };
-                    } else if (lines[id] && move.snapshot.lines?.[id]) {
-                        if (lines === state.lines) {
-                            lines = { ...state.lines };
-                        }
-                        const original = move.snapshot.lines[id];
-                        lines[id] = { ...lines[id], x: original.x, y: original.y, endX: original.endX, endY: original.endY };
-                    }
-                }
+                ({ nodes, texts, lines } = putBack(state, move.origins));
             } else if (changed) {
                 for (const parent of move.parents) {
                     const group = nodes[parent.id];
@@ -449,18 +445,19 @@ export function createCanvasGestureSlice(
                 lines,
                 gapMove: null,
                 gesturing: false,
-                ...(!cancel && changed ? { past: [...state.past.slice(-(HISTORY_LIMIT - 1)), move.snapshot], future: [] } : {})
+                ...(!cancel && changed ? { past: pushed(state.past, move.snapshot), future: [] } : {})
             });
         },
         heldNodeIds() {
-            const { gesturing, resizing, selection, nodes, texts, lines, gapMove } = get();
+            const state = get();
+            const { gesturing, resizing, gapMove } = state;
             if (gapMove !== null) {
                 return [...new Set([...Object.keys(gapMove.origins), ...gapMove.parents.map((parent) => parent.id), ...gapMove.fixed])];
             }
             if (!gesturing && resizing === null) {
                 return [];
             }
-            const held = gesturing ? [...selection, ...carriedByGroups(nodes, texts, selection, lines)] : [];
+            const held = gesturing ? placedBy(state) : [];
             return resizing === null ? held : [...held, resizing];
         },
         toggleLock(key) {

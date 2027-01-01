@@ -123,12 +123,10 @@ export function EditMenu() {
         desktop()?.editAction?.(action);
     };
 
-    const can = params?.can;
-
     return (
         <ContextMenu.Root onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>
             <ContextMenu.Trigger ref={trigger} className="fixed top-0 left-0 h-0 w-0" aria-hidden />
-            {params !== null && can !== undefined && (
+            {params !== null && (
                 <ContextMenu.Popup ref={popup} finalFocus={field}>
                     {params.suggestions.map((word) => (
                         <ContextMenu.Item key={word} onClick={() => run({ kind: 'replace-misspelling', word })}>
@@ -136,27 +134,27 @@ export function EditMenu() {
                         </ContextMenu.Item>
                     ))}
                     {params.suggestions.length > 0 && <ContextMenu.Separator />}
-                    <ContextMenu.Item disabled={!can.undo} onClick={() => run({ kind: 'undo' })}>
+                    <ContextMenu.Item disabled={!params.can.undo} onClick={() => run({ kind: 'undo' })}>
                         <Icon icon={Undo2} size={14} /> {t('action.undo')} <Kbd shortcut={UNDO_SHORTCUT} />
                     </ContextMenu.Item>
-                    <ContextMenu.Item disabled={!can.redo} onClick={() => run({ kind: 'redo' })}>
+                    <ContextMenu.Item disabled={!params.can.redo} onClick={() => run({ kind: 'redo' })}>
                         <Icon icon={Redo2} size={14} /> {t('action.redo')} <Kbd shortcut={REDO_SHORTCUT} />
                     </ContextMenu.Item>
                     <ContextMenu.Separator />
-                    <ContextMenu.Item disabled={!can.cut} onClick={() => run({ kind: 'cut' })}>
+                    <ContextMenu.Item disabled={!params.can.cut} onClick={() => run({ kind: 'cut' })}>
                         <Icon icon={Scissors} size={14} /> {t('action.cut')} <Kbd shortcut={EDIT_SHORTCUTS.cut} />
                     </ContextMenu.Item>
-                    <ContextMenu.Item disabled={!can.copy} onClick={() => run({ kind: 'copy' })}>
+                    <ContextMenu.Item disabled={!params.can.copy} onClick={() => run({ kind: 'copy' })}>
                         <Icon icon={Copy} size={14} /> {t('action.copy')} <Kbd shortcut={EDIT_SHORTCUTS.copy} />
                     </ContextMenu.Item>
-                    <ContextMenu.Item disabled={!can.paste} onClick={() => run({ kind: 'paste' })}>
+                    <ContextMenu.Item disabled={!params.can.paste} onClick={() => run({ kind: 'paste' })}>
                         <Icon icon={ClipboardPaste} size={14} /> {t('action.paste')} <Kbd shortcut={EDIT_SHORTCUTS.paste} />
                     </ContextMenu.Item>
-                    <ContextMenu.Item disabled={!can.delete} onClick={() => run({ kind: 'delete' })}>
+                    <ContextMenu.Item disabled={!params.can.delete} onClick={() => run({ kind: 'delete' })}>
                         <Icon icon={Trash} size={14} /> {t('action.delete')}
                     </ContextMenu.Item>
                     <ContextMenu.Separator />
-                    <ContextMenu.Item disabled={!can.selectAll} onClick={() => run({ kind: 'select-all' })}>
+                    <ContextMenu.Item disabled={!params.can.selectAll} onClick={() => run({ kind: 'select-all' })}>
                         <Icon icon={Scan} size={14} /> {t('action.selectAll')} <Kbd shortcut={EDIT_SHORTCUTS.selectAll} />
                     </ContextMenu.Item>
                     {params.lookUp && params.selectionText.trim() !== '' && (

@@ -40,13 +40,13 @@ interface Runs {
     stream(client: Client, runId?: string): Promise<unknown>;
     run(client: Client, runId?: string): Promise<unknown>;
     stop(client: Client, runId?: string): Promise<unknown>;
+    closed(client: Client): void;
 }
 
-/* `extension.agentStream`, `extension.agentRun` and `extension.agentStop` on a CLI that runs `script` in a real shell. */
-function handlersFor(script: string): Runs {
+function handlersFor(script: string, overrides: Partial<ChatProvider> = {}): Runs {
     const clock = new ManualClock();
     const handlers = new Map<string, Handler>();
-    const provider = { kind: 'claude', name: 'Probe', command: ['sh'], oneShotArgs: () => ['-c', script] } as unknown as ChatProvider;
+    const provider = { kind: 'claude', name: 'Probe', command: ['sh'], oneShotArgs: () => ['-c', script], ...overrides } as unknown as ChatProvider;
     const dispatcher = { register: (type: string, handler: Handler) => void handlers.set(type, handler) } as unknown as Dispatcher;
     const deps = {
         providers: { oneShotProvider: async () => provider } as unknown as ProviderRegistry,
@@ -54,12 +54,14 @@ function handlersFor(script: string): Runs {
         clock
     } as unknown as ExtensionHandlerDeps;
 
-    extensionsArea({
+    const area = extensionsArea({
         host: { calls: { requirePermission: async () => undefined } } as unknown as ExtensionHost,
         ...deps,
         readChat: async () => ({ text: '', seq: 0, whole: true }),
         chatDocument: async () => null
-    }).handlers?.(dispatcher);
+    });
+
+    area.handlers?.(dispatcher);
 
     const ask =
         (type: string) =>
@@ -70,6 +72,7 @@ function handlersFor(script: string): Runs {
         clock,
         stream: ask('extension.agentStream'),
         run: ask('extension.agentRun'),
+        closed: (client) => void area.closed?.(client.id, { reachability: 'loopback', sessionId: null }),
         stop: (client, runId = 'run-1') => (handlers.get('extension.agentStop') as Handler)({ runId }, client)
     };
 }
@@ -149,15 +152,39 @@ describe('extension.agentStream', () => {
         }
     });
 
+    test('runs the CLI under its default account, as a prompt that is not streamed does', async () => {
+        const run = handlersFor('printf "$PROBE_HOME"', {
+            home: { env: 'PROBE_HOME', fallback: '.probe', loginEnv: [], apart: { defaultFolder: '/accounts/probe', variables: () => ({}) } }
+        } as never);
+        const client = clientOf('client-a');
+
+        await run.stream(client);
+
+        expect(client.chunks.join('')).toBe('/accounts/probe');
+    });
+
+    test('ends with the client that started it', async () => {
+        const run = handlersFor('printf started; exec tail -f /dev/null');
+        const owner = clientOf('client-a');
+        const running = run.stream(owner);
+
+        await until(() => owner.chunks.length > 0);
+        run.closed(clientOf('client-b'));
+        run.closed(owner);
+
+        expect(await running).toEqual({});
+    });
+
     test('streams only to the client that started it, which alone stops it, and refuses a second run under its id', async () => {
         const folder = mkdtempSync(join(tmpdir(), 'ruimte-agent-stream-'));
         const gate = join(folder, 'gate');
 
-        // The CLI prints its second piece only once the test opens the gate, after the other client's stop.
+        // The CLI prints its second piece only once the test opens the gate, after the other client's stop. It does not
+        // wait on the gate after that: a write that has not closed it yet would end the wait, and the CLI with it.
         spawnSync('mkfifo', [gate]);
 
         try {
-            const run = handlersFor(`printf started; read go < '${gate}'; printf " more"; read never < '${gate}'`);
+            const run = handlersFor(`printf started; read go < '${gate}'; printf " more"; exec tail -f /dev/null`);
             const owner = clientOf('client-a');
             const other = clientOf('client-b');
             const running = run.stream(owner);

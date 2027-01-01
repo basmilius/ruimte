@@ -124,7 +124,6 @@ enum UsageCalendar {
 
     private let store: any UsageStore
     private let version: String
-    private let release: Bool
     private let signedIn: @MainActor () -> Bool
     private let now: @MainActor () -> Date
     private let later: @MainActor (@escaping @MainActor () -> Void) -> Void
@@ -132,15 +131,14 @@ enum UsageCalendar {
     private var pending = false
     private var lastScreen: UsageCounter?
 
-    /// `release` is whether this build may count at all; `later` runs a write a minute on.
+    /// `later` runs a write a minute on.
     init(
-        store: any UsageStore, version: String, release: Bool, signedIn: @escaping @MainActor () -> Bool,
+        store: any UsageStore, version: String, signedIn: @escaping @MainActor () -> Bool,
         now: @escaping @MainActor () -> Date = { Date() },
         later: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void = UsageDays.inAMinute
     ) {
         self.store = store
         self.version = version
-        self.release = release
         self.signedIn = signedIn
         self.now = now
         self.later = later
@@ -153,13 +151,8 @@ enum UsageCalendar {
         }
     }
 
-    /// Only a build that ships counts, only once the phone heard from a machine, and only while every machine it heard
-    /// from has its switch on.
-    nonisolated static func counts(release: Bool, machines: [String: Bool]) -> Bool {
-        release && !machines.isEmpty && machines.values.allSatisfy { $0 }
-    }
-
-    var counting: Bool { Self.counts(release: release, machines: state.machines) }
+    /// Only once the phone heard from a machine, and only while every machine it heard from has its switch on.
+    var counting: Bool { !state.machines.isEmpty && state.machines.values.allSatisfy { $0 } }
 
     var firstDate: String? { state.firstDate }
 

@@ -108,6 +108,9 @@ describe('AutoRegistrar', () => {
         const { registrar, posted } = setup();
         const long = recordOf({ name: 'x'.repeat(100) });
         expect(await registrar.consider('studio', 'studio', listWith('studio', recordOf({ name: 'x'.repeat(80) })), long)).toBe('skipped');
+        // The machine signs a name cut between characters, so an emoji over the cap is dropped whole.
+        const emoji = recordOf({ name: `${'x'.repeat(79)}🎧` });
+        expect(await registrar.consider('studio', 'studio', listWith('studio', recordOf({ name: 'x'.repeat(79) })), emoji)).toBe('skipped');
         const unstorable = recordOf({ icon: { kind: 'image', value: 'a.png' } });
         const listed = listWith('studio', recordOf({ icon: null }));
         expect(await registrar.consider('studio', 'studio', listed, unstorable)).toBe('skipped');
@@ -148,9 +151,7 @@ describe('AutoRegistrar', () => {
             advance(REGISTER_RETRY_MAX_MS);
             await registrar.consider('studio', 'studio', emptyList, null);
         }
-        const waiting = registrar.nextRetryAt();
-        advance(0);
-        expect(waiting).not.toBeNull();
+        expect(registrar.nextRetryAt()).not.toBeNull();
 
         failing = false;
         advance(REGISTER_RETRY_MAX_MS);

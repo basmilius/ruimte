@@ -2,13 +2,17 @@ import { Database } from 'bun:sqlite';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export function migratedDatabase(): Database {
-    const database = new Database(':memory:');
+/* A database with every migration applied. One in a file gets only those that came since it was last opened. */
+export function migratedDatabase(path = ':memory:'): Database {
+    const database = new Database(path);
     database.exec('PRAGMA foreign_keys = ON');
     const migrations = join(import.meta.dir, '../../migrations');
-    for (const file of readdirSync(migrations).sort()) {
+    const files = readdirSync(migrations).sort();
+    const { user_version: applied } = database.query('PRAGMA user_version').get() as { user_version: number };
+    for (const file of files.slice(applied)) {
         database.exec(readFileSync(join(migrations, file), 'utf8'));
     }
+    database.exec(`PRAGMA user_version = ${files.length}`);
     return database;
 }
 

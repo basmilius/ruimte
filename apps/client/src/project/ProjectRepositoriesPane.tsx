@@ -1,6 +1,6 @@
-import { Button, FormError, useAsyncAction } from '@adecore/ui';
+import { Button, FormError, messageOf, useAsyncAction } from '@adecore/ui';
 import { SettingsRow, SettingsSection } from '@adecore/ui/settings';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { desktop } from '@/desktop/bridge';
 import { basenameOf } from '@/paths/file-path';
@@ -13,6 +13,12 @@ interface Folders {
     projectId: string;
     folders: readonly string[];
     suggestions: readonly string[];
+    /* Why the machine's list could not be read; absent once it was. */
+    unread?: string;
+}
+
+function FolderRow({ path, children }: { path: string; children: ReactNode }) {
+    return <SettingsRow label={basenameOf(path)} description={<span className="font-mono break-all">{path}</span>} control={children} />;
 }
 
 /*
@@ -46,9 +52,9 @@ export function ProjectRepositoriesPane() {
                     setRead({ projectId, ...answer });
                 }
             })
-            .catch(() => {
+            .catch((e: unknown) => {
                 if (current) {
-                    setRead({ projectId, folders: [], suggestions: [] });
+                    setRead({ projectId, folders: [], suggestions: [], unread: messageOf(e, t('projectSettings.repositories.unread')) });
                 }
             });
 
@@ -62,7 +68,7 @@ export function ProjectRepositoriesPane() {
             current = false;
             off();
         };
-    }, [endpointId, projectId, answers]);
+    }, [endpointId, projectId, answers, t]);
 
     const shown = read?.projectId === projectId ? read : null;
 
@@ -113,38 +119,29 @@ export function ProjectRepositoriesPane() {
                 }
             >
                 {failure !== null && <FormError className="break-words">{failure}</FormError>}
-                {shown !== null && folders.length === 0 && <SettingsRow muted label={t('projectSettings.repositories.none')} />}
+                {shown?.unread !== undefined && <FormError className="break-words">{shown.unread}</FormError>}
+                {shown !== null && shown.unread === undefined && folders.length === 0 && <SettingsRow muted label={t('projectSettings.repositories.none')} />}
                 {folders.map((path) => (
-                    <SettingsRow
-                        key={path}
-                        label={basenameOf(path)}
-                        description={<span className="font-mono break-all">{path}</span>}
-                        control={
-                            owner ? (
-                                <Button size="sm" variant="secondary" disabled={busy} onClick={() => change('project.removeFolder', path)}>
-                                    {t('common:action.remove')}
-                                </Button>
-                            ) : undefined
-                        }
-                    />
+                    <FolderRow key={path} path={path}>
+                        {owner && (
+                            <Button size="sm" variant="secondary" disabled={busy} onClick={() => change('project.removeFolder', path)}>
+                                {t('common:action.remove')}
+                            </Button>
+                        )}
+                    </FolderRow>
                 ))}
                 {!owner && <SettingsRow muted label={t('projectSettings.repositories.onlyOnMachine')} />}
             </SettingsSection>
             {suggestions.length > 0 && (
                 <SettingsSection title={t('projectSettings.repositories.suggested')} description={t('projectSettings.repositories.suggestedNote')}>
                     {suggestions.map((path) => (
-                        <SettingsRow
-                            key={path}
-                            label={basenameOf(path)}
-                            description={<span className="font-mono break-all">{path}</span>}
-                            control={
-                                owner ? (
-                                    <Button size="sm" variant="secondary" disabled={busy} onClick={() => change('project.addFolder', path)}>
-                                        {t('projectSettings.repositories.addOne')}
-                                    </Button>
-                                ) : undefined
-                            }
-                        />
+                        <FolderRow key={path} path={path}>
+                            {owner && (
+                                <Button size="sm" variant="secondary" disabled={busy} onClick={() => change('project.addFolder', path)}>
+                                    {t('projectSettings.repositories.addOne')}
+                                </Button>
+                            )}
+                        </FolderRow>
                     ))}
                 </SettingsSection>
             )}

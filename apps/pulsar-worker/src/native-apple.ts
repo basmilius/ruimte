@@ -2,23 +2,14 @@ import { APP_REDIRECT_SCHEME_URI, NativeAppleCompletePayloadSchema, NativeAppleS
 import { identifyNativeApple, nativeAppleConfigured } from './apple.ts';
 import { cleanDisplayName } from './display-name.ts';
 import type { Env } from './env.ts';
-import { clientIp, failure, json, readBody } from './http.ts';
+import { failure, json, readBody } from './http.ts';
 import { resolveAccount } from './identities.ts';
-import { storeLoginCode } from './login.ts';
-import { LIMITS, overAnyLimit } from './rate-limit.ts';
+import { loginRefused, storeLoginCode } from './login.ts';
 
 const ATTEMPT_LIFETIME_MS = 10 * 60_000;
 
-async function available(request: Request, env: Env): Promise<Response | null> {
-    const limited = await overAnyLimit(env, [[`ip:${clientIp(request)}:login`, LIMITS.loginIp]]);
-    if (limited) {
-        return limited;
-    }
-    return nativeAppleConfigured(env) ? null : failure('not-configured', 'Signing in with Apple is not configured on this address book yet');
-}
-
 export async function startNativeApple(request: Request, env: Env): Promise<Response> {
-    const refused = await available(request, env);
+    const refused = await loginRefused(request, env, 'apple', nativeAppleConfigured(env));
     if (refused) {
         return refused;
     }
@@ -36,7 +27,7 @@ export async function startNativeApple(request: Request, env: Env): Promise<Resp
 }
 
 export async function completeNativeApple(request: Request, env: Env): Promise<Response> {
-    const refused = await available(request, env);
+    const refused = await loginRefused(request, env, 'apple', nativeAppleConfigured(env));
     if (refused) {
         return refused;
     }
@@ -54,7 +45,8 @@ export async function completeNativeApple(request: Request, env: Env): Promise<R
     let subject: string;
     try {
         subject = await identifyNativeApple(env, { ...body.value, nonce: attempt.nonce });
-    } catch {
+    } catch (error) {
+        console.error('Apple refused the native login', error);
         return failure('unauthorized', 'Apple could not verify this sign-in. Start again.');
     }
     if (attempt.expires_at <= Date.now()) {

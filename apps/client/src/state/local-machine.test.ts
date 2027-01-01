@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import type { DesktopBridge } from '@/desktop/bridge';
 import { machineBridge } from '../../testing/machine-bridge';
 import { hostLink, startHostLink } from '../transport/host-transport';
-import { hasLocalMachine, hasQuietHost, isRealMachine, listedEndpoints, startScreenMachine } from './local-machine';
+import { hasLocalMachine, hasQuietHost, isRealMachine, listedEndpoints } from './local-machine';
 
 const rows = [{ id: 'local' }, { id: 'studio' }, { id: 'attic' }];
 
@@ -17,12 +17,6 @@ describe('the machine that served the page', () => {
         expect(isRealMachine('studio', false)).toBe(true);
         expect(isRealMachine('local', true)).toBe(true);
     });
-});
-
-test('the start screen keeps a link to this machine on the desktop only, and none to another machine', () => {
-    expect(startScreenMachine(rows, true)).toEqual({ id: 'local' });
-    expect(startScreenMachine(rows, false)).toBeNull();
-    expect(startScreenMachine([{ id: 'studio' }], true)).toBeNull();
 });
 
 describe('hasLocalMachine', () => {

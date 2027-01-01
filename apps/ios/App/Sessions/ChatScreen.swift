@@ -11,25 +11,26 @@ struct ChatScreen: View {
     @State private var openedShared = false
     @State private var showingClear = false
     @State private var clearDraft: String?
-    @State private var subagentList: SubagentListRoute?
+    @State private var agentScope: ChatAgentScope?
     @State private var showingPlans = false
     @State private var renaming = false
     @State private var renameText = ""
     @State private var endingAgents: EndingAgents?
     @State private var activityFailure: ChatActivityFailure?
     @State private var backgroundOutput: ChatBackgroundRoute?
-    @State private var prompts = ChatPromptState()
+    @State private var prompts: ChatPromptState
     @State private var promptFeed: ChatPromptFeed
     @State private var viewportHeight: CGFloat = 700
     @State private var composerFocused = false
-    @State private var composerFade = ChatComposerFadeLink()
     @State private var draftFocus = ChatDraftFocusHandoff()
     @State private var composerSheets = ChatComposerSheets()
     @State private var messagesBelow = false
-    @State private var scrollToLatest = 0
+    /// Whether a person reads back in the thread, where the composer shows its field alone.
+    @State private var readsBack = false
     @State private var viewportWidth: CGFloat = 0
     @State private var showingIndex = false
     @State private var indexOnScreen: Set<String> = []
+    @State private var openedAtQuestion = false
     /// A fork asked for from the message index, shown once the index has gone.
     @State private var forkAfterIndex: String?
     @State private var showingBookmarks = false
@@ -44,6 +45,8 @@ struct ChatScreen: View {
     private var inspector: (any ProjectNavigator)? { navigator?.placement == .beside ? navigator : nil }
     let title: String
     let isPrepared: Bool
+    /// Whether the machine takes what a block of this chat asks, which Home says once its watch stands.
+    let blocksReady: Bool
     /// The project the chat stands in, which is what a fork's way back and a summary's way to the fork need.
     let workspace: MobileWorkspace?
     /// Passed in rather than read from the environment, which a pushed navigation destination does not inherit from
@@ -51,16 +54,21 @@ struct ChatScreen: View {
     let machineSession: SharedMachineSession?
     /// Under the title, such as the run of a routine this chat is.
     let subtitle: String?
+    /// Set for the conversation behind Home.
+    let home: ChatHome?
 
     init(
         client: any MachineRequesting, chatID: String, title: String, isPrepared: Bool = true,
-        workspace: MobileWorkspace? = nil, session: SharedMachineSession? = nil, subtitle: String? = nil
+        blocksReady: Bool = true, workspace: MobileWorkspace? = nil, session: SharedMachineSession? = nil,
+        subtitle: String? = nil, home: ChatHome? = nil
     ) {
-        _model = State(
-            initialValue: ChatModel(
-                client: client, chatID: chatID, machineID: (session ?? workspace?.session)?.machine.id ?? "local"))
+        self.home = home
+        let machineID = (session ?? workspace?.session)?.machine.id ?? "local"
+        _model = State(initialValue: ChatModel(client: client, chatID: chatID, machineID: machineID))
+        _prompts = State(initialValue: ChatPromptState(machineID: machineID, chatID: chatID, drafts: .shared))
         self.title = title
         self.isPrepared = isPrepared
+        self.blocksReady = blocksReady
         self.workspace = workspace
         machineSession = session ?? workspace?.session
         _promptFeed = State(initialValue: ChatPromptFeed(session: session ?? workspace?.session))
@@ -69,14 +77,13 @@ struct ChatScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let error = model.error {
-                SessionErrorBanner(message: error, retryTitle: String(localized: "Reload conversation")) {
-                    model.attach()
-                }
+            if let error = home?.trouble() ?? model.error {
+                SessionErrorBanner(
+                    message: error, retryTitle: String(localized: "Reload conversation"), retry: reload)
             }
             if let missing = model.missingProvider {
                 PageBanner(icon: "circle-alert", title: missing, warning: true) {
-                    if let turnID = model.presentation.lastSettledTurnID,
+                    if model.presentation.forkable, let turnID = model.presentation.lastSettledTurnID,
                         model.presentation.forkRefusal(turnID: turnID) == nil
                     {
                         Button(String(localized: "Continue with another provider")) {
@@ -89,11 +96,12 @@ struct ChatScreen: View {
                 ChatTimeline(
                     presentation: model.presentation, client: model.client, chatID: model.chatID,
                     uiModels: model.uiModels, workspace: workspace,
-                    topInset: insets.top, composer: AnyView(composerDock), composerFade: composerFade,
+                    topInset: insets.top, composer: AnyView(composerDock), composerFolded: composerFolded,
                     latestButton: showScrollButton && !scrollButtonBesideComposer ? AnyView(scrollToBottomButton) : nil,
                     status: timelineStatus,
                     onViewportHeightChanged: { viewportHeight = $0 }, dismissKeyboard: { composerFocused = false },
-                    scrollToLatest: scrollToLatest, onMessagesBelowChanged: { messagesBelow = $0 },
+                    onMessagesBelowChanged: { messagesBelow = $0 },
+                    onReadsBackChanged: { readsBack = $0 },
                     onNearTop: { model.loadOlderIfIdle() }
                 )
                 .modifier(ChatToolCallsSetting(presentation: model.presentation))
@@ -116,23 +124,8 @@ struct ChatScreen: View {
                 feed: promptFeed, prompts: prompts, model: model, attention: machineSession?.attention,
                 visible: visible)
         )
-        .task(id: promptGap) {
-            let reporter = ChatPromptGapReporter.shared
-            reporter.observe(chatID: model.chatID, gap: promptGap, now: .now)
-            guard promptGap != nil else { return }
-            try? await Task.sleep(for: .seconds(ChatPromptGapReporter.delay))
-            guard !Task.isCancelled else { return }
-            reporter.observe(chatID: model.chatID, gap: promptGap, now: .now)
-        }
-        .task(id: childPromptGap) {
-            let reporter = ChatPromptGapReporter.shared
-            let key = "\(model.chatID)/children"
-            reporter.observe(chatID: key, gap: childPromptGap, now: .now)
-            guard childPromptGap != nil else { return }
-            try? await Task.sleep(for: .seconds(ChatPromptGapReporter.delay))
-            guard !Task.isCancelled else { return }
-            reporter.observe(chatID: key, gap: childPromptGap, now: .now)
-        }
+        .task(id: promptGap) { await reportGap(model.chatID) { promptGap } }
+        .task(id: childPromptGap) { await reportGap("\(model.chatID)/children") { childPromptGap } }
         .onChange(of: prompts.activeID) { previous, next in
             if let focus = draftFocus.focus(from: previous, to: next, focused: composerFocused, visible: visible) {
                 composerFocused = focus
@@ -149,7 +142,7 @@ struct ChatScreen: View {
         .toolbar {
             ToolbarItem(id: "chat.actions", placement: .topBarTrailing) {
                 Menu {
-                    chatMenu
+                    ChatMenuContent { chatMenu }
                 } label: {
                     Image(lucide: "ellipsis")
                 }
@@ -157,6 +150,7 @@ struct ChatScreen: View {
                 .accessibilityIdentifier("chat.menu")
             }
         }
+        .modifier(ChatStateToolbar(model: model, alerts: machineSession?.alerts))
         // Kept off the toolbar item: presentations inside it went with the item's host whenever the menu opened.
         .popover(isPresented: $showingIndex, attachmentAnchor: .point(.topTrailing), arrowEdge: .top) {
             ChatMessageIndex(
@@ -198,6 +192,11 @@ struct ChatScreen: View {
             renameAfterList = nil
             askBookmarkName(id)
         }
+        .task(id: openingQuestion) {
+            guard let id = openingQuestion else { return }
+            openedAtQuestion = true
+            model.presentation.reveal(entryID: id, staying: true)
+        }
         .task(id: model.presentation.uiChoiceRequest) { await revealRequestedChoice() }
         .task(id: model.presentation.quoteRequest) {
             if let jump = model.presentation.quoteRequest { await model.revealQuote(jump) }
@@ -211,6 +210,12 @@ struct ChatScreen: View {
             guard let request else { return }
             model.presentation.bookmarkRequest = nil
             handle(request)
+        }
+        .alert(
+            "This commit is no longer on this machine.",
+            isPresented: Bindable(model.presentation.commits).gone
+        ) {
+            Button("OK", role: .cancel) {}
         }
         .alert(
             namingBookmark.flatMap { model.presentation.bookmarks[$0]?.name } == nil
@@ -236,6 +241,15 @@ struct ChatScreen: View {
             ChatForkSheet(
                 model: model, turnID: request.turnID, originalTitle: origin?.title ?? title, origin: origin?.shape,
                 forked: openFork)
+        }
+        .mobileSheet(
+            item: Binding(
+                get: { model.presentation.pointsRequest }, set: { model.presentation.pointsRequest = $0 })
+        ) { request in
+            ChatQuoteSheet(request: request) { points in
+                model.composition.ask(points, from: request.itemID)
+                composerFocused = true
+            }
         }
         .navigationDestination(
             item: Binding(get: { model.presentation.openRequest }, set: { model.presentation.openRequest = $0 })
@@ -272,15 +286,20 @@ struct ChatScreen: View {
         .mobileSheet(item: $backgroundOutput) { route in
             ChatBackgroundOutputSheet(model: model, task: route.task)
         }
-        .navigationDestination(item: $subagentList) { _ in
-            SubagentListPage(model: model, tasks: machineSession?.tasks, session: machineSession, chatTitle: title)
+        .mobileSheet(item: $agentScope) { scope in
+            ChatAgentSheet(
+                model: model, tasks: machineSession?.tasks, attention: machineSession?.attention, scope: scope
+            ) { model.presentation.conversationRequest = $0 }
         }
         .navigationDestination(
             item: Binding(
                 get: { inspector == nil ? model.presentation.conversationRequest : nil },
                 set: { model.presentation.conversationRequest = $0 })
         ) { crumb in
-            SubagentConversationPage(model: model, crumb: crumb, session: machineSession)
+            SubagentOpener(model: model, crumb: crumb, session: machineSession) { opener in
+                SubagentConversationPage(
+                    model: opener, crumb: crumb, session: machineSession, root: model.presentation)
+            }
         }
         .navigationDestination(item: Bindable(model.presentation).designRequest) { design in
             if let workspace {
@@ -306,8 +325,13 @@ struct ChatScreen: View {
                 machineID: model.machineID)
         }
         .onChange(of: isPrepared) { _, prepared in
-            if prepared && visible { start() }
+            guard prepared && visible else { return }
+            // The machine loaded the chat only now, so what this screen asked before was refused.
+            let retry = holdingChat && !model.isAttached
+            start()
+            if retry { model.attach() }
         }
+        .onChange(of: blocksReady) { _, ready in model.presentation.blocksReady = ready }
         .onDisappear {
             chatPresentationLog.notice("chat disappeared \(model.chatID, privacy: .public)")
             visible = false
@@ -340,7 +364,7 @@ struct ChatScreen: View {
                 }
             }
         } message: {
-            Text("This removes the conversation history and stops any active turn on every device.")
+            Text("Deletes the conversation on every device and stops the current turn.")
         }
         .onAppear { AppUsage.screen(.screenChat) }
     }
@@ -378,24 +402,27 @@ struct ChatScreen: View {
             model.start()
         }
         let chat = model
-        model.presentation.agentSources = ChatAgentSources(
-            tasks: machineSession?.tasks, attention: machineSession?.attention
-        ) { [weak chat] provider in
-            chat?.providers.first { $0.kind == provider }?.models ?? []
-        }
-        model.presentation.agentSources?.workspace = workspace
-        model.presentation.chatModels = { [weak chat] in chat?.models ?? [] }
+        chat.steersByDefault = { [weak machineSession] in machineSession?.icons.steerMessages ?? false }
+        model.presentation.home = home
+        model.presentation.blocksReady = blocksReady
+        model.furnish(session: machineSession, workspace: workspace)
         let skillSession = machineSession
         model.ruimteSkills = { [weak skillSession] in skillSession?.skills.skills ?? [] }
         if let workspace {
             let chatID = model.chatID
             let session = machineSession
+            let output =
+                model.presentation.projectOutput ?? ProjectOutput(client: model.client, projectID: workspace.projectID)
+            model.presentation.projectOutput = output
+            output.start(gated: true)
             model.referenceSource = ChatReferenceSource(
-                items: { [weak workspace, weak chat] in
+                items: { [weak workspace, weak chat, weak session, weak output] in
                     guard let workspace else { return [] }
                     return ChatReferables.withReached(
                         ChatReferables.project(
-                            views: workspace.storedViews, chatID: chatID, place: workspace.artworkSource.place),
+                            views: workspace.storedViews, chatID: chatID, place: workspace.artworkSource.place)
+                            + (session?.icons.outputReferences == true
+                                ? ChatReferables.output(output?.items ?? []) : []),
                         ownID: workspace.projectID, ownName: workspace.summary?.name ?? "",
                         reached: chat?.reachedProjects ?? [])
                 },
@@ -415,7 +442,13 @@ struct ChatScreen: View {
         }
     }
 
-    private var messageMarks: [ChatMessageMark] { ChatForking.marks(entries: model.presentation.entries) }
+    /// An answer of Home opens at its question, so a person reads it from the start.
+    private var openingQuestion: String? {
+        guard home != nil, holdingChat, !openedAtQuestion, !model.loading else { return nil }
+        return messageMarks.last?.id
+    }
+
+    private var messageMarks: [ChatMessageMark] { model.presentation.marks }
 
     private var forkOf: String? { model.info?.forkOf?.chatId }
     private var originalTitle: String? { forkOf.flatMap { model.presentation.places?.title($0) } }
@@ -433,19 +466,23 @@ struct ChatScreen: View {
             ?? String(localized: "Fork", comment: "A forked conversation")
     }
 
-    /// The chat's menu in the design's order: what opens over the chat, then fork, snooze and reload, then clearing it.
+    /// The chat's menu: a row for the chat itself, what opens over it, snoozing and how replies show, then clearing it.
     @ViewBuilder private var chatMenu: some View {
-        if forkOf != nil {
-            Section(forkLine ?? "") { forkBackItems }
-        }
-        Section {
+        ControlGroup {
             if workspace.map({ ChatForking.origin(in: $0.storedViews, chatID: model.chatID) != nil }) == true {
                 Button(String(localized: "Rename"), lucideIcon: "square-pen") {
                     renameText = title
                     renaming = true
                 }
-                .disabled(!isPrepared)
             }
+            forkItem
+            Button(String(localized: "Reload"), lucideIcon: "rotate-cw", action: reload)
+        }
+        .disabled(!isPrepared)
+        if forkOf != nil {
+            Section(forkLine ?? "") { forkBackItems }
+        }
+        Section {
             if let plans = machineSession?.plans, let plan = plans.plans(for: model.chatID).first {
                 Button {
                     showingPlans = true
@@ -460,7 +497,7 @@ struct ChatScreen: View {
             }
             if model.hasSubagentRows {
                 Button(String(localized: "Sub-agents"), lucideIcon: "bot") {
-                    subagentList = SubagentListRoute(chatID: model.chatID)
+                    agentScope = .all
                 }
                 .accessibilityIdentifier("chat.subagents")
             }
@@ -482,12 +519,7 @@ struct ChatScreen: View {
             }
         }
         Section {
-            Group {
-                forkItem
-                snoozeItems
-                Button(String(localized: "Reload conversation"), lucideIcon: "rotate-cw") { model.attach() }
-            }
-            .disabled(!isPrepared)
+            Group { snoozeItems }.disabled(!isPrepared)
             Picker(selection: $streamingMode) {
                 ForEach(ChatStreamingMode.allCases, id: \.self) { mode in Text(mode.label).tag(mode) }
             } label: {
@@ -506,46 +538,50 @@ struct ChatScreen: View {
 
     /// Snooze while the chat has none, and Unsnooze with its time once it has, as the desktop sidebar offers them.
     @ViewBuilder private var snoozeItems: some View {
-        if let until = model.snoozedUntil, model.isSnoozed() {
-            Button {
-                Task { await model.unsnooze() }
-            } label: {
-                Label(String(localized: "Unsnooze"), lucideIcon: "alarm-clock-off")
-                Text("Snoozed until \(ChatLimits.moment(until))")
-            }
-        } else {
-            Menu {
-                ForEach(ChatSnoozeChoice.allCases, id: \.self) { choice in
-                    Button {
-                        Task { await model.snooze(choice) }
-                    } label: {
-                        Text(choice.label)
-                        Text(ChatLimits.moment(ChatSnooze.until(choice, now: .now).timeIntervalSince1970 * 1000))
-                    }
+        if let snoozes = machineSession?.snoozes {
+            if let until = snoozes.until(model.chatID) {
+                Button {
+                    snoozes.clear(model.chatID)
+                } label: {
+                    Label(String(localized: "Unsnooze"), lucideIcon: "alarm-clock-off")
+                    Text("Snoozed until \(SnoozeChoice.moment(until, from: .now))")
                 }
-            } label: {
-                Label(String(localized: "Snooze"), lucideIcon: "alarm-clock")
+            } else {
+                Menu {
+                    SnoozeChoices { snoozes.snooze(model.chatID, until: $0) }
+                } label: {
+                    Label(String(localized: "Snooze"), lucideIcon: "alarm-clock")
+                }
             }
         }
     }
 
-    private func rename() {
-        guard let workspace, let views = ChatRename.renamed(workspace.views, chatID: model.chatID, to: renameText)
-        else { return }
-        Task { await workspace.edit { $0.setting("views", .array(views)) } }
+    private func reload() {
+        guard let home else {
+            model.attach()
+            return
+        }
+        Task {
+            // Read what there is all the same. The banner says why a message would not go out.
+            try? await home.prepare()
+            model.attach()
+        }
     }
 
-    /// "Fork conversation" after the last turn that ended.
+    private func rename() {
+        guard let workspace else { return }
+        Task { await workspace.rename(model.chatID, to: renameText) }
+    }
+
+    /// Forks after the last turn that ended. The row has no room to say why it cannot; "Fork from here" on a message does.
     @ViewBuilder private var forkItem: some View {
-        if let turnID = model.presentation.lastSettledTurnID {
+        if model.presentation.forkable, let turnID = model.presentation.lastSettledTurnID {
             let refusal = model.presentation.forkRefusal(turnID: turnID)
-            Button {
+            Button(String(localized: "Fork", comment: "Starts a new chat from this one"), lucideIcon: "git-fork") {
                 model.presentation.forkRequest = ChatForkRequest(turnID: turnID)
-            } label: {
-                Label(String(localized: "Fork conversation"), lucideIcon: "git-fork")
-                if let refusal { Text(refusal) }
             }
             .disabled(refusal != nil)
+            .accessibilityHint(refusal ?? "")
         }
     }
 
@@ -601,21 +637,20 @@ struct ChatScreen: View {
         sizeClass == .regular ? binding : .constant(false)
     }
 
-    private var hasDraft: Bool {
-        !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.attachments.isEmpty
-    }
-
     private var showScrollButton: Bool { messagesBelow && !model.loading }
 
     private var outputContext: OutputContext? {
         if let workspace { return OutputContext(workspace: workspace) }
         return machineSession.map { OutputContext(session: $0, client: model.client) }
     }
-    private var scrollButtonBesideComposer: Bool { sizeClass == .regular && viewportWidth >= 640 }
+    private var scrollButtonBesideComposer: Bool {
+        // It stands outside the column, which stays in the middle, so both sides need the room.
+        sizeClass == .regular && viewportWidth >= MobileMetrics.chatColumn + 2 * (44 + 16 + 14)
+    }
 
     private var scrollToBottomButton: some View {
         Button {
-            scrollToLatest += 1
+            model.presentation.goToLatest()
         } label: {
             Image(lucide: "arrow-down", size: 16)
                 .frame(width: 36, height: 36)
@@ -629,63 +664,70 @@ struct ChatScreen: View {
         .accessibilityIdentifier("chat.scroll-to-bottom")
     }
 
-    private nonisolated static let composerDockSpace = "chat.composer.dock"
+    private var composerFolded: Bool { readsBack && !composerFocused && prompts.active == nil }
 
     private var composerDock: some View {
-        HStack(alignment: .bottom, spacing: 16) {
-            VStack(spacing: 0) {
-                if prompts.active == nil {
-                    if let proposals = machineSession?.proposals {
-                        ChatProposalDock(
-                            store: proposals, chatID: model.chatID, client: model.client, connected: model.connected)
-                        ChatSecretDock(
-                            store: proposals, chatID: model.chatID, client: model.client, connected: model.connected)
-                    }
+        VStack(spacing: 0) {
+            if prompts.active == nil {
+                if let proposals = machineSession?.proposals {
+                    ChatProposalDock(
+                        store: proposals, chatID: model.chatID, client: model.client, connected: model.connected)
+                    ChatSecretDock(
+                        store: proposals, chatID: model.chatID, client: model.client, connected: model.connected)
+                }
+                ChatLimitBanner(
+                    model: model, resumeAllowed: machineSession?.icons.resumeAtReset ?? false, openFork: openFork)
+                VStack(spacing: 0) {
                     ChatGoalDock(model: model)
                     ChatCompactionDock(model: model)
-                    ChatLimitBanner(
-                        model: model, resumeAllowed: machineSession?.icons.resumeAtReset ?? false, openFork: openFork)
                     ChatActivityChips(
                         model: model, tasks: machineSession?.tasks,
-                        openList: { subagentList = SubagentListRoute(chatID: model.chatID) },
+                        openAgents: { agentScope = .current },
                         failure: $activityFailure,
                         opened: $backgroundOutput,
                         plans: machineSession?.plans,
                         openPlans: { showingPlans = true }
                     )
-                    ChatComposerAccessory(model: model, focused: $composerFocused, availableHeight: viewportHeight)
                 }
-                ChatComposerRow(showsStop: model.working && prompts.active == nil) {
-                    promptComposer
-                } stop: {
-                    stopButton
-                }
-                .onGeometryChange(for: CGFloat.self) {
-                    $0.frame(in: .named(Self.composerDockSpace)).minY
-                } action: { top in
-                    // From the dock's own top padding on, so chips and messages above the field stay out of the fade.
-                    composerFade.update(max(0, top - 12))
-                }
-                if prompts.active == nil {
-                    ChatComposerPills(model: model, sheets: composerSheets, focused: $composerFocused)
-                        .padding(.top, 4)
-                }
+                .modifier(ComposerHostedFold(open: !composerFolded, standsOver: true))
+                ChatComposerAccessory(model: model, focused: $composerFocused, availableHeight: viewportHeight)
             }
-            .frame(maxWidth: MobileMetrics.chatColumn)
+            ChatComposerRow(showsStop: model.working && prompts.active == nil && !composerFolded) {
+                promptComposer
+            } stop: {
+                stopButton
+            }
+            if prompts.active == nil {
+                ChatComposerPills(model: model, sheets: composerSheets, focused: $composerFocused)
+                    .padding(.top, 4)
+                    .modifier(ComposerHostedFold(open: !composerFolded))
+            }
+        }
+        .frame(maxWidth: MobileMetrics.chatColumn)
+        .overlay(alignment: .bottomTrailing) {
             if scrollButtonBesideComposer {
                 scrollToBottomButton
                     .opacity(showScrollButton ? 1 : 0)
                     .allowsHitTesting(showScrollButton)
                     .accessibilityHidden(!showScrollButton)
                     .padding(.bottom, 8)
+                    .alignmentGuide(.trailing) { $0[.leading] - 16 }
             }
         }
-        .frame(maxWidth: scrollButtonBesideComposer ? MobileMetrics.chatColumn + 60 : MobileMetrics.chatColumn)
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity)
         .fixedSize(horizontal: false, vertical: true)
-        .coordinateSpace(.named(Self.composerDockSpace))
+    }
+
+    /// Reports a gap that is still there after the reporter's delay; `gap` is read again then.
+    private func reportGap(_ key: String, _ gap: () -> ChatPromptGap?) async {
+        let reporter = ChatPromptGapReporter.shared
+        reporter.observe(chatID: key, gap: gap(), now: .now)
+        guard gap() != nil else { return }
+        try? await Task.sleep(for: .seconds(ChatPromptGapReporter.delay))
+        guard !Task.isCancelled else { return }
+        reporter.observe(chatID: key, gap: gap(), now: .now)
     }
 
     /// A request the thread shows as waiting on a person that the composer has no card for, while the chat is in
@@ -707,10 +749,13 @@ struct ChatScreen: View {
         let carded = Set(prompts.subjects.compactMap(\.chatID))
         let attention = machineSession?.attention
         guard
-            let childID = model.subagentRows.first(where: { row in
-                guard let id = row.childId, !carded.contains(id) else { return false }
-                return row.status == .running && ChatSubagents.childWaiting(row, attention: attention)
-            })?.childId
+            let childID = model.subagentRows.lazy.map({
+                ChatSubagents.current($0, in: machineSession?.tasks, forkedAt: model.info?.forkOf?.at)
+            }).first(
+                where: { row in
+                    guard let id = row.childId, !carded.contains(id) else { return false }
+                    return row.status == .running && ChatSubagents.childWaiting(row, attention: attention)
+                })?.childId
         else { return nil }
         let child = promptFeed.model(for: childID)
         let attach: ChatPromptGap.Child.Attach =
@@ -733,13 +778,15 @@ struct ChatScreen: View {
         ChatComposerMorph(request: prompts.active) {
             ChatComposerView(
                 model: model, sheets: composerSheets, focused: $composerFocused, availableHeight: viewportHeight,
+                placeholder: home == nil
+                    ? String(localized: "Message the agent…") : String(localized: "Ask a follow-up"),
                 send: send)
         } prompt: { pending in
             let subject = prompts.subjects.first { $0.item == pending }
             ChatPromptCard(
                 prompts: prompts, item: pending,
-                model: subject?.chatID.flatMap(promptFeed.model(for:)) ?? model, hasDraft: hasDraft,
-                availableHeight: viewportHeight, source: subject?.source)
+                model: subject?.chatID.flatMap(promptFeed.model(for:)) ?? model,
+                hasDraft: model.composition.hasContent, availableHeight: viewportHeight, source: subject?.source)
         }
     }
 
@@ -759,8 +806,8 @@ struct ChatScreen: View {
         .accessibilityIdentifier("chat.stop")
     }
 
-    /// Stops the turn, ends every agent the chat opened and marks its CLI's own sub-agents stopped; asks first only
-    /// when that ends agents.
+    /// Stops the turn, ends every agent the chat opened and marks its CLI's own sub-agents stopped; asks first unless
+    /// the machine says that ends no agents.
     private func stopWithSubagents() {
         let model = model
         Task {
@@ -777,14 +824,17 @@ struct ChatScreen: View {
         }
     }
 
-    private func send() {
+    private func send(_ delivery: ChatDelivery?) {
         guard model.canSend else { return }
         if model.editingQueued != nil {
-            Task { await model.send() }
+            Task {
+                do { try await home?.prepare() } catch { return }
+                await model.send()
+            }
             return
         }
         let snapshot = model.draft
-        let command = snapshot.trimmingCharacters(in: .whitespacesAndNewlines)
+        let command = model.composition.outgoingText.trimmingCharacters(in: .whitespacesAndNewlines)
         switch command {
         case "/model":
             composerFocused = false
@@ -798,9 +848,13 @@ struct ChatScreen: View {
                 model.sending = true
                 defer { model.sending = false }
                 let action: WireRequest = command == "/stop" ? .chatCancel : .chatCompact
+                if action == .chatCompact { do { try await home?.prepare() } catch { return } }
                 if await model.perform(action), model.draft == snapshot { model.draft = "" }
             }
-        default: Task { await model.send() }
+        default:
+            Task {
+                if let home { await home.send(model, delivery) } else { await model.send(delivery) }
+            }
         }
     }
 }
@@ -849,6 +903,54 @@ private struct ChatComposerRow<Composer: View, Stop: View>: View {
             // The composer's own morph runs this long, so the width settles with the height.
             withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { stopShown = next }
         }
+    }
+}
+
+/// Reads what the menu shows in a body of its own, so a change of it does not build the whole screen again.
+private struct ChatMenuContent<Items: View>: View {
+    @ViewBuilder let items: () -> Items
+
+    var body: some View { items() }
+}
+
+/// Puts the mark in the bar, before the chat's menu.
+private struct ChatStateToolbar: ViewModifier {
+    let model: ChatModel
+    let alerts: ProcessAlertStore?
+
+    func body(content: Content) -> some View {
+        let mark = model.info.flatMap { ChatStateMark($0, silent: alerts?.silentSince[model.chatID] != nil) }
+        content.toolbar {
+            if let mark {
+                ToolbarItem(id: "chat.state", placement: .topBarTrailing) { mark }
+                    .sharedBackgroundVisibility(.hidden)
+            }
+        }
+    }
+}
+
+/// What asks for attention in a chat, with the mark its rows wear in the lists.
+struct ChatStateMark: View {
+    let tone: MobileTone
+    let stop: NodeStop?
+
+    /// Nil for a chat at rest or at work. Its last row and the stop button already say that it works.
+    init?(_ info: ChatInfo, silent: Bool) {
+        stop = NodeStop(info)
+        switch AgentStatus(rawValue: info.status) {
+        case .needsYou: tone = .waiting
+        case .running:
+            guard silent else { return nil }
+            tone = .silent
+        case .error where stop == nil: tone = .failed
+        default:
+            guard let stop else { return nil }
+            tone = stop.hasFailed ? .failed : .paused
+        }
+    }
+
+    var body: some View {
+        MobileStateMark(tone: tone, label: stop?.label(now: .now))
     }
 }
 

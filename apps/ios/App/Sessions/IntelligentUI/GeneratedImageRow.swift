@@ -10,6 +10,8 @@ import UniformTypeIdentifiers
 /// as Copy prompt. Bytes come only from the chat's attachment, never from a path in the tool's output.
 struct GeneratedImageRow: View {
     let item: ChatToolItem
+    /// What the model thought before it, which its line says while the image is made.
+    var thought: ChatThinkingItem?
     /// Saves the attachment into the project through the host's own picker and returns the path it chose, or nil
     /// when the person canceled. Left out, Save to project is not offered.
     var saveToProject: (@MainActor (_ attachment: JSONValue) async throws -> String?)?
@@ -17,7 +19,14 @@ struct GeneratedImageRow: View {
     var body: some View {
         switch UiGeneratedImage.parse(item) {
         case .generating:
-            GeneratedImageHeader(icon: "image", title: String(localized: "Generating image"), detail: nil, live: true)
+            ChatLine {
+                Spinner(size: ChatLineMetrics.icon).foregroundStyle(MobileStyle.statusRunning)
+            } words: {
+                Text("Generating image").chatLineName()
+                if let thought { Text(ChatThought.split(thought.text).title).chatLineAside() }
+            } side: {
+                ChatElapsed(startedAt: item.progress?.startedAt ?? item.createdAt)
+            }
         case .failed(let failure):
             GeneratedImageFailure(reason: Self.reason(failure))
         case .ready(let attachment, let prompt, let transparent):
@@ -43,14 +52,13 @@ private struct GeneratedImageHeader: View {
     let icon: String
     let title: String
     let detail: String?
-    var live = false
     var failed = false
 
     var body: some View {
         HStack(spacing: 8) {
             Image(lucide: icon, size: 14)
-                .foregroundStyle(failed ? MobileStyle.statusError : live ? MobileStyle.accent : MobileStyle.muted)
-            ChatLiveLabel(text: title, active: live)
+                .foregroundStyle(failed ? MobileStyle.statusError : MobileStyle.muted)
+            Text(title)
                 .foregroundStyle(failed ? MobileStyle.statusError : MobileStyle.muted)
                 .layoutPriority(1)
             if let detail {
@@ -196,8 +204,12 @@ private struct GeneratedImageReady: View {
     }
 
     @ViewBuilder private var actions: some View {
+        ControlGroup { sharing }
         Button(String(localized: "Open large"), lucideIcon: "maximize-2") { openLarge() }
             .disabled(thumbnail == nil)
+    }
+
+    @ViewBuilder private var sharing: some View {
         if let thumbnail, let read = reader {
             ShareLink(
                 item: ChatImageFile(
@@ -208,7 +220,7 @@ private struct GeneratedImageReady: View {
             }
         }
         if saveToProject != nil {
-            Button(String(localized: "Save to project…"), lucideIcon: "folder-down") { save() }
+            Button(String(localized: "Save"), lucideIcon: "folder-down") { save() }
                 .disabled(thumbnail == nil || saving)
         }
         if let prompt {

@@ -17,7 +17,7 @@ export const CONTENT_SECURITY_POLICY = cspString({
     'manifest-src': ["'self'"]
 });
 
-export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
+const SECURITY_HEADERS: Readonly<Record<string, string>> = {
     'content-security-policy': CONTENT_SECURITY_POLICY,
     'strict-transport-security': 'max-age=63072000; includeSubDomains',
     'referrer-policy': 'strict-origin-when-cross-origin',

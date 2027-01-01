@@ -14,25 +14,17 @@ import {
     ScrollArea,
     SectionLabel,
     Tooltip,
-    lazyNamed,
-    messageOf
+    lazyNamed
 } from '@adecore/ui';
 import { formatBytes, formatDayClock } from '@adecore/ui/format';
-import {
-    BYTES_READ_MAX_BYTES,
-    type Artifact,
-    type ArtifactFile,
-    type ArtifactGetResult,
-    type ArtifactProvenance,
-    type ArtifactVersion
-} from '@ruimte/contracts';
-import i18next from 'i18next';
+import { type Artifact, type ArtifactFile, type ArtifactGetResult, type ArtifactProvenance, type ArtifactVersion } from '@ruimte/contracts';
 import {
     ArrowRight,
     ChevronDown,
     CircleAlert,
     Clock,
     Download,
+    FileQuestion,
     GitCompare,
     Info,
     Lock,
@@ -45,24 +37,28 @@ import {
 import { useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { CommitFileTree } from '@/files/CommitFileTree';
 import { FileToolbarToggle } from '@/files/FileToolbar';
-import { useCanRemove, useCopyToThisMachine } from '@/output/artifact-actions';
-import { canDownload, downloadArtifactFile, useArtifactText, type ArtifactFileRef } from '@/output/artifact-bytes';
+import { COMMIT_TREE_MIN_WIDTH, TreeSplit } from '@/files/TreeSplit';
+import { useCanRemove } from '@/output/artifact-actions';
+import { artifactFileRef, canDownloadFile, downloadFile, useArtifactText, type ArtifactFileRef } from '@/output/artifact-bytes';
 import { comparable } from '@/output/artifact-list';
 import { ArtifactFileBody } from '@/output/ArtifactFileBody';
-import { ArtifactMenuItems } from '@/output/ArtifactMenuItems';
+import { ArtifactMenuItems, DownloadFileItem } from '@/output/ArtifactMenuItems';
 import type { CopyToProjectRequest } from '@/output/CopyToProjectDialog';
+import { baseNameOf, distinctNames } from '@/output/file-names';
 import { fileViewOf, firstShownFile } from '@/output/file-view';
 import { showChat, useChatName } from '@/output/kinds';
 import { RemoveArtifactDialog, type RemoveArtifactRequest } from '@/output/RemoveArtifactDialog';
 import { useArtifact } from '@/output/use-artifact';
 import { useEndpointId } from '@/state/current-endpoint';
-import { useEndpointIdOfMachine, useEndpoints } from '@/state/endpoints';
+import { useEndpointIdOfMachine, useEndpointLabel, useEndpoints } from '@/state/endpoints';
 import { artifactTabKey } from '@/state/files';
+import { useGit } from '@/state/git';
 import { endpointKey } from '@/state/keys';
 import { selectArtifactVersion, useArtifactSelection } from '@/state/open-artifact';
 import { showRoutine } from '@/state/routines-stage';
-import { useToasts } from '@/state/toasts';
+import { ImageMenu } from '@/surface/CopyImage';
 import { useFileToolbarSlot } from '@/surface/panels/file-toolbar-slot';
 import { useMachineAnswers } from '@/transport/features';
 import { useMachineUrl } from '@/transport/machine-url';
@@ -106,8 +102,11 @@ export function ArtifactView({
     if (state.status === 'unreachable') {
         return <Centered icon={WifiOff}>{t('view.unreachable')}</Centered>;
     }
-    if (state.status === 'gone' || state.result.versions.length === 0) {
+    if (state.status === 'gone') {
         return <Centered icon={Package}>{t('view.gone')}</Centered>;
+    }
+    if (state.status === 'failed') {
+        return <Centered icon={CircleAlert}>{state.message}</Centered>;
     }
     return <ArtifactBody endpointId={endpointId} machineId={machineId} result={state.result} pin={pin} inItsRoutine={inItsRoutine} />;
 }
@@ -149,6 +148,7 @@ function ArtifactBody({
     const { artifact, versions } = result;
     const selected = useArtifactSelection((s) => s.versions[artifactTabKey(artifact.artifactId, machineId)] ?? null);
     const chosen = pin === undefined ? selected : pin.version;
+    const [picked, setPicked] = useState<PickedFile | null>(null);
     const [comparing, setComparing] = useState(false);
     const [baseId, setBaseId] = useState<string | null>(null);
     const [copy, setCopy] = useState<CopyToProjectRequest | null>(null);
@@ -156,17 +156,18 @@ function ArtifactBody({
     const canRemove = useCanRemove(endpointId, machineId);
     const latest = versions[0]!;
     const totalBytes = versions.reduce((sum, entry) => sum + entry.bytes, 0);
-    const askRemove = (picked: ArtifactVersion | null): void =>
-        setRemoving({ artifact, version: picked, versionCount: versions.length, totalBytes, open: true });
+    const askRemove = (target: ArtifactVersion | null): void =>
+        setRemoving({ artifact, version: target, versionCount: versions.length, totalBytes, open: true });
     // A version picked from the panel that a cleanup took since is said to be gone, not swapped for another.
     const version = chosen === null ? latest : (versions.find((entry) => entry.versionId === chosen) ?? null);
+    const shownFile = version === null ? 0 : picked?.versionId === version.versionId ? picked.file : firstShownFile(version);
     const canCompare = version !== null && versions.length > 1 && comparable(version);
     const compare = comparing && canCompare;
     const base = compare ? baseFor(versions, version, baseId) : null;
     const routineId = version?.provenance.routineId;
 
-    const pick = (picked: ArtifactVersion): void => {
-        const next = picked.versionId === latest.versionId ? null : picked.versionId;
+    const pick = (chosenVersion: ArtifactVersion): void => {
+        const next = chosenVersion.versionId === latest.versionId ? null : chosenVersion.versionId;
         if (pin === undefined) {
             selectArtifactVersion(artifact.artifactId, next, machineId);
         } else {
@@ -175,22 +176,20 @@ function ArtifactBody({
     };
 
     // Pin to canvas keeps the version picked unless that is the latest, which the node then follows.
-    const menu: ArtifactMenu | null =
-        version === null
-            ? null
-            : (onDownload) => (
-                  <ArtifactMenuItems
-                      endpointId={endpointId}
-                      machineId={machineId}
-                      artifact={artifact}
-                      version={version}
-                      pinVersion={version.versionId === latest.versionId ? null : version.versionId}
-                      sidebar={pin === undefined}
-                      onCopy={() => setCopy({ version, open: true, round: (copy?.round ?? 0) + 1 })}
-                      onDownload={onDownload}
-                      onRemove={() => askRemove(null)}
-                  />
-              );
+    const menu =
+        version === null ? null : (
+            <ArtifactMenuItems
+                endpointId={endpointId}
+                machineId={machineId}
+                artifact={artifact}
+                version={version}
+                pinVersion={version.versionId === latest.versionId ? null : version.versionId}
+                shownFile={shownFile}
+                sidebar={pin === undefined}
+                onCopy={() => setCopy({ version, open: true, round: (copy?.round ?? 0) + 1 })}
+                onRemove={() => askRemove(null)}
+            />
+        );
 
     return (
         <div className="flex min-h-0 min-w-0 grow flex-col">
@@ -215,13 +214,14 @@ function ArtifactBody({
                         onClick={() => showRoutine({ projectId: artifact.projectId, routineId }, version?.provenance.runId ?? null)}
                     />
                 )}
-                {version !== null && (
-                    <OriginPopover endpointId={endpointId} artifact={artifact} version={version} latest={latest} chatPresent={result.chatPresent} />
-                )}
+                {version !== null && <OriginPopover endpointId={endpointId} version={version} latest={latest} chatPresent={result.chatPresent} />}
                 {menu !== null && (
-                    <ActionsMenu artifact={artifact} machineId={machineId}>
-                        {menu()}
-                    </ActionsMenu>
+                    <Menu.Root>
+                        <IconButton icon={MoreHorizontal} size="sm" label={t('common:action.more')} render={<Menu.Trigger />} />
+                        <Menu.Popup align="end" className="min-w-52">
+                            {menu}
+                        </Menu.Popup>
+                    </Menu.Root>
                 )}
             </ArtifactToolbar>
             <div className="flex min-h-0 min-w-0 grow flex-col">
@@ -237,7 +237,14 @@ function ArtifactBody({
                         {compare && base !== null ? (
                             <CompareBody endpointId={endpointId} artifact={artifact} version={version} base={base} />
                         ) : (
-                            <VersionBody endpointId={endpointId} artifact={artifact} version={version} menu={menu ?? undefined} />
+                            <VersionFiles
+                                endpointId={endpointId}
+                                artifact={artifact}
+                                version={version}
+                                shown={shownFile}
+                                onPick={(file) => setPicked({ versionId: version.versionId, file })}
+                                menu={menu}
+                            />
                         )}
                     </ErrorBoundary>
                 )}
@@ -315,9 +322,13 @@ function VersionsMenu({
     const latest = versions[0]!;
     return (
         <Menu.Root>
-            <Menu.Trigger render={<Button size="xs" variant="ghost" className="shrink!" aria-label={t('view.versions')} />}>
+            <Menu.Trigger render={<Button size="xs" variant="ghost" className="shrink! in-data-bold:text-text" aria-label={t('view.versions')} />}>
                 <ShrinkingLabel>{selected === null ? t('view.versionGone') : t('view.versionRow', versionLabel(selected))}</ShrinkingLabel>
-                {selected?.versionId === latest.versionId && <Pill size="sm">{t('view.latest')}</Pill>}
+                {selected?.versionId === latest.versionId && (
+                    <Pill size="sm" className="in-data-bold:text-text">
+                        {t('view.latest')}
+                    </Pill>
+                )}
                 <Icon icon={ChevronDown} size={12} className="shrink-0" />
             </Menu.Trigger>
             <Menu.Popup align="start" className="max-h-80 min-w-64 overflow-y-auto">
@@ -394,79 +405,137 @@ function BaseMenu({
     );
 }
 
-/* What a person does with the version on screen, behind the bar's last button. */
-function ActionsMenu({ artifact, machineId, children }: { artifact: Artifact; machineId: string | undefined; children: ReactNode }) {
-    const { t } = useTranslation('output');
-    const machineCopy = useCopyToThisMachine(machineId ?? '', artifact);
-
-    // Another machine's artifact is only copied here, so without that copy the menu would open empty.
-    if (machineId !== undefined && machineCopy === null) {
-        return null;
-    }
-
-    return (
-        <Menu.Root>
-            <IconButton icon={MoreHorizontal} size="sm" label={t('common:action.more')} render={<Menu.Trigger />} />
-            <Menu.Popup align="end" className="min-w-52">
-                {children}
-            </Menu.Popup>
-        </Menu.Root>
-    );
+/* A file a person picked, which holds for the version it is in. */
+interface PickedFile {
+    readonly versionId: string;
+    readonly file: number;
 }
 
-function downloadFile(endpointId: string, artifact: Artifact, version: ArtifactVersion, index: number): void {
-    downloadArtifactFile(endpointId, refOf(artifact, version, index), version.files[index]!).catch((error: unknown) =>
-        useToasts.getState().show({ kind: 'error', title: i18next.t('output:view.downloadFailed'), description: messageOf(error) })
-    );
-}
-
-/* The artifact's menu items, with a download of the file on screen where one is. */
-type ArtifactMenu = (onDownload?: () => void) => ReactNode;
-
-function refOf(artifact: Artifact, version: ArtifactVersion, file: number): ArtifactFileRef {
-    return { artifactId: artifact.artifactId, versionId: version.versionId, file };
-}
-
-/*
- * What a version holds, drawn by what its files are, whatever its kind says; an artifact node on a
- * canvas draws the same. Several pictures stand together, any other set shows one file at a time.
- */
-export function VersionBody({
-    endpointId,
-    artifact,
-    version,
-    menu
-}: {
+interface VersionFilesProps {
     endpointId: string;
     artifact: Artifact;
     version: ArtifactVersion;
-    menu?: ArtifactMenu;
-}) {
-    const [picked, setPicked] = useState<{ versionId: string; file: number } | null>(null);
+    shown: number;
+    onPick(file: number): void;
+    menu: ReactNode;
+}
+
+/* A version in its view: one file across the whole width, several as a tree beside the one picked, the way changes are read. */
+function VersionFiles({ endpointId, artifact, version, shown, onPick, menu }: VersionFilesProps) {
+    const { t } = useTranslation('output');
+    const treeWidth = useGit((s) => s.commitTreeWidth);
+    const body = <FileBody endpointId={endpointId} artifact={artifact} version={version} index={shown} menu={menu} />;
+
+    if (version.files.length === 1) {
+        return body;
+    }
+
+    const names = distinctNames(version.files);
+    const rows = names.map((path) => ({ path, diff: '', added: 0, deleted: 0, binary: false }));
+
+    const tree = (
+        <div className="flex min-h-0 grow flex-col overflow-hidden py-1">
+            <ErrorBoundary label={t('view.failed')} resetKeys={[version.versionId]} className="min-h-0 grow">
+                {/* A tree of its own per version: a selection it still held would pick a file of the one before. */}
+                <CommitFileTree
+                    key={version.versionId}
+                    files={rows}
+                    shown={names[shown]!}
+                    onPick={(path) => onPick(names.indexOf(path))}
+                    marks={({ path }) => [{ text: formatBytes(version.files[names.indexOf(path)]!.size) }]}
+                    menu={({ path }) => (
+                        <DownloadFileItem endpointId={endpointId} artifact={artifact} version={version} file={names.indexOf(path)} label={t('view.download')} />
+                    )}
+                    label={t('view.files')}
+                />
+            </ErrorBoundary>
+        </div>
+    );
+
+    return (
+        <TreeSplit
+            side={tree}
+            width={treeWidth}
+            minWidth={COMMIT_TREE_MIN_WIDTH}
+            onWidth={(next) => useGit.getState().setCommitTreeWidth(next)}
+            stackedHeight="h-60"
+        >
+            <div className="flex min-h-0 min-w-0 grow flex-col">{body}</div>
+        </TreeSplit>
+    );
+}
+
+/*
+ * What a version holds as a node on a canvas draws it, too small for a tree beside a file. Several
+ * pictures stand together, any other set shows one file at a time.
+ */
+export function VersionBody({ endpointId, artifact, version }: { endpointId: string; artifact: Artifact; version: ArtifactVersion }) {
+    const [picked, setPicked] = useState<PickedFile | null>(null);
     if (version.files.length > 1 && version.files.every((file) => fileViewOf(file) === 'image')) {
         return <ImagesBody endpointId={endpointId} artifact={artifact} version={version} />;
     }
     const index = picked !== null && picked.versionId === version.versionId ? picked.file : firstShownFile(version);
-    const file = version.files[index]!;
     return (
         <div className="flex min-h-0 min-w-0 grow flex-col">
             {version.files.length > 1 && (
                 <FilePicker files={version.files} index={index} onPick={(next) => setPicked({ versionId: version.versionId, file: next })} />
             )}
-            {fileViewOf(file) === 'none' ? (
-                <FilesBody endpointId={endpointId} artifact={artifact} version={version} />
-            ) : (
-                <ArtifactFileBody
-                    key={`${version.versionId}:${index}`}
-                    endpointId={endpointId}
-                    reference={refOf(artifact, version, index)}
-                    file={file}
-                    files={version.files}
-                    title={artifact.title}
-                    createdAt={version.createdAt}
-                    menu={menu?.(canDownload(file) ? () => downloadFile(endpointId, artifact, version, index) : undefined)}
-                />
-            )}
+            <FileBody endpointId={endpointId} artifact={artifact} version={version} index={index} />
+        </div>
+    );
+}
+
+interface FileBodyProps {
+    endpointId: string;
+    artifact: Artifact;
+    version: ArtifactVersion;
+    index: number;
+    menu?: ReactNode;
+}
+
+/* One file of a version, drawn by what it is, whatever the artifact's kind says. */
+function FileBody({ endpointId, artifact, version, index, menu }: FileBodyProps) {
+    const file = version.files[index]!;
+
+    if (fileViewOf(file) === 'none') {
+        return <NoPreview endpointId={endpointId} artifact={artifact} version={version} index={index} />;
+    }
+
+    return (
+        <ArtifactFileBody
+            key={`${version.versionId}:${index}`}
+            endpointId={endpointId}
+            reference={artifactFileRef(artifact, version, index)}
+            file={file}
+            files={version.files}
+            title={artifact.title}
+            createdAt={version.createdAt}
+            menu={menu}
+        />
+    );
+}
+
+/* A file there is nothing to show of says what it is, and is handed over as it is. */
+function NoPreview({ endpointId, artifact, version, index }: FileBodyProps) {
+    const { t } = useTranslation('output');
+    const file = version.files[index]!;
+    const downloads = canDownloadFile(file);
+
+    const download = (
+        <Button variant="secondary" size="sm" onClick={() => downloadFile(endpointId, artifact, version, index)}>
+            <Icon icon={Download} size={14} /> {t('view.download')}
+        </Button>
+    );
+
+    return (
+        <div className="grid min-h-0 grow place-items-center">
+            <EmptyState icon={FileQuestion} action={downloads ? download : undefined}>
+                <span className="flex flex-col gap-1">
+                    <span className="text-text">{baseNameOf(file.name)}</span>
+                    <span>{t('view.noPreviewSize', { size: formatBytes(file.size) })}</span>
+                    {!downloads && <span>{t('view.downloadTooLarge')}</span>}
+                </span>
+            </EmptyState>
         </div>
     );
 }
@@ -502,8 +571,8 @@ function CompareBody({ endpointId, artifact, version, base }: { endpointId: stri
     // Whichever of the two is on screen, the diff runs forward in time, so + is what the newer one added.
     const [older, newer] = base.number < version.number ? [base, version] : [version, base];
     const file = newer.files[0]!;
-    const next = useArtifactText(endpointId, refOf(artifact, newer, 0), file);
-    const old = useArtifactText(endpointId, refOf(artifact, older, 0), older.files[0]!);
+    const next = useArtifactText(endpointId, artifactFileRef(artifact, newer, 0), file);
+    const old = useArtifactText(endpointId, artifactFileRef(artifact, older, 0), older.files[0]!);
     if (next.status === 'loading' || old.status === 'loading') {
         return <Centered busy>{t('view.loading')}</Centered>;
     }
@@ -551,67 +620,29 @@ function CompareBody({ endpointId, artifact, version, base }: { endpointId: stri
 function ImagesBody({ endpointId, artifact, version }: { endpointId: string; artifact: Artifact; version: ArtifactVersion }) {
     return (
         <ScrollArea axis="both" className="grow bg-surface-sunken" viewportClassName="flex flex-col items-center gap-4 p-4">
-            {version.files.map((file, index) =>
-                file.mime.startsWith('image/') ? (
-                    <ArtifactImage key={index} endpointId={endpointId} reference={refOf(artifact, version, index)} name={file.name} />
-                ) : null
-            )}
+            {version.files.map((file, index) => (
+                <ArtifactImage key={index} endpointId={endpointId} reference={artifactFileRef(artifact, version, index)} name={file.name} />
+            ))}
         </ScrollArea>
     );
 }
 
 function ArtifactImage({ endpointId, reference, name }: { endpointId: string; reference: ArtifactFileRef; name: string }) {
     const bytes = useMachineUrl({ kind: 'artifact', ...reference }, endpointId);
-    return bytes.url === null ? null : <img src={bytes.url} alt={name} className="max-w-full object-contain" />;
-}
-
-function FilesBody({ endpointId, artifact, version }: { endpointId: string; artifact: Artifact; version: ArtifactVersion }) {
-    const { t } = useTranslation('output');
-    return (
-        <ScrollArea className="grow" viewportClassName="flex flex-col px-6 py-6">
-            <p className="mb-4 text-sm text-text-muted">{t('view.noPreview')}</p>
-            <FileRows endpointId={endpointId} artifact={artifact} version={version} />
-        </ScrollArea>
-    );
-}
-
-function FileRows({ endpointId, artifact, version }: { endpointId: string; artifact: Artifact; version: ArtifactVersion }) {
-    const { t } = useTranslation('output');
-    const download = (index: number): void => downloadFile(endpointId, artifact, version, index);
-
-    return (
-        <ul className="flex flex-col">
-            {version.files.map((file, index) => (
-                <li key={index} className="flex h-8 items-center gap-2 text-sm">
-                    <span className="min-w-0 grow truncate text-text">{file.name}</span>
-                    <span className="shrink-0 text-xs text-text-faint tabular-nums">{formatBytes(file.size)}</span>
-                    {/* Without a shell that writes it in pieces, a download is read whole into this window first. */}
-                    {!canDownload(file) ? (
-                        <IconButton
-                            icon={Download}
-                            size="sm"
-                            label={t('view.downloadTooLarge', { size: formatBytes(BYTES_READ_MAX_BYTES) })}
-                            aria-disabled
-                            onClick={() => undefined}
-                        />
-                    ) : (
-                        <IconButton icon={Download} size="sm" label={t('view.download')} onClick={() => download(index)} />
-                    )}
-                </li>
-            ))}
-        </ul>
+    return bytes.url === null ? null : (
+        <ImageMenu url={bytes.url}>
+            <img src={bytes.url} alt={name} className="max-w-full object-contain" />
+        </ImageMenu>
     );
 }
 
 function OriginPopover({
     endpointId,
-    artifact,
     version,
     latest,
     chatPresent
 }: {
     endpointId: string;
-    artifact: Artifact;
     version: ArtifactVersion;
     latest: ArtifactVersion;
     chatPresent: boolean;
@@ -622,7 +653,7 @@ function OriginPopover({
     const chatName = useChatName(chatId);
     const listed = useChats((s) => chatId !== undefined && s.statusByKey[endpointKey(endpointId, chatId)] !== undefined);
     const present = chatName !== null || listed || (chatId !== undefined && chatId === latest.provenance.chatId && chatPresent);
-    const machine = useEndpoints((s) => s.endpoints.find((entry) => entry.id === endpointId)?.label ?? '');
+    const machine = useEndpointLabel(endpointId) ?? '';
     const originId = version.origin?.machineId;
     const origin = useEndpoints((s) =>
         originId === undefined ? null : (s.endpoints.find((entry) => entry.id === originId || entry.daemonId === originId)?.label ?? null)
@@ -657,6 +688,14 @@ function OriginPopover({
                                 )}
                             </InfoRow>
                         )}
+                        {version.files.length === 1 && (
+                            <InfoRow label={t('info.file')}>
+                                <span className="flex gap-2">
+                                    <span className="truncate">{version.files[0]!.name}</span>
+                                    <span className="shrink-0 text-text-muted">{formatBytes(version.files[0]!.size)}</span>
+                                </span>
+                            </InfoRow>
+                        )}
                         <InfoRow label={t('info.machine')}>{machine}</InfoRow>
                         {originId !== undefined && <InfoRow label={t('info.copiedFrom')}>{origin ?? t('info.otherMachine')}</InfoRow>}
                     </dl>
@@ -664,10 +703,6 @@ function OriginPopover({
                         <Icon icon={Lock} size={14} className="mt-0.5 shrink-0 text-text-faint" />
                         <span>{t('info.note')}</span>
                     </p>
-                </div>
-                <div className="flex flex-col gap-2">
-                    <SectionLabel render={<h3 />}>{t('view.files')}</SectionLabel>
-                    <FileRows endpointId={endpointId} artifact={artifact} version={version} />
                 </div>
                 {version.copiedTo.length > 0 && (
                     <div className="flex flex-col gap-2">

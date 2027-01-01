@@ -8,6 +8,8 @@ import { VoiceSession, type VoiceSessionDeps } from './voice-session.ts';
 
 // Each session costs money by the minute and holds a sideband, so a machine runs a few at most.
 export const MAX_VOICE_SESSIONS = 4;
+// Nobody on a link can see that such a session still runs, and it costs money by the minute.
+export const VOICE_WITHOUT_LINK_MS = 30 * 60_000;
 // Starts remembered to answer a retry and keep a cancel; the oldest ended ones go first.
 const START_MEMORY = 64;
 
@@ -24,8 +26,6 @@ interface StartRecord {
 interface VoiceSessionsDeps extends Omit<VoiceSessionDeps, 'emit' | 'places'> {
     index: Pick<ProjectIndex, 'folderOf' | 'viewsOf'>;
     projects: Pick<ProjectStore, 'list'>;
-    /* A fresh session id; the daemon's, never a client's. */
-    newId?: () => string;
 }
 
 function startKey(clientId: string, sceneId: string, startId: string): string {
@@ -44,12 +44,15 @@ function notYours(): CodedError {
 /*
  * The Voice sessions of the daemon, each owned by the connection and the scene that started it, since the
  * scenes of an iPad share one link. Only that pair stops it or answers its questions and hears its events,
- * and a connection that goes takes its sessions with it: there is no resume yet.
+ * and a connection that goes takes its sessions with it: there is no resume yet. A session started with
+ * `outlivesLink` goes on without its link for `VOICE_WITHOUT_LINK_MS`, and then whoever names both its id
+ * and its scene stops it, since only the starter ever heard those.
  */
 export class VoiceSessions {
     readonly #deps: VoiceSessionsDeps;
     readonly #sessions = new Map<string, VoiceSession>();
     readonly #starts = new Map<string, StartRecord>();
+    readonly #withoutLink = new Set<string>();
 
     constructor(deps: VoiceSessionsDeps) {
         this.#deps = deps;
@@ -87,7 +90,7 @@ export class VoiceSessions {
                 return Promise.reject(new CodedError('unknown-project', 'This machine has no project of that id'));
             }
         }
-        const sessionId = (this.#deps.newId ?? (() => crypto.randomUUID()))();
+        const sessionId = crypto.randomUUID();
         const { index, projects } = this.#deps;
         const session = new VoiceSession(
             { sessionId, payload, owner: { clientId: client.id, sceneId: payload.sceneId }, place },
@@ -120,7 +123,8 @@ export class VoiceSessions {
             if (session === undefined) {
                 return { stopped: false };
             }
-            if (session.owner.clientId !== client.id || session.owner.sceneId !== payload.sceneId) {
+            const ownLink = session.owner.clientId === client.id || this.#withoutLink.has(session.id);
+            if (!ownLink || session.owner.sceneId !== payload.sceneId) {
                 throw notYours();
             }
             return this.#stopSession(session);
@@ -146,10 +150,15 @@ export class VoiceSessions {
         return { accepted: await session.confirm(payload.token, payload.decision === 'confirm') };
     }
 
-    /* The link of a client went: its sessions end, its starts with them, and nothing of it is kept. */
+    /* The link of a client went: its sessions end but those that outlive it, its starts with them, and nothing else of it is kept. */
     channelClosed(clientId: string): void {
         for (const session of this.#sessions.values()) {
-            if (session.owner.clientId === clientId) {
+            if (session.owner.clientId !== clientId) {
+                continue;
+            }
+            if (session.outlivesLink) {
+                this.#goOnWithoutLink(session);
+            } else {
                 void this.#stopSession(session);
             }
         }
@@ -165,8 +174,15 @@ export class VoiceSessions {
         await Promise.all([...this.#sessions.values()].map((session) => this.#stopSession(session)));
     }
 
-    get size(): number {
-        return this.#sessions.size;
+    #goOnWithoutLink(session: VoiceSession): void {
+        console.log(`Voice session ${session.id} goes on without its link`);
+        this.#withoutLink.add(session.id);
+        const cancel = this.#deps.clock.after(VOICE_WITHOUT_LINK_MS, () => void this.#stopSession(session));
+        void session.ended.then(() => {
+            console.log(`Voice session ${session.id} ended without its link`);
+            cancel();
+            this.#withoutLink.delete(session.id);
+        });
     }
 
     async #stopSession(session: VoiceSession): Promise<{ stopped: boolean }> {

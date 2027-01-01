@@ -54,7 +54,7 @@ export async function wireUsageStats(home: string, identity: EndpointIdentity, a
     };
 }
 
-/* Written in the last phase, before the plan limits as main did, so what was counted while stopping is in. */
+/* Written in the last phase, before the plan limits, so what was counted while stopping is in. */
 export function usageCountsLifecycle({ stop }: UsageStatsBundle): Area {
     return {
         name: 'usage counts',
@@ -62,7 +62,7 @@ export function usageCountsLifecycle({ stop }: UsageStatsBundle): Area {
     };
 }
 
-/* Last of the areas that hold something, so what failed while stopping is still sent. */
+/* After every area but the direct channels, the local network door and the broker, so what failed while stopping is still sent. */
 export function errorReportsLifecycle(): Area {
     return {
         name: 'error reports',

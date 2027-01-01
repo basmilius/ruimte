@@ -2,6 +2,7 @@ import {
     isCanvasView,
     itemsMoveEffects,
     lineEndOf,
+    movedIdsOf,
     withItemsOnView,
     type ItemsMove,
     type ItemsMoveEffects,
@@ -64,7 +65,7 @@ export function isCrossMoveRefusal(details: unknown): boolean {
  * and the action that saves both weigh a move here, so a person never confirms another list than the
  * one the save is held to.
  */
-export interface WeighedItemsMove {
+interface WeighedItemsMove {
     move: ItemsMove;
     effects: ItemsMoveEffects;
     /* Whether each canvas is in the shared file; a canvas the move makes is private, as every new view is. */
@@ -137,7 +138,7 @@ export function movedItemsOf(before: readonly ProjectView[], move: ItemsMove): M
     };
 }
 
-function sameIds(left: readonly string[] | undefined, right: readonly string[] | undefined): boolean {
+export function sameIds(left: readonly string[] | undefined, right: readonly string[] | undefined): boolean {
     const first = new Set(left ?? []);
     const second = new Set(right ?? []);
 
@@ -184,7 +185,7 @@ function withReturned<T extends { id: string }>(current: readonly T[], back: rea
     return result;
 }
 
-export type MovedItemsBack = { views: ProjectView[]; empty: boolean } | { stale: string };
+type MovedItemsBack = { views: ProjectView[]; empty: boolean } | { stale: string };
 
 /*
  * The views with what a move took put back on its source, where and as it stood, the lines it cut
@@ -206,7 +207,7 @@ export function withMovedItemsBack(views: readonly ProjectView[], moved: MovedIt
         return { stale: 'The canvas the items went to is gone.' };
     }
 
-    const movedIds = new Set([...moved.nodeIds, ...moved.textIds, ...moved.lineIds]);
+    const movedIds = new Set(movedIdsOf(moved));
     const there = { nodes: byIdOf(target.nodes), texts: byIdOf(target.texts), lines: byIdOf(target.lines ?? []) };
     const sourceIds = new Set([...source.nodes, ...source.texts, ...(source.lines ?? [])].map((item) => item.id));
 

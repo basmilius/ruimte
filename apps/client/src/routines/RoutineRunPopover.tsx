@@ -11,6 +11,7 @@ import { lookOfRun } from '@/routines/agenda';
 import { openRoutineForm } from '@/routines/form-state';
 import { LookIcon } from '@/routines/look';
 import { runRoutineNow } from '@/routines/routine-commands';
+import { useSeesFailure } from '@/routines/sees-failure';
 import { dayWords, runWords } from '@/routines/words';
 import { useDocument } from '@/state/document';
 import { useProject } from '@/state/project';
@@ -22,22 +23,13 @@ import { useMachineAnswers } from '@/transport/features';
 const RESULT_LINES = 6;
 
 export interface PickedRun {
+    endpointId: string;
     entry: RoutineEntry;
     run: RoutineRun;
     anchor: HTMLElement;
 }
 
-export function RoutineRunPopover({
-    endpointId,
-    picked,
-    timeZone,
-    onClose
-}: {
-    endpointId: string;
-    picked: PickedRun | null;
-    timeZone: string;
-    onClose(): void;
-}) {
+export function RoutineRunPopover({ picked, timeZone, onClose }: { picked: PickedRun | null; timeZone: string; onClose(): void }) {
     const { t } = useTranslation('routines');
     return (
         <Popover.Root open={picked !== null} onOpenChange={(next) => !next && onClose()}>
@@ -46,7 +38,7 @@ export function RoutineRunPopover({
                 className="flex w-[360px] flex-col gap-3 p-3"
                 aria-label={picked === null ? undefined : t('popover.label', { title: picked.entry.routine.title })}
             >
-                {picked !== null && <RunCard endpointId={endpointId} entry={picked.entry} run={picked.run} timeZone={timeZone} onClose={onClose} />}
+                {picked !== null && <RunCard endpointId={picked.endpointId} entry={picked.entry} run={picked.run} timeZone={timeZone} onClose={onClose} />}
             </Popover.Popup>
         </Popover.Root>
     );
@@ -66,6 +58,7 @@ function RunCard({
     onClose(): void;
 }) {
     const { t } = useTranslation('routines');
+    useSeesFailure(endpointId, entry, run.runId);
     const projectId = useProject((s) => s.current?.projectId ?? null);
     const nodeId = useDocument((s) => {
         if (entry.projectId !== projectId) {
@@ -79,7 +72,7 @@ function RunCard({
         }
         return null;
     });
-    const target = { projectId: entry.projectId, routineId: entry.routine.id };
+    const target = { endpointId, projectId: entry.projectId, routineId: entry.routine.id };
     const artifactId = run.artifactId ?? entry.artifactId;
     const meta = [
         t('popover.started', { time: formatClock(run.at, timeZone) }),
@@ -113,7 +106,7 @@ function RunCard({
                     <Icon icon={Play} size={14} />
                     {t('actions.runNow')}
                 </Button>
-                <Button size="sm" onClick={() => act(() => openRoutineForm({ projectId: entry.projectId, editing: entry }))}>
+                <Button size="sm" onClick={() => act(() => openRoutineForm({ endpointId, projectId: entry.projectId, editing: entry }))}>
                     <Icon icon={Pencil} size={14} />
                     {t('actions.edit')}
                 </Button>

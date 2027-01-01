@@ -1,15 +1,18 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { realpath } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { CodedError } from '@adecore/agents';
 import { field } from '@adecore/agents/context';
 import type { DatabaseError, RowsResult, SchemaInfo, StatementResult, TableInfo, TableStructure } from '@adecore/database/protocol';
 import { isWithin } from '@adecore/utils/path';
 import { startDatabaseOf, type DatabaseAgentAccess, type DatabaseConnection } from '@ruimte/contracts';
 import { ClientSinks } from '../client-sinks.ts';
-import { realOrSelf } from '../disk/real-path.ts';
+import { realOrNull, realOrSelf } from '../disk/real-path.ts';
+import { errorText } from '../error-text.ts';
+import { counterpartOf, type WorktreePlace } from '../git/worktree-place.ts';
 import type { SessionEvent, SessionSink } from '../wire.ts';
 import type { DatabaseAccessStore } from './agent-access.ts';
 import type { DatabasePasswords } from './agent-passwords.ts';
+import { connectionTarget } from './connection-target.ts';
+import { agentOwner } from './database-changes.ts';
 import { inOwnedSession, type DatabaseCalls, type SessionCall } from './owned-session.ts';
 
 /* How long one tool may keep its session; past it the call is canceled and its session closed. */
@@ -25,6 +28,14 @@ class DatabaseAgentError extends CodedError {}
 export interface DatabasePlace {
     projectId: string;
     folder: string;
+    /* The worktree the caller works in, whose copy of a SQLite file goes before the one in the project folder. */
+    worktree?: WorktreePlace | null;
+}
+
+/* Which file a call opened, told only to a caller in a worktree, since the project folder may hold another one of the same name. */
+export interface DatabaseFile {
+    path: string;
+    place: 'worktree' | 'project';
 }
 
 /* What the agent that wrote a reply could read of one connection; `target` is a fingerprint, since UI access is kept with the chat. */
@@ -32,6 +43,8 @@ interface UiDatabaseGrant {
     id: string;
     target: string;
     access: DatabaseAgentAccess;
+    /* Whether this machine held a password for it at that moment; absent in access kept before this was noted. */
+    password?: boolean;
 }
 
 /* A connection as an agent sees it: never with a password. */
@@ -44,24 +57,32 @@ export interface AgentConnection {
     access: DatabaseAgentAccess;
     /* A SQLite file outside the project folder, which only a person opens. */
     outsideProject: boolean;
+    file: DatabaseFile | null;
+}
+
+export interface AgentStructure extends TableStructure {
+    file: DatabaseFile | null;
 }
 
 interface AgentTables {
     connection: string;
     schemas: string[];
     tables: { schema: string; name: string; kind: TableInfo['kind']; rowEstimate: number | null }[];
+    file: DatabaseFile | null;
 }
 
 export interface AgentQuery {
     connection: string;
     schema: string | null;
     result: RowsResult;
+    file: DatabaseFile | null;
 }
 
 interface AgentExecution {
     connection: string;
     results: StatementResult[];
     inTransaction: boolean;
+    file: DatabaseFile | null;
 }
 
 export type DatabaseAgentHost = Pick<AgentDatabases, 'list' | 'tables' | 'describe' | 'query' | 'execute' | 'tableOf'>;
@@ -74,36 +95,36 @@ interface AgentDatabasesOptions {
     passwords: DatabasePasswords;
     /* The folder of the machine's Chats project, which has no databases of its own. */
     scratchFolder: string;
-    limitMs?: number;
 }
-
-type MysqlConfig = Record<string, unknown> & { engine: 'mysql' };
 
 function refuse(code: string, message: string, lines: string[] = []): never {
     throw new DatabaseAgentError(code, message, lines);
-}
-
-/* What leads a connection somewhere and logs it in, so a password handed over for one never goes to another. */
-export function connectionTarget(config: DatabaseConnection['config']): string {
-    const { password: _password, readOnly: _readOnly, database: _database, create: _create, ...rest } = config as Record<string, unknown>;
-    return JSON.stringify(Object.entries(rest).sort(([a], [b]) => a.localeCompare(b)));
 }
 
 function describeTarget(config: DatabaseConnection['config']): string {
     if (config.engine === 'sqlite') {
         return config.path;
     }
-    const mysql = config as MysqlConfig;
     const text = (value: unknown): string => (typeof value === 'string' ? value : '');
-    const tunnel = mysql.tunnel as { kind?: string; host?: string; user?: string; container?: string; port?: number } | undefined;
-    const database = text(mysql.database) === '' ? '' : `/${text(mysql.database)}`;
-    const user = text(mysql.user);
+    const tunnel = config.tunnel as { kind?: string; host?: string; user?: string; container?: string; port?: number } | undefined;
+    const database = text(config.database) === '' ? '' : `/${text(config.database)}`;
+    const user = text(config.user);
     if (tunnel?.kind === 'docker') {
         return `${user}@docker:${text(tunnel.container)}:${tunnel.port ?? 3306}${database}`;
     }
-    const server = text(mysql.socket) !== '' ? text(mysql.socket) : `${text(mysql.host)}:${typeof mysql.port === 'number' ? mysql.port : 3306}`;
+    const server = text(config.socket) !== '' ? text(config.socket) : `${text(config.host)}:${typeof config.port === 'number' ? config.port : 3306}`;
     const through = tunnel?.kind === 'ssh' ? ` through ssh ${tunnel.user ? `${tunnel.user}@` : ''}${text(tunnel.host)}` : '';
     return `${user}@${server}${database}${through}`;
+}
+
+function toldFile(place: DatabasePlace, file: DatabaseFile | null): DatabaseFile | null {
+    return place.worktree ? file : null;
+}
+
+async function fileWithin(folder: string, path: string): Promise<string | null> {
+    const [root, file] = await Promise.all([realOrNull(folder), realOrNull(path)]);
+
+    return root !== null && file !== null && isWithin(root, file) ? file : null;
 }
 
 function connectionLines(connections: readonly AgentConnection[]): string[] {
@@ -127,7 +148,7 @@ function failure(error: DatabaseError): never {
  * and with the password a client handed over for exactly where the connection points now.
  */
 export function openConfig(connection: DatabaseConnection, passwordOf: (target: string) => string | null): Record<string, unknown> {
-    const { password: _password, readOnly: _readOnly, create: _create, ...stored } = connection.config as Record<string, unknown>;
+    const { password: _password, readOnly: _readOnly, create: _create, ...stored } = connection.config;
     if (connection.config.engine === 'sqlite') {
         return stored;
     }
@@ -144,11 +165,9 @@ export function openConfig(connection: DatabaseConnection, passwordOf: (target: 
 export class AgentDatabases {
     private readonly options: AgentDatabasesOptions;
     private readonly sinks = new ClientSinks();
-    private readonly limitMs: number;
 
     constructor(options: AgentDatabasesOptions) {
         this.options = options;
-        this.limitMs = options.limitMs ?? AGENT_DATABASE_LIMIT_MS;
     }
 
     subscribe(clientId: string, sink: SessionSink): () => void {
@@ -246,11 +265,19 @@ export class AgentDatabases {
         if (place.folder === this.options.scratchFolder) {
             return [];
         }
+        // A capture that fails denies the reply every source for good, the git and file ones included.
+        const connections = await this.connectionsOf(place).catch((error: unknown) => {
+            console.error(`The databases of project ${place.projectId} could not be read for a UI block:`, errorText(error));
+
+            return [];
+        });
+
         return Promise.all(
-            (await this.connectionsOf(place)).map(async (connection) => ({
+            connections.map(async (connection) => ({
                 id: connection.id,
                 target: this.uiTarget(connection),
-                access: await this.levelOf(place.projectId, connection)
+                access: await this.levelOf(place.projectId, connection),
+                password: this.options.passwords.passwordOf(place.projectId, connection.id, connectionTarget(connection.config)) !== null
             }))
         );
     }
@@ -260,7 +287,7 @@ export class AgentDatabases {
     }
 
     async tables(place: DatabasePlace, caller: string, wanted: string, schema: string | null): Promise<AgentTables> {
-        return this.withSession(place, caller, wanted, 'read', async ({ connection, call }) => {
+        return this.withSession(place, caller, wanted, 'read', async ({ connection, file, call }) => {
             const { schemas } = await call<{ schemas: SchemaInfo[] }>('schemas', {});
             const own = schemas.filter((candidate) => !candidate.system).map((candidate) => candidate.name);
             const start = connection.config.engine === 'mysql' ? startDatabaseOf(connection) : null;
@@ -270,14 +297,14 @@ export class AgentDatabases {
                 const found = await call<{ tables: TableInfo[] }>('tables', { schema: name });
                 tables.push(...found.tables.map((table) => ({ schema: name, name: table.name, kind: table.kind, rowEstimate: table.rowEstimate })));
             }
-            return { connection: connection.name, schemas: own, tables };
+            return { connection: connection.name, schemas: own, tables, file };
         });
     }
 
-    async describe(place: DatabasePlace, caller: string, wanted: string, table: string, schema: string | null): Promise<TableStructure> {
-        return this.withSession(place, caller, wanted, 'read', async ({ connection, call }) => {
+    async describe(place: DatabasePlace, caller: string, wanted: string, table: string, schema: string | null): Promise<AgentStructure> {
+        return this.withSession(place, caller, wanted, 'read', async ({ connection, file, call }) => {
             const named = schema ?? (await this.schemaOf(connection, call));
-            return call<TableStructure>('structure', { schema: named, table });
+            return { ...(await call<TableStructure>('structure', { schema: named, table })), file };
         });
     }
 
@@ -298,7 +325,7 @@ export class AgentDatabases {
             caller,
             wanted,
             'read',
-            async ({ connection, call }) => {
+            async ({ connection, file, call }) => {
                 const result = await call<RowsResult>('page', {
                     sql,
                     offset: 0,
@@ -306,7 +333,7 @@ export class AgentDatabases {
                     cellLimit: AGENT_CELL_LIMIT,
                     ...(options.schema === null ? {} : { schema: options.schema })
                 });
-                return { connection: connection.name, schema: options.schema ?? startDatabaseOf(connection), result };
+                return { connection: connection.name, schema: options.schema ?? startDatabaseOf(connection), result, file };
             },
             options.signal,
             options.uiAccess
@@ -314,14 +341,14 @@ export class AgentDatabases {
     }
 
     async execute(place: DatabasePlace, caller: string, wanted: string, sql: string, schema: string | null): Promise<AgentExecution> {
-        return this.withSession(place, caller, wanted, 'write', async ({ connection, call }) => {
+        return this.withSession(place, caller, wanted, 'write', async ({ connection, file, call }) => {
             const answer = await call<{ results: StatementResult[]; inTransaction: boolean }>('execute', {
                 sql,
                 limit: EXECUTE_ROW_LIMIT,
                 cellLimit: AGENT_CELL_LIMIT,
                 ...(schema === null ? {} : { schema })
             });
-            return { connection: connection.name, ...answer };
+            return { connection: connection.name, ...answer, file };
         });
     }
 
@@ -358,24 +385,40 @@ export class AgentDatabases {
     }
 
     private async agentConnection(place: DatabasePlace, connection: DatabaseConnection): Promise<AgentConnection> {
+        const file = connection.config.engine === 'sqlite' ? await this.fileOf(place, connection.config.path) : null;
+        const told = toldFile(place, file);
+
         return {
             id: connection.id,
             name: connection.name,
             engine: connection.config.engine,
-            target: describeTarget(connection.config),
+            target: told?.path ?? describeTarget(connection.config),
             access: await this.levelOf(place.projectId, connection),
-            outsideProject: connection.config.engine === 'sqlite' && (await this.insideFile(place, connection.config.path)) === null
+            outsideProject: connection.config.engine === 'sqlite' && file === null,
+            file: told
         };
     }
 
-    /* The real path of a SQLite file inside the project folder, so a link in the project cannot lead out of it; null for any other. */
-    private async insideFile(place: DatabasePlace, path: string): Promise<string | null> {
-        try {
-            const [file, folder] = await Promise.all([realpath(path), realpath(place.folder)]);
-            return isWithin(folder, file) ? file : null;
-        } catch {
-            return null;
+    /*
+     * The SQLite file a caller reaches through a connection: the one at the same place in its own worktree, else the one
+     * in the project folder. Both are real paths, so a link cannot lead out of either; null when the file is in neither.
+     */
+    private async fileOf(place: DatabasePlace, path: string): Promise<DatabaseFile | null> {
+        const { worktree } = place;
+
+        if (worktree) {
+            for (const candidate of [await counterpartOf(worktree, path), path]) {
+                const own = candidate === null ? null : await fileWithin(worktree.path, candidate);
+
+                if (own !== null) {
+                    return { path: own, place: 'worktree' };
+                }
+            }
         }
+
+        const file = await fileWithin(place.folder, path);
+
+        return file === null ? null : { path: file, place: 'project' };
     }
 
     /* A connection by its id, or by a name no other connection of the project carries. */
@@ -424,7 +467,10 @@ export class AgentDatabases {
             .digest('hex');
     }
 
-    /* A UI read holds only while the connection is still the one captured and still readable, with its password in memory. */
+    /*
+     * A UI read holds only while the connection is still the one captured and still readable. One known to
+     * have a password needs it in memory; any other opens without one, and the server decides.
+     */
     private async checkUiGrant(place: DatabasePlace, connection: DatabaseConnection, grants: readonly UiDatabaseGrant[]): Promise<void> {
         const original = grants.find((grant) => grant.id === connection.id);
         if (
@@ -436,7 +482,7 @@ export class AgentDatabases {
             refuse('database-access-off', 'This database was not readable for the agent that wrote this, or is no longer readable.');
         }
         const { password } = await this.configFor(place, connection, 'read');
-        if (connection.config.engine === 'mysql' && !password) {
+        if (connection.config.engine === 'mysql' && !password && (original.password || connection.config.password)) {
             refuse('database-locked', 'This machine no longer holds the password for this database.');
         }
     }
@@ -459,20 +505,20 @@ export class AgentDatabases {
         place: DatabasePlace,
         connection: DatabaseConnection,
         mode: 'read' | 'write'
-    ): Promise<{ config: Record<string, unknown>; password: boolean }> {
+    ): Promise<{ config: Record<string, unknown>; password: boolean; file: DatabaseFile | null }> {
         const stored = openConfig(connection, (target) => this.options.passwords.passwordOf(place.projectId, connection.id, target));
         const readOnly = mode === 'read' ? { readOnly: true } : {};
         if (connection.config.engine === 'sqlite') {
-            const file = await this.insideFile(place, connection.config.path);
+            const file = await this.fileOf(place, connection.config.path);
             if (file === null) {
                 refuse(
                     'database-outside-project',
-                    `The file of ${connection.name} is not inside the project folder, or does not exist; only a person opens a SQLite file elsewhere, in the Databases panel of the app`
+                    `The file of ${connection.name} is not inside the project folder${place.worktree ? ' or your worktree' : ''}, or does not exist; only a person opens a SQLite file elsewhere, in the Databases panel of the app`
                 );
             }
-            return { config: { ...stored, path: file, ...readOnly }, password: false };
+            return { config: { ...stored, path: file.path, ...readOnly }, password: false, file: toldFile(place, file) };
         }
-        return { config: { ...stored, ...readOnly }, password: 'password' in stored };
+        return { config: { ...stored, ...readOnly }, password: 'password' in stored, file: null };
     }
 
     private async withSession<T>(
@@ -480,7 +526,7 @@ export class AgentDatabases {
         caller: string,
         wanted: string,
         mode: 'read' | 'write',
-        work: (session: { connection: DatabaseConnection; call: SessionCall }) => Promise<T>,
+        work: (session: { connection: DatabaseConnection; file: DatabaseFile | null; call: SessionCall }) => Promise<T>,
         signal?: AbortSignal,
         uiAccess?: readonly UiDatabaseGrant[]
     ): Promise<T> {
@@ -501,16 +547,19 @@ export class AgentDatabases {
         if (uiAccess) {
             await this.checkUiGrant(place, connection, uiAccess);
         }
-        const { config, password } = await this.configFor(place, connection, mode);
+        const { config, password, file } = await this.configFor(place, connection, mode);
         return inOwnedSession(
             {
                 service: this.options.service,
-                owner: `agent:${caller}:${randomUUID()}`,
+                owner: agentOwner(caller),
                 connection: config,
-                limitMs: this.limitMs,
+                limitMs: AGENT_DATABASE_LIMIT_MS,
                 fail: (method, error, timedOut) => {
                     if (timedOut) {
-                        refuse('database-timeout', `The call took longer than ${this.limitMs / 1000} s and was stopped; narrow the query or add a LIMIT`);
+                        refuse(
+                            'database-timeout',
+                            `The call took longer than ${AGENT_DATABASE_LIMIT_MS / 1000} s and was stopped; narrow the query or add a LIMIT`
+                        );
                     }
                     if (method === 'open' && error.code === 'auth-failed' && connection.config.engine === 'mysql' && !password) {
                         refuse(
@@ -522,7 +571,7 @@ export class AgentDatabases {
                 },
                 ...(signal === undefined ? {} : { abort: { signal, stopped: () => refuse('database-timeout', 'This UI query was stopped.') } })
             },
-            (call) => work({ connection, call })
+            (call) => work({ connection, file, call })
         );
     }
 }

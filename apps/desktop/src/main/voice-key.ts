@@ -24,7 +24,7 @@ interface VoiceKey {
     handOver(): Promise<void>;
 }
 
-export const MACHINE_STILL_HOLDS_KEY = 'This machine still holds the key for Voice. Try again once it runs.';
+export const MACHINE_STILL_HOLDS_KEY = 'This machine still has the key. Try again once it runs.';
 
 export function pendingRemovalFile(path: string): PendingRemoval {
     return {

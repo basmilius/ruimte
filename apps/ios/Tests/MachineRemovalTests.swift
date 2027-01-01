@@ -11,12 +11,10 @@ final class MachineRemovalTests: XCTestCase {
         Machine(id: id, name: id, icon: nil, publicKey: key, brokerUrl: broker, lastSeenAt: nil)
     }
 
-    @MainActor func testAccountRemovalsForgetTheMachineItsPairingAndItsDoor() throws {
-        let domain = "app.ruimte.mobile.tests.machines.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
-        defer { defaults.removePersistentDomain(forName: domain) }
+    @MainActor func testAccountRemovalsForgetTheMachineItsPairingAndItsDoor() {
+        let defaults = temporaryDefaults()
         let pool = MachineConnections(monitorPaths: false)
-        defer { pool.shutdown() }
+        defer { pool.disconnectAll() }
         let runtime = AppRuntime(defaults: defaults, connections: pool)
         let removed = machine("removed")
         runtime.applyMachineList(MachineListResult(machines: [removed, machine("kept")]))
@@ -31,12 +29,53 @@ final class MachineRemovalTests: XCTestCase {
         XCTAssertNil(runtime.lanDoors.door(machineID: removed.id, machineKey: removed.publicKey, hasBroker: false))
     }
 
+    /// The account answers with every machine it has, so this device keeps by itself which ones a person forgot here.
+    @MainActor func testAForgottenMachineStaysOnTheAccountAndComesBackWithItsPairing() {
+        let defaults = temporaryDefaults()
+        let pool = MachineConnections(monitorPaths: false)
+        defer { pool.disconnectAll() }
+        let runtime = AppRuntime(defaults: defaults, connections: pool)
+        let studio = machine("studio")
+        let listed = MachineListResult(machines: [studio, machine("mac")])
+        runtime.applyMachineList(listed)
+        let pairings = UserDefaultsPairingStore(defaults: defaults)
+        let identity = PairingIdentity(machineID: studio.id, machineKey: studio.publicKey, clientKey: "client")
+        pairings.insert(identity)
+
+        runtime.forgetOnThisDevice("studio")
+        XCTAssertEqual(runtime.machines.map(\.id), ["mac"])
+        XCTAssertNil(runtime.session(machineID: "studio"))
+        runtime.applyMachineList(listed)
+        XCTAssertEqual(runtime.machines.map(\.id), ["mac"])
+        XCTAssertEqual(runtime.forgottenMachines.map(\.id), ["studio"])
+        let restarted = AppRuntime(defaults: defaults, connections: pool)
+        restarted.applyMachineList(listed)
+        XCTAssertEqual(restarted.forgottenMachines.map(\.id), ["studio"])
+
+        runtime.useAgain("studio")
+        XCTAssertNotNil(runtime.session(machineID: "studio"))
+        XCTAssertTrue(runtime.forgottenMachines.isEmpty)
+        XCTAssertTrue(pairings.contains(identity))
+        runtime.applyMachineList(listed)
+        XCTAssertEqual(runtime.machines.map(\.id), ["studio", "mac"])
+    }
+
+    @MainActor func testAForgottenMachineThatLeavesTheAccountIsGoneForGood() {
+        let runtime = AppRuntime(
+            defaults: temporaryDefaults(), connections: MachineConnections(monitorPaths: false))
+        let listed = MachineListResult(machines: [machine("studio"), machine("mac")])
+        runtime.applyMachineList(listed)
+        runtime.forgetOnThisDevice("studio")
+        runtime.applyMachineList(MachineListResult(machines: [machine("mac")], removedMachineIds: ["studio"]))
+        XCTAssertTrue(runtime.forgottenMachines.isEmpty)
+        runtime.applyMachineList(listed)
+        XCTAssertEqual(runtime.machines.map(\.id), ["studio", "mac"], "Added to the account again, it is a new one")
+    }
+
     /// A machine without a broker is still reachable once this phone knows the door on its local network.
-    @MainActor func testAMachineIsReachableThroughItsBrokerOrItsDoor() throws {
-        let domain = "app.ruimte.mobile.tests.reach.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
-        defer { defaults.removePersistentDomain(forName: domain) }
-        let runtime = AppRuntime(defaults: defaults, connections: MachineConnections(monitorPaths: false))
+    @MainActor func testAMachineIsReachableThroughItsBrokerOrItsDoor() {
+        let runtime = AppRuntime(
+            defaults: temporaryDefaults(), connections: MachineConnections(monitorPaths: false))
         let insecure = Machine(
             id: "studio", name: "Studio", icon: nil, publicKey: String(repeating: "A", count: 43),
             brokerUrl: "ws://broker.test", lastSeenAt: nil)
@@ -49,12 +88,10 @@ final class MachineRemovalTests: XCTestCase {
         XCTAssertTrue(runtime.reachable(insecure), "Without a broker the door is the only way, skipped or not")
     }
 
-    @MainActor func testKeyAndBrokerChangesReplaceSessionsAndStaleMachineArgumentsUseCurrentIdentity() throws {
-        let domain = "app.ruimte.mobile.tests.machine-identity.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
-        defer { defaults.removePersistentDomain(forName: domain) }
+    @MainActor func testKeyAndBrokerChangesReplaceSessionsAndStaleMachineArgumentsUseCurrentIdentity() {
+        let defaults = temporaryDefaults()
         let pool = MachineConnections(monitorPaths: false)
-        defer { pool.shutdown() }
+        defer { pool.disconnectAll() }
         let runtime = AppRuntime(defaults: defaults, connections: pool)
         let old = machine("machine", key: String(repeating: "B", count: 43))
         runtime.applyMachineList(MachineListResult(machines: [old]))

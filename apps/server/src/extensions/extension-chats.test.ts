@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { rm } from 'node:fs/promises';
 import { ManualClock } from '@adecore/agents/testing';
 import { turnsOf } from '../chat/chat-test-helpers.ts';
-import { leadProject, sayAndSettle, writeLeadTranscript } from '../chat/lead-chat-test-helpers.ts';
+import { leadProject, sayAndSettle, writeTranscript } from '../chat/lead-chat-test-helpers.ts';
 import { extensionOpener } from '../opener.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import { bootTestDaemon, releasedProject, type TestDaemon } from '../testing/test-daemon.ts';
@@ -112,7 +112,7 @@ describe('what an extension does to a chat of the machine', () => {
 
         const turns = turnsOf(daemon.chats.get('chat-lead')!.thread.list());
 
-        await writeLeadTranscript(daemon, folder, turns);
+        await writeTranscript(daemon, folder, turns);
 
         const { nodeId } = await control().fork('chat-lead', { turnId: null, title: 'Try it' });
 

@@ -17,7 +17,7 @@ public enum VoiceMediaFailure: Error, LocalizedError, Sendable, Equatable {
 /// The phone's peer to OpenAI: the microphone out, the reply in, and the `oai-events` channel for captions. It has a
 /// factory of its own, so the machine link's factory in RuimteTransport never gets an audio track, and it plays the
 /// reply through the audio session `AudioSessionController` turns on. A function call on the channel is the daemon's
-/// to run, so the peer reads only captions and whether the session started or failed.
+/// to run, so the peer reads only captions and whether the session failed.
 ///
 /// The band reads the last samples of both sides: the microphone after Apple's voice processing, as the model hears
 /// it, and the reply as it plays. They stay in a `VoiceSampleWindow` and go nowhere else.
@@ -163,7 +163,6 @@ public enum VoiceMediaFailure: Error, LocalizedError, Sendable, Equatable {
         guard !ended else { return }
         switch LiveServiceEvent.parse(data) {
         case .caption(let caption): onEvent?(.caption(caption))
-        case .started: onEvent?(.started)
         case .failed: lost()
         case .ignored: break
         }

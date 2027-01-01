@@ -4,18 +4,20 @@ import RuimteIntelligentUI
 import RuimtePulsar
 import SwiftUI
 
-/// What the screen around a block lends it. Left out, a link stays a chip that opens nothing, a source opens in an
-/// in-app browser and every block reads as disconnected, so its choices stay closed and nothing is read live.
+/// What the screen around a block lends it. Left out, a link stays a chip that opens nothing and every block reads as
+/// disconnected, so its choices stay closed and nothing is read live.
 struct UiHost {
     /// The project a link must lie in before it opens; `UiLinkDestination.parse` checks it against the daemon's reading.
     var projectID: String?
+    /// Whether a link to a node opens in whichever project it stands.
+    var nodesAnywhere = false
     var connected = false
+    /// Whether a block may ask the machine at all. Where it may not, its readings stay those of the reply.
+    var asks = true
     /// Whether the machine answers `ui.diff`; without it an open Diff stays the chip it is.
     var readsDiffs = false
     /// Opens a file, diff, commit or node the daemon resolved again at the tap.
     var open: (@MainActor (UiLinkDestination) -> Void)?
-    /// Opens a Source or a link in prose, always HTTP(S) and always after a tap.
-    var openURL: (@MainActor (URL) -> Void)?
 }
 
 extension EnvironmentValues {
@@ -23,13 +25,12 @@ extension EnvironmentValues {
 }
 
 /// Keeps the model of a block alive while its row scrolls out and back, so local input, a pending choice and its
-/// live readings survive cell reuse. The least recently used of `limit` goes first, as the desktop keeps 64.
+/// live readings survive cell reuse. It keeps the 64 used last, as the desktop does.
 @MainActor final class UiBlockModelCache {
     private let make: @MainActor (_ itemID: String, _ block: JSONValue) -> UiBlockModel
-    private var models: UiRecentlyUsed<UiBlockModel>
+    private var models = UiRecentlyUsed<UiBlockModel>(limit: 64)
 
-    init(limit: Int = 64, make: @escaping @MainActor (_ itemID: String, _ block: JSONValue) -> UiBlockModel) {
-        models = UiRecentlyUsed(limit: limit)
+    init(make: @escaping @MainActor (_ itemID: String, _ block: JSONValue) -> UiBlockModel) {
         self.make = make
     }
 
@@ -88,7 +89,7 @@ struct UiRecentlyUsed<Value> {
     let host: UiHost
     /// The `$text` nodes the agent wrote out, which read as inline Markdown.
     let written: Set<String>
-    let headID: String?
+    let layout: UiBlockLayout
     let catalogVersion: Int?
     /// The open Diffs of the block whose change the machine is asked for; one past these stays a chip.
     var openDiffs: Set<String> = []
@@ -98,21 +99,27 @@ struct UiRecentlyUsed<Value> {
     /// While the block streams or reads live data, a running step spins; in a still block it is a dot.
     var live: Bool {
         streaming
-            || UiLiveStatus.of(
-                block: model.block, order: model.queryNames, readings: model.readings, reading: model.reading
-            )
-            .map { $0.state != .refused } == true
+            || host.asks
+                && UiLiveStatus.of(
+                    block: model.block, order: model.queryNames, readings: model.readings, reading: model.reading,
+                    lastReadAt: model.lastReadAt
+                )
+                .map { $0.state != .refused } == true
     }
+
+    /// Where nothing is read again, a new input of a query would stand over the data of the old one.
+    private func outdates(_ node: UiNode) -> Bool { !host.asks && model.changesQuery(sourceID: node.sourceID) }
 
     /// An input changes only through its binding, once its own node closed and nothing was chosen yet.
     func editable(_ node: UiNode) -> Bool {
         node.bindings["value"] != nil && node.complete && model.complete && model.answer == nil && !model.sending
+            && !outdates(node)
     }
 
     /// A Button runs its action under the same rules as an input, unless the agent disabled it.
     func runnable(_ node: UiNode) -> Bool {
         node.type == "Button" && node.bool("disabled") != true && node.complete && model.complete
-            && model.answer == nil && !model.sending
+            && model.answer == nil && !model.sending && !outdates(node)
     }
 
     func change(_ node: UiNode, to value: JSONValue) {

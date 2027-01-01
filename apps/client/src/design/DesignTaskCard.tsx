@@ -4,20 +4,17 @@ import { Button, ErrorBoundary, Icon, Menu, useMeasuredWidth } from '@adecore/ui
 import { ArrowUpRight, ChevronsUpDown, FileCode2, LoaderCircle } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { openAgentDesign } from '@/design/design-agent';
+import { openAgentDesign, useKeepDesign } from '@/design/design-agent';
 import { useDesignPages } from '@/design/design-files';
-import { cardPage, pageName } from '@/design/design-page';
+import { byPageName, cardPage, pageName } from '@/design/design-page';
 import { DESIGN_METHODS, designMessage, designPageMessage } from '@/design/design-protocol';
 import { DesignPageFrame } from '@/design/DesignPageFrame';
+import { KeepDesignButton } from '@/design/KeepDesignButton';
 import { useProject } from '@/state/project';
 
 // The size a page is laid out at before it is scaled down to the card, 16:9 like the frame it fills.
 const PAGE_WIDTH = 1200;
 const PAGE_HEIGHT = 675;
-
-function byName(one: string, other: string): number {
-    return one.localeCompare(other, undefined, { numeric: true, sensitivity: 'base' });
-}
 
 /*
  * A design agent's task in its parent's thread: the row's own line, a 16:9 frame that is there from the start
@@ -29,9 +26,10 @@ export function DesignTaskCard({ row, agentId, folder }: { row: HostTaskRow; age
     const endpointId = row.scopeId;
     const projectFolder = useProject((state) => state.current?.folder ?? null);
     const { pages, writtenAt } = useDesignPages(endpointId, folder, projectFolder);
+    const keep = useKeepDesign({ endpointId, agentId, title: row.item.description, folder });
     const [picked, setPicked] = useState<string | null>(null);
     const newestFirst = pages ?? [];
-    const names = [...newestFirst].sort(byName);
+    const names = [...newestFirst].sort(byPageName);
     // Only a page on disk is known, so the newest one is the page the agent may still be writing while it works.
     const inProgress = row.state === 'running' ? (newestFirst[0] ?? null) : null;
     const shown = cardPage(newestFirst, picked, row.state === 'done' ? row.item.result : null);
@@ -47,7 +45,7 @@ export function DesignTaskCard({ row, agentId, folder }: { row: HostTaskRow; age
     const open = (): void => {
         const design = { endpointId, agentId, title: row.item.description, folder, watched: projectFolder ?? folder, taskId: row.item.id };
 
-        void openAgentDesign(design, { file: shown, picked: shown !== null && shown === picked }, t('design.card.gone'));
+        void openAgentDesign(design, { file: shown, picked: shown !== null && shown === picked });
     };
 
     const pageIcon = (file: string): ReactNode =>
@@ -60,14 +58,14 @@ export function DesignTaskCard({ row, agentId, folder }: { row: HostTaskRow; age
         );
 
     return (
-        <div data-design-card={row.item.id} className="mb-1 flex flex-col overflow-hidden rounded-xl border border-border bg-surface-raised bg-clip-padding">
+        <div data-design-card={row.item.id} className="flex flex-col overflow-hidden rounded-lg border border-border">
             <div className="px-3 pt-2 pb-1">
-                <TaskRowHead item={row.item} task={row.task} open={row.open} onPress={row.onPress} {...(line === undefined ? {} : { line })} />
+                <TaskRowHead item={row.item} task={row.task} open={row.open} onPress={row.onPress} line={line} />
             </div>
             <div className="px-3">
                 <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-border bg-surface-sunken bg-clip-padding">
                     {shown === null ? (
-                        <PagePlaceholder />
+                        <PagePlaceholder working={row.state === 'running'} />
                     ) : (
                         <ErrorBoundary label={t('design.failed')} resetKeys={[shown]}>
                             <PagePreview endpointId={endpointId} agentId={agentId} folder={folder} file={shown} writtenAt={writtenAt[shown] ?? 0} />
@@ -103,6 +101,7 @@ export function DesignTaskCard({ row, agentId, folder }: { row: HostTaskRow; age
                     </Menu.Root>
                 )}
                 <span className="grow" />
+                {names.length > 0 && keep !== null && <KeepDesignButton keep={keep} />}
                 {names.length > 0 && (
                     <Button size="sm" variant="secondary" data-open-design onClick={open}>
                         <Icon icon={ArrowUpRight} size={14} />
@@ -115,14 +114,14 @@ export function DesignTaskCard({ row, agentId, folder }: { row: HostTaskRow; age
 }
 
 /*
- * A page that is not there yet: a bar, a heading beside an image, a row of three, under a slow light. It looks
- * like no design on purpose, so nothing in it is mistaken for what the agent makes.
+ * A page that is not there yet. It looks like no design on purpose, so nothing in it is mistaken for what the agent
+ * makes.
  */
-function PagePlaceholder() {
+function PagePlaceholder({ working }: { working: boolean }) {
     const block = 'block rounded-md bg-surface-active';
 
     return (
-        <div className="design-shine absolute inset-0 flex flex-col" style={{ padding: '4% 5%', gap: '6%' }} aria-hidden>
+        <div className="absolute inset-0 flex flex-col" style={{ padding: '4% 5%', gap: '6%' }} aria-hidden>
             <div className="flex items-center gap-3">
                 <span className={block} style={{ width: '11%', height: 8 }} />
                 <span className="grow" />
@@ -145,6 +144,7 @@ function PagePlaceholder() {
                 <span className={`${block} grow rounded-lg`} />
                 <span className={`${block} grow rounded-lg`} />
             </div>
+            {working && <span className="design-shine" />}
         </div>
     );
 }

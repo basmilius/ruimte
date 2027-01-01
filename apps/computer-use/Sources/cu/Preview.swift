@@ -135,13 +135,13 @@ final class Preview {
         Task {
             await self.travel()
         }
-        menu.onTogglePause = {
+        menu.onTogglePause = { _ in
             print("pause")
         }
-        menu.onTakeOver = {
+        menu.onTakeOver = { _ in
             print("take over")
         }
-        menu.onStop = {
+        menu.onStop = { _ in
             exit(0)
         }
         let tick = Timer(timeInterval: 1, repeats: true) { _ in
@@ -192,15 +192,16 @@ final class Preview {
         let states: [PhantomState] = [.think, .waiting, .permission]
         let state = states[Int(seconds / 6) % states.count]
         let config = OverlayConfig()
-        menu.show(StatusMenu.Content(
+        menu.show([StatusMenu.Content(
+            id: "",
+            tag: AgentTag(),
+            app: "Mail",
             title: config.menuTitle(background: "Mail"),
             state: state,
             mode: .running,
             time: SessionControl.clock(seconds + 134),
-            step: state == .think ? "Reading the inbox" : config.step(for: state, target: nil),
-            pauseKey: true,
-            stopKey: true
-        ), config: config)
+            step: state == .think ? "Reading the inbox" : config.step(for: state, target: nil)
+        )], keys: StatusMenu.Keys(pause: true, stop: true), config: config)
     }
 
     private static func center(_ index: Int) -> CGPoint {

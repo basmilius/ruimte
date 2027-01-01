@@ -1,9 +1,8 @@
-import { isRuimteState, relativeTo } from '@ruimte/contracts';
+import { isPathBelow, isRuimteState, relativeTo } from '@ruimte/contracts';
 import { createContext, useContext } from 'react';
-import { isUnderFolder } from '@/paths/file-path';
 
 /* Why a file is read only here. Binary files, files too large to read and diffs never reach an editor at all. */
-export type EditBlock = 'outside-project' | 'ruimte-state' | 'large' | 'plain' | 'long-lines' | 'touch';
+export type EditBlock = 'outside-project' | 'git-state' | 'ruimte-state' | 'large' | 'plain' | 'long-lines' | 'touch';
 
 export interface EditGateInput {
     /* Absolute on the daemon's machine. */
@@ -21,7 +20,7 @@ export interface EditGateInput {
 }
 
 function isInside(root: string, path: string): boolean {
-    return path === root || isUnderFolder(path, root);
+    return path === root || isPathBelow(root, path);
 }
 
 /*
@@ -34,7 +33,11 @@ export function editBlockOf({ path, roots, large, plain, longLines = false, coar
     if (inside.length === 0) {
         return 'outside-project';
     }
-    if (inside.some((root) => isRuimteState(relativeTo(root, path).split('/')))) {
+    const placed = inside.map((root) => relativeTo(root, path).split('/'));
+    if (placed.some((segments) => segments.includes('.git'))) {
+        return 'git-state';
+    }
+    if (placed.some(isRuimteState)) {
         return 'ruimte-state';
     }
     if (large) {

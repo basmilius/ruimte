@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import { rm } from 'node:fs/promises';
+import { ManualClock } from '@adecore/agents/testing';
 import type { ChatItem, ProjectView } from '@ruimte/contracts';
+import { bootTestDaemon, releasedProject } from '../testing/test-daemon.ts';
+import { leadProject } from './lead-chat-test-helpers.ts';
 import { chatsLocatedIn, chatsOfViews, ProjectChatSearch, type ProjectChatSearchDeps } from './project-search.ts';
 
 function message(id: string, text: string, kind: 'user' | 'assistant' = 'user'): ChatItem {
@@ -53,6 +57,24 @@ describe('searching the chats of a project', () => {
         const { search } = setup({ loadedItems: (chatId) => (chatId === 'a' ? [message('live', 'live cache')] : null) });
         const result = await search.search(query, 'client');
         expect(result.hits.map((hit) => hit.itemId)).toEqual(['live', 'b2']);
+    });
+
+    test('lets other work of the daemon in between two chats that are already loaded', async () => {
+        const order: string[] = [];
+        const { search } = setup({
+            loadedItems: (chatId) => {
+                order.push(chatId);
+
+                return [message(`${chatId}1`, 'live cache')];
+            }
+        });
+        const searching = search.search(query, 'client');
+        order.length = 0;
+        const other = new Promise<void>((resolve) => setImmediate(resolve)).then(() => order.push('other request'));
+        const [result] = await Promise.all([searching, other]);
+
+        expect(result.searched).toBe(2);
+        expect(order.indexOf('other request')).toBeLessThan(order.lastIndexOf('b'));
     });
 
     test('an unreadable chat is reported and the others still searched', async () => {
@@ -151,6 +173,19 @@ describe('the chats of a project', () => {
             { chatId: 'agent', title: 'Agent' }
         ]);
     });
+});
+
+test('a chat of the project with no thread on this machine counts as searched, not as one that failed to read', async () => {
+    const { root, home, folder, store, projectId } = await releasedProject('ruimte-chat-search-', leadProject());
+    const daemon = await bootTestDaemon({ home, store, clock: new ManualClock(), installed: ['claude'] });
+    try {
+        await daemon.request('project.open', { folder });
+        expect(await daemon.request('chat.search', { ...query, projectId })).toMatchObject({ ok: true, result: { hits: [], searched: 1, failed: [] } });
+    } finally {
+        await daemon.stop();
+        store.closeAll();
+        await rm(root, { recursive: true, force: true });
+    }
 });
 
 test('chats the index places in another project are left out of a search', () => {

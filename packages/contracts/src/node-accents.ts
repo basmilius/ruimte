@@ -80,11 +80,47 @@ export function nodeColorOf(node: { kind: string; accent?: string; color?: strin
     return isNodeAccent(node.accent) ? node.accent : null;
 }
 
+/* How strongly a node wears its accent: a quiet tint of it, or the accent itself in the header and around the node. */
+export const NODE_ACCENT_STRENGTHS = ['quiet', 'bold'] as const;
+
+export type NodeAccentStrength = (typeof NODE_ACCENT_STRENGTHS)[number];
+
+/* A note is its color all over and a group a dashed frame in it, so neither has a second look to pick. */
+export function takesAccentStrength(kind: string): boolean {
+    return kind !== 'note' && kind !== 'group';
+}
+
+/* Quiet unless the file says bold: a node from before the field, or with a strength only a newer Ruimte knows. */
+export function accentStrengthOf(node: { kind: string; accent?: string; accentStrength?: string }): NodeAccentStrength {
+    return takesAccentStrength(node.kind) && isNodeAccent(node.accent) && node.accentStrength === 'bold' ? 'bold' : 'quiet';
+}
+
+interface NodeColorPatch {
+    accent?: NodeAccent;
+    accentStrength?: string;
+    color?: undefined;
+}
+
 /*
  * What picking a Color writes on a node. A note loses its legacy `color` on every pick, None too,
- * so what a person picks is what the note shows and None never falls back to an old paper.
- * `undefined` removes the key.
+ * so what a person picks is what the note shows and None never falls back to an old paper. Without a
+ * `strength` the node keeps the one it has, and None takes that off along with the color. Quiet is
+ * the absence of the field. `undefined` removes the key.
  */
-export function nodeColorPatch(node: { kind: string }, accent: NodeAccent | null): { accent?: NodeAccent; color?: undefined } {
-    return node.kind === 'note' ? { accent: accent ?? undefined, color: undefined } : { accent: accent ?? undefined };
+export function nodeColorPatch(
+    node: { kind: string; accentStrength?: string },
+    accent: NodeAccent | null,
+    strength: NodeAccentStrength | null = null
+): NodeColorPatch {
+    if (node.kind === 'note') {
+        return { accent: accent ?? undefined, color: undefined };
+    }
+
+    if (!takesAccentStrength(node.kind)) {
+        return { accent: accent ?? undefined };
+    }
+
+    const next = strength === null ? node.accentStrength : strength === 'bold' ? strength : undefined;
+
+    return { accent: accent ?? undefined, accentStrength: accent === null ? undefined : next };
 }

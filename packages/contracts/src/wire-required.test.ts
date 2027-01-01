@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { EVENT_SCHEMAS, REQUEST_SCHEMAS } from './index.ts';
+import { walkJsonSchema } from './testing/walk-json-schema.ts';
 
 /*
  * The wire only gains optional fields: a key one side starts to require is one the other side's older
@@ -13,67 +14,18 @@ import { EVENT_SCHEMAS, REQUEST_SCHEMAS } from './index.ts';
 
 const FIXTURE_PATH = join(import.meta.dir, 'wire-required.fixture.json');
 
-type JsonSchema = { [key: string]: unknown };
 type RequiredKeys = Record<string, string[]>;
-
-function escaped(key: string): string {
-    return key.replaceAll('~', '~0').replaceAll('/', '~1');
-}
 
 /* Per message and object path, the keys a parse of that object demands. */
 function requiredKeys(schemas: Record<string, z.ZodType>): RequiredKeys {
     const found: RequiredKeys = {};
 
     for (const [name, schema] of Object.entries(schemas)) {
-        const root = z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' }) as JsonSchema;
-
-        const resolve = (reference: string): unknown => {
-            if (reference === '#') {
-                return root;
-            }
-
-            if (!reference.startsWith('#/')) {
-                throw new Error(`Unsupported schema reference: ${reference}`);
-            }
-
-            return reference
-                .slice(2)
-                .split('/')
-                .reduce<unknown>((node, key) => (node as JsonSchema)?.[key.replaceAll('~1', '/').replaceAll('~0', '~')], root);
-        };
-
-        const walk = (value: unknown, path: string, ancestors: Set<object>): void => {
-            if (!value || typeof value !== 'object' || ancestors.has(value)) {
-                return;
-            }
-
-            const parents = new Set(ancestors).add(value);
-            const json = value as JsonSchema;
-
-            if (typeof json.$ref === 'string') {
-                walk(resolve(json.$ref), path, parents);
-            }
-
+        walkJsonSchema(z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' }), (json, path) => {
             if (json.type === 'object' && json.properties !== undefined) {
                 found[`${name} ${path}`] = Array.isArray(json.required) ? [...(json.required as string[])].sort() : [];
             }
-
-            for (const [key, child] of Object.entries(json)) {
-                if (key === '$defs' || key === 'definitions' || key === '$ref') {
-                    continue;
-                }
-
-                if (key === 'properties') {
-                    for (const [field, schema] of Object.entries(child as JsonSchema)) {
-                        walk(schema, `${path}/properties/${escaped(field)}`, parents);
-                    }
-                } else {
-                    walk(child, `${path}/${escaped(key)}`, parents);
-                }
-            }
-        };
-
-        walk(root, '#', new Set());
+        });
     }
 
     return Object.fromEntries(Object.entries(found).sort(([left], [right]) => left.localeCompare(right)));

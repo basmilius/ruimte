@@ -4,6 +4,7 @@ import i18next from 'i18next';
 import { nodeWork, type AgentWork } from '@/state/agent-work';
 import { childWaitOf, openChildTasks, type ChildWait } from '@/state/delegation';
 import { endpointKey, useEndpointOfNode } from '@/state/keys';
+import { nodeStop, type NodeStop } from '@/state/node-stop';
 import { nodeStatus, useSessions, type SessionsByKey, type StatusOf } from '@/state/sessions';
 import { useTasks } from '@/state/tasks';
 import { useEndpointId } from './current-endpoint';
@@ -91,6 +92,12 @@ function useNodeRows(node: StatusOf): [SessionsByKey, ChatStatuses, string] {
 
 export function useNodeStatus(node: StatusOf): AgentStatus | undefined {
     return nodeStatus(node, ...useNodeRows(node));
+}
+
+export function useNodeStop(node: StatusOf): NodeStop | null {
+    const [, chats, endpointId] = useNodeRows(node);
+
+    return nodeStop(node, chats, endpointId);
 }
 
 /* What the agent in this node works on. A terminal's status cannot say, since it reads running while a shell sits at its prompt. */

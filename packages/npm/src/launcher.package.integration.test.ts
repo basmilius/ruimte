@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { platformPackageOf } from './launcher';
+import { ripgrepNameOf } from './targets';
 
 /*
  * The whole chain on this machine: `compile.ts` builds the host binary, `build.ts` lays out the
@@ -77,7 +78,7 @@ test('node runs the packaged daemon and its search worker', async () => {
             '--no-model-fetch',
             '--no-price-fetch'
         ],
-        // No ripgrep: the fallback must resolve its worker inside the executable.
+        // No ripgrep but the one in the package.
         { env: { ...process.env, RUIMTE_HOME: home, PATH: '' }, stdout: 'ignore', stderr: 'inherit' }
     );
     let socket: WebSocket | undefined;
@@ -144,11 +145,18 @@ test('node runs the packaged daemon and its search worker', async () => {
         const hello = await request<{ version: string; home: string }>('server.hello', {});
         expect(hello).toMatchObject({ version, home });
         await request('project.open', { folder: project });
-        const found = await request<{ matches: Array<{ path: string; line: number; text: string }> }>('fs.grep', {
-            cwd: project,
-            query: 'packaged worker'
-        });
-        expect(found.matches).toMatchObject([{ path: 'hello.txt', line: 1, text: 'A packaged worker finds this line.' }]);
+        // Ripgrep refuses `\\8` and the search without it reads a literal, so the answer says which of the two ran.
+        const search = () =>
+            request<{ matches: Array<{ path: string; line: number; text: string }> }>('fs.grep', {
+                cwd: project,
+                query: 'packaged worker|\\8',
+                regex: true
+            });
+        await expect(search()).rejects.toThrow('That is not a valid search pattern');
+
+        // Without the binary the fallback must resolve its worker inside the executable.
+        rmSync(join(out, target, 'bin', 'native', ripgrepNameOf(process.platform)));
+        expect((await search()).matches).toMatchObject([{ path: 'hello.txt', line: 1, text: 'A packaged worker finds this line.' }]);
     } finally {
         socket?.close();
         daemon.kill('SIGTERM');

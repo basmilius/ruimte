@@ -1,20 +1,13 @@
 import { extensionProjectPath } from '@ruimte/contracts';
+import { basenameOf } from '@/paths/file-path';
 import { useProject } from '@/state/project';
+import { extensionOf } from '@/surface/panels/file-kind';
+import type { FileInfo } from '../../../../packages/extension/client';
 
-/* `FileInfo` of `@ruimte/extension/client`. */
-export interface FileInfo {
-    path: string | null;
-    absolutePath: string;
-    name: string;
-    extension: string;
-}
-
-// A path from a Windows machine separates with backslashes, so the name starts after either separator.
 export function fileInfoOf(absolutePath: string, folder: string | null): FileInfo {
-    const name = absolutePath.slice(Math.max(absolutePath.lastIndexOf('/'), absolutePath.lastIndexOf('\\')) + 1);
-    const dot = name.lastIndexOf('.');
+    const name = basenameOf(absolutePath);
 
-    return { path: pathInFolder(absolutePath, folder), absolutePath, name, extension: dot <= 0 ? '' : name.slice(dot + 1).toLowerCase() };
+    return { path: pathInFolder(absolutePath, folder), absolutePath, name, extension: extensionOf(name) };
 }
 
 /* As every call of the API takes and answers a path: relative to the project folder, with `/`. Null outside it. */

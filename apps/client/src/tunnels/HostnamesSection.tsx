@@ -1,10 +1,11 @@
-import { Button, cameThroughPortal, ContextMenu, copyText, Icon, IconButton, Menu, Spinner, Switch, Table, Tooltip } from '@adecore/ui';
+import { Button, ContextMenu, copyText, Icon, IconButton, Menu, Spinner, Switch, Table, Tooltip } from '@adecore/ui';
 import type { TunnelOtherRule, TunnelRow, TunnelState } from '@ruimte/contracts';
 import { Copy, ExternalLink, MoreHorizontal, Pencil, Power, PowerOff, Trash, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { openInSystemBrowser } from '@/desktop/bridge';
 import { SettingsSection } from '@/machines/SettingsSection';
+import { ignorePortalContextMenu } from '@/surface/portal-context-menu';
 import { AddHostnameDialog } from '@/tunnels/AddHostnameDialog';
 import type { TunnelChange, TunnelChangeType } from '@/tunnels/use-tunnels';
 
@@ -171,15 +172,7 @@ function HostnameRow({ row, busy, change, onEdit }: { row: TunnelRow; busy: bool
 
     return (
         <ContextMenu.Root disabled={busy}>
-            <ContextMenu.Trigger
-                render={<Table.Row aria-busy={busy || undefined} />}
-                onContextMenu={(event) => {
-                    // The "…" menu is a child here as well, and a right-click in it is not one on the row.
-                    if (cameThroughPortal(event)) {
-                        event.preventBaseUIHandler();
-                    }
-                }}
-            >
+            <ContextMenu.Trigger render={<Table.Row aria-busy={busy || undefined} />} onContextMenu={ignorePortalContextMenu}>
                 <Table.Cell>
                     <div className="flex min-w-0 flex-col">
                         <span>{row.hostname}</span>

@@ -1,22 +1,16 @@
-import { describe, expect, test } from 'bun:test';
-import { voiceToolDefinitions, type ActionCall, type ActionName, type ActionResult, type VoiceToolDefinition } from '@ruimte/actions';
+import { describe, expect, spyOn, test } from 'bun:test';
+import { ACTION_DOMAINS, voiceToolsFor, type ActionCall, type ActionName, type ActionResult, type VoiceToolDefinition } from '@ruimte/actions';
 import type { ProjectContent } from '@ruimte/contracts';
 import { daemonVoiceTools } from '@ruimte/voice';
-import { voiceActionCall, type ServerActionContext, type VoiceCaller } from '../actions/context.ts';
+import { voiceActionCall, type ServerActionContext } from '../actions/context.ts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import type { IndexedPlace } from '../projects/project-index.ts';
 import { voicePolicy, type VoicePolicy } from './action-policy.ts';
 import { MAX_CALLS_PER_SESSION, VoiceToolExecutor, type VoiceActionRunner } from './tool-executor.ts';
-import { settle } from './voice-fakes.ts';
+import { settle, voiceCaller } from './voice-fakes.ts';
 
 const PLACE: IndexedPlace = { projectId: 'project-1', folder: '/work/app', standing: 'outside', canvasId: 'main' };
-const CALLER: VoiceCaller = {
-    sessionId: 'session-1',
-    owner: { clientId: 'client-1', sceneId: 'scene-1' },
-    projectId: 'project-1',
-    timeZone: 'UTC'
-};
 const SHOP = {
     name: 'Shop',
     views: [{ id: 'main', kind: 'canvas', name: 'Main', nodes: [{ id: 'chat-1', kind: 'chat', title: 'Builder', x: 0, y: 0, w: 1, h: 1 }], edges: [] }]
@@ -77,6 +71,7 @@ function executor(
         live?: () => boolean;
         sessionId?: string;
         stateOf?: () => Promise<string>;
+        spokenAt?: () => number | null;
     } = {}
 ) {
     const runner = options.runner ?? new FakeRunner();
@@ -89,6 +84,8 @@ function executor(
         tools: options.tools ?? daemonVoiceTools(),
         call: () => ({ actor: { kind: 'voice', id: `voice:${sessionId}` }, context: null }),
         live: options.live ?? (() => true),
+        now: () => 10_000,
+        spokenAt: options.spokenAt ?? (() => null),
         ...(options.stateOf === undefined ? {} : { stateOf: options.stateOf }),
         observer: { started: () => undefined, finished: (callId, _name, ok) => finished.push(`${callId}:${ok}`) }
     });
@@ -136,7 +133,7 @@ describe('VoiceToolExecutor', () => {
             code: 'not-offered'
         });
         expect(await tool.execute('communicate', '[1, 2]', 'c')).toMatchObject({ ok: false, code: 'invalid-arguments' });
-        const offeredAnyway = executor({ tools: voiceToolDefinitions(), policy: voicePolicy() });
+        const offeredAnyway = executor({ tools: voiceToolsFor(ACTION_DOMAINS), policy: voicePolicy() });
         expect(await offeredAnyway.tool.execute('manage_views', JSON.stringify({ action: 'view.delete', viewId: 'v' }), 'd')).toMatchObject({
             ok: false,
             code: 'not-for-voice'
@@ -197,7 +194,6 @@ describe('VoiceToolExecutor', () => {
         let refuse = false;
         const base = voicePolicy();
         const policy: VoicePolicy = {
-            actions: base.actions,
             check: (name, input) => {
                 checks += 1;
                 return refuse ? { code: 'not-for-voice', message: 'off' } : base.check(name, input);
@@ -235,6 +231,54 @@ describe('VoiceToolExecutor', () => {
         expect(runner.confirmed).toEqual([{ token: 'token-1', approved: true, actor: 'voice:session-1' }]);
     });
 
+    describe('allowing an approval', () => {
+        const approve = JSON.stringify({ action: 'chat.approve', chatId: 'c1', requestId: 'r1', decision: 'allow', message: null });
+        const yes = JSON.stringify({ action: 'confirm', confirmation_token: 'token-1' });
+
+        async function asked(spokenAt: () => number | null) {
+            const { tool, runner } = executor({ spokenAt, stateOf: async () => String(Math.random()) });
+            const asking = tool.execute('run_sessions', approve, 'approve-1');
+            await settle();
+            runner.ran[0]!.resolve({
+                status: 'needs_confirmation',
+                action: 'chat.approve',
+                confirmationToken: 'token-1',
+                confirmation: { title: 'Allow?', consequences: [] }
+            });
+            await asking;
+            return { tool, runner };
+        }
+
+        test('the model alone cannot, nor on words from before the question', async () => {
+            for (const spokenAt of [null, 9_000, 10_500]) {
+                const { tool, runner } = await asked(() => spokenAt);
+                expect(await tool.execute('control_action', yes, 'confirm-1')).toMatchObject({ ok: false, code: 'not-spoken' });
+                expect(runner.confirmed).toEqual([]);
+            }
+        });
+
+        test('a confirm that came too early leaves the question open for the answer that follows', async () => {
+            let spokenAt = 9_000;
+            const { tool, runner } = await asked(() => spokenAt);
+            expect(await tool.execute('control_action', yes, 'confirm-1')).toMatchObject({ ok: false, code: 'not-spoken' });
+            spokenAt = 12_000;
+            expect(await tool.execute('control_action', yes, 'confirm-2')).toMatchObject({ ok: true });
+            expect(runner.confirmed).toEqual([{ token: 'token-1', approved: true, actor: 'voice:session-1' }]);
+        });
+
+        test('it goes on once the person spoke after the question, also when the project was written meanwhile', async () => {
+            const { tool, runner } = await asked(() => 12_000);
+            expect(await tool.execute('control_action', yes, 'confirm-1')).toMatchObject({ ok: true });
+            expect(runner.confirmed).toEqual([{ token: 'token-1', approved: true, actor: 'voice:session-1' }]);
+        });
+
+        test('the button on the phone is the person’s own answer', async () => {
+            const { tool, runner } = await asked(() => null);
+            expect(await tool.confirm('token-1', true)).toMatchObject({ ok: true });
+            expect(runner.confirmed).toMatchObject([{ approved: true }]);
+        });
+    });
+
     test('a confirmation whose project moved on since it was asked is void, and Voice asks anew', async () => {
         let state = 'project-1@4';
         const { tool, runner } = executor({ stateOf: async () => state });
@@ -246,6 +290,35 @@ describe('VoiceToolExecutor', () => {
         expect(await tool.confirm('token-1', true)).toMatchObject({ ok: false, code: 'confirmation-stale' });
         expect(runner.confirmed).toEqual([{ token: 'token-1', approved: false, actor: 'voice:session-1' }]);
         expect(await tool.confirm('token-1', true)).toMatchObject({ code: 'unknown-confirmation' });
+    });
+
+    test('a confirmation asked or answered while the project cannot be read is void, and the log says why', async () => {
+        const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+        try {
+            for (const unread of ['asked', 'answered']) {
+                let step = 'asked';
+                const { tool, runner } = executor({
+                    stateOf: async () => {
+                        if (step === unread) {
+                            throw new Error('the project file went');
+                        }
+                        return 'project-1@4';
+                    }
+                });
+                const asking = tool.execute('communicate', send('c1'), 'send-1');
+                await settle();
+                runner.ran[0]!.resolve(needsConfirmation());
+                await asking;
+                step = 'answered';
+                expect(await tool.confirm('token-1', true)).toMatchObject({ ok: false, code: 'confirmation-stale' });
+                expect(runner.confirmed).toMatchObject([{ token: 'token-1', approved: false }]);
+            }
+            expect(warn.mock.calls.map(([line]) => String(line))).toEqual(
+                Array.from({ length: 2 }, () => 'Voice session session-1 could not read the state of its project: the project file went')
+            );
+        } finally {
+            warn.mockRestore();
+        }
     });
 
     test('a session that ends leaves nothing to confirm or undo, here or in the registry', async () => {
@@ -308,8 +381,10 @@ describe('VoiceToolExecutor', () => {
             runner: serverActions,
             policy: voicePolicy(),
             tools: daemonVoiceTools(),
-            call: () => voiceActionCall(host, PLACE, CALLER),
-            live: () => true
+            call: () => voiceActionCall(host, PLACE, voiceCaller()),
+            live: () => true,
+            now: () => 0,
+            spokenAt: () => null
         });
         const output = await tool.execute('communicate', read('chat-1'), 'call-1');
         expect(output).toEqual({ ok: false, code: 'tool-error', message: '“chat.read” failed on this machine.' });
@@ -342,8 +417,10 @@ describe('VoiceToolExecutor', () => {
                 runner: serverActions,
                 policy: voicePolicy(),
                 tools: daemonVoiceTools(),
-                call: () => voiceActionCall(host, PLACE, CALLER),
+                call: () => voiceActionCall(host, PLACE, voiceCaller()),
                 live: () => true,
+                now: () => 0,
+                spokenAt: () => null,
                 stateOf,
                 observer: {
                     started: (callId) => lines.push(`${callId} started`),

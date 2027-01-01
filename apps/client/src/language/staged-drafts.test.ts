@@ -92,6 +92,21 @@ describe('a rename that changes a file no editor holds', () => {
         project.dispose();
     });
 
+    test("reaches a server of a person's own, once the machine says which files it serves", async () => {
+        const { drafts, transport, project } = setup();
+        drafts.stage('local', '/work/app/flake.nix', { text: 'old', mtime: 1 }, 'new');
+        await settle();
+        expect(transport.documents.has('flake.nix')).toBe(false);
+
+        transport.answers.set('language.status', () => ({
+            servers: [{ server: 'custom-nix', title: 'Nix', state: 'running', documents: 0, languages: ['nix'], patterns: ['*.nix'] }]
+        }));
+        await project.status.refresh();
+        await settle();
+        expect(transport.documents.get('flake.nix')).toMatchObject({ text: 'new' });
+        project.dispose();
+    });
+
     test('goes away from the toast once Save all wrote it, and the servers read it from disk again', async () => {
         const { disk, transport, project } = setup();
         const editor = new FakeEditorEngine().mount({} as HTMLElement, { text: greetingText('greetAll'), theme: 'light' });

@@ -6,12 +6,13 @@ import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FileContextMenu, FileToolbar, FileToolbarToggle } from '@/files/FileToolbar';
 import { RevealButton } from '@/files/RevealButton';
+import { CopyImageButton, CopyImageItem } from '@/surface/CopyImage';
 import { FILE_FOOTER } from '@/surface/panels/classes';
 import { drawsImageMime, imageFormatName } from '@/surface/panels/file-kind';
 import { machineResourceOf, revealablePath, useEndpointIdOf, type FileSource } from '@/surface/panels/file-source';
 import { useMachineUrl } from '@/transport/machine-url';
 
-type Zoom = 'fit' | 'full';
+export type Zoom = 'fit' | 'full';
 
 /* How large the image is drawn. Without `onZoom` the pair is disabled, keeping its place while another view of the file is up. */
 export function ImageZoomButtons({ zoom, onZoom }: { zoom: Zoom; onZoom?: (zoom: Zoom) => void }) {
@@ -25,16 +26,28 @@ export function ImageZoomButtons({ zoom, onZoom }: { zoom: Zoom; onZoom?: (zoom:
     );
 }
 
+interface ImageFileProps {
+    source: FileSource;
+    name: string;
+    read: FsReadBinary;
+    toolbarExtra?: ReactNode;
+    /* What a right-click offers for an image that is no file on disk. */
+    menu?: ReactNode;
+}
+
 /* An image from the daemon's own route, on a plain surface: a checkerboard would fight every icon
    drawn for a light background. */
-export function ImageFile({ source, name, read, toolbarExtra }: { source: FileSource; name: string; read: FsReadBinary; toolbarExtra?: ReactNode }) {
+export function ImageFile({ source, name, read, toolbarExtra, menu }: ImageFileProps) {
     const { t } = useTranslation('panels');
     const [zoom, setZoom] = useState<Zoom>('fit');
     const [size, setSize] = useState<{ width: number; height: number } | null>(null);
-    const [failed, setFailed] = useState(false);
+    // The URL that failed, not a flag: a changed file comes under a new one and gets another try.
+    const [failedUrl, setFailedUrl] = useState<string | null>(null);
     const endpointId = useEndpointIdOf(source);
     const drawable = drawsImageMime(read.mime);
     const bytes = useMachineUrl(drawable ? machineResourceOf(source, read) : null, endpointId);
+    const failed = bytes.url !== null && bytes.url === failedUrl;
+    const shownUrl = failed ? null : bytes.url;
     const path = revealablePath(source);
 
     return (
@@ -44,11 +57,16 @@ export function ImageFile({ source, name, read, toolbarExtra }: { source: FileSo
                     {toolbarExtra}
                     {toolbarExtra !== undefined && <Separator />}
                     <ImageZoomButtons zoom={zoom} onZoom={setZoom} />
+                    <CopyImageButton url={shownUrl} />
                 </FileToolbar>
             ) : (
                 <FileToolbar>{toolbarExtra}</FileToolbar>
             )}
-            <FileContextMenu className="flex min-h-0 grow flex-col bg-surface-sunken">
+            <FileContextMenu
+                className="flex min-h-0 grow flex-col bg-surface-sunken"
+                leading={shownUrl === null ? undefined : <CopyImageItem url={shownUrl} />}
+                menu={menu}
+            >
                 <ScrollArea axis="both" className="grow" viewportClassName="grid place-items-center p-4">
                     {!drawable ? (
                         <EmptyState className="select-text" icon={ImageOff} action={path === null ? undefined : <RevealButton path={path} />}>
@@ -63,7 +81,7 @@ export function ImageFile({ source, name, read, toolbarExtra }: { source: FileSo
                                 alt={name}
                                 className={zoom === 'fit' ? 'h-auto max-w-full' : 'max-w-none'}
                                 onLoad={(event) => setSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
-                                onError={() => setFailed(true)}
+                                onError={() => setFailedUrl(bytes.url)}
                             />
                         )
                     )}

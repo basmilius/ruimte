@@ -2,21 +2,22 @@ import { messageOf } from '@adecore/ui';
 import type { AgentKind, CliVersion, RegistryAgent, RegistryCatalog } from '@ruimte/contracts';
 import { useEffect, useState } from 'react';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
+import { fireAndForget } from '@/transport-api/transport';
 import { useMachineAnswers } from '@/transport/features';
 import { transportFor } from '@/transport/index';
 import { setMachineProviders } from '@/transport/machine-providers';
 
+/* Never rejects: what a person did before it stands either way, and the list is read again when the link comes back. */
 export async function listProvidersAgain(endpointId: string): Promise<void> {
-    const link = transportFor(endpointId);
-    if (link) {
-        const { providers } = await link.request('provider.list', {});
-        setMachineProviders(endpointId, providers);
-    }
+    await fireAndForget(
+        'provider.list',
+        transportFor(endpointId)
+            ?.request('provider.list', {})
+            .then(({ providers }) => setMachineProviders(endpointId, providers))
+    );
 }
 
 export interface RegistryCatalogState {
-    /* False on a machine that answers no `provider.registry`, which then has no page to add a provider from. */
-    answers: boolean;
     catalog: RegistryCatalog | null;
     /* While a person's refresh is on its way; the first read shows as a catalog that is still null. */
     loading: boolean;
@@ -24,7 +25,7 @@ export interface RegistryCatalogState {
     /* Only the app on the machine itself may install, since that downloads a program and makes it runnable there. */
     local: boolean;
     refresh(): void;
-    install(id: string): Promise<RegistryAgent | null>;
+    install(id: string): Promise<void>;
 }
 
 export function useRegistryCatalog(endpointId: string): RegistryCatalogState {
@@ -44,6 +45,7 @@ export function useRegistryCatalog(endpointId: string): RegistryCatalogState {
             (result) => {
                 if (live) {
                     setCatalog(result.catalog);
+                    setError(null);
                     setLoading(false);
                 }
             },
@@ -63,11 +65,11 @@ export function useRegistryCatalog(endpointId: string): RegistryCatalogState {
         setCatalog((current) => current && { ...current, agents: current.agents.map((entry) => (entry.id === agent.id ? agent : entry)) });
     };
 
-    async function install(id: string): Promise<RegistryAgent | null> {
+    async function install(id: string): Promise<void> {
         const link = transportFor(endpointId);
         const agent = catalog?.agents.find((entry) => entry.id === id);
         if (!link || agent === undefined) {
-            return null;
+            return;
         }
         place({ ...agent, state: 'installing' });
         try {
@@ -76,15 +78,12 @@ export function useRegistryCatalog(endpointId: string): RegistryCatalogState {
             if (result.agent.state === 'installed') {
                 await listProvidersAgain(endpointId);
             }
-            return result.agent;
         } catch (e) {
             place({ ...agent, state: 'failed', error: messageOf(e) });
-            return null;
         }
     }
 
     return {
-        answers,
         catalog: answers ? catalog : null,
         loading,
         error,
@@ -99,8 +98,7 @@ export function useRegistryCatalog(endpointId: string): RegistryCatalogState {
 }
 
 export interface CliVersionsState {
-    /* False on a machine that answers no `provider.versions`, which then shows no version section. */
-    answers: boolean;
+    /* Null for every CLI of a machine that answers no `provider.versions`, which then shows no version section. */
     versionOf(kind: AgentKind): CliVersion | null;
     checking: ReadonlySet<AgentKind>;
     local: boolean;
@@ -201,5 +199,5 @@ export function useCliVersions(endpointId: string): CliVersionsState {
         }
     }
 
-    return { answers, versionOf, checking, local: endpointId === LOCAL_ENDPOINT_ID, check, update, remove };
+    return { versionOf, checking, local: endpointId === LOCAL_ENDPOINT_ID, check, update, remove };
 }

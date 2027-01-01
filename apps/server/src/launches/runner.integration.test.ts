@@ -14,6 +14,7 @@ import { testPath, waitFor } from '../sessions/test-helpers.ts';
 import { LaunchRunner } from './runner.ts';
 import { managerSessions } from './sessions.ts';
 import { LaunchStore } from './store.ts';
+import { choicesIn } from './test-helpers.ts';
 
 /*
  * What no fake can prove: that a real login shell runs the command, that a real port answers the
@@ -36,7 +37,9 @@ beforeEach(async () => {
     await approvals.load();
     store = new LaunchStore({
         projects: { folderOf: () => root, worktreePaths: () => Promise.resolve([]) },
-        approvals
+        approvals,
+        afterSettle: choicesIn(),
+        beforeStart: choicesIn()
     });
     // A home of its own, so the profile a login shell reads is empty.
     manager = new SessionManager({ ...OPEN_BOUNDS, adapter: new BunPtyAdapter(), env: { PATH: testPath, HOME: root, SHELL: '/bin/bash' } });

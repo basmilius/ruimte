@@ -44,9 +44,7 @@ struct FileRowLabel: View {
                         Circle().fill(MobileStyle.text).frame(width: 6, height: 6)
                             .accessibilityLabel(GitFileMarks.spoken(mark))
                     } else {
-                        Text(verbatim: mark).font(.footnote.monospaced().weight(.semibold))
-                            .foregroundStyle(mark == "!" ? MobileStyle.statusNeedsYou : gitStatusColor(mark))
-                            .accessibilityLabel(GitFileMarks.spoken(mark))
+                        GitMarkText(mark: mark)
                     }
                 }
                 if directory {

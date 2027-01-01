@@ -109,7 +109,13 @@ function driverOf(context: ServerActionContext): BrowserDriveHost {
 }
 
 function pageOf(state: BrowserPageState | null): ActionOutput<'browser.inspect'>['page'] {
-    return state === null ? null : { url: state.url, title: state.title, loading: state.loading, canGoBack: state.canGoBack, canGoForward: state.canGoForward };
+    if (state === null) {
+        return null;
+    }
+
+    const { url, title, loading, canGoBack, canGoForward, pageErrors } = state;
+
+    return { url, title, loading, canGoBack, canGoForward, ...(pageErrors === undefined ? {} : { pageErrors }) };
 }
 
 /* Where the page stands after the drive; nobody holding it is an answer, never an error. */

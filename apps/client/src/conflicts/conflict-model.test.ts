@@ -1,32 +1,21 @@
 import { describe, expect, test } from 'bun:test';
-import { fingerprint, splitBlocks, splitLines } from '@adecore/merge';
+import { fingerprint } from '@adecore/merge';
 import type { GitConflictResult } from '@ruimte/contracts';
 import {
     answerInto,
     carryDraft,
     conflictIndexes,
     contentOf,
-    draftWith,
     fileOf,
     nextConflict,
     openInDraft,
+    rereadConflict,
     usableBlocks,
     writeConflict,
     type ConflictFile
 } from '@/conflicts/conflict-model';
 import type { ConflictDraft } from '@/conflicts/editor';
-
-function answer(patch: Partial<GitConflictResult> = {}): GitConflictResult {
-    return {
-        path: 'file.txt',
-        kind: 'text',
-        base: 'one\ntwo\nthree\n',
-        ours: 'one\nour two\nthree\n',
-        theirs: 'one\ntheir two\nthree\n',
-        hash: 'abc',
-        ...patch
-    };
-}
+import { conflictAnswer as answer } from '../../testing/git-conflict';
 
 describe('fileOf', () => {
     test('opens on the merged draft with our side in the conflict', () => {
@@ -55,18 +44,6 @@ describe('contentOf', () => {
     });
 });
 
-describe('draftWith', () => {
-    test('puts an answer in a file nobody has open and marks it settled', () => {
-        const file = fileOf(answer());
-        const draft = draftWith(file, new Map([[1, ['merged two']]]));
-        expect(draft.text).toBe('one\nmerged two\nthree');
-        expect(openInDraft(draft)).toEqual([]);
-        const span = draft.spans.find((entry) => entry.block === 1)!;
-        expect(draft.text.slice(span.from, span.to)).toBe('merged two\n');
-        expect(openInDraft(draftWith(file, new Map()))).toEqual([1]);
-    });
-});
-
 describe('answerInto', () => {
     const twice = (): ConflictFile => fileOf(answer({ base: 'a\nb\nc\nd\ne\n', ours: 'ours a\nb\nc\nd\nours e\n', theirs: 'theirs a\nb\nc\nd\ntheirs e\n' }));
     const textOf = (draft: ConflictDraft, block: number): string => {
@@ -74,9 +51,13 @@ describe('answerInto', () => {
         return draft.text.slice(span.from, span.to);
     };
 
-    test('a file never opened takes the answers into its merged draft', () => {
+    test('a file never opened takes the answers into its merged draft and marks them settled', () => {
         const file = fileOf(answer());
-        expect(answerInto(undefined, file, new Map([[1, ['merged two']]]))).toEqual(draftWith(file, new Map([[1, ['merged two']]])));
+        const draft = answerInto(undefined, file, new Map([[1, ['merged two']]]));
+        expect(draft.text).toBe('one\nmerged two\nthree');
+        expect(textOf(draft, 1)).toBe('merged two\n');
+        expect(openInDraft(draft)).toEqual([]);
+        expect(openInDraft(answerInto(undefined, file, new Map()))).toEqual([1]);
     });
 
     test('a stretch a person already answered keeps their words, and the open one after a longer answer still lines up', () => {
@@ -111,7 +92,7 @@ describe('answerInto', () => {
 
     test('an answer for a stretch that is not a conflict changes nothing', () => {
         const file = fileOf(answer());
-        const draft = draftWith(file, new Map());
+        const draft = answerInto(undefined, file, new Map());
         expect(answerInto(draft, file, new Map([[0, ['no']]]))).toEqual(draft);
     });
 });
@@ -136,8 +117,7 @@ describe('usableBlocks', () => {
 });
 
 describe('nextConflict', () => {
-    const blocks = splitBlocks(splitLines('a\nb\nc\nd\ne\n'), splitLines('ours a\nb\nc\nd\nours e\n'), splitLines('theirs a\nb\nc\nd\ntheirs e\n'));
-    const indexes = blocks.flatMap((block, index) => (block.kind === 'conflict' ? [index] : []));
+    const indexes = conflictIndexes(fileOf(answer({ base: 'a\nb\nc\nd\ne\n', ours: 'ours a\nb\nc\nd\nours e\n', theirs: 'theirs a\nb\nc\nd\ntheirs e\n' })));
 
     test('walks forward and back, wrapping around', () => {
         expect(indexes.length).toBe(2);
@@ -173,6 +153,14 @@ describe('a file that moved on disk while it was resolved', () => {
         await writeConflict(cache, file.path, writer);
         expect(written).toEqual([{ content: 'one\nmerged two\nthree\n', hash: 'def' }]);
         expect(cache.files.has(file.path)).toBe(false);
+        expect(cache.drafts.has(file.path)).toBe(false);
+    });
+
+    test('a file that is no longer merged line by line takes no draft along, which would write it empty', async () => {
+        const file = fileOf(answer());
+        const cache = { files: new Map([[file.path, file]]), drafts: new Map([[file.path, answerInto(undefined, file, new Map([[1, ['merged two']]]))]]) };
+        await rereadConflict(cache, file.path, async () => answer({ kind: 'deleted-by-them', theirs: null }));
+        expect(cache.files.get(file.path)?.whole).toBe(true);
         expect(cache.drafts.has(file.path)).toBe(false);
     });
 

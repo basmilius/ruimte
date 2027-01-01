@@ -58,10 +58,6 @@ struct ProjectGitLine: Equatable {
         guard added + deleted > 0 else { return nil }
         return "+\(Format.number(Double(added))) \u{2212}\(Format.number(Double(deleted)))"
     }
-
-    var changedText: String? {
-        changed == 0 ? nil : String(localized: "\(changed) changed", comment: "Files changed in a git checkout")
-    }
 }
 
 extension ProjectGitLine {
@@ -76,6 +72,7 @@ extension ProjectGitLine {
 
 struct ProjectOverviewRow: Identifiable {
     let row: UnifiedProjectRow
+    var reach = MachineLinkState.connected(relayed: false)
     var activity: ProjectActivity?
     var git: ProjectGitLine?
     var id: UnifiedProjectRow.ID { row.id }
@@ -106,36 +103,45 @@ struct ProjectOverviewRow: Identifiable {
     }
 }
 
-struct ProjectMachineGroup: Identifiable {
-    let machine: Machine
-    let reach: MachineLinkState
-    var rows: [ProjectOverviewRow]
-    var id: String { machine.id }
-}
-
 enum ProjectOverview {
-    /// The views of a project that move, as they stand under it in a list of projects: what waits, works or just
-    /// finished, the latest first, as the design orders them: what started working now above what waits since a while.
+    /// The views of a project that move, as they stand under it in a list of projects: what waits, failed, stands still,
+    /// works or just finished, the latest first, as the design orders them: what started working now above what waits since a while.
     static func moving(_ id: UnifiedProjectRow.ID, board: NowBoard) -> [ProjectViewEntry] {
-        (board.needsYou + board.working + board.finished).filter {
-            $0.target.machineID == id.machineID && $0.target.projectID == id.projectID
+        (board.needsYou + board.failed + board.paused + board.atWork + board.finished).filter {
+            $0.target.machineID == id.machineID && $0.target.projectID == id.projectID && !$0.target.isLaunch
         }
-        .sorted { (moment($0) ?? .distantFuture) > (moment($1) ?? .distantFuture) }
+        .sorted { sorting($0) > sorting($1) }
+    }
+
+    private static func sorting(_ entry: ProjectViewEntry) -> Date {
+        // A paused row shows when it goes on, and sorts by when it stopped.
+        let stopped = entry.finishedAt.map { Date(timeIntervalSince1970: $0 / 1000) }
+        return moment(entry) ?? stopped ?? .distantFuture
     }
 
     static func tone(_ entry: ProjectViewEntry) -> MobileTone {
         if entry.status == .needsYou { return .waiting }
-        return entry.status == .running || entry.delegating ? .working : .done
+        if entry.stop?.hasFailed == true { return .failed }
+        let works = entry.works || entry.onlyBackground
+        if works && entry.silentSince != nil { return .silent }
+        if entry.stop != nil { return .paused }
+        return works ? .working : .done
     }
 
     static func moment(_ entry: ProjectViewEntry) -> Date? {
+        if case .failed(let at) = entry.stop, entry.status != .needsYou {
+            return Date(timeIntervalSince1970: at / 1000)
+        }
+        let tone = tone(entry)
+        if tone == .paused { return nil }
         // A working row's last turn says nothing about the one that runs.
-        let ended = tone(entry) == .working ? nil : entry.finishedAt
-        if let milliseconds = entry.waitingSince ?? entry.workingSince ?? ended {
+        let ended = tone == .working ? nil : entry.finishedAt
+        let silent = tone == .silent ? entry.silentSince : nil
+        if let milliseconds = entry.waitingSince ?? silent ?? entry.workingSince ?? ended {
             return Date(timeIntervalSince1970: milliseconds / 1000)
         }
         // A turn tells no client when it started, so a working row reads as now, as on the project's page.
-        return tone(entry) == .working ? .now : nil
+        return tone == .working ? .now : nil
     }
 
     static func activity(views: [ProjectSidebarView], attention: NowAttention, snoozed: Set<String>) -> ProjectActivity
@@ -144,7 +150,8 @@ enum ProjectOverview {
         for view in views where !view.isDivider {
             activity.views += 1
             if view.kind == .chat { activity.chats += 1 }
-            for id in [view.id] + view.nodes.map(\.id) where !id.isEmpty {
+            let ids = ([view.row] + view.nodes.map(\.row)).flatMap { [$0.id] + $0.chats }
+            for id in ids where !id.isEmpty {
                 let status = attention.statuses[id]
                 // A child that waits by its own status is counted as itself, so its parent is not counted again.
                 // A child paused on a limit waits on no answer, so it counts no wait, as on the desktop.
@@ -158,23 +165,18 @@ enum ProjectOverview {
         return activity
     }
 
-    /// Per machine, the projects in the order they were opened and the machine's Chats after them. A machine goes
-    /// first when one of its projects was opened last; a machine without any of these has no group.
-    static func groups(
+    /// The projects of every machine in the order they were opened, then the Chats of each. What is on a machine that is
+    /// offline goes after the rest of its kind.
+    static func rows(
         open: [UnifiedProjectRow], chats: [UnifiedProjectRow], reach: (Machine) -> MachineLinkState,
         activity: (UnifiedProjectRow.ID) -> ProjectActivity?, git: (UnifiedProjectRow.ID) -> ProjectGitLine?
-    ) -> [ProjectMachineGroup] {
-        var order: [String] = []
-        var groups: [String: ProjectMachineGroup] = [:]
-        for row in open + chats {
-            let overview = ProjectOverviewRow(row: row, activity: activity(row.id), git: git(row.id))
-            if groups[row.machine.id] == nil {
-                order.append(row.machine.id)
-                groups[row.machine.id] = ProjectMachineGroup(machine: row.machine, reach: reach(row.machine), rows: [])
+    ) -> [ProjectOverviewRow] {
+        [open, chats].flatMap { rows in
+            rows.map {
+                ProjectOverviewRow(row: $0, reach: reach($0.machine), activity: activity($0.id), git: git($0.id))
             }
-            groups[row.machine.id]?.rows.append(overview)
+            .onlineFirst { $0.reach == .offline }
         }
-        return order.compactMap { groups[$0] }.onlineFirst { $0.reach == .offline }
     }
 }
 

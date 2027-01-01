@@ -8,15 +8,19 @@ import type {
     ChatForkInfoResult,
     ChatForkPayload,
     ChatForkResult,
+    ChatGlance,
     ChatHandoffPayload,
     ChatHandoffResult,
+    ChatInfo,
     ChatMoveInfoPayload,
     ChatMoveInfoResult,
     ChatMovePayload,
     ChatMoveResult,
     ChatSummarizeResult
 } from '@ruimte/contracts';
-import type { Area } from '../area.ts';
+import type { Area, EventSource } from '../area.ts';
+import { lastLineOf } from '../chat/last-line.ts';
+import { leanAttach, leanChatEvent, leanHistory } from '../chat/lean-events.ts';
 import type { Dispatcher } from '../dispatcher.ts';
 import { refuseBoundNode, type MachineOfNode } from '../peer/giver/bound-nodes.ts';
 import type { ProviderRegistry } from '../providers/registry.ts';
@@ -44,8 +48,19 @@ export interface ChatDeps {
     forks: ChatForkHandlers;
     moves: ChatMoveHandlers;
     machineOf: MachineOfNode;
+    /* The chats of hidden agents that are only on disk, which the core does not list. */
+    storedHidden(): Promise<ChatInfo[]>;
     /* Whether another machine's task still has this chat to start, which only the daemon may do: a window would start it in the wrong folder. */
     starting(chatId: string): boolean;
+    /* Whether this client asks for the rest of an output it got the beginning of. */
+    readsLeanChats(clientId: string): boolean;
+}
+
+/* The events of every chat, cut for a client that reads lean ones. A client says so after it is subscribed, so each event asks. */
+function chatEvents({ manager, readsLeanChats }: ChatDeps): EventSource {
+    return {
+        subscribe: (clientId, sink) => manager.subscribe(clientId, (event) => sink(readsLeanChats(clientId) ? leanChatEvent(event) : event))
+    };
 }
 
 export function chatArea(deps: ChatDeps): Area {
@@ -53,7 +68,7 @@ export function chatArea(deps: ChatDeps): Area {
 
     return {
         name: 'chat',
-        sources: [manager],
+        sources: [chatEvents(deps)],
         holders: [manager],
         handlers: (dispatcher) => registerRequests(dispatcher, deps),
         stop: [
@@ -64,7 +79,10 @@ export function chatArea(deps: ChatDeps): Area {
     };
 }
 
-function registerRequests(dispatcher: Dispatcher, { manager, providers, beforeKill, stopNode, forks, moves, machineOf, starting }: ChatDeps): void {
+function registerRequests(
+    dispatcher: Dispatcher,
+    { manager, providers, beforeKill, stopNode, forks, moves, machineOf, storedHidden, starting, readsLeanChats }: ChatDeps
+): void {
     // What the daemon answers differently from a host of chats alone: a task's row stops its node, a stop or a
     // removal first owes the end of the agents a chat opened, and a fork lands on the canvas.
     const {
@@ -94,14 +112,58 @@ function registerRequests(dispatcher: Dispatcher, { manager, providers, beforeKi
         };
     registerAgentHandlers(dispatcher, {
         ...shared,
+        'chat.list': async (payload, clientId) => {
+            const stored = await storedHidden();
+            const answer = await shared['chat.list'](payload, clientId);
+            // One may have loaded while its record was read.
+            const listed = new Set(answer.chats.map((info) => info.chatId));
+
+            return { ...answer, chats: [...answer.chats, ...stored.filter((info) => !listed.has(info.chatId))] };
+        },
         'chat.create': unlessBound(unlessStarting(shared['chat.create'], () => true)),
-        'chat.attach': unlessBound(unlessStarting(shared['chat.attach'], (payload) => payload.create !== undefined)),
+        'chat.attach': unlessBound(
+            unlessStarting(
+                async (payload, clientId) => {
+                    const result = await shared['chat.attach'](payload, clientId);
+
+                    return readsLeanChats(clientId) ? leanAttach(result) : result;
+                },
+                (payload) => payload.create !== undefined
+            )
+        ),
+        'chat.history': async (payload, clientId) => {
+            const result = await shared['chat.history'](payload, clientId);
+
+            return readsLeanChats(clientId) ? leanHistory(result) : result;
+        },
         'chat.toolOutput': unlessBound(shared['chat.toolOutput']),
         'chat.backgroundOutput': unlessBound(shared['chat.backgroundOutput'])
     });
 
+    dispatcher.register('chat.glances', async ({ chatIds }) => {
+        const glances: Record<string, ChatGlance> = {};
+
+        // One after another, since a chat that is not in memory is read whole.
+        for (const chatId of chatIds) {
+            // A record that does not read costs its own chat, never the answer.
+            const chat = await manager.readChat(chatId).catch(() => null);
+
+            if (chat !== null) {
+                glances[chatId] = { startedAt: chat.info.createdAt, line: lastLineOf(chat.items) };
+            }
+        }
+
+        return { glances };
+    });
+
     dispatcher.register('chat.stopSubagent', async (payload) => {
-        await manager.stopSubagent(payload.chatId, payload.toolUseId, stopNode);
+        await manager.stopSubagent(payload.chatId, payload.toolUseId, async (childId, reason) => {
+            if (payload.childId !== undefined && payload.childId !== childId) {
+                throw new CodedError('task-handed-over', 'Another agent has this task now, so nothing was stopped');
+            }
+
+            await stopNode(childId, reason);
+        });
         return {};
     });
 

@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { createTextAction } from '@/action-port/person-actions';
+import { boldFrameStep } from '@/canvas-model/bold-frame';
 import { gapOffsets, type EditableGap } from '@/canvas-model/editable-gaps';
 import { groundPlacement, snapToGrid, toWorld, type Camera, type Point, type Rect } from '@/canvas-model/math';
 import { resizedSelection } from '@/canvas-model/selection-resize';
@@ -202,16 +203,6 @@ function selectPressed(s: CanvasState, id: string, additive: boolean): boolean {
     return false;
 }
 
-function hasOwnKey(record: Readonly<Record<string, unknown>>): boolean {
-    for (const key in record) {
-        if (Object.hasOwn(record, key)) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
 export function Canvas() {
     /* The editor of this cell. Everything below a render (an effect, a gesture, a menu) goes through
        it, because the cell this canvas is drawn in is not always the cell that has the focus. */
@@ -247,7 +238,7 @@ export function Canvas() {
     );
     const textIdsKey = useCanvas((s) => Object.keys(s.texts).join('\n'));
     const textIds = textIdsKey === '' ? [] : textIdsKey.split('\n');
-    const hasLines = useCanvas((s) => hasOwnKey(s.lines));
+    const hasLines = useCanvas((s) => Object.keys(s.lines).length > 0);
     /* A fixed DOM order with a z-index, since moving an element takes the keyboard from a body a click
        just landed in. A note or a file far from sight is not drawn at all (`farNodeKey`). */
     const far = useCanvasCamera(farNodeKey);
@@ -285,6 +276,10 @@ export function Canvas() {
                 const { backgroundSize, backgroundImage } = groundPlacement(camera);
                 root.style.backgroundSize = backgroundSize;
                 root.style.backgroundImage = backgroundImage;
+                const step = String(boldFrameStep(camera.zoom));
+                if (world.dataset.frameStep !== step) {
+                    world.dataset.frameStep = step;
+                }
             }
             root.style.backgroundPosition = `${camera.x}px ${camera.y}px`;
             const transform = `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`;
@@ -405,7 +400,6 @@ export function Canvas() {
             const s = canvasStore.getState();
             return maximizedNodeOf(s) === null ? s.locks : { pan: true, zoom: true };
         },
-        ownsWheel: () => isSpaceDown() || gestureRef.current?.kind === 'pan' || gestureRef.current?.kind === 'box',
         onPan: (active) => {
             wheelPanning.current = active;
             canvasStore.getState().setPanning(active || gestureRef.current?.kind === 'pan');
@@ -415,6 +409,10 @@ export function Canvas() {
            scale only in the top-most widget, never in a `<webview>` guest, and the canvas never sees
            the event. Two fingers over a node nobody is working in pan the canvas. */
         defer: (e, zooming) => {
+            const gesture = gestureRef.current?.kind;
+            if (isSpaceDown() || gesture === 'pan' || gesture === 'box') {
+                return false;
+            }
             // A card beside a node takes the wheel only while it is the one holding its node's focus.
             const cardId = derivedCardOf(e.target);
             if (cardId !== null) {
@@ -1043,7 +1041,7 @@ export function Canvas() {
                     )}
                 </div>
                 <EmptyCanvas empty={order.length === 0 && textIds.length === 0 && !hasLines} />
-                {lineTool !== null && maximizedId === null && <CanvasLineTool key={lineTool} onDraftChange={setLineDraft} />}
+                {lineTool !== null && maximizedId === null && <CanvasLineTool onDraftChange={setLineDraft} />}
                 {/* Over the pages, which the canvas itself cannot draw over. */}
                 <CellOverlay slot="view">
                     <AlignmentGuides rootRef={rootRef} gestureRef={gestureRef} guidedBy={guidedBy} lineDraft={lineDraft} />

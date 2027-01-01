@@ -60,7 +60,7 @@ extension Agent {
     /// What a single click at a screen point presses behind the person's work: the smallest element of the last state
     /// around the point that takes the action. The state, not a hit test, since an app behind others answers one with
     /// its menu bar, and a window of another app over the point does not count.
-    func pressTarget(at point: CGPoint, in snapshot: Snapshot, action: String) throws -> (element: AXUIElement, index: Int) {
+    func pressTarget(at point: CGPoint, in snapshot: Snapshot, action: String) -> (element: AXUIElement, index: Int)? {
         let around = snapshot.handles.frames
             .filter { $0.value.contains(point) && $0.value.width >= 1 && $0.value.height >= 1 }
             .sorted { $0.value.width * $0.value.height < $1.value.width * $1.value.height }
@@ -70,12 +70,12 @@ extension Agent {
             }
             return (element, index)
         }
-        throw AgentError.needsFront("No element of the last state at that pixel takes \(action), so the click needs the real pointer, and so the app in front")
+        return nil
     }
 
     /// What the menu's step line names: the element's label, or the app.
     func targetName(_ element: AXUIElement?, _ app: NSRunningApplication) -> String {
-        (AX.summary(element)["label"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? Targets.name(app)
+        AX.summary(element)["label"] as? String ?? Targets.name(app)
     }
 
     func focusedElement(_ app: NSRunningApplication) -> AXUIElement? {
@@ -122,49 +122,34 @@ extension Agent {
                     self.overlay.press(target: nil)
                     let result = AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
                     guard result == .success else {
-                        throw AgentError.needsFront("\(Targets.name(app)) did not let element \(index) take the focus (AXError \(result.rawValue)), so clicking it needs the real pointer, and so the app in front")
+                        return try await self.clickWindow(app, request, at: point, element: element, count: 1, right: false,
+                                                          reason: "\(Targets.name(app)) did not let element \(index) take the focus (AXError \(result.rawValue))")
                     }
                     await Self.settleFocus(on: element, role: AX.role(element))
                     let landing = self.focusLanding(on: element, in: app)
                     guard landing.reached else {
-                        throw AgentError.needsFront("\(Targets.name(app)) answered the focus on element \(index) with success, but \(landing.focused.map(Self.name(of:)) ?? "no element") has it, so clicking it needs the real pointer, and so the app in front")
+                        return try await self.clickWindow(app, request, at: point, element: element, count: 1, right: false,
+                                                          reason: "\(Targets.name(app)) answered the focus on element \(index) with success, but \(landing.focused.map(Self.name(of:)) ?? "no element") has it")
                     }
                     return ["method": "AXFocused", "element": index, "target": target]
                 }
             }
             if behind && !pressable {
-                guard let axAction else {
-                    throw AgentError.needsFront("A double click needs the real pointer, and so the app in front")
+                _ = try pointableFrame(element, index: index)
+                let reason = axAction.map { "Element \(index) has no \($0) action" } ?? "A double click is more than an element takes"
+                return try await act(app, request, at: point, as: ActionLook(state: .click, target: targetName(element, app))) {
+                    try await self.clickWindow(app, request, at: point, element: element, count: count, right: right, reason: reason)
                 }
-                throw AgentError.needsFront("Element \(index) has no \(axAction) action, so clicking it needs the real pointer, and so the app in front")
             }
             return try await act(app, request, at: point, as: ActionLook(state: .click, target: targetName(element, app))) {
                 if let axAction, pressable {
-                    // Read before acting: a button that closes its sheet takes its window and label with it.
-                    let target = AX.summary(element)
-                    let role = AX.role(element)
-                    let toggleBefore = Self.number(of: element, role: role)
-                    self.overlay.press(target: nil)
-                    let result = AXUIElementPerformAction(element, axAction as CFString)
-                    if result != .success, result != .cannotComplete, toggleBefore != nil {
-                        try? await Task.sleep(for: .milliseconds(150))
-                        if ToggleCheck.pressed(role: role, before: toggleBefore, now: Self.number(of: element, role: role)) {
-                            return ["method": axAction, "element": index, "target": target, "note": "the app answered the press with an error, but its value shows it took"]
-                        }
-                    }
-                    if result == .success || result == .cannotComplete {
-                        await Self.settleFocus(on: element, role: role)
-                        var answer: [String: Any] = ["method": axAction, "element": index, "target": target]
-                        // A press that opens a modal returns only once the modal closes, so the call times out after it worked.
-                        if result == .cannotComplete {
-                            answer["note"] = "the app did not answer in time; the action probably opened something modal"
-                        } else if right && behind {
-                            answer["note"] = "the menu is on screen where the app put it, which may be over the person's work, until you press one of its items or send escape"
-                        }
+                    let (answer, result) = await self.press(element, index: index, action: axAction, behind: behind)
+                    if let answer {
                         return answer
                     }
                     if behind {
-                        throw AgentError.needsFront("\(Targets.name(app)) refused \(axAction) on element \(index) (AXError \(result.rawValue)), so it needs a click with the real pointer, and so the app in front")
+                        return try await self.clickWindow(app, request, at: point, element: element, count: 1, right: right,
+                                                          reason: "\(Targets.name(app)) refused \(axAction) on element \(index) (AXError \(result.rawValue))")
                     }
                 }
                 _ = try self.pointableFrame(element, index: index)
@@ -178,21 +163,23 @@ extension Agent {
         let point = try screenPoint(snapshot, request)
         if behind {
             let axAction = right ? kAXShowMenuAction : kAXPressAction
-            guard count == 1 else {
-                throw AgentError.needsFront("A double click needs the real pointer, and so the app in front")
-            }
             guard snapshot.frame.contains(point) else {
                 throw AgentError("the pixel is outside the window of the last state; run `cu state` again")
             }
-            let (element, index) = try pressTarget(at: point, in: snapshot, action: axAction)
-            return try await act(app, request, at: point, as: ActionLook(state: .click, target: targetName(element, app))) {
-                let target = AX.summary(element)
-                self.overlay.press(target: nil)
-                let result = AXUIElementPerformAction(element, axAction as CFString)
-                guard result == .success || result == .cannotComplete else {
-                    throw AgentError.needsFront("\(Targets.name(app)) refused \(axAction) at that pixel (AXError \(result.rawValue)), so it needs a click with the real pointer, and so the app in front")
+            guard count == 1, let (element, index) = pressTarget(at: point, in: snapshot, action: axAction) else {
+                let reason = count == 1 ? "No element of the last state at that pixel takes \(axAction)" : "A double click is more than an element takes"
+                return try await act(app, request, at: point, as: ActionLook(state: .click, target: Targets.name(app))) {
+                    try await self.clickWindow(app, request, at: point, element: nil, count: count, right: right, reason: reason)
                 }
-                return ["method": axAction, "button": buttonName, "element": index, "target": target]
+            }
+            return try await act(app, request, at: point, as: ActionLook(state: .click, target: targetName(element, app))) {
+                let (pressed, result) = await self.press(element, index: index, action: axAction, behind: true)
+                guard var answer = pressed else {
+                    return try await self.clickWindow(app, request, at: point, element: nil, count: 1, right: right,
+                                                      reason: "\(Targets.name(app)) refused \(axAction) at that pixel (AXError \(result.rawValue))")
+                }
+                answer["button"] = buttonName
+                return answer
             }
         }
         return try await act(app, request, at: point, as: ActionLook(state: .click, target: Targets.name(app))) {
@@ -202,6 +189,75 @@ extension Agent {
             try await SyntheticInput.click(at: point, count: count, button: button, target: self.inputTarget(app, request))
             return ["method": "mouse", "button": buttonName, "count": count, "target": target]
         }
+    }
+
+    /// The window a click behind the person's work can be sent to. Nil when macOS or the place leaves only the front.
+    private func windowUnder(_ point: CGPoint, element: AXUIElement?, in snapshot: Snapshot) -> StackedWindow? {
+        guard PrivateAPI.reachesWindows, let root = snapshot.windowNumber else {
+            return nil
+        }
+        let pid = snapshot.app.processIdentifier
+        let window: StackedWindow?
+        if let element {
+            window = WindowCapture.window(id: PrivateAPI.windowNumber(of: element) ?? root, pid: pid)
+        } else if let shown = WindowCapture.window(id: root, pid: pid), !shown.onScreen {
+            window = shown
+        } else {
+            window = WindowStack.clickTarget(at: point, root: root, in: WindowCapture.onScreenStack())
+        }
+        return window.flatMap { $0.frame.contains(point) ? $0 : nil }
+    }
+
+    /// Clicks in the app's window without the real pointer, for what accessibility cannot press. Refuses with `reason`
+    /// before anything is sent when the window cannot take it.
+    private func clickWindow(_ app: NSRunningApplication, _ request: Request, at point: CGPoint, element: AXUIElement?, count: Int, right: Bool, reason: String) async throws -> [String: Any] {
+        guard let window = windowUnder(point, element: element, in: try snapshot(for: app)) else {
+            throw AgentError.needsFront("\(reason), so it needs the real pointer, and so the app in front")
+        }
+        let target = AX.summary(element)
+        overlay.press(target: nil)
+        try await WindowInput.click(at: point, in: window, count: count, right: right, target: inputTarget(app, request))
+        var note = "the click was sent to the window, and the app does not confirm one: read the state to see what it did, and do not send it again before that"
+        if right {
+            note += "; a menu it opened is on screen where the app put it, which may be over the person's work, until you press one of its items or send escape"
+        }
+        var answer: [String: Any] = ["method": "mouse to the window", "button": right ? "right" : "left", "count": count, "note": note]
+        if element != nil {
+            answer["target"] = target
+        }
+        if let index = request.element {
+            answer["element"] = index
+        }
+        return answer
+    }
+
+    /// Presses an element through accessibility. No answer when the app refused, and `result` then says how.
+    private func press(_ element: AXUIElement, index: Int, action: String, behind: Bool) async -> (answer: [String: Any]?, result: AXError) {
+        // Read before acting: a button that closes its sheet takes its window and label with it.
+        var answer: [String: Any] = ["method": action, "element": index, "target": AX.summary(element)]
+        let role = AX.role(element)
+        let toggleBefore = Self.number(of: element, role: role)
+        overlay.press(target: nil)
+        let result = await AX.perform(element, action)
+        guard result == .success || result == .cannotComplete else {
+            guard toggleBefore != nil else {
+                return (nil, result)
+            }
+            try? await Task.sleep(for: .milliseconds(150))
+            guard ToggleCheck.pressed(role: role, before: toggleBefore, now: Self.number(of: element, role: role)) else {
+                return (nil, result)
+            }
+            answer["note"] = "the app answered the press with an error, but its value shows it took"
+            return (answer, result)
+        }
+        await Self.settleFocus(on: element, role: role)
+        // A press that opens a modal returns only once the modal closes, so the call times out after it worked.
+        if result == .cannotComplete {
+            answer["note"] = "the app did not answer in time; the action probably opened something modal"
+        } else if action == kAXShowMenuAction && behind {
+            answer["note"] = "the menu is on screen where the app put it, which may be over the person's work, until you press one of its items or send escape"
+        }
+        return (answer, result)
     }
 
     func scroll(_ app: NSRunningApplication, _ request: Request) async throws -> [String: Any] {
@@ -263,9 +319,6 @@ extension Agent {
     /// the end is wherever the agent drops it, often another element or window.
     func drag(_ app: NSRunningApplication, _ request: Request) async throws -> [String: Any] {
         let snapshot = try snapshot(for: app)
-        if request.front != true {
-            throw AgentError.needsFront("A drag needs the real pointer, and so the app in front")
-        }
         guard (request.element == nil) != (request.x == nil || request.y == nil) else {
             throw AgentError("drag starts at from N, or at both from_x and from_y, and not both")
         }
@@ -292,6 +345,9 @@ extension Agent {
         }
         let name = targetName(grabbed, app)
         let index = request.element
+        if request.front != true {
+            return try await dragBehind(app, request, from: start, to: end, grabbed: grabbed, in: snapshot, as: ActionLook(state: .drag, target: name))
+        }
         return try await act(app, request, at: start, as: ActionLook(state: .drag, target: name)) {
             let hit = try await self.prepareMouse(app, at: start, window: snapshot.window, expecting: grabbed, index: index)
             let target = AX.summary(hit)
@@ -303,6 +359,36 @@ extension Agent {
             try await SyntheticInput.drag(from: start, to: end, duration: duration, target: self.inputTarget(app, request))
             var answer: [String: Any] = ["method": "mouse", "to": ["x": Double(end.x.rounded()), "y": Double(end.y.rounded())], "target": target]
             if let index {
+                answer["element"] = index
+            }
+            if let toElement = request.toElement {
+                answer["toElement"] = toElement
+            }
+            return answer
+        }
+    }
+
+    /// Drags within one window without the real pointer. A web page sees such a drag without its button held, and what
+    /// leaves the window is dropped by where the real pointer is.
+    private func dragBehind(_ app: NSRunningApplication, _ request: Request, from start: CGPoint, to end: CGPoint, grabbed: AXUIElement?, in snapshot: Snapshot, as look: ActionLook) async throws -> [String: Any] {
+        guard !Self.looksChromiumBased(app.bundleURL), !snapshot.handles.isWeb(at: start) else {
+            throw AgentError.needsFront("A drag in a web page needs the real pointer, and so the app in front")
+        }
+        return try await act(app, request, at: start, as: look) {
+            guard let window = self.windowUnder(start, element: grabbed, in: snapshot), window.frame.contains(end) else {
+                throw AgentError.needsFront("A drag that leaves its window, or that the window cannot take, needs the real pointer, and so the app in front")
+            }
+            let duration = PhantomTravel.duration(distance: hypot(end.x - start.x, end.y - start.y))
+            Task {
+                try? await self.overlay.glide(to: end, showing: .drag)
+            }
+            var answer: [String: Any] = ["method": "mouse to the window", "to": ["x": Double(end.x.rounded()), "y": Double(end.y.rounded())]]
+            if let grabbed {
+                answer["target"] = AX.summary(grabbed)
+            }
+            try await WindowInput.drag(from: start, to: end, in: window, duration: duration, target: self.inputTarget(app, request))
+            answer["note"] = "the drag was sent to the window, and the app does not confirm one: read the state to see what it did, and use front if nothing moved"
+            if let index = request.element {
                 answer["element"] = index
             }
             if let toElement = request.toElement {
@@ -360,12 +446,7 @@ extension Agent {
     }
 
     private static func name(of element: AXUIElement) -> String {
-        let summary = AX.summary(element)
-        let role = summary["role"] as? String ?? "element"
-        guard let label = summary["label"] as? String, !label.isEmpty else {
-            return role
-        }
-        return "\(role) \"\(label)\""
+        AX.roleAndLabel(AX.summary(element))
     }
 
     func type(_ app: NSRunningApplication, _ request: Request) async throws -> [String: Any] {
@@ -417,7 +498,7 @@ extension Agent {
                 try self.checkKeyTarget(keys, in: app)
                 answer["target"] = AX.summary(keys.focused ?? keys.window)
                 answer["method"] = "keys to the app"
-                Self.aimKeys(keys, main: true)
+                Self.aimKeys(keys)
             } else {
                 try await Targets.activate(app, window: window)
                 answer["target"] = AX.summary(self.focusedElement(app))
@@ -431,7 +512,7 @@ extension Agent {
                     try self.checkKeyTarget(keys, in: app)
                 }
                 if keys != nil, let item = Self.menuItem(for: combo, in: app) {
-                    let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
+                    let result = await AX.perform(item, kAXPressAction)
                     guard result == .success || result == .cannotComplete else {
                         throw AgentError("\(combo.name) is \"\(Menus.path(of: item).path)\" in the menu, which \(Targets.name(app)) refused (AXError \(result.rawValue)); it may be disabled behind the person's work, so it may need front")
                     }
@@ -492,19 +573,22 @@ extension Agent {
     /// Activates a running app (showing it when hidden) or launches it, then waits for a window.
     func open(_ request: Request) async throws -> (NSRunningApplication, [String: Any]) {
         try checkSession(request)
-        guard let query = request.app, !query.isEmpty else {
+        guard let query = request.app?.trimmingCharacters(in: .whitespaces), !query.isEmpty else {
             throw AgentError("`cu open` needs an app name or bundle id")
         }
         let behind = request.front != true
         var launched = false
         let app: NSRunningApplication
-        if let running = try? Targets.resolve(query) {
+        if let running = try Targets.running(query) {
             app = running
             if app.isHidden {
                 app.unhide()
             }
             if !behind {
-                try await Targets.activate(app, window: nil)
+                try await helper.gate.hold(front: true) {
+                    try checkSession(request)
+                    try await Targets.activate(app, window: nil)
+                }
             }
         } else {
             guard let url = Targets.applicationURL(for: query) else {
@@ -513,12 +597,20 @@ extension Agent {
             try checkSession(request)
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = !behind
+            let name = url.deletingPathExtension().lastPathComponent
+            overlay.begin(in: name, background: behind)
+            defer {
+                overlay.finishAction()
+            }
+            overlay.show(ActionLook(state: .look, target: name))
             overlay.expectActivation(for: 10)
             if behind {
                 overlay.keepPersonInFront(for: 10)
             }
             do {
-                app = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+                app = try await helper.gate.hold(front: !behind) {
+                    try await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+                }
             } catch {
                 throw AgentError("could not launch \(url.path): \(error.localizedDescription)")
             }
@@ -531,10 +623,15 @@ extension Agent {
         var window: AXUIElement?
         for _ in 0..<50 {
             window = AX.keyWindow(of: appElement)
-            if window != nil {
+            // An app may make its window well before it shows it, and until then the window server has none.
+            if let window, WindowCapture.window(of: AX.rootWindow(of: window), pid: app.processIdentifier, frame: AX.frame(window)) != nil {
                 break
             }
             try await Task.sleep(for: .milliseconds(100))
+        }
+        if launched, let window {
+            // So a card shows the window right away, and not only after the first state.
+            overlay.operating(in: AX.rootWindow(of: window), pid: app.processIdentifier)
         }
         var result: [String: Any] = ["app": Targets.descriptor(app), "launched": launched]
         var notes: [String] = []
@@ -542,6 +639,18 @@ extension Agent {
             result["window"] = VisibleText.clean(AX.string(window, kAXTitleAttribute)) ?? ""
         } else {
             notes.append("no window appeared within 5 seconds; the app may show one only after a menu command")
+        }
+        if behind, launched, request.agentScreen == true {
+            do {
+                await helper.windows.watch(app.processIdentifier)
+                if let window {
+                    helper.windows.keep(AX.rootWindow(of: window), of: app.processIdentifier)
+                }
+                try await helper.screen.follow(app.processIdentifier, for: id)
+            } catch let error as AgentError {
+                notes.append("the window stayed on the person's screen: \(error.message)")
+            }
+            try checkSession(request)
         }
         if behind && launched && Targets.frontmostPid() == app.processIdentifier {
             notes.append("the app came to the front by itself as it started")
@@ -591,7 +700,7 @@ extension Agent {
             try self.inputTarget(app, request).check()
             let target = AX.summary(item)
             self.overlay.press(target: nil)
-            let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
+            let result = await AX.perform(item, kAXPressAction)
             guard result == .success || result == .cannotComplete else {
                 let reason = reportedDisabled ? "; the item is disabled" : ""
                 throw AgentError("the app refused to run \"\(path)\" (AXError \(result.rawValue))\(reason)")
@@ -662,19 +771,17 @@ extension Agent {
         }
     }
 
-    /// Focuses the aimed element in its own window; `main` also makes the window the app's main one, which raises it among
-    /// the windows behind the person's work but never activates the app.
-    static func aimKeys(_ keys: KeyTarget, main: Bool) {
+    /// Focuses the aimed element in its own window and makes that window the app's main one, which raises it among the
+    /// windows behind the person's work but never activates the app.
+    private static func aimKeys(_ keys: KeyTarget) {
         if let aim = keys.aim {
             AXUIElementSetAttributeValue(aim, kAXFocusedAttribute as CFString, kCFBooleanTrue)
         }
-        if main && AX.attribute(keys.window, kAXMainAttribute) as? Bool != true {
+        if AX.attribute(keys.window, kAXMainAttribute) as? Bool != true {
             AXUIElementSetAttributeValue(keys.window, kAXMainAttribute as CFString, kCFBooleanTrue)
         }
     }
 
-    /// One character at a time to the app's process, with its window made main first, since some apps take keys behind
-    /// the person's work only there. Returns the note for an answer when the focused value did not change.
     /// The value of a checkbox or radio button as a number, to tell afterwards whether a press took.
     private static func number(of element: AXUIElement, role: String?) -> Double? {
         guard let role, ToggleCheck.roles.contains(role) else {
@@ -727,6 +834,8 @@ extension Agent {
         return false
     }
 
+    /// One character at a time to the app's process, with its window made main first, since some apps take keys behind
+    /// the person's work only there. Returns the note for an answer when the focused value did not change.
     private func typeBehind(_ text: String, app: NSRunningApplication, _ keys: KeyTarget, request: Request) async throws -> String? {
         let target = inputTarget(app, request)
         let valueNow = { keys.aim.flatMap { AX.describe(AX.attribute($0, kAXValueAttribute)) } }
@@ -734,7 +843,7 @@ extension Agent {
         try checkAction(app, request)
         try checkKeyTarget(keys, in: app)
         let generation = overlay.spaceGeneration
-        Self.aimKeys(keys, main: true)
+        Self.aimKeys(keys)
         return try await KeysBehind.type(text, before: before, send: { character in
             try self.checkKeyTarget(keys, in: app)
             guard self.overlay.spaceGeneration == generation else {
@@ -759,12 +868,18 @@ extension Agent {
         // Some apps list the page actions and refuse them; the scroll bar is tried next.
         if let scrollable = chain.first(where: { AX.actions($0).contains(pageAction) }),
            AXUIElementPerformAction(scrollable, pageAction as CFString) == .success {
-            for _ in 1..<times {
+            var scrolled = 1
+            while scrolled < times {
                 await Task.yield()
                 try input.check()
-                AXUIElementPerformAction(scrollable, pageAction as CFString)
+                // An app that did not answer in time may still have scrolled.
+                let result = AXUIElementPerformAction(scrollable, pageAction as CFString)
+                guard result == .success || result == .cannotComplete else {
+                    break
+                }
+                scrolled += 1
             }
-            return ["method": pageAction, "direction": name, "pages": times]
+            return ["method": pageAction, "direction": name, "pages": scrolled]
         }
         let vertical = direction.isVertical
         let barAttribute = vertical ? kAXVerticalScrollBarAttribute : kAXHorizontalScrollBarAttribute
@@ -802,13 +917,18 @@ extension Agent {
     private static func revealBehind(_ element: AXUIElement, chain: [AXUIElement], direction: ScrollDirection, steps: Int, input: InputTarget) async throws -> [String: Any] {
         let web = chain.filter { AX.actions($0).contains(scrollToVisible) }
         var revealed = 0
+        var note = "nothing is hidden past that edge; there is nothing to scroll"
         for step in 0..<steps {
             guard let target = revealTarget(element, within: web, direction: direction, first: step == 0) else {
                 break
             }
             let before = AX.frame(target)
             try input.check()
-            guard AXUIElementPerformAction(target, scrollToVisible as CFString) == .success else {
+            let result = AXUIElementPerformAction(target, scrollToVisible as CFString)
+            guard result == .success || result == .cannotComplete else {
+                if revealed == 0 {
+                    throw AgentError.needsFront("The app refused \(scrollToVisible) (AXError \(result.rawValue)), so scrolling needs the wheel, and so the app in front")
+                }
                 break
             }
             // The page scrolls a moment later, and the next step reads where things went.
@@ -818,13 +938,14 @@ extension Agent {
                 try await Task.sleep(for: .milliseconds(25))
             }
             guard AX.frame(target) != before else {
+                note = "the app was asked to bring in what is hidden past that edge, but nothing moved within half a second"
                 break
             }
             revealed += 1
         }
         var answer: [String: Any] = ["method": scrollToVisible, "direction": direction.rawValue, "pages": revealed, "moved": revealed > 0]
         if revealed == 0 {
-            answer["note"] = "nothing is hidden past that edge; there is nothing to scroll"
+            answer["note"] = note
         }
         return answer
     }

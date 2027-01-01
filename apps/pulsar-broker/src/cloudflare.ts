@@ -1,4 +1,4 @@
-import { isIPv4, isIPv6 } from 'node:net';
+import { BlockList, isIP } from 'node:net';
 
 /*
  * Cloudflare's published ranges, from https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6
@@ -30,8 +30,11 @@ const CLOUDFLARE_RANGES = [
     '2c0f:f248::/32'
 ] as const;
 
-function ipv4Bits(address: string): bigint {
-    return address.split('.').reduce((bits, part) => (bits << 8n) | BigInt(Number(part)), 0n);
+const ranges = new BlockList();
+
+for (const range of CLOUDFLARE_RANGES) {
+    const [network = '', prefix] = range.split('/');
+    ranges.addSubnet(network, Number(prefix), isIP(network) === 4 ? 'ipv4' : 'ipv6');
 }
 
 /* The eight groups of an IPv6 address, `::` and a trailing IPv4 part spelled out. */
@@ -55,38 +58,9 @@ export function ipv6GroupsOf(address: string): number[] {
     return [...front, ...Array<number>(8 - front.length - back.length).fill(0), ...back];
 }
 
-function ipv6Bits(address: string): bigint {
-    return ipv6GroupsOf(address).reduce((bits, group) => (bits << 16n) | BigInt(group), 0n);
-}
-
-interface Range {
-    family: 4 | 6;
-    network: bigint;
-    mask: bigint;
-}
-
-function rangeOf(cidr: string): Range {
-    const [address = '', prefixText = ''] = cidr.split('/');
-    const family = isIPv4(address) ? 4 : 6;
-    const width = family === 4 ? 32n : 128n;
-    const prefix = BigInt(Number(prefixText));
-    const mask = ((1n << prefix) - 1n) << (width - prefix);
-    const bits = family === 4 ? ipv4Bits(address) : ipv6Bits(address);
-    return { family, network: bits & mask, mask };
-}
-
-const RANGES = CLOUDFLARE_RANGES.map(rangeOf);
-
 /* Whether an address belongs to Cloudflare's edge; an IPv4-mapped IPv6 address counts as its IPv4 half. */
 export function isCloudflareAddress(address: string): boolean {
-    const plain = address.startsWith('::ffff:') && isIPv4(address.slice('::ffff:'.length)) ? address.slice('::ffff:'.length) : address;
-    const family = isIPv4(plain) ? 4 : isIPv6(plain) ? 6 : null;
+    const family = isIP(address);
 
-    if (family === null) {
-        return false;
-    }
-
-    const bits = family === 4 ? ipv4Bits(plain) : ipv6Bits(plain);
-
-    return RANGES.some((range) => range.family === family && (bits & range.mask) === range.network);
+    return family !== 0 && ranges.check(address, family === 4 ? 'ipv4' : 'ipv6');
 }

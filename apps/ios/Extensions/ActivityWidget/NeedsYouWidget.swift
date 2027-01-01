@@ -16,15 +16,17 @@ struct NeedsYouCountWidget: Widget {
     }
 }
 
-/// What waits on you, each row opening its chat or terminal.
+/// What waits on you, each row opening its chat or terminal, and on the Lock Screen how many wait and the first of them.
 struct NeedsYouListWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: NeedsYouWidgetStore.listKind, provider: NeedsYouTimeline()) { entry in
-            NeedsYouListView(entry: entry)
+            NeedsYouWidgetView(entry: entry)
         }
         .configurationDisplayName("Needs you list")
         .description("The agents that wait for you. Tap one to open it.")
-        .supportedFamilies([.systemMedium, .systemLarge])
+        .supportedFamilies([
+            .systemMedium, .systemLarge, .accessoryCircular, .accessoryRectangular, .accessoryInline,
+        ])
     }
 }
 
@@ -33,6 +35,10 @@ struct NeedsYouEntry: TimelineEntry {
     /// Nil until the app has written one.
     let snapshot: NeedsYouWidgetSnapshot?
 
+    /// Whether only the app can tell if anything waits: it wrote nothing yet, or found nothing before every machine was
+    /// read.
+    var needsApp: Bool { snapshot.map { $0.items.isEmpty && !$0.nothingWaits } ?? true }
+
     static var sample: NeedsYouEntry {
         NeedsYouEntry(
             date: .now,
@@ -40,7 +46,7 @@ struct NeedsYouEntry: TimelineEntry {
                 items: [
                     NeedsYouWidgetItem(
                         machineID: "sample", projectID: "recipes", nodeID: "a", target: "chat",
-                        title: "Refactor reconnect loop", projectName: "Recept Maker", detail: "Edit pool.ts"),
+                        title: "Refactor reconnect loop", projectName: "Recept Maker", detail: "Wants to edit a file"),
                     NeedsYouWidgetItem(
                         machineID: "sample", projectID: "portfolio", nodeID: "b", target: "chat",
                         title: "Case study draft", projectName: "Portfolio", detail: "Asks a question"),
@@ -48,7 +54,8 @@ struct NeedsYouEntry: TimelineEntry {
     }
 }
 
-/// Only the app knows when something changes, and it reloads the widgets when it writes.
+/// Only the app knows when something changes, and it reloads the widgets when it writes. Between two writes only the age
+/// of the data changes.
 struct NeedsYouTimeline: TimelineProvider {
     func placeholder(in context: Context) -> NeedsYouEntry { .sample }
 
@@ -58,8 +65,11 @@ struct NeedsYouTimeline: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<NeedsYouEntry>) -> Void) {
+        let now = Date.now
+        let snapshot = NeedsYouWidgetStore.snapshot()
+        let moments = [now] + (snapshot.map { WidgetAge.moments(updatedAt: $0.updatedAt, after: now) } ?? [])
         completion(
-            Timeline(entries: [NeedsYouEntry(date: .now, snapshot: NeedsYouWidgetStore.snapshot())], policy: .never))
+            Timeline(entries: moments.map { NeedsYouEntry(date: $0, snapshot: snapshot) }, policy: .atEnd))
     }
 }
 
@@ -113,6 +123,96 @@ struct NeedsYouCountView: View {
     }
 }
 
+struct NeedsYouWidgetView: View {
+    let entry: NeedsYouEntry
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View {
+        switch family {
+        case .accessoryCircular, .accessoryRectangular, .accessoryInline:
+            NeedsYouAccessoryView(entry: entry, family: family)
+        default: NeedsYouListView(entry: entry)
+        }
+    }
+}
+
+/// Needs you on the Lock Screen, where the system draws it in one color. How many wait stays readable on a locked phone;
+/// what they are about hides with the rest of a person's private content.
+struct NeedsYouAccessoryView: View {
+    let entry: NeedsYouEntry
+    let family: WidgetFamily
+
+    private var items: [NeedsYouWidgetItem] { entry.snapshot?.items ?? [] }
+    private var age: String? {
+        entry.snapshot.flatMap { WidgetAge.label(updatedAt: $0.updatedAt, at: entry.date) }
+    }
+    private var headline: String {
+        if entry.needsApp { return "Ruimte" }
+        if items.isEmpty { return String(localized: "Nothing needs you.") }
+        return String(localized: "\(items.count) need you")
+    }
+
+    var body: some View {
+        content
+            .widgetURL(
+                family == .accessoryRectangular
+                    ? items.first?.url ?? NeedsYouWidgetSnapshot.nowURL : NeedsYouWidgetSnapshot.nowURL
+            )
+            .containerBackground(.clear, for: .widget)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch family {
+        case .accessoryInline:
+            Text(verbatim: [headline, age].compactMap { $0 }.joined(separator: " · "))
+        case .accessoryCircular: circular
+        default: rectangular
+        }
+    }
+
+    private var circular: some View {
+        ZStack {
+            AccessoryWidgetBackground()
+            VStack(spacing: 0) {
+                LucideIcon(.hand, size: 14).widgetAccentable()
+                if !entry.needsApp {
+                    Text(verbatim: "\(items.count)").font(.system(size: 20, weight: .semibold, design: .rounded))
+                        .monospacedDigit().minimumScaleFactor(0.6)
+                }
+                if let age {
+                    Text(verbatim: age).font(.system(size: 9)).lineLimit(1).minimumScaleFactor(0.6)
+                        .padding(.horizontal, 6)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: [headline, age].compactMap { $0 }.joined(separator: ", ")))
+    }
+
+    private var rectangular: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 4) {
+                LucideIcon(.hand, size: 13).widgetAccentable()
+                Text(verbatim: headline).font(.headline).lineLimit(1).minimumScaleFactor(0.8).widgetAccentable()
+                Spacer(minLength: 0)
+                if let age { Text(verbatim: age).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+            }
+            if entry.needsApp {
+                Text("Open Ruimte to see what waits for you.").font(.caption).lineLimit(2)
+            } else if let item = items.first {
+                Group {
+                    Text(verbatim: item.title).font(.subheadline)
+                    Text(verbatim: "\(item.projectName) · \(item.detail)").font(.caption).foregroundStyle(.secondary)
+                }
+                .lineLimit(1)
+                .privacySensitive()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// Needs you: what waits on you, each row its title and where it waits under it, opening its chat or terminal.
 struct NeedsYouListView: View {
     let entry: NeedsYouEntry
@@ -133,7 +233,7 @@ struct NeedsYouListView: View {
                         .background(colors.needsYou.opacity(0.18), in: .circle)
                 }
             }
-            if entry.snapshot == nil {
+            if entry.needsApp {
                 message(String(localized: "Open Ruimte to see what waits for you."), colors: colors)
             } else if items.isEmpty {
                 message(String(localized: "Nothing needs you."), colors: colors)
@@ -157,6 +257,7 @@ struct NeedsYouListView: View {
                 Text(verbatim: "\(item.projectName) · \(item.detail)").font(.caption).foregroundStyle(colors.muted)
                     .lineLimit(1)
             }
+            .privacySensitive()
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)

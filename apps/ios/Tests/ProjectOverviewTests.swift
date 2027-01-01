@@ -9,13 +9,10 @@ final class ProjectOverviewTests: XCTestCase {
         Machine(id: id, name: id.capitalized, icon: nil, publicKey: "key-\(id)", brokerUrl: nil, lastSeenAt: nil)
     }
 
-    private func row(_ machine: Machine, _ id: String, scratch: Bool = false, available: Bool = true)
-        -> UnifiedProjectRow
-    {
+    private func row(_ machine: Machine, _ id: String, scratch: Bool = false) -> UnifiedProjectRow {
         UnifiedProjectRow(
             machine: machine,
-            summary: ProjectRowWire.summary(id, name: id.capitalized, available: available, scratch: scratch)
-                .projectSummary,
+            summary: ProjectRowWire.summary(id, name: id.capitalized, scratch: scratch).projectSummary,
             connected: true)
     }
 
@@ -59,23 +56,23 @@ final class ProjectOverviewTests: XCTestCase {
         XCTAssertEqual(ProjectOverview.activity(views: views, attention: paused, snoozed: []).needsYou, 1)
     }
 
-    func testGroupsFollowTheProjectOpenedLastAndPutChatsAfterTheProjects() {
+    func testTheProjectsOfEveryMachineStandInOneListWithTheOfflineOnesAndTheChatsLast() {
         let mac = machine("mac")
         let studio = machine("studio")
         let mini = machine("mini")
-        let groups = ProjectOverview.groups(
-            open: [row(studio, "portfolio"), row(mac, "recept"), row(studio, "notes")],
+        let rows = ProjectOverview.rows(
+            open: [row(studio, "portfolio"), row(mac, "recept"), row(mini, "app"), row(studio, "notes")],
             chats: [row(mac, "mac-chats", scratch: true), row(mini, "mini-chats", scratch: true)],
-            reach: { $0.id == "studio" ? .connected(relayed: true) : .offline },
+            reach: { $0.id == "mac" ? .offline : .connected(relayed: true) },
             activity: { $0.projectID == "recept" ? ProjectActivity(views: 7, chats: 2, needsYou: 1) : nil },
             git: { $0.projectID == "recept" ? ProjectGitLine(branch: "main", changed: 2) : nil })
-        XCTAssertEqual(groups.map(\.machine.id), ["studio", "mac", "mini"])
-        XCTAssertEqual(groups[0].rows.map(\.id.projectID), ["portfolio", "notes"])
-        XCTAssertEqual(groups[1].rows.map(\.id.projectID), ["recept", "mac-chats"])
-        XCTAssertEqual(groups[0].reach, .connected(relayed: true))
-        XCTAssertEqual(groups[1].rows.first?.activity?.needsYou, 1)
-        XCTAssertEqual(groups[1].rows.first?.detail, "main · 1 waiting")
-        XCTAssertTrue(groups[2].rows.first?.isChats == true)
+        XCTAssertEqual(
+            rows.map(\.id.projectID), ["portfolio", "app", "notes", "recept", "mini-chats", "mac-chats"])
+        XCTAssertEqual(rows[0].reach, .connected(relayed: true))
+        XCTAssertEqual(rows[3].reach, .offline)
+        XCTAssertEqual(rows[3].activity?.needsYou, 1)
+        XCTAssertEqual(rows[3].detail, "main · 1 waiting")
+        XCTAssertEqual(rows.map(\.isChats), [false, false, false, false, true, true])
     }
 
     func testDetailNamesWhatTheRowKnows() {
@@ -124,25 +121,23 @@ final class ProjectOverviewTests: XCTestCase {
         }
         let line = ProjectGitLine(status: GitWire.status(["files": .array([file("a"), file("b")])]))
         XCTAssertEqual(line, ProjectGitLine(branch: "main", changed: 2, added: 2, deleted: 0))
-        XCTAssertEqual(line?.changedText, "2 changed")
         XCTAssertEqual(line?.diff, "+2 \u{2212}0")
         XCTAssertEqual(ProjectGitLine(branch: nil, changed: 0).branchName, "Detached")
-        XCTAssertNil(ProjectGitLine(branch: nil, changed: 0).changedText)
         XCTAssertNil(ProjectGitLine(branch: nil, changed: 0).diff)
     }
 
     func testTheMachineHeadingSaysTheRoundTripOrSinceWhenItIsGone() {
         XCTAssertEqual(
-            ProjectMachineHeading.state(reach: .connected(relayed: false), latency: 12, lastSeen: nil), "12 ms")
+            MachineStateLine.state(reach: .connected(relayed: false), latency: 12, lastSeen: nil), "12 ms")
         XCTAssertEqual(
-            ProjectMachineHeading.state(reach: .connected(relayed: true), latency: 40, lastSeen: nil),
+            MachineStateLine.state(reach: .connected(relayed: true), latency: 40, lastSeen: nil),
             "via relay · 40 ms")
         XCTAssertEqual(
-            ProjectMachineHeading.state(reach: .connected(relayed: false), latency: nil, lastSeen: nil), "Connected")
-        XCTAssertEqual(ProjectMachineHeading.state(reach: .offline, latency: nil, lastSeen: nil), "Offline")
+            MachineStateLine.state(reach: .connected(relayed: false), latency: nil, lastSeen: nil), "Connected")
+        XCTAssertEqual(MachineStateLine.state(reach: .offline, latency: nil, lastSeen: nil), "Offline")
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         XCTAssertEqual(
-            ProjectMachineHeading.state(reach: .offline, latency: nil, lastSeen: now, now: now),
+            MachineStateLine.state(reach: .offline, latency: nil, lastSeen: now, now: now),
             "Offline since \(Format.moment(now, now: now))")
     }
 }

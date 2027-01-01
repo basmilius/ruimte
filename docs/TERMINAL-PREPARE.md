@@ -17,7 +17,7 @@ A new plain Ruimte zsh session gets a `.zshenv` shim under its Ruimte home. It r
 The channel:
 
 - The daemon creates a Unix socket per session (mode 0600) in a random mode-0700 temporary directory, with a random credential. The shell removes credential and socket address from its exported environment, and `RUIMTE_EDITOR_PERMITS` likewise.
-- Each primary ZLE entry opens a new connection and authenticates with the credential, the shell's PID and private protocol version 2 (the hello frame's fourth field). An older integration cannot authorize an insertion.
+- Each primary ZLE entry opens a new connection and authenticates with the credential and the shell's PID.
 - Leaving ZLE closes the descriptor, so a new editor cycle inherits no pending request or preview revision. Continuation editors and `vared` are excluded.
 - A `zle -F -w` widget handles requests. Inspection answers the live `PWD` and whether `BUFFER`, pending terminal bytes, queued keys and the current decoder sequence (`KEYS`) are empty.
 - A prepare checks again inside the widget: active primary ZLE, unexpired request, the exact approved cwd, empty buffer, no pending, queued or partly decoded input. It then claims the permit with the `zsh/files` builtin rename in the socket directory, sets `BUFFER` and `CURSOR` and redraws. Command bytes never pass through the PTY or reach a builtin `read`.
@@ -45,12 +45,12 @@ This guards against terminal output and concurrent state changes. The person's s
 
 ## Live cwd
 
-`await session.shellPrompt.workingDirectory()` on the owning machine returns:
+`await session.shellPrompt.inspect()` on the owning machine returns:
 
-- `{ state: 'known', cwd, revision }`, a fresh observation from the primary ZLE editor after every prompt hook (a late `precmd` that calls `cd` included). A nonempty buffer still gives a cwd.
-- `{ state: 'unknown' }` otherwise: unsupported shell, startup, command or builtin input, secondary editor, timeout, disconnect, exit, or input or connection replacement while pending.
+- `{ cwd, empty, revision }`, a fresh observation from the primary ZLE editor after every prompt hook (a late `precmd` that calls `cd` included). A nonempty buffer still gives a cwd.
+- `null` otherwise: unsupported shell, startup, command or builtin input, secondary editor, timeout, disconnect, exit, or input or connection replacement while pending.
 
-There is no fallback to the launch directory or OSC. The cwd is what the shell said at reply time; ask at the moment of use and handle unknown. `snapshot()` is an internal preview observation, no cwd for file links, and authorizes nothing. A prepare always rechecks the cwd inside ZLE. File links use the cwd attached to their output instead (next section).
+There is no fallback to the launch directory or OSC. The cwd is what the shell said at reply time; ask at the moment of use and handle `null`. `snapshot()` is an internal preview observation, no cwd for file links, and authorizes nothing. A prepare always rechecks the cwd inside ZLE. File links use the cwd attached to their output instead (next section).
 
 ## File location links and shell cwd
 
@@ -60,7 +60,7 @@ The chat adapter passes ADE CORE's complete `FileRef` and the rendering `ChatSco
 
 Terminal file links resolve a relative path only with cwd metadata attached to their output:
 
-- The daemon and the browser share `trackTerminalCwd` from contracts (client: `output-cwd.ts`). It reads OSC 7 file URIs and keeps at most 128 transitions on xterm markers, through scrollback and reflow.
+- The daemon and the browser share `trackTerminalCwd` from contracts. It reads OSC 7 file URIs and keeps at most 128 transitions on xterm markers, through scrollback and reflow.
 - Evicted context, malformed metadata, alternate output and ambiguous rewrites stay unknown. A cwd change inside a wrapped logical line invalidates that line.
 - Without a known cwd a relative path is no link; an absolute one still is. The metadata authorizes no input and bypasses no preview sandbox.
 - The integrated zsh emits its cwd on `preexec`, `precmd` and `chpwd`, synchronously to `/dev/tty`, so the markers stay in order when a command redirects stdout and stderr. Without a controlling terminal it emits nothing and leaves streams and status alone.

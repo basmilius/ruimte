@@ -2,7 +2,7 @@ import { Button, ScrollArea } from '@adecore/ui';
 import { createElement, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useFileInfo } from '@/extensions/file-info';
-import { useContributions } from '@/state/extension-registry';
+import { useFileViewer } from '@/extensions/use-file-viewer';
 
 /* The frame of an extension's viewer: a button that swaps it for Ruimte's own view and back. */
 export function ExtensionViewerFrame({ title, own, onToggle, children }: { title: string; own: boolean; onToggle: () => void; children: ReactNode }) {
@@ -29,7 +29,7 @@ export function ExtensionViewerFrame({ title, own, onToggle, children }: { title
  */
 export function ExtensionFileViewer({ path, name, text, children }: { path: string; name: string; text: string | null; children: ReactNode }) {
     const info = useFileInfo(path);
-    const viewer = useContributions((state) => state.fileViewers.find((each) => each.extensions.includes(info.extension)));
+    const viewer = useFileViewer(path);
     const [own, setOwn] = useState(false);
     const [viewed, setViewed] = useState<{ text: string | null } | null>(null);
 

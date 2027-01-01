@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
+import { generateKeyPairSync, sign } from 'node:crypto';
 import { AddressBookClient, AddressBookRequestError } from './address-book-client.ts';
 import { SESSION_REFRESH_MAX_SKEW_MS, type SessionResult } from './address-book.ts';
 import { SessionKeyUnavailableError, SessionVault, type SessionSigner, type SessionStore, type StoredSession } from './session-vault.ts';
 import { sessionKeyMessage, sessionRefreshMessage } from './signing.ts';
+import { verifySignature } from './verify-node.ts';
 
 function token(seed: string): string {
     return seed.repeat(43).slice(0, 43);
@@ -32,18 +33,6 @@ function newSigner(): SessionSigner {
     };
 }
 
-function verifies(publicKey: string, message: string, signature: unknown): boolean {
-    return (
-        typeof signature === 'string' &&
-        verify(
-            null,
-            Buffer.from(message),
-            createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: publicKey }, format: 'jwk' }),
-            Buffer.from(signature, 'base64url')
-        )
-    );
-}
-
 interface Recorded {
     method: string;
     path: string;
@@ -52,7 +41,7 @@ interface Recorded {
 }
 
 /* The address book's session routes, rotating one refresh token at a time the way the Worker does. */
-function fakeAddressBook() {
+function fakeAddressBook(now: () => number = () => NOW) {
     const calls: Recorded[] = [];
     let generation = 0;
     let liveRefresh: string | null = null;
@@ -75,17 +64,21 @@ function fakeAddressBook() {
             await held.until;
         }
         if (url.pathname === '/v1/session' && init.method === 'POST') {
-            if (!verifies(String(body?.sessionKey), sessionKeyMessage(String(body?.code), String(body?.sessionKey)), body?.sessionKeySignature)) {
+            if (
+                !verifySignature(String(body?.sessionKey), sessionKeyMessage(String(body?.code), String(body?.sessionKey)), String(body?.sessionKeySignature))
+            ) {
                 return Response.json({ error: { code: 'bad-signature', message: 'The session key did not sign this login' } }, { status: 403 });
             }
             boundKey = String(body?.sessionKey);
             return Response.json(session());
         }
         if (url.pathname === '/v1/session/refresh') {
-            if (Math.abs(NOW - Number(body?.issuedAt)) > SESSION_REFRESH_MAX_SKEW_MS) {
+            if (Math.abs(now() - Number(body?.issuedAt)) > SESSION_REFRESH_MAX_SKEW_MS) {
                 return Response.json({ error: { code: 'clock-skew', message: 'The clock of this device is 11 minutes behind.' } }, { status: 400 });
             }
-            const signed = boundKey !== null && verifies(boundKey, sessionRefreshMessage(String(body?.refreshToken), Number(body?.issuedAt)), body?.signature);
+            const signed =
+                boundKey !== null &&
+                verifySignature(boundKey, sessionRefreshMessage(String(body?.refreshToken), Number(body?.issuedAt)), String(body?.signature));
             if (body?.refreshToken !== liveRefresh || !signed) {
                 return Response.json({ error: { code: 'unauthorized', message: 'Sign in again' } }, { status: 401 });
             }
@@ -299,6 +292,24 @@ describe('SessionVault and a sign-out', () => {
         expect(store.held).toBeNull();
         expect(book.calls.filter((call) => call.path === '/v1/session/refresh')).toHaveLength(1);
         expect(book.calls.at(-1)).toMatchObject({ method: 'DELETE', authorization: `Bearer ${token('2')}` });
+    });
+
+    test('with an expired access token at hand, a fresh one ends the session', async () => {
+        let now = NOW;
+        const book = fakeAddressBook(() => now);
+        const vault = new SessionVault({ client: book.client, store: memoryStore(), signer: keyed, now: () => now });
+        await vault.exchange(exchange);
+        now = NOW + 900_000;
+        await vault.signOut();
+        expect(book.calls.at(-1)).toMatchObject({ method: 'DELETE', authorization: `Bearer ${token('2')}` });
+    });
+
+    test('on a device whose clock runs ahead, the token at hand ends the session when no fresh one comes', async () => {
+        const book = fakeAddressBook();
+        const vault = new SessionVault({ client: book.client, store: memoryStore(), signer: keyed, now: () => NOW + 900_000 });
+        await vault.exchange(exchange);
+        await vault.signOut();
+        expect(book.calls.at(-1)).toMatchObject({ method: 'DELETE', authorization: `Bearer ${token('1')}` });
     });
 
     test('a refresh asked after signing out began finds nothing to refresh', async () => {

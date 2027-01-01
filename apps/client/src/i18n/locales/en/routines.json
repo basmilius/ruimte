@@ -1,8 +1,10 @@
 {
     "toolbar": {
         "routines": "Routines",
-        "attention_one": "Routines, {{count}} needs you",
-        "attention_other": "Routines, {{count}} need you"
+        "attention_one": "{{count}} needs you",
+        "attention_other": "{{count}} need you",
+        "failed_one": "{{count}} failed",
+        "failed_other": "{{count}} failed"
     },
     "stage": {
         "title": "Routines",
@@ -16,7 +18,7 @@
         "loading": "Loading routines…",
         "failed": "Could not load the routines from the machine.",
         "emptyTitle": "No routines yet",
-        "empty": "A routine runs an agent, a command or a launch at a set time. Drag across the days above, or click New routine."
+        "empty": "Run an agent, a command or a launch at a set time. Drag across the days above, or click New routine."
     },
     "filter": {
         "label": "Which projects",
@@ -47,7 +49,8 @@
         "waits": "Needs you since {{time}}",
         "held": "Needs your approval",
         "declined": "Denied",
-        "ended": "Not scheduled"
+        "ended": "Not scheduled",
+        "failed": "Failed {{time}}"
     },
     "looks": {
         "done": "Done",
@@ -103,18 +106,19 @@
         "approvals": "Needs approval",
         "needsYou": "Needs you",
         "waitsSince": "Since {{time}}",
-        "legend": "What the blocks mean"
+        "legend": "What the blocks mean",
+        "failed": "Failed"
     },
     "approval": {
         "fromOutside": "Added through the project file",
         "byAgent": "Added by an agent in \"{{title}}\"",
         "byClient": "Added by {{title}}",
         "byExtension": "Added by the extension \"{{title}}\"",
-        "anAgent": "a chat",
         "deny": "Deny",
         "approve": "Approve",
         "failed": "Could not send your answer to the machine.",
-        "fromOutsidePrivate": "Changed outside Ruimte"
+        "fromOutsidePrivate": "Changed outside Ruimte",
+        "timePassed": "Its time has passed. Approve it, then use Run now."
     },
     "repeat": {
         "once": "Once, {{date}} at {{time}}",
@@ -124,7 +128,8 @@
         "every": "Every {{day}} at {{time}}",
         "some": "{{days}} at {{time}}",
         "interval": "{{days}}, {{every}} from {{from}} to {{to}}",
-        "cron": "Cron {{expression}}"
+        "cron": "Cron {{expression}}",
+        "machineTime": "{{schedule}} ({{machine}} time)"
     },
     "repeatDays": {
         "daily": "Daily",
@@ -174,11 +179,13 @@
         "remove": "Remove",
         "runHeld": "Approve this routine before it can run.",
         "runBusy": "The previous run has not finished yet.",
-        "failed": "The machine could not do this."
+        "failed": "The machine could not do this.",
+        "launchHeld": "Approve the launch of this routine first.",
+        "launchBusy": "The previous run is still going, or another launch uses its port."
     },
     "remove": {
         "title": "Remove \"{{title}}\"?",
-        "description": "It will not run again. Its past runs, their chats and its Output stay.",
+        "description": "It no longer runs. Past runs, their chats and its Output stay.",
         "confirm": "Remove",
         "failed": "Could not remove the routine."
     },
@@ -191,14 +198,12 @@
         "titlePlaceholder": "Morning summary",
         "prompt": "Prompt",
         "promptPlaceholder": "What should the agent do each time?",
-        "promptHint": "Type / for a command, $ for a skill, @ for a file and # for a view.",
-        "agent": "Agent",
+        "promptHint": "/ for a command, $ for a skill, @ for a file, # for a view.",
         "noAgent": "No agent is installed on this machine.",
-        "mode": "Mode",
         "perRun": "Per run",
         "command": "Command",
         "folder": "Folder",
-        "folderHint": "Relative to the project folder. Leave it empty for the folder itself.",
+        "folderHint": "A folder in the project. Empty means the project folder.",
         "launch": "Launch",
         "launchPlaceholder": "Pick a launch",
         "noLaunches": "This project has no launches.",
@@ -213,11 +218,11 @@
         "toTime": "Last time",
         "cron": "Cron",
         "cronExpression": "Cron expression",
-        "cronHint": "Minute, hour, day of month, month and day of week, on the machine's clock. 0 9 * * 1-5 runs on weekdays at 09:00.",
+        "cronHint": "Minute, hour, day of month, month and day of week, in the machine's time. 0 9 * * 1-5 is weekdays at 09:00.",
         "cronNext": "Next: {{times}}",
-        "cronShape": "Give five fields: minute, hour, day of month, month and day of week.",
+        "cronShape": "Enter five fields: minute, hour, day of month, month and day of week.",
         "cronField": "The {{field}} field does not take \"{{part}}\".",
-        "cronOften": "This runs more often than every 15 minutes. Keep the times at least 15 minutes apart.",
+        "cronOften": "Keep at least 15 minutes between runs.",
         "cronNever": "This date never comes, such as 31 February.",
         "cronFields": {
             "minute": "minute (0-59)",
@@ -231,12 +236,17 @@
         "time": "Time",
         "machineClock": "on the machine's clock",
         "shared": "Share with team",
-        "sharedHint": "Shared routines go in the project file your team commits.",
+        "sharedHint": "Your team gets shared routines with the next commit.",
         "create": "Create routine",
         "save": "Save",
         "failed": "Could not save the routine.",
         "outputAgent": "Results go to Output, not into the project.",
-        "outputPrinted": "What it prints goes to Output."
+        "outputPrinted": "What it prints goes to Output.",
+        "machine": "Machine",
+        "changedMeanwhile": "The routines changed in the meantime. Try again.",
+        "machineAway": "{{machine}} is not connected, so you cannot save yet.",
+        "changedElsewhere": "This list changed elsewhere. Saving overwrites changes to this routine.",
+        "saveAnyway": "Save anyway"
     },
     "detail": {
         "definition": "What this routine does",
@@ -247,7 +257,6 @@
             "command": "Folder",
             "launch": "Launch"
         },
-        "mode": "Mode",
         "account": "Account",
         "defaultAccount": "Default",
         "runsOn": "Runs on",
@@ -268,12 +277,13 @@
         "chat": "Chat",
         "output": "Output",
         "runFailed": "Could not show this run",
-        "showOnCanvas": "Show on canvas"
+        "showOnCanvas": "Show on canvas",
+        "timePassed": "Its time has passed. Click Run now to run it."
     },
     "node": {
         "noRoutines": "Update this machine to use routines.",
         "notHere": "This routine is not on this machine",
-        "notHereDetail": "A teammate may keep it only on their own machine, or it was removed.",
+        "notHereDetail": "Someone removed it, or a teammate keeps it only on their own machine.",
         "pause": "Runs on schedule, turn off to pause",
         "resume": "Paused, turn on to resume",
         "openInRoutines": "Open in Routines",
@@ -299,6 +309,11 @@
         "collapse": "Collapse",
         "output": "Output",
         "noVersion": "This run saved no version.",
-        "noVersionShowing": "This run saved no version. Showing the one from {{date}}."
+        "noVersionShowing": "This run saved nothing. You see the version of {{date}}."
+    },
+    "accountTrouble": {
+        "gone": "This account is no longer on this machine. Pick another one.",
+        "off": "This account is turned off. Turn it on or pick another one.",
+        "offInProject": "This project does not use this account. Pick another one."
     }
 }

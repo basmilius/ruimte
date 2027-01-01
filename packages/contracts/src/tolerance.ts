@@ -16,6 +16,7 @@ import { ARTIFACT_KINDS, ArtifactKindSchema } from './artifact.ts';
 import { EndpointNameSourceSchema, ReachabilitySchema, type Reachability } from './auth.ts';
 import { DesignPageResultSchema, type DesignPageResult, type DesignPageUnknownResult } from './design.ts';
 import { MergeProposalStrategySchema, type MergeProposalStrategy } from './git.ts';
+import { HomeDocumentSchema, HomeStateSchema } from './home.ts';
 import { HostCheckStateSchema, HostStateSchema, HostUnreachableReasonSchema, type HostCheckState, type HostState, type HostUnreachableReason } from './host.ts';
 import { KeepAwakeModeSchema, type KeepAwakeMode } from './keep-awake.ts';
 import { SourcedLaunchKindSchema, type SourcedLaunchKind } from './launches.ts';
@@ -78,6 +79,8 @@ openUnion(DesignPageResultSchema, 'DesignPageResult', { tag: 'kind', base: [] })
 lossyItems(ProjectListResultSchema.shape.projects);
 lossyItems(ProjectSidebarResultSchema.shape.projects);
 lossyItems(TaskListResultSchema.shape.tasks);
+lossyItems(HomeDocumentSchema.shape.cards);
+lossyItems(HomeStateSchema.shape.devices);
 
 // A newer word in one sub-agent, workflow, visual or request of a session's agent leaves the rest of the chat or session standing.
 lossyItems(ChatAttachResultSchema.shape.subagents.unwrap());
@@ -114,7 +117,7 @@ export type MachineOpenWords = {
 };
 
 /* The open unions stamped here, by stamp name: the type a strict parse gives and what a member this client cannot read becomes. */
-export type MachineOpenUnions = {
+type MachineOpenUnions = {
     DesignPageResult: { known: DesignPageResult; unknown: DesignPageUnknownResult };
 };
 

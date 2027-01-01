@@ -49,14 +49,16 @@ export async function planPublish(packages: PackageToPublish[], version: string,
     return steps;
 }
 
+const LANDED_ATTEMPTS = 6;
+
 /*
  * A failed `npm publish` may have landed after all: npm retries an upload that took too long and
  * trips over its own first attempt (a 409 from the transparency log), and a rerun the registry's lag
  * kept from skipping a version gets E403. The registry shows a new version only after a while, so it
  * is asked a few times before the failure counts.
  */
-export async function landedAfterAll(registry: RegistryLookup, name: string, version: string, wait: () => Promise<void>, attempts = 6): Promise<boolean> {
-    for (let i = 0; i < attempts; i++) {
+export async function landedAfterAll(registry: RegistryLookup, name: string, version: string, wait: () => Promise<void>): Promise<boolean> {
+    for (let i = 0; i < LANDED_ATTEMPTS; i++) {
         await wait();
 
         if (await registry.published(name, version).catch(() => false)) {

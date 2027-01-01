@@ -1,4 +1,5 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
+import { soundsSettled } from '../../testing/sounds';
 import { setCustomSoundFiles } from './custom-sounds';
 import { playSound, setSoundPorts } from './sounds';
 
@@ -12,15 +13,6 @@ afterEach(() => {
 // Loaded ahead: plays that wait on its first load together take a varying number of promises to resume.
 await import('./sound-urls');
 
-/* Lets a sound that was asked for reach the player: its file's address resolves, then a few promises settle. */
-async function settled(): Promise<void> {
-    await import('./sound-urls');
-
-    for (let i = 0; i < 10; i++) {
-        await Promise.resolve();
-    }
-}
-
 test('the same sound plays once a second, another sound right away', async () => {
     const played: string[] = [];
     let now = 0;
@@ -32,7 +24,7 @@ test('the same sound plays once a second, another sound right away', async () =>
     playSound({ pack: 'marimba-low', event: 'error' });
     now = 1_000;
     playSound({ pack: 'marimba-low', event: 'finished' });
-    await settled();
+    await soundsSettled();
 
     expect(played).toEqual(['/trio.wav', 'knock.wav', '/trio.wav']);
 });
@@ -43,7 +35,7 @@ test('a play the page refuses is dropped', async () => {
     try {
         restore = setSoundPorts({ play: () => Promise.reject(new Error('NotAllowedError')), now: () => 0 });
         playSound({ pack: 'marimba-low', event: 'alert' });
-        await settled();
+        await soundsSettled();
 
         expect(warned).toHaveBeenCalledTimes(1);
     } finally {
@@ -57,9 +49,9 @@ test('an alert every window hears plays only in the window that claims it', asyn
 
     restore = setSoundPorts({ play: async (url) => void played.push(url), now: () => 0, claim: async () => claims.shift() ?? false });
     playSound({ pack: 'marimba-low', event: 'alert' }, 'ruimte-requested-local-node');
-    await settled();
+    await soundsSettled();
     playSound({ pack: 'kalimba', event: 'alert' }, 'ruimte-requested-local-node');
-    await settled();
+    await soundsSettled();
 
     expect(played).toHaveLength(1);
     expect(played[0]).toEndWith('/marimba-low/chime.wav');
@@ -73,7 +65,7 @@ test('a sound of a person’s own plays from its stored file, and a file that we
     restore = setSoundPorts({ play: async (url) => void played.push(url), now: () => 0 });
     playSound({ pack: 'custom-1', event: 'question' });
     playSound({ pack: 'custom-1', event: 'alert' });
-    await settled();
+    await soundsSettled();
 
     expect(played).toHaveLength(1);
     expect(played[0]).toStartWith('blob:');

@@ -38,7 +38,7 @@ function usable(value: string | null | undefined): string | null {
 
 /* "MacBook Pro (16-inch, Nov 2024)" from the device tree; nobody calls their laptop by the parenthetical. */
 export function familyFromProductName(raw: string): string | null {
-    return usable(raw.split(' (')[0] ?? '');
+    return usable(raw.split(' (')[0]);
 }
 
 /* The identifier prefixes Apple ships, longest first: "MacBookPro" has to win from "MacBook". */
@@ -140,11 +140,7 @@ function decodeIoregData(plist: string): string | null {
     if (!match) {
         return null;
     }
-    try {
-        return Buffer.from(match[1]!.replace(/\s+/g, ''), 'base64').toString('utf8');
-    } catch {
-        return null;
-    }
+    return Buffer.from(match[1]!.replace(/\s+/g, ''), 'base64').toString('utf8');
 }
 
 async function readDarwinModel(): Promise<string | null> {

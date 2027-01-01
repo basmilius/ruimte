@@ -20,5 +20,5 @@ export function failedChunk(error: unknown, origin: string): string | null {
         return null;
     }
 
-    return `${(file[1] ?? '').replace(/-[\w-]{8}$/, '')}.${file[2]}`;
+    return `${file[1].replace(/-[\w-]{8}$/, '')}.${file[2]}`;
 }

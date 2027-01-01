@@ -20,13 +20,7 @@ public protocol SessionStore: Sendable {
 public struct SessionView: Sendable {
     public let accessToken: String
     public let accessExpiresAt: Int64
-    public let expiresAt: Int64
     public let account: Account
-}
-
-public struct RestoredSession: Sendable {
-    public let account: Account
-    public let expiresAt: Int64
 }
 
 public actor SessionVault {
@@ -74,7 +68,8 @@ public actor SessionVault {
         return try keep(result)
     }
 
-    public func restore() throws -> RestoredSession? {
+    /// The account of the stored session, or nil when there is none or it has expired.
+    public func restore() throws -> Account? {
         guard let stored = try store.read() else {
             return nil
         }
@@ -82,7 +77,7 @@ public actor SessionVault {
             try store.write(nil)
             return nil
         }
-        return RestoredSession(account: stored.account, expiresAt: stored.expiresAt)
+        return stored.account
     }
 
     public func accessToken() async throws -> String? {
@@ -114,12 +109,10 @@ public actor SessionVault {
     }
 
     public func signOut() async throws {
-        let token: String?
-        if let current {
-            token = current.accessToken
-        } else {
-            token = try? await refresh()?.accessToken
-        }
+        // The address book ends a session only for a token that still holds. A clock that runs ahead calls a good
+        // token expired and has its refresh refused, so the held one is still tried.
+        let held = current?.accessToken
+        let token = (try? await accessToken()) ?? held
         revision += 1
         dropCurrent()
         try store.write(nil)
@@ -184,8 +177,7 @@ public actor SessionVault {
         try store.write(
             StoredSession(refreshToken: result.refreshToken, expiresAt: result.expiresAt, account: result.account))
         let view = SessionView(
-            accessToken: result.accessToken, accessExpiresAt: result.accessExpiresAt, expiresAt: result.expiresAt,
-            account: result.account)
+            accessToken: result.accessToken, accessExpiresAt: result.accessExpiresAt, account: result.account)
         current = view
         currentRevision = revision
         return view

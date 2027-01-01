@@ -14,7 +14,7 @@ export function agentTargetLabel(target: AgentTarget): string {
  * started in on the node, so a reload (which creates the session again) launches the same line.
  * A chat picked here is fixed to its CLI: the composer shows a badge instead of a model picker.
  */
-export function agentNodeOptions(target: AgentTarget, provider: ProviderInfo, session: AgentSession = {}): AddNodeOptions {
+export function agentNodeOptions(target: AgentTarget, provider: ProviderInfo, session: AgentSession): AddNodeOptions {
     return {
         title: provider.name,
         provider: provider.kind,
@@ -27,13 +27,13 @@ export function agentNodeOptions(target: AgentTarget, provider: ProviderInfo, se
 }
 
 /* The same agent as a view of its own: no canvas under it, the same session rules on the daemon. */
-export function addAgentView(target: AgentTarget, provider: ProviderInfo, name = provider.name, session: AgentSession = {}): string | null {
+export function addAgentView(target: AgentTarget, provider: ProviderInfo, name: string, session: AgentSession): string | null {
     const { title: _title, ...node } = agentNodeOptions(target, provider, session);
     return useDocument.getState().addStandaloneView({ kind: target, name, node });
 }
 
 /* A further chat of a design, on the same folder, named after its CLI and its place among the design's chats. */
-export function addDesignChat(design: DesignPlace, provider: ProviderInfo, chatCount: number, session: AgentSession = {}): string | null {
+export function addDesignChat(design: DesignPlace, provider: ProviderInfo, chatCount: number, session: AgentSession): string | null {
     const { title: _title, ...node } = agentNodeOptions('chat', provider, session);
     const id = nextId('chat');
     const chat = { id, name: `${provider.name} ${chatCount + 1}`, node };
@@ -54,7 +54,7 @@ export function addDesignChat(design: DesignPlace, provider: ProviderInfo, chatC
 }
 
 /* A design: its chat is an agent chat like any other, working on the folder at `path`, relative to the project folder. */
-export function addDesignView(provider: ProviderInfo, name: string, path: string, session: AgentSession = {}): string | null {
+export function addDesignView(provider: ProviderInfo, name: string, path: string, session: AgentSession): string | null {
     const { title: _title, ...node } = agentNodeOptions('chat', provider, session);
 
     return useDocument.getState().addStandaloneView({ kind: 'design', name, node, path });

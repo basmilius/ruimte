@@ -33,18 +33,7 @@ export function EditorAiTab() {
                     description={t('editor.ai.inlineAgent.description')}
                     control={
                         <div className="flex items-center gap-1.5">
-                            <InlineAgentPicker
-                                agent={inline}
-                                onChange={(agent) =>
-                                    update({
-                                        aiInlineAgent: {
-                                            provider: agent.provider,
-                                            model: agent.model,
-                                            ...(agent.account === undefined ? {} : { account: agent.account })
-                                        }
-                                    })
-                                }
-                            />
+                            <InlineAgentPicker agent={inline} onChange={(agent) => update({ aiInlineAgent: agent })} />
                         </div>
                     }
                 />

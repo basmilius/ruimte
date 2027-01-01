@@ -640,7 +640,10 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
                 throw notOnCanvas(to.id);
             }
 
-            held.canvas.addEdge(from.id, to.id);
+            // A line that is there already is what was asked for.
+            if (held.canvas.addEdge(from.id, to.id) === null && !held.canvas.edges.some((edge) => edge.from === from.id && edge.to === to.id)) {
+                throw new Refused('refused', 'No line goes from a node to itself, or to or from a folded one');
+            }
         },
         'canvas.unlink': async (from, to) => {
             const held = holdingOnScreen(from);
@@ -651,11 +654,10 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
                 return;
             }
 
-            const between = (one: string, other: string) => held.canvas.edges.find((edge) => edge.from === one && edge.to === other);
-            const edge = between(from.id, to.id) ?? between(to.id, from.id);
+            const edges = held.canvas.edges.filter((edge) => (edge.from === from.id && edge.to === to.id) || (edge.from === to.id && edge.to === from.id));
 
-            if (edge !== undefined) {
-                held.canvas.removeEdge(edge.id);
+            if (edges.length > 0) {
+                held.canvas.removeEdges(edges.map((edge) => edge.id));
             }
         }
     };

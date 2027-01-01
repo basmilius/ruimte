@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import type { OpenPathPurpose, OpenPathRequest, SavePathRequest } from '@ruimte/desktop-bridge';
+import { isDutch } from './is-dutch';
 
 /* A key names a connection of a project on a machine; anything longer is not one the page made. */
 const MAX_KEY_LENGTH = 512;
@@ -98,5 +99,5 @@ export function openDialogPlan(request: OpenPathRequest, home: string, allFiles:
 }
 
 export function allFilesLabel(language: string | undefined): string {
-    return language?.startsWith('nl') === true ? 'Alle bestanden' : 'All files';
+    return isDutch(language) ? 'Alle bestanden' : 'All files';
 }

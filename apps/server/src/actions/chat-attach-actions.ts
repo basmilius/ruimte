@@ -1,14 +1,8 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import type { ActionHandlers } from '@ruimte/actions';
+import { CHAT_IMAGE_EXTENSIONS } from '@ruimte/contracts';
 import { imageType } from '../agent-files/visual-images.ts';
-import {
-    AGENT_IMAGE_BYTES,
-    AGENT_IMAGE_TYPES,
-    AGENT_MODEL_BYTES,
-    AGENT_MODEL_TYPES,
-    agentAttachmentBytes,
-    agentAttachmentType
-} from '../chat/attachment-type.ts';
+import { AGENT_IMAGE_BYTES, AGENT_MODEL_BYTES, AGENT_MODEL_TYPES, agentAttachmentBytes, agentAttachmentType } from '../chat/attachment-type.ts';
 import { hostService, requireChatCaller, type ServerActionContext } from './context.ts';
 
 const MIB = 1024 * 1024;
@@ -33,7 +27,7 @@ export const chatAttachActions: ActionHandlers<ServerActionContext> = {
         if (type === null) {
             throw new ToolRefusal(
                 'attach-not-image',
-                `Only a ${Object.values(AGENT_IMAGE_TYPES).join(', ')} image or a ${Object.values(AGENT_MODEL_TYPES).join(', ')} model attaches, and these bytes are ${imageType(bytes) ?? 'neither'}`
+                `Only a ${Object.values(CHAT_IMAGE_EXTENSIONS).join(', ')} image or a ${Object.values(AGENT_MODEL_TYPES).join(', ')} model attaches, and these bytes are ${imageType(bytes) ?? 'neither'}`
             );
         }
         if (bytes.byteLength > agentAttachmentBytes(type.kind)) {

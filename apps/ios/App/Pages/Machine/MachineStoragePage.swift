@@ -47,9 +47,8 @@ import SwiftUI
     func load() async {
         await state.read(loaded: loaded) { stillTheLatest in
             let storage = try await client.request(.artifactStorage)
-            let cleanup =
-                (client as? MachineFeatures)?.answers(.artifactCleanup) == true
-                ? try await client.request(.artifactCleanup, payload: .object(["mode": .string("preview")])) : nil
+            let cleanup = try await client.request(
+                .artifactCleanup, payload: .object(["mode": .string("preview")]))
             try stillTheLatest()
             projects = storage.list("projects").map { project in
                 Project(
@@ -61,7 +60,7 @@ import SwiftUI
             disk = storage["disk"].flatMap { disk in
                 disk["size"] == nil ? nil : (disk.number("free"), disk.number("size"))
             }
-            proposals = (cleanup?.list("proposals") ?? []).map(Self.proposal)
+            proposals = cleanup.list("proposals").map(Self.proposal)
             loaded = true
         }
     }
@@ -206,8 +205,7 @@ struct MachineStoragePage: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(MobileStyle.panel, in: .rect(cornerRadius: MobileMetrics.cardRadius))
-        .overlay(RoundedRectangle(cornerRadius: MobileMetrics.cardRadius).strokeBorder(MobileStyle.hairline))
+        .cardPanel()
         .padding(.horizontal, MobileSpacing.large)
         .padding(.vertical, 4)
         .pageListLoose()

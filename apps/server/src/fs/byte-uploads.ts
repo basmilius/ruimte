@@ -198,12 +198,7 @@ type WrittenBytes = FsWriteResult & { version: string };
  * the target, made with `O_EXCL` through folders opened without following links, and only a whole file takes the name,
  * so a failure at any step leaves what was there as it was. Missing folders are made.
  */
-export async function publishBytes(
-    write: ByteWrite,
-    bytes: Uint8Array,
-    boundary: WriteBoundary,
-    noFollow: number = constants.O_NOFOLLOW ?? 0
-): Promise<WrittenBytes> {
+export async function publishBytes(write: ByteWrite, bytes: Uint8Array, boundary: WriteBoundary): Promise<WrittenBytes> {
     const place = await locate(write.path, boundary);
 
     assertUnchanged(write, place.found);
@@ -214,7 +209,7 @@ export async function publishBytes(
 
     try {
         const descriptor = withCreateParent(place.root, rootInfo, place.parents, (folder) =>
-            folder.open(name, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollow, 0o644)
+            folder.open(name, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o644)
         );
 
         temporary = join(dirname(place.real), name);

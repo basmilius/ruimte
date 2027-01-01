@@ -1,3 +1,4 @@
+import { messageOf } from '@adecore/ui';
 import { extensionProvenanceOf, type ExtensionInfo, type ExtensionProvenance } from '@ruimte/contracts';
 import type { InstalledClientExtension } from '@ruimte/desktop-bridge';
 import { create } from 'zustand';
@@ -43,3 +44,7 @@ export function provenanceOf(listed: readonly ExtensionInfo[]): Record<string, E
 
 /* Kept apart from the loader, so a list that reads it does not load the extension runtime. */
 export const useInstalledExtensions = create<ExtensionsState>(() => ({ installed: [], failures: {} }));
+
+export function extensionFailed(id: string, e: unknown): void {
+    useInstalledExtensions.setState(({ failures }) => ({ failures: { ...failures, [id]: messageOf(e) } }));
+}

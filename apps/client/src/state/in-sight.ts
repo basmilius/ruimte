@@ -2,8 +2,9 @@ import { isCanvasView, isChatHostView, isDesignView, isSessionView, type Project
 import { intersects, isMeasured, visibleRect, type Camera, type Rect } from '@/canvas-model/math';
 import { shownViewIdsIn } from '@/layout/split';
 import { liveCanvas, maximizedNodeOf, type CanvasNode, type CanvasState } from '@/state/canvas';
-import { activeDesignChat, placeOfView, shownChatOfNode, useDesignChat } from '@/state/design-chat';
+import { activeDesignChat, listsDesignChats, placeOfView, shownChatOfNode, useDesignChat } from '@/state/design-chat';
 import { useDocument } from '@/state/document';
+import { useHome } from '@/state/home';
 
 /*
  * What a person has in front of them, as one answer the marks, the counters and the notifications
@@ -14,10 +15,10 @@ import { useDocument } from '@/state/document';
 /*
  * Under this a node is a few dozen pixels tall, a shape on the canvas rather than something anyone is
  * reading, so it does not count as seen. Fixed on purpose: the render distance a person sets is about
- * what their machine can draw and moves only further out than this (`canvas/render-distance.ts`), so
+ * what their machine can draw and moves only further out than this (`canvas-model/render-distance.ts`), so
  * a node that counts as seen is always drawn live, and a faster machine never marks more as read.
  */
-export const SEEN_ZOOM = 0.4;
+const SEEN_ZOOM = 0.4;
 
 export interface CanvasSight {
     camera: Camera;
@@ -89,7 +90,7 @@ type SightedView = { kind: 'design'; chat: string } | { kind: 'session'; view: P
 /*
  * The one walk over what is on screen, which the marks, the notifications and the plan panel all read.
  * All grid cells are visible. A design is in sight as the chat it shows, so a later chat is seen while it
- * is in front and its siblings behind the picker are not.
+ * is in front and its siblings are not. While it shows the list of its chats, none of them is.
  */
 function sightedViews(workspace: SightWorkspace): SightedView[] {
     const onScreen = new Set(workspace.layout === null ? [] : shownViewIdsIn(workspace.layout));
@@ -98,7 +99,7 @@ function sightedViews(workspace: SightWorkspace): SightedView[] {
             return [];
         }
         if (isDesignView(view)) {
-            return [{ kind: 'design', chat: activeDesignChat(placeOfView(view), useDesignChat.getState().picked) }];
+            return listsDesignChats(view.id) ? [] : [{ kind: 'design', chat: activeDesignChat(placeOfView(view), useDesignChat.getState().picked) }];
         }
         if (isSessionView(view)) {
             return [{ kind: 'session', view }];
@@ -118,7 +119,9 @@ export function nodesInSightOf(workspace: SightWorkspace): string[][] {
             return [sighted.view.id];
         }
         const nodes = new Map(sighted.canvas.nodes.map((node) => [node.id, node]));
-        return readableNodes(sighted.canvas).map((id) => shownChatOfNode(nodes.get(id) ?? { id, kind: 'unknown' }) ?? id);
+        return readableNodes(sighted.canvas)
+            .filter((id) => !listsDesignChats(id))
+            .map((id) => shownChatOfNode(nodes.get(id) ?? { id, kind: 'unknown' }) ?? id);
     });
 }
 
@@ -146,7 +149,7 @@ export function chatsInSight(workspace: SightWorkspace, { planWidth }: { planWid
         const rect = visibleRect(canvas.camera, { w: canvas.viewport.w + planWidth, h: canvas.viewport.h });
         for (const node of canvas.nodes) {
             const inFront = canvas.maximized ? node.id === canvas.maximized : canvas.hidden?.has(node.id) !== true && intersects(node, rect);
-            const shown = inFront ? shownChatOfNode(node) : null;
+            const shown = inFront && !listsDesignChats(node.id) ? shownChatOfNode(node) : null;
             if (shown !== null) {
                 chats.add(shown);
             }
@@ -176,5 +179,8 @@ export function nodesInSight(): string[][] {
  * node that was on screen when the window went away counts as unseen from that moment.
  */
 export function seenNodeIds(): Set<string> {
-    return seenNodes(windowFocused(), nodesInSight());
+    const { shown, chats } = useHome.getState();
+
+    // The chats of Home stand in no view, and Home shows each that ends or asks.
+    return seenNodes(windowFocused(), shown === null ? nodesInSight() : [...nodesInSight(), chats[shown] ?? []]);
 }

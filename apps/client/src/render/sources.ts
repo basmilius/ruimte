@@ -69,7 +69,7 @@ async function judgedPathOf(sources: StageSources, path: string): Promise<string
  * How much of a file of text a frame on a canvas reads: more than any frame shows, so one large file costs the canvas no
  * more than its frame. Its lines are held too (`FRAME_HEAD_LINES`), so a file of short lines draws no more than it shows.
  */
-export const FRAME_HEAD_BYTES = 64 * 1024;
+const FRAME_HEAD_BYTES = 64 * 1024;
 export const FRAME_HEAD_LINES = 400;
 
 /*

@@ -101,7 +101,7 @@ export function StageImage({
     const props = { alt, title, width, height, style };
     const placeholder =
         foreign !== undefined && state.status === 'failed' && (omitsMember(state.code) || (foreign === 'any' && state.code === 'permission-denied'));
-    const omitted = useMemberOmits(state.status === 'failed' && !placeholder ? state : null);
+    const omitted = useMemberOmits(state.status === 'failed' && !placeholder ? state.code : null);
 
     if (omitted) {
         return null;

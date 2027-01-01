@@ -29,8 +29,7 @@ export function functionSourceAt(text: string, startLine: number): string {
     if (start === undefined) {
         return '';
     }
-    const braced = lines.slice(startLine, startLine + 3).some((line) => line.includes('{'));
-    if (!braced && start.trimEnd().endsWith(':')) {
+    if (start.trimEnd().endsWith(':')) {
         const base = indentOf(start);
         const body: string[] = [start];
         for (let index = startLine + 1; index < lines.length && body.length < MAX_LINES; index++) {
@@ -42,6 +41,7 @@ export function functionSourceAt(text: string, startLine: number): string {
         }
         return body.join('\n').trimEnd();
     }
+    const braced = lines.slice(startLine, startLine + 3).some((line) => line.includes('{'));
     if (!braced) {
         const statement: string[] = [];
         for (let index = startLine; index < lines.length && statement.length < MAX_STATEMENT_LINES; index++) {

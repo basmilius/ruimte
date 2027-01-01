@@ -12,9 +12,6 @@ interface UntrustedFoldersDeps {
     cwdOf(nodeId: string): string | null;
 }
 
-// Far past any chain of agents; a loop in the records ends here instead of never.
-const MAX_CHAIN = 32;
-
 function realOrSelf(path: string): string {
     try {
         return realpathSync(path);
@@ -41,7 +38,7 @@ export class UntrustedFolders {
         const { lineage } = this.deps;
         const seen = new Set<string>();
         let current: string | null = nodeId;
-        while (current !== null && !seen.has(current) && seen.size < MAX_CHAIN) {
+        while (current !== null && !seen.has(current)) {
             seen.add(current);
             if (lineage.peerOf(current) !== null || openerOf(current).kind === 'peer') {
                 return true;

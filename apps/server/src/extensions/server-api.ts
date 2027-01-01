@@ -155,6 +155,11 @@ export function parseKeyValues(text: string): Record<string, unknown> | null {
     }
 }
 
+/* Not `asError` of ADE CORE: the bundled runtimes name each module by its versioned path, so every bump would make them stale. */
+export function errorMessage(e: unknown): string {
+    return e instanceof Error ? e.message : String(e);
+}
+
 /* Only a key that was written: `constructor` or `__proto__` would otherwise answer with what every object has. */
 export function ownValue(values: Readonly<Record<string, unknown>>, key: string): unknown {
     return Object.hasOwn(values, key) ? values[key] : undefined;

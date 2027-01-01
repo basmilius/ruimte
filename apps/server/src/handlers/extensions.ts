@@ -78,6 +78,15 @@ class AgentStreams {
         this.runs.get(AgentStreams.keyOf(clientId, runId))?.kill();
     }
 
+    /* A client that goes leaves nobody to read its runs: it comes back under another id. */
+    stopAllOf(clientId: string): void {
+        for (const [key, stop] of this.runs) {
+            if ((JSON.parse(key) as [string, string])[0] === clientId) {
+                stop.kill();
+            }
+        }
+    }
+
     private static keyOf(clientId: string, runId: string): string {
         return JSON.stringify([clientId, runId]);
     }
@@ -89,6 +98,7 @@ class AgentStreams {
  */
 export function extensionsArea(deps: ExtensionsDeps): Area {
     const { host } = deps;
+    const streams = new AgentStreams();
 
     return {
         name: 'extensions',
@@ -97,7 +107,7 @@ export function extensionsArea(deps: ExtensionsDeps): Area {
         handlers: (dispatcher) => {
             const extensionDispatcher = forExtension(dispatcher, deps);
 
-            registerExtensionCalls(extensionDispatcher, host, deps);
+            registerExtensionCalls(extensionDispatcher, host, deps, streams);
             registerExtensionAdmin(dispatcher, host);
             // The text of one chat as `chats.read` gives it, so a chat in a view of its own reads as well.
             dispatcher.register('extension.chatRead', async ({ id, chatId, since }) => {
@@ -135,6 +145,7 @@ export function extensionsArea(deps: ExtensionsDeps): Area {
                 return document;
             });
         },
+        closed: (clientId) => streams.stopAllOf(clientId),
         stop: [{ phase: 'drain', label: 'Stopping extensions', run: () => host.stopAll() }]
     };
 }
@@ -204,7 +215,7 @@ function contextPermission(kind: string | undefined): string {
     return kind === 'chat' ? 'chats.read' : 'context.read';
 }
 
-function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: ExtensionHost, deps: ExtensionHandlerDeps): void {
+function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: ExtensionHost, deps: ExtensionHandlerDeps, streams: AgentStreams): void {
     dispatcher.register('extension.contextRead', async (payload) => {
         await permitted(host, payload.id, contextPermission(payload.kind));
 
@@ -228,8 +239,6 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
 
         return folder;
     };
-
-    const streams = new AgentStreams();
 
     // One process that reads a prompt and prints an answer, on the person's own CLI and plan. With a `runId`, `agentStop` stops it.
     dispatcher.register('extension.agentRun', async (payload, client) => {

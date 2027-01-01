@@ -41,12 +41,14 @@ final class DrawingEditorModel {
     @ObservationIgnored private lazy var live = LiveResource(
         client: client,
         events: [
-            .apply(.drawingChanged, raw: { [weak self] event in
-                guard let self, event["projectId"] == target["projectId"], event["viewId"] == target["viewId"],
-                    let document = event["document"]
-                else { return }
-                receive(document)
-            })
+            .apply(
+                .drawingChanged,
+                raw: { [weak self] event in
+                    guard let self, event["projectId"] == target["projectId"], event["viewId"] == target["viewId"],
+                        let document = event["document"]
+                    else { return }
+                    receive(document)
+                })
         ], read: { [weak self] in await self?.reload() })
 
     init(client: any MachineRequesting, machineID: String, projectID: String, viewID: String) {
@@ -166,7 +168,7 @@ final class DrawingEditorModel {
         } catch {
             problem = String(
                 localized:
-                    "An object changed on another device during your edit. Ruimte kept the latest version. Try again."
+                    "This changed on another device while you worked on it. You see the latest version. Try again."
             )
             return false
         }
@@ -179,7 +181,7 @@ final class DrawingEditorModel {
     }
     func updateText(_ element: JSONValue, text: String, isNew: Bool) {
         if !isNew, elements.first(where: { $0.stableID == element.stableID }) != element {
-            problem = String(localized: "This text changed on another device. Reopen it to edit the latest version.")
+            problem = String(localized: "This text changed on another device. Open it again for the latest version.")
             return
         }
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && element.text("kind") == "text" {
@@ -261,7 +263,6 @@ final class DrawingEditorModel {
                     ? $0.setting(key, .bool(value)) : $0
             })
     }
-    func erase(_ id: String) { replace(elements.filter { $0.stableID != id || $0.isLocked }) }
     private func replace(_ elements: [JSONValue]) {
         guard let document, elements != self.elements else { return }
         history.append(self.elements)
@@ -319,7 +320,7 @@ final class DrawingEditorModel {
         renderTask?.cancel()
         renderTask = Task {
             do {
-                let scene = try await LocalDocumentRenderer.shared.render(kind: "drawing", document: document)
+                let scene = try await LocalDocumentRenderer.shared.render(document)
                 guard !Task.isCancelled, revision == generation else { return }
                 self.scene = scene
             } catch is CancellationError {
@@ -373,7 +374,7 @@ final class DrawingEditorModel {
                     if problem == nil && dirty {
                         problem = String(
                             localized:
-                                "This drawing keeps changing on another device. Your changes are saved on this device. Tap Try again."
+                                "This drawing keeps changing on another device. Your changes are saved here. Try again."
                         )
                     }
                     return
@@ -381,7 +382,7 @@ final class DrawingEditorModel {
                     let reason = error.localizedDescription
                     problem = String(
                         localized:
-                            "Your drawing is saved on this device and syncs when the connection returns. \(reason)",
+                            "Your drawing is saved here and syncs when you are connected again. \(reason)",
                         comment: "%@ is the reason the save failed")
                     return
                 }
@@ -396,23 +397,21 @@ struct DrawingSample {
 }
 
 enum DrawingStroke {
-    static func element(samples: [DrawingSample], color: String, width: Int) -> JSONValue? {
-        guard let first = samples.first else { return nil }
-        let minX = samples.map(\.point.x).min() ?? first.point.x
-        let minY = samples.map(\.point.y).min() ?? first.point.y
-        let maxX = samples.map(\.point.x).max() ?? minX
-        let maxY = samples.map(\.point.y).max() ?? minY
-        return .object([
-            "id": .string(UUID().uuidString), "kind": .string("freehand"),
-            "x": .number(minX), "y": .number(minY), "w": .number(maxX - minX), "h": .number(maxY - minY),
-            "stroke": .string(color), "strokeWidth": .number(Double(width)), "seed": .number(0),
-            "roughness": .number(0),
-            "points": .array(
-                samples.map {
-                    .array([
-                        .number($0.point.x - minX), .number($0.point.y - minY), .number(min(1, max(0, $0.pressure))),
-                    ])
-                }),
-        ])
+    static func element(samples: [DrawingSample], style: DrawingStyle) -> JSONValue? {
+        guard !samples.isEmpty else { return nil }
+        let bounds = DrawingGeometry.bounds(samples.map(\.point))
+        let points = samples.map { sample -> JSONValue in
+            .array([
+                .number(sample.point.x - bounds.minX), .number(sample.point.y - bounds.minY),
+                .number(min(1, max(0, sample.pressure))),
+            ])
+        }
+        return style.apply(
+            to: .object([
+                "id": .string(UUID().uuidString), "kind": .string("freehand"),
+                "x": .number(bounds.minX), "y": .number(bounds.minY),
+                "w": .number(bounds.width), "h": .number(bounds.height),
+                "seed": .number(0), "points": .array(points),
+            ]))
     }
 }

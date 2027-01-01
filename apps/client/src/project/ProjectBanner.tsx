@@ -2,11 +2,11 @@ import { Button, Banner } from '@adecore/ui';
 import { CircleAlert, GitBranch } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { diagramClient, drawingClient, projectClient } from '@/project/index';
 import { useDiagram } from '@/state/diagram';
 import { useDrawing } from '@/state/drawing';
 import { useProject } from '@/state/project';
 import { fireAndForget } from '@/transport-api/transport';
+import { diagramClient, drawingClient, projectClient } from '@/workspace/connections';
 
 // One banner slot: a conflict outranks a failed save, since only the conflict can lose edits.
 export function ProjectBanner() {

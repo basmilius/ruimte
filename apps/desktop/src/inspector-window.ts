@@ -14,7 +14,7 @@ export interface InspectorWindow {
     show(): void;
 }
 
-export interface InspectorParent {
+interface InspectorParent {
     getBounds(): { x: number; y: number; width: number; height: number };
 }
 

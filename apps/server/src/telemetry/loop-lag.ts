@@ -4,7 +4,7 @@ import { HANG_THRESHOLD_MS, HEARTBEAT_MS } from './loop-watch.ts';
 export const SAMPLE_MS = 100;
 
 /* Well above the jitter of a sample and a garbage collection, and about where a person starts to feel a delay. */
-export const STALL_THRESHOLD_MS = 200;
+const STALL_THRESHOLD_MS = 200;
 
 const STALL_LINES_PER_MINUTE = 5;
 const MINUTE_MS = 60_000;
@@ -129,7 +129,7 @@ export class StallLog {
         let seen = 0;
 
         for (let lagMs = 0; lagMs < this.lagCounts.length; lagMs++) {
-            seen += this.lagCounts[lagMs] ?? 0;
+            seen += this.lagCounts[lagMs];
 
             if (seen >= rank) {
                 // The last bucket holds every hang, of whatever length; the worst of them bounds it.

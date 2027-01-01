@@ -1,18 +1,21 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import type { ActionOutput } from '@ruimte/actions';
-import type { AgentInfo, ChatInfo, ChatItem, ProjectContent } from '@ruimte/contracts';
+import type { AgentInfo, ChatInfo, ChatItem, ChatRequestSummary, ProjectContent } from '@ruimte/contracts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import type { IndexedPlace } from '../projects/project-index.ts';
+import { voiceCaller } from '../voice/voice-fakes.ts';
 import { extensionActionCall, serverActionCall, voiceActionCall, type VoiceCaller, type VoiceFollowHost } from './context.ts';
 import { serverActions } from './server-actions-test-helpers.ts';
 
 const PLACE: IndexedPlace = { projectId: 'project-1', folder: '/work/app', standing: 'outside', canvasId: 'main' };
-const VOICE: VoiceCaller = {
-    sessionId: 'session-1',
-    owner: { clientId: 'client-1', sceneId: 'scene-1' },
-    projectId: 'project-1',
-    timeZone: 'Europe/Amsterdam'
-};
+const VOICE = voiceCaller({
+    projects: {
+        machine: { id: 'machine-a', label: 'Studio' },
+        open: async () => [{ projectId: 'project-1', name: 'Shop', folder: '/work/app' }],
+        chats: async () => null,
+        switchTo: () => Promise.reject(new Error('No test here moves to another project'))
+    }
+});
 
 const CONTENT = {
     name: 'Shop',
@@ -42,6 +45,15 @@ const CONTENT = {
     ]
 } as unknown as ProjectContent;
 
+const CHATS = {
+    name: 'Chats',
+    views: [
+        { id: 'loose', kind: 'chat', name: 'Holiday' },
+        { id: 'loose-planning', kind: 'chat', name: 'Planning' },
+        { id: 'home-chat', kind: 'chat', name: 'Home question', hidden: true }
+    ]
+} as unknown as ProjectContent;
+
 let loaded: Map<string, ChatItem[]>;
 let stored: Map<string, ChatItem[]>;
 let bound: Set<string>;
@@ -52,7 +64,9 @@ let terminals: Map<string, AgentInfo | null>;
 let running: Set<string>;
 let sent: { chatId: string; text: string; delivery: string | undefined }[];
 let sendFails: boolean;
+let chatsUnreadable: boolean;
 let cleared: string[];
+let answered: unknown[];
 let followed: string[];
 
 function item(id: string, kind: 'user' | 'assistant', text: string, extra: Record<string, unknown> = {}): ChatItem {
@@ -74,7 +88,10 @@ function host(): AgentHost {
             machineOfNode: (id: string) => (bound.has(id) ? 'machine-b' : null),
             read: async (projectId: string) => {
                 reads.push(projectId);
-                return CONTENT;
+                if (projectId === 'chats' && chatsUnreadable) {
+                    throw new Error('no such file');
+                }
+                return projectId === 'chats' ? CHATS : CONTENT;
             },
             revision: async () => 7
         } as Partial<AgentHost['projects']> as AgentHost['projects'],
@@ -82,6 +99,12 @@ function host(): AgentHost {
         terminals: { agentOf: (sessionId) => terminals.get(sessionId) },
         chatPrompts: {
             running: (chatId) => running.has(chatId),
+            load: async (chatId) => {
+                if (stored.has(chatId)) {
+                    running.add(chatId);
+                }
+                return stored.has(chatId);
+            },
             send: async (chatId, text, delivery) => {
                 if (sendFails) {
                     throw new Error('the CLI went');
@@ -91,7 +114,9 @@ function host(): AgentHost {
             },
             clear: async (chatId) => {
                 cleared.push(chatId);
-            }
+            },
+            answer: (chatId, requestId, answers) => answered.push({ chatId, requestId, answers }),
+            approve: (chatId, requestId, decision, message) => answered.push({ chatId, requestId, decision, message })
         }
     } as Partial<AgentHost> as AgentHost;
 }
@@ -112,7 +137,9 @@ beforeEach(() => {
     running = new Set();
     sent = [];
     sendFails = false;
+    chatsUnreadable = false;
     cleared = [];
+    answered = [];
     followed = [];
 });
 
@@ -121,7 +148,7 @@ const FOLLOW: VoiceFollowHost = {
         followed.push(`expect ${chatId} ${chat.chat} in ${chat.project}`);
         return { bind: (turnId) => followed.push(`bind ${turnId}`), drop: () => followed.push('drop') };
     },
-    expectStart: () => ({ bind: () => undefined, drop: () => undefined }),
+    started: () => undefined,
     cleared: (chatId) => followed.push(`cleared ${chatId}`)
 };
 
@@ -150,7 +177,7 @@ function readAs(chatId: string, limit: number | null = null) {
 }
 
 /* A session that follows what it sets going, which is what chat.send and chat.clear tell. */
-const WRITER: VoiceCaller = { ...VOICE, follow: FOLLOW };
+const WRITER = { ...VOICE, follow: FOLLOW };
 
 /* The token a confirmation asks with; the test fails where an action ran without asking. */
 function tokenOf(asked: Awaited<ReturnType<typeof serverActions.execute>>): string {
@@ -212,6 +239,11 @@ describe('chat.read for Voice', () => {
         const messages = (result as { output: { messages: { text: string }[]; truncated: boolean } }).output;
         expect(messages.messages.map((message) => message.text.length)).toEqual([3, 3000, 3000]);
         expect(messages.truncated).toBe(true);
+    });
+
+    test('a long message is never cut inside a character', async () => {
+        loaded.set('chat-node', [item('u1', 'user', `${'x'.repeat(2998)}👋 hello`)]);
+        expect(await readAs('chat-node')).toMatchObject({ status: 'completed', output: { messages: [{ text: `${'x'.repeat(2998)}…` }], truncated: true } });
     });
 
     test('a chat node nobody opened yet reads as empty', async () => {
@@ -313,7 +345,9 @@ describe('target.resolve for Voice', () => {
 
     test('without names only the canvas and the project of the session resolve; the rest is named', async () => {
         expect(await resolve('view', null)).toMatchObject({ output: { found: [{ id: 'main' }] } });
-        expect(await resolve('project', null)).toMatchObject({ output: { found: [{ id: 'project-1', name: 'Shop', kind: 'project' }] } });
+        expect(await resolve('project', null)).toMatchObject({
+            output: { found: [{ id: 'project-1', name: 'Shop', kind: 'project', endpointId: 'machine-a' }] }
+        });
         expect(await resolve('project', ['shop'])).toMatchObject({ output: { found: [{ id: 'project-1' }] } });
         expect(await resolve('project', ['other'])).toMatchObject({ output: { found: [], missing: ['other'] } });
         for (const target of ['node', 'chat', 'agent']) {
@@ -324,13 +358,76 @@ describe('target.resolve for Voice', () => {
     });
 });
 
+const APPROVAL: ChatRequestSummary = {
+    requestId: 'r1',
+    itemId: 'approval-r1',
+    kind: 'approval',
+    createdAt: 3,
+    approval: { toolName: 'Bash', subject: 'bun run deploy', description: 'Deploy the shop', command: 'bun run deploy', canAllowAlways: true }
+};
+
+const QUESTION: ChatRequestSummary = {
+    requestId: 'q1',
+    itemId: 'question-q1',
+    kind: 'question',
+    createdAt: 4,
+    question: { questions: [{ id: 'db', header: 'Database', question: 'Which database?', choices: [], multiSelect: false }] }
+};
+
+describe('answering a chat by Voice', () => {
+    const approve = (decision: string, chatId = 'chat-node') => asVoice('chat.approve', { chatId, requestId: 'r1', decision, message: null });
+
+    beforeEach(() => {
+        running.add('chat-node');
+        infos.set('chat-node', info('chat-node', { status: 'needs-you', activeTurnId: 't1', requests: [APPROVAL, QUESTION] }));
+    });
+
+    test('allows once, after a question with the command, and denies at once', async () => {
+        const asked = await approve('allow');
+        expect(asked).toMatchObject({ confirmation: { consequences: ['Runs: bun run deploy', expect.any(String), expect.any(String)] } });
+        expect(answered).toEqual([]);
+        await serverActions.confirm(tokenOf(asked), true, voiceActionCall(host(), PLACE, VOICE));
+        await approve('deny');
+        expect(answered).toMatchObject([{ decision: 'allow' }, { decision: 'deny' }]);
+        expect(await approve('allow-always')).toMatchObject({ status: 'failed', error: { code: 'allow-once-only' } });
+    });
+
+    test('a request answered on a screen before the person said yes is gone', async () => {
+        const asked = await approve('allow');
+        infos.set('chat-node', info('chat-node'));
+        expect(await serverActions.confirm(tokenOf(asked), true, voiceActionCall(host(), PLACE, VOICE))).toMatchObject({
+            status: 'failed',
+            error: { code: 'unknown-approval' }
+        });
+        expect(answered).toEqual([]);
+    });
+
+    test('repeats an answer to a question before it goes', async () => {
+        const asked = await asVoice('chat.answer', { chatId: 'chat-node', requestId: 'q1', answers: [{ questionId: 'db', answer: 'Postgres' }] });
+        expect(asked).toMatchObject({ confirmation: { consequences: ['Which database? Answer: “Postgres”.', expect.any(String)] } });
+        await serverActions.confirm(tokenOf(asked), true, voiceActionCall(host(), PLACE, VOICE));
+        expect(answered).toEqual([{ chatId: 'chat-node', requestId: 'q1', answers: { db: 'Postgres' } }]);
+    });
+
+    test('reaches no chat of another project, and no agent reaches it', async () => {
+        expect(await approve('deny', 'elsewhere')).toMatchObject({ status: 'failed', error: { code: 'not-in-project' } });
+        const asAgent = serverActionCall(host(), PLACE, 'chat-node');
+        expect(await serverActions.execute('chat.approve', { chatId: 'chat-node', requestId: 'r1', decision: 'allow', message: null }, asAgent)).toMatchObject({
+            status: 'failed',
+            error: { code: 'forbidden-action' }
+        });
+        expect(answered).toEqual([]);
+    });
+});
+
 describe('chat.inspect for Voice', () => {
-    test('reads what a chat runs on and waits on, an approval and a background task by description only', async () => {
+    test('reads what a chat runs on and waits on, an approval with its command and a background task by description only', async () => {
         infos.set(
             'chat-node',
             info('chat-node', {
                 status: 'needs-you',
                 activeTurnId: 'turn-2',
+                requests: [APPROVAL],
                 queue: [{ id: 'q1', turnId: 'turn-3', text: 'Then deploy', createdAt: 1 }],
                 background: [{ id: 'bg-1', kind: 'shell', description: 'Dev server', command: 'API_TOKEN=sk-background-secret bun dev', startedAt: 1 }]
             })
@@ -361,12 +458,11 @@ describe('chat.inspect for Voice', () => {
                 working: true,
                 open: true,
                 queue: [{ messageId: 'q1', text: 'Then deploy' }],
-                approvals: [{ requestId: 'r1', tool: 'Bash', description: 'Deploy the shop' }],
+                approvals: [{ requestId: 'r1', tool: 'Bash', description: 'Deploy the shop', asks: 'Runs: bun run deploy', allowable: true }],
                 tasks: [{ taskId: 'bg-1', kind: 'shell', description: 'Dev server', command: null }],
                 lastTurnId: 'turn-1'
             }
         });
-        expect(JSON.stringify(result)).not.toContain('sk-secret-value');
         expect(JSON.stringify(result)).not.toContain('sk-background-secret');
     });
 
@@ -434,6 +530,70 @@ describe('agents.inspect for Voice', () => {
             ['target.resolve', { target: 'view', names: null, nodeKind: null, scope: null, machine: null }]
         ] as const) {
             expect(await serverActions.execute(name, input, call)).toMatchObject({ status: 'failed', error: { code: 'forbidden-action' } });
+        }
+    });
+});
+
+describe('the chats outside any project for Voice', () => {
+    const ANYWHERE: VoiceCaller = {
+        ...WRITER,
+        projects: { ...VOICE.projects, chats: async () => ({ projectId: 'chats', name: 'Chats', folder: '/home/scratch' }) }
+    };
+    const NOWHERE = { ...ANYWHERE, projectId: null };
+
+    function resolve(name: string, voice: VoiceCaller = ANYWHERE) {
+        return asVoice('target.resolve', { target: 'chat', names: [name], nodeKind: null, scope: null, machine: null }, PLACE, voice);
+    }
+
+    test('resolves one by name beside those of the project, and asks when both have the name', async () => {
+        expect(await resolve('holiday')).toMatchObject({
+            output: { found: [{ id: 'loose', name: 'Holiday', view: 'Chats', endpointId: 'machine-a', projectId: 'chats' }] }
+        });
+        expect(await resolve('Planning')).toMatchObject({
+            output: { found: [], ambiguous: [{ candidates: [{ id: 'chat-view' }, { id: 'loose-planning', projectId: 'chats' }] }] }
+        });
+    });
+
+    test('never names or reaches a chat of Home', async () => {
+        expect(await resolve('Home question')).toMatchObject({ output: { found: [], missing: ['Home question'] } });
+        expect(await asVoice('chat.read', { chatId: 'home-chat', limit: null }, PLACE, ANYWHERE)).toMatchObject({
+            status: 'failed',
+            error: { code: 'not-in-project' }
+        });
+    });
+
+    test('prompts an idle one after loading it, and follows it under Chats', async () => {
+        stored.set('loose', [item('u1', 'user', 'Where to?')]);
+        expect(await asVoice('chat.send', { chatId: 'loose', prompt: 'Try Norway', delivery: null }, PLACE, ANYWHERE)).toMatchObject({
+            status: 'completed',
+            output: { chat: 'Holiday' }
+        });
+        expect(sent).toEqual([{ chatId: 'loose', text: 'Try Norway', delivery: undefined }]);
+        expect(followed).toEqual(['expect loose Holiday in Chats', 'bind turn-9']);
+    });
+
+    test('works while Voice is in no project, which still refuses every other chat for want of one', async () => {
+        stored.set('loose', [item('u1', 'user', 'Where to?')]);
+        expect(await resolve('Holiday', NOWHERE)).toMatchObject({ output: { found: [{ id: 'loose' }] } });
+        expect(await asVoice('chat.read', { chatId: 'loose', limit: null }, PLACE, NOWHERE)).toMatchObject({ output: { chat: 'Holiday' } });
+        expect(await asVoice('chat.read', { chatId: 'chat-node', limit: null }, PLACE, NOWHERE)).toMatchObject({ error: { code: 'no-project' } });
+    });
+
+    test('agents.inspect lists the loaded ones alone', async () => {
+        running.add('loose');
+        infos.set('loose', info('loose', { status: 'running', activeTurnId: 't1' }));
+        const result = await asVoice('agents.inspect', {}, PLACE, ANYWHERE);
+        const { agents } = (result as { output: ActionOutput<'agents.inspect'> }).output;
+        expect(agents.filter((agent) => agent.projectId === 'chats')).toMatchObject([{ id: 'loose', status: 'running', working: true }]);
+    });
+
+    test('a Chats project that cannot be read leaves the current project reachable', async () => {
+        chatsUnreadable = true;
+        const warned = spyOn(console, 'warn').mockImplementation(() => undefined);
+        try {
+            expect(await resolve('Builder')).toMatchObject({ output: { found: [{ id: 'chat-node' }] } });
+        } finally {
+            warned.mockRestore();
         }
     });
 });

@@ -30,8 +30,9 @@ import {
     User,
     type LucideIcon
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { OtherMachine } from '@/machines/OtherMachine';
 import { startArtifactDrag } from '@/output/artifact-drag';
 import {
     ALL,
@@ -46,6 +47,7 @@ import {
     SIZES,
     SOURCES,
     type ArtifactSource,
+    type ListedArtifact,
     type OutputFilters
 } from '@/output/artifact-list';
 import { ArtifactMenuItems } from '@/output/ArtifactMenuItems';
@@ -54,15 +56,23 @@ import type { CopyToProjectRequest } from '@/output/CopyToProjectDialog';
 import { useLinkedMachines } from '@/output/linked-machines';
 import { KindTile, OutputProjectGlyph } from '@/output/look';
 import { useOutputRequest } from '@/output/open';
-import { RemoveArtifactDialog, RemoveArtifactsDialog, type RemoveArtifactRequest, type RemoveArtifactsRequest } from '@/output/RemoveArtifactDialog';
+import { openArtifactFrom } from '@/output/open-in-project';
+import {
+    RemoveArtifactDialog,
+    RemoveArtifactsDialog,
+    type RemoveArtifactRequest,
+    type RemoveArtifactsRequest,
+    type RemoveRefusal
+} from '@/output/RemoveArtifactDialog';
 import { useEndpointId } from '@/state/current-endpoint';
-import { useEndpointIdOfMachine, useEndpoints } from '@/state/endpoints';
-import { openArtifact } from '@/state/open-artifact';
+import { useEndpointIdOfMachine, useEndpointLabel } from '@/state/endpoints';
+import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useUi } from '@/state/ui';
 import { PanelHeaderActions, PanelHeaderSlot } from '@/surface/PanelHeaderSlot';
 import { FILE_TOOLBAR } from '@/surface/panels/classes';
-import { useMachineAnswers } from '@/transport/features';
+import { machineAnswers, useMachineAnswers } from '@/transport/features';
+import { useConnections } from '@/transport/status';
 import { OutputScene } from '@/ui/EmptyScenes';
 
 const CopyToProjectDialog = lazyNamed(() => import('@/output/CopyToProjectDialog'), 'CopyToProjectDialog');
@@ -77,16 +87,51 @@ function filtersFor(asked: string, projectId: string | null): OutputFilters {
     return asked === projectId ? defaultFilters(projectId) : { ...defaultFilters(projectId), project: ALL };
 }
 
-/*
- * Everything the machine keeps in Output, the window's project first. A row opens the artifact as a
- * view, where its versions are. Filters beyond a project are the client's.
- */
+function keyOf({ endpointId, artifactId }: ListedArtifact): string {
+    return endpointKey(endpointId, artifactId);
+}
+
+/* Everything the machine of the window's project keeps in Output, that project first. */
 export function OutputPanel() {
-    const { t } = useTranslation('output');
     const endpointId = useEndpointId();
-    const answers = useMachineAnswers(endpointId, 'artifact.list');
     const projectId = useProject((s) => s.current?.projectId ?? null);
-    const list = useArtifactList(endpointId, {}, answers);
+
+    // The shell and its panel stay mounted across a project switch, and filters and a selection are about one project.
+    return <ProjectOutput key={`${endpointId}\n${projectId ?? ''}`} endpointId={endpointId} projectId={projectId} />;
+}
+
+function ProjectOutput({ endpointId, projectId }: { endpointId: string; projectId: string | null }) {
+    const list = useArtifactList(endpointId, {}, useMachineAnswers(endpointId, 'artifact.list'));
+
+    return (
+        <OutputList
+            projectId={projectId}
+            status={list?.status ?? 'tooOld'}
+            machines={[{ endpointId, artifacts: list?.status === 'ready' ? list.artifacts : NO_ARTIFACTS }]}
+        />
+    );
+}
+
+interface OutputListProps {
+    /* The project of the window, null on Home, where a row says which machine it is on. */
+    projectId: string | null;
+
+    status: 'loading' | 'ready' | 'failed' | 'tooOld';
+
+    /* The machines whose Output is listed, each with everything it keeps. */
+    machines: readonly { endpointId: string; artifacts: readonly ArtifactSummary[] }[];
+
+    /* Over the list, what is missing from it. */
+    notice?: ReactNode;
+}
+
+/*
+ * The Output of one or more machines in one list by date. A row opens the artifact as a view, where its versions are.
+ * Filters beyond a project are the client's.
+ */
+export function OutputList({ projectId, status, machines, notice }: OutputListProps) {
+    const { t } = useTranslation('output');
+    const connections = useConnections();
     const request = useOutputRequest((s) => s.project);
     const [filters, setFilters] = useState<OutputFilters>(() => (request === null ? defaultFilters(projectId) : filtersFor(request.projectId, projectId)));
     const [taken, setTaken] = useState(request);
@@ -104,59 +149,87 @@ export function OutputPanel() {
     const [query, setQuery] = useState('');
     const now = useNow(MINUTE_MS);
     const linked = useLinkedMachines();
-    const [copying, setCopying] = useState<{ artifact: ArtifactSummary; request: CopyToProjectRequest } | null>(null);
-    const [removing, setRemoving] = useState<RemoveArtifactRequest | null>(null);
-    const canSelect = useMachineAnswers(endpointId, 'artifact.removeMany');
+    const [copying, setCopying] = useState<{ artifact: ListedArtifact; request: CopyToProjectRequest } | null>(null);
+    const [removing, setRemoving] = useState<(RemoveArtifactRequest & { endpointId: string }) | null>(null);
     const [selecting, setSelecting] = useState(false);
+    // What is selected stays in hand when the last machine that can remove several goes away.
+    const canSelect = selecting || machines.some(({ endpointId }) => machineAnswers(connections[endpointId], 'artifact.removeMany'));
     const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
     const [anchor, setAnchor] = useState<string | null>(null);
     const [removingMany, setRemovingMany] = useState<RemoveArtifactsRequest | null>(null);
+    const [refusals, setRefusals] = useState<readonly RemoveRefusal[]>([]);
 
     const stopSelecting = (): void => {
         setSelecting(false);
         setSelected(new Set());
         setAnchor(null);
+        setRefusals([]);
     };
 
-    const artifacts = list?.status === 'ready' ? list.artifacts : NO_ARTIFACTS;
+    /* A reason goes with the last of the rows it is about. */
+    const select = (next: ReadonlySet<string>): void => {
+        setSelected(next);
+        setRefusals(refusals.filter(({ artifacts: kept }) => kept.some((artifact) => next.has(keyOf(artifact)))));
+    };
+
+    const removedMany = (refused: readonly RemoveRefusal[]): void => {
+        if (refused.length === 0) {
+            stopSelecting();
+
+            return;
+        }
+
+        setSelected(new Set(refused.flatMap(({ artifacts: kept }) => kept.map(keyOf))));
+        setRefusals(refused);
+    };
+
+    const artifacts = machines.flatMap(({ endpointId, artifacts: kept }) => kept.map((artifact): ListedArtifact => ({ ...artifact, endpointId })));
     const shown = artifacts.filter((artifact) => matchesFilters(artifact, filters, query, now));
     const groups = groupByDate(shown, now);
-    const ordered = groups.flatMap((entry) => entry.artifacts.map((artifact) => artifact.artifactId));
+    const ordered = groups.flatMap((entry) => entry.artifacts.map(keyOf));
     // A row a filter hides stays selected, but only what the list shows is counted and removed.
-    const picked = shown.filter((artifact) => selected.has(artifact.artifactId));
+    const picked = shown.filter((artifact) => selected.has(keyOf(artifact)));
 
-    const pick = (artifact: ArtifactSummary, event: MouseEvent): void => {
-        const { artifactId } = artifact;
+    const pick = (artifact: ListedArtifact, event: MouseEvent): void => {
+        const key = keyOf(artifact);
         const range = canSelect && event.shiftKey && (selecting || anchor !== null);
         const toggle = canSelect && (selecting || event.metaKey || event.ctrlKey);
 
         if (range) {
-            setSelected(new Set([...selected, ...rangeBetween(ordered, anchor, artifactId)]));
+            select(new Set([...selected, ...rangeBetween(ordered, anchor, key)]));
             setSelecting(true);
 
             return;
         }
 
         if (!toggle) {
-            openArtifact(artifactId, artifact.title);
+            void openArtifactFrom(artifact, artifact.artifactId, artifact.title);
 
             return;
         }
 
         const next = new Set(selected);
 
-        if (!next.delete(artifactId)) {
-            next.add(artifactId);
+        if (!next.delete(key)) {
+            next.add(key);
         }
 
-        setSelected(next);
-        setAnchor(artifactId);
+        select(next);
+        setAnchor(key);
         setSelecting(true);
     };
 
     const actions: RowActions = {
         copy: (artifact) => setCopying({ artifact, request: { version: artifact.latest, open: true, round: (copying?.request.round ?? 0) + 1 } }),
-        remove: (artifact) => setRemoving({ artifact, version: null, versionCount: artifact.versionCount, totalBytes: artifact.totalBytes, open: true }),
+        remove: (artifact) =>
+            setRemoving({
+                endpointId: artifact.endpointId,
+                artifact,
+                version: null,
+                versionCount: artifact.versionCount,
+                totalBytes: artifact.totalBytes,
+                open: true
+            }),
         pick
     };
 
@@ -179,28 +252,25 @@ export function OutputPanel() {
         </PanelHeaderSlot>
     );
 
-    if (list === null || list.status !== 'ready') {
+    if (status !== 'ready') {
         return (
             <>
                 {header}
-                {list?.status === 'loading' ? (
-                    <PanelEmpty busy>{t('panel.loading')}</PanelEmpty>
-                ) : (
-                    <PanelEmpty icon={CircleAlert}>{list === null ? t('panel.tooOld') : t('panel.failed')}</PanelEmpty>
-                )}
+                {notice}
+                {status === 'loading' ? <PanelEmpty busy>{t('panel.loading')}</PanelEmpty> : <PanelEmpty icon={CircleAlert}>{t(`panel.${status}`)}</PanelEmpty>}
             </>
         );
     }
 
     // The list is the machine's: a project without output shows none of it with no filter a person set.
-    const nothingSaved = list.artifacts.length === 0 || (shown.length === 0 && query === '' && !filtersChanged(filters, projectId));
+    const nothingSaved = artifacts.length === 0 || (shown.length === 0 && query === '' && !filtersChanged(filters, projectId));
     const everywhere = filters.project === ALL;
-    const shownBytes = shown.reduce((sum, artifact) => sum + artifact.totalBytes, 0);
     const allPicked = shown.length > 0 && picked.length === shown.length;
 
     return (
         <>
             {header}
+            {notice}
             <ScopeLine filters={filters} projectId={projectId} onReset={() => setFilters(defaultFilters(projectId))} />
             {searchOpen && (
                 <div className="flex shrink-0 px-2 pt-2">
@@ -223,7 +293,7 @@ export function OutputPanel() {
                 </div>
             )}
             <ScrollArea className="grow" viewportClassName="px-2 pb-2">
-                {nothingSaved ? (
+                {machines.length === 0 ? null : nothingSaved ? (
                     <PanelEmpty scene={<OutputScene />} title={t('panel.emptyTitle')} fill="full">
                         {t('panel.empty')}
                     </PanelEmpty>
@@ -237,13 +307,13 @@ export function OutputPanel() {
                             </SectionLabel>
                             {grouped.map((artifact) => (
                                 <ArtifactRow
-                                    key={artifact.artifactId}
-                                    endpointId={endpointId}
+                                    key={keyOf(artifact)}
                                     artifact={artifact}
                                     everywhere={everywhere}
+                                    showMachine={projectId === null}
                                     now={now}
                                     actions={actions}
-                                    selected={selecting ? selected.has(artifact.artifactId) : undefined}
+                                    selected={selecting ? selected.has(keyOf(artifact)) : undefined}
                                 />
                             ))}
                         </section>
@@ -256,12 +326,19 @@ export function OutputPanel() {
                         </ErrorBoundary>
                     ))}
             </ScrollArea>
+            {refusals.length > 0 && (
+                <div role="alert" className="flex shrink-0 flex-col gap-0.5 border-t border-border px-3 py-2 text-xs break-words text-status-error">
+                    {refusals.map(({ endpointId, machine, reason }) => (
+                        <p key={endpointId}>{t('panel.machineLine', { machine, what: reason })}</p>
+                    ))}
+                </div>
+            )}
             {selecting ? (
                 <div className="flex h-9 shrink-0 items-center gap-1 border-t border-border pr-1.5 pl-3 text-xs text-text-muted">
                     <span className="grow truncate tabular-nums">
                         {t('panel.selected', { count: picked.length, size: formatBytes(picked.reduce((sum, artifact) => sum + artifact.totalBytes, 0)) })}
                     </span>
-                    <Button size="xs" variant="ghost" onClick={() => setSelected(allPicked ? new Set() : new Set(ordered))}>
+                    <Button size="xs" variant="ghost" onClick={() => select(new Set(allPicked ? [] : ordered))}>
                         {allPicked ? t('panel.selectNone') : t('panel.selectAll')}
                     </Button>
                     <Button size="xs" variant="danger" disabled={picked.length === 0} onClick={() => setRemovingMany({ artifacts: picked, open: true })}>
@@ -269,36 +346,68 @@ export function OutputPanel() {
                     </Button>
                 </div>
             ) : (
-                <div className="flex h-9 shrink-0 items-center gap-2 border-t border-border px-3 text-xs text-text-muted">
-                    <Icon icon={HardDrive} size={14} className="shrink-0 text-text-faint" />
-                    <span className="grow truncate tabular-nums">{t('panel.shown', { count: shown.length, size: formatBytes(shownBytes) })}</span>
-                    <Button
-                        size="xs"
-                        variant="ghost"
-                        onClick={() => useUi.getState().setSettings({ open: true, section: 'machines', target: 'machines.machine.storage.output' })}
-                    >
-                        {t('panel.storage')}
-                    </Button>
-                </div>
+                machines.length > 0 && (
+                    // Three lines and a half, so many machines leave room for the list and show that there are more.
+                    <ScrollArea className="max-h-32 shrink-0 border-t border-border">
+                        {machines.map(({ endpointId }) => (
+                            <StorageLine
+                                key={endpointId}
+                                endpointId={endpointId}
+                                named={machines.length > 1}
+                                artifacts={shown.filter((artifact) => artifact.endpointId === endpointId)}
+                            />
+                        ))}
+                    </ScrollArea>
+                )
             )}
             {copying !== null && (
                 <LazyBoundary>
                     <CopyToProjectDialog
-                        endpointId={endpointId}
+                        endpointId={copying.artifact.endpointId}
                         artifact={copying.artifact}
                         request={copying.request}
                         onClose={() => setCopying({ ...copying, request: { ...copying.request, open: false } })}
                     />
                 </LazyBoundary>
             )}
-            <RemoveArtifactDialog endpointId={endpointId} request={removing} onClose={() => removing !== null && setRemoving({ ...removing, open: false })} />
+            <RemoveArtifactDialog
+                endpointId={removing?.endpointId ?? ''}
+                request={removing}
+                onClose={() => removing !== null && setRemoving({ ...removing, open: false })}
+            />
             <RemoveArtifactsDialog
-                endpointId={endpointId}
                 request={removingMany}
                 onClose={() => removingMany !== null && setRemovingMany({ ...removingMany, open: false })}
-                onRemoved={stopSelecting}
+                onRemoved={removedMany}
             />
         </>
+    );
+}
+
+/* What the list shows of one machine, and the way to its storage. `named` where the list holds more than one. */
+function StorageLine({ endpointId, named, artifacts }: { endpointId: string; named: boolean; artifacts: readonly ArtifactSummary[] }) {
+    const { t } = useTranslation('output');
+    const machine = useEndpointLabel(endpointId) ?? '';
+    const onHome = useProject((s) => s.current === null);
+    const what = t('panel.shown', { count: artifacts.length, size: formatBytes(artifacts.reduce((sum, artifact) => sum + artifact.totalBytes, 0)) });
+
+    return (
+        <div className="flex h-9 items-center gap-2 px-3 text-xs text-text-muted">
+            <Icon icon={HardDrive} size={14} className="shrink-0 text-text-faint" />
+            <span className="grow truncate tabular-nums">{named ? t('panel.machineLine', { machine, what }) : what}</span>
+            <Button
+                size="xs"
+                variant="ghost"
+                aria-label={named ? t('panel.storageOf', { machine }) : undefined}
+                onClick={() =>
+                    useUi
+                        .getState()
+                        .setSettings({ open: true, section: 'machines', target: `machines.machine.storage.output${onHome ? `:${endpointId}` : ''}` })
+                }
+            >
+                {t('panel.storage')}
+            </Button>
+        </div>
     );
 }
 
@@ -310,7 +419,7 @@ function LinkedMachineOutput({ link, filters, query, now }: { link: RemoteLink; 
     const { t } = useTranslation('output');
     const endpointId = useEndpointIdOfMachine(link.machineId);
     const answers = useMachineAnswers(endpointId, 'artifact.list');
-    const machine = useEndpoints((s) => s.endpoints.find((entry) => entry.id === endpointId)?.label) ?? link.label;
+    const machine = useEndpointLabel(endpointId) ?? link.label;
     const list = useArtifactList(endpointId, { projectId: link.remoteProjectId }, answers);
     const shown = list?.status === 'ready' ? list.artifacts.filter((artifact) => matchesFilters(artifact, filters, query, now)) : NO_ARTIFACTS;
     if (shown.length === 0) {
@@ -323,34 +432,34 @@ function LinkedMachineOutput({ link, filters, query, now }: { link: RemoteLink; 
                 {label}
             </SectionLabel>
             {shown.map((artifact) => (
-                <ArtifactRow key={artifact.artifactId} endpointId={endpointId} machineId={link.machineId} artifact={artifact} everywhere now={now} />
+                <ArtifactRow key={artifact.artifactId} machineId={link.machineId} artifact={{ ...artifact, endpointId }} everywhere now={now} />
             ))}
         </section>
     );
 }
 
 interface RowActions {
-    copy(artifact: ArtifactSummary): void;
-    remove(artifact: ArtifactSummary): void;
+    copy(artifact: ListedArtifact): void;
+    remove(artifact: ListedArtifact): void;
 
     /* A click on the row: opens it, or with Cmd, Ctrl or Shift or while selecting changes the selection. */
-    pick(artifact: ArtifactSummary, event: MouseEvent): void;
+    pick(artifact: ListedArtifact, event: MouseEvent): void;
 }
 
 function ArtifactRow({
-    endpointId,
     machineId,
     artifact,
     everywhere,
+    showMachine = false,
     now,
     actions,
     selected
 }: {
-    endpointId: string;
     /* Set for a row of another machine of the account. */
     machineId?: string;
-    artifact: ArtifactSummary;
+    artifact: ListedArtifact;
     everywhere: boolean;
+    showMachine?: boolean;
     now: number;
     actions?: RowActions;
 
@@ -358,8 +467,12 @@ function ArtifactRow({
     selected?: boolean;
 }) {
     const { t } = useTranslation('output');
+    const { endpointId } = artifact;
     const maker = artifact.latest.provenance.maker;
-    const draggable = machineId === undefined && selected === undefined;
+    // A drag ends in a project, and on Home there is none on screen.
+    const inProject = useProject((s) => s.current !== null);
+    const draggable = inProject && machineId === undefined && selected === undefined;
+    const open = (): void => void openArtifactFrom({ endpointId, projectId: artifact.projectId, machineId }, artifact.artifactId, artifact.title);
 
     return (
         <ContextMenu.Root>
@@ -369,11 +482,7 @@ function ArtifactRow({
                         type="button"
                         aria-pressed={selected}
                         className="flex min-w-0 items-start gap-2.5 rounded-md px-2 py-2 text-left select-none hover:bg-surface-hover aria-pressed:bg-surface-active data-popup-open:bg-surface-hover"
-                        onClick={(event) =>
-                            actions === undefined
-                                ? openArtifact(artifact.artifactId, artifact.title, null, machineId)
-                                : actions.pick(artifact, event.nativeEvent)
-                        }
+                        onClick={(event) => (actions === undefined ? open() : actions.pick(artifact, event.nativeEvent))}
                         draggable={draggable}
                         onDragStart={(event) => draggable && startArtifactDrag(event.dataTransfer, artifact)}
                     />
@@ -394,6 +503,7 @@ function ArtifactRow({
                         <span className="truncate">{t('panel.versions', { count: artifact.versionCount })}</span>
                     </span>
                 </span>
+                {showMachine && <OtherMachine endpointId={endpointId} />}
                 <span className="shrink-0 text-xs text-text-faint tabular-nums">{formatMoment(artifact.latest.createdAt, now)}</span>
             </ContextMenu.Trigger>
             <ContextMenu.Popup>
@@ -403,8 +513,8 @@ function ArtifactRow({
                     artifact={artifact}
                     version={artifact.latest}
                     pinVersion={null}
-                    onOpen={() => openArtifact(artifact.artifactId, artifact.title, null, machineId)}
-                    onCopy={actions === undefined ? undefined : () => actions.copy(artifact)}
+                    onOpen={open}
+                    onCopy={actions === undefined || !inProject ? undefined : () => actions.copy(artifact)}
                     onRemove={actions === undefined ? undefined : () => actions.remove(artifact)}
                 />
             </ContextMenu.Popup>

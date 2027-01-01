@@ -1,3 +1,4 @@
+import { CodedError } from '@adecore/agents';
 import type { Area } from '../area.ts';
 import { newScratchChat, type ScratchChatOptions } from '../chat/scratch-project.ts';
 import type { Dispatcher } from '../dispatcher.ts';
@@ -11,6 +12,8 @@ export interface ProjectDeps {
     /* How a chat of the scratch project is made: whether a person wrote in it, and whether the home lies in a checkout. */
     scratch: ScratchChatOptions;
     inline: InlineChatHost;
+    /* A chat of Home is hidden as an inline one is, and is neither listed nor removed as one. */
+    isHomeChat(chatId: string): boolean;
     reachOpenProjects(): boolean;
 }
 
@@ -25,7 +28,13 @@ export function projectArea(deps: ProjectDeps): Area {
     };
 }
 
-function registerRequests(dispatcher: Dispatcher, { store, scratch, inline, reachOpenProjects }: ProjectDeps): void {
+function registerRequests(dispatcher: Dispatcher, { store, scratch, inline, isHomeChat, reachOpenProjects }: ProjectDeps): void {
+    const refuseHomeChat = (chatId: string): void => {
+        if (isHomeChat(chatId)) {
+            throw new CodedError('inline-chat-not-found', `${chatId} is a chat of Home, not an inline one`);
+        }
+    };
+
     dispatcher.register('project.sidebar', () => store.sidebar());
     dispatcher.register('project.list', async () => ({ projects: await store.list() }));
 
@@ -99,10 +108,12 @@ function registerRequests(dispatcher: Dispatcher, { store, scratch, inline, reac
 
     dispatcher.register('project.newInlineChat', (payload) => newInlineChat(store, payload, inline));
     dispatcher.register('project.showInlineChat', async (payload) => {
+        refuseHomeChat(payload.viewId);
         await showInlineChat(store, payload);
         return {};
     });
     dispatcher.register('project.removeInlineChat', async (payload) => {
+        refuseHomeChat(payload.viewId);
         await removeInlineChat(store, payload, inline);
         return {};
     });

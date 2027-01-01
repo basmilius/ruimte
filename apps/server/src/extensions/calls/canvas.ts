@@ -1,6 +1,5 @@
-import { canvasTextProblem, extensionTextsOf, isUnknownNode, type ProjectCanvasView, type ProjectContent } from '@ruimte/contracts';
+import { canvasTextProblem, extensionTextsOf, isUnknownNode, rectBeside, type ProjectCanvasView, type ProjectContent } from '@ruimte/contracts';
 import type { NodeColor, NodePlace, NodeRef, ViewRef } from '../../../../../packages/extension/project';
-import { placeBeside } from '../../canvas/placement.ts';
 import { assertNodeData, ownNodesOf } from '../extension-nodes.ts';
 import { canvasesOf, canvasHolding, nodeInfosOf } from '../node-info.ts';
 import { ExtensionRefusal } from '../refusal.ts';
@@ -145,7 +144,7 @@ export const canvasCalls: ProjectCallHandlers<'canvas'> = {
         const { textId } = await execute(context, 'canvasText.create', {
             viewId,
             text,
-            at: anchor === undefined ? null : placeBeside(anchor, { w: 0, h: 0 })
+            at: anchor === undefined ? null : rectBeside(anchor, { w: 0, h: 0 }, 'right')
         });
 
         return { id: textId };
@@ -256,11 +255,10 @@ export const canvasCalls: ProjectCallHandlers<'canvas'> = {
     },
     'canvas.unlink': async (context, from, to) => {
         const canvas = holding(await contentOf(context), from.id);
-        const between = (one: string, other: string) => canvas.edges.find((edge) => edge.from === one && edge.to === other);
-        const edge = between(from.id, to.id) ?? between(to.id, from.id);
+        const edges = canvas.edges.filter((edge) => (edge.from === from.id && edge.to === to.id) || (edge.from === to.id && edge.to === from.id));
 
-        if (edge !== undefined) {
-            await execute(context, 'link.delete', { viewId: canvas.id, edgeId: edge.id });
+        if (edges.length > 0) {
+            await execute(context, 'link.deleteMany', { viewId: canvas.id, edgeIds: edges.map((edge) => edge.id) });
         }
     }
 };

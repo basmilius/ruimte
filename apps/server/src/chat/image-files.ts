@@ -3,10 +3,10 @@ import { constants, type Stats } from 'node:fs';
 import { link, lstat, open, realpath, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { CodedError } from '@adecore/agents';
-import { isNotFound } from '@adecore/utils/errors';
 import { isWithin } from '@adecore/utils/path';
 import {
     CHAT_ATTACHMENT_MAX_BYTES,
+    CHAT_IMAGE_EXTENSIONS,
     type ChatAttachment,
     type ChatImageSavePayload,
     type ChatImageSaveResult,
@@ -16,6 +16,7 @@ import {
     sniffImageMime
 } from '@ruimte/contracts';
 import { realOrNull } from '../disk/real-path.ts';
+import { unlessMissing } from '../disk/unless-missing.ts';
 
 class ImageFileError extends CodedError {}
 
@@ -29,13 +30,8 @@ function revision(file: Stats): string {
     return `${file.dev}:${file.ino}:${file.size}:${file.mtimeMs}:${file.ctimeMs}`;
 }
 
-async function existing(path: string): Promise<Stats | null> {
-    return lstat(path).catch((error: unknown) => {
-        if (isNotFound(error)) {
-            return null;
-        }
-        throw error;
-    });
+function existing(path: string): Promise<Stats | null> {
+    return unlessMissing<Stats | null>(lstat(path), null);
 }
 
 async function destination(folder: string, path: string): Promise<string> {
@@ -70,7 +66,7 @@ async function imageBytes(attachment: ChatAttachment): Promise<Uint8Array> {
         if (!file.isFile() || file.size === 0 || file.size > CHAT_ATTACHMENT_MAX_BYTES) {
             throw new ImageFileError('invalid-image', 'The attached image is empty or too large');
         }
-        const buffer = new Uint8Array(Math.min(file.size + 1, CHAT_ATTACHMENT_MAX_BYTES + 1));
+        const buffer = new Uint8Array(file.size + 1);
         let offset = 0;
         while (offset < buffer.length) {
             const read = await source.read(buffer, offset, buffer.length - offset, offset);
@@ -109,7 +105,7 @@ export class ChatImageFiles {
             throw new ImageFileError('outside-project', 'Open the project of this chat before saving its image');
         }
         const attachment = await this.sources.attachment(payload.chatId, payload.attachmentId);
-        if (attachment === null || !['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/heic', 'image/heif'].includes(attachment.mime)) {
+        if (attachment === null || !Object.hasOwn(CHAT_IMAGE_EXTENSIONS, attachment.mime)) {
             throw new ImageFileError('not-found', 'This chat keeps no image under that attachment id');
         }
         return { project, attachment };

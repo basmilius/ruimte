@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { shortcut as shortcutOf, type KeyLike, type Shortcut } from '@adecore/ui';
 import { VIEW_SHORTCUTS } from '@/surface/canvas/shortcuts';
 import { DEFAULT_KEYS } from '@/surface/default-keys';
-import { removeOverrideOf, setOverride } from '@/surface/shortcut-overrides';
+import { rebind, removeOverrideOf } from '@/surface/shortcut-overrides';
 import {
     isAppShortcut,
     isClearShortcut,
@@ -12,7 +12,7 @@ import {
     isTerminalFindShortcut,
     isTerminalPaste,
     macMotionSequence,
-    terminalHandedBack
+    shellShortcuts
 } from './terminal-keymap.ts';
 
 function shortcut(key: string, modifiers: Partial<Omit<KeyLike, 'key'>> = {}): KeyLike {
@@ -107,6 +107,15 @@ describe('isComposerShortcut', () => {
         expect(isAppShortcut(shortcut('>', { code: 'Period', metaKey: true, shiftKey: true }), true)).toBe(false);
     });
 
+    test('hands back the way Home on every platform, whose keys organize imports in the file editor off macOS', () => {
+        for (const apple of [true, false]) {
+            const home = eventFor(DEFAULT_KEYS.home, apple);
+            expect(isComposerShortcut(home, apple)).toBe(true);
+            expect(isAppShortcut(home, apple)).toBe(true);
+            expect(isShellShortcut(home, apple)).toBe(apple);
+        }
+    });
+
     test('keeps Alt+Up and Alt+Down, which recall earlier prompts there instead of stepping between messages', () => {
         expect(isComposerShortcut(shortcut('ArrowUp', { code: 'ArrowUp', altKey: true }), true)).toBe(false);
         expect(isComposerShortcut(shortcut('ArrowDown', { code: 'ArrowDown', altKey: true }), false)).toBe(false);
@@ -148,7 +157,8 @@ describe('what a terminal hands back', () => {
         DEFAULT_KEYS['focus-left'],
         DEFAULT_KEYS['focus-right'],
         DEFAULT_KEYS['focus-up'],
-        DEFAULT_KEYS['focus-down']
+        DEFAULT_KEYS['focus-down'],
+        DEFAULT_KEYS.home
     ];
     const kept = [
         DEFAULT_KEYS['close-cell'],
@@ -159,21 +169,24 @@ describe('what a terminal hands back', () => {
         DEFAULT_KEYS['camera-forward']
     ];
 
-    test('every shortcut the canvas answers from inside a node is in the list', () => {
-        for (const target of windowWide) {
-            expect(terminalHandedBack()).toContainEqual(target);
-        }
-    });
+    /* What a text field hands back on top of what a terminal does. */
+    const textFieldOnly = [DEFAULT_KEYS.palette, DEFAULT_KEYS['find-in-files'], DEFAULT_KEYS.find];
 
-    test('on macOS every one of them reaches the app', () => {
-        for (const target of terminalHandedBack()) {
+    test('on macOS every shortcut the canvas answers from inside a node reaches the app', () => {
+        for (const target of windowWide) {
             expect(isAppShortcut(eventFor(target, true), true)).toBe(true);
         }
     });
 
-    test('off macOS Ctrl+W, Ctrl+T, Ctrl+\\, Ctrl+B and Ctrl+Alt+[ ] stay with the program', () => {
-        for (const target of terminalHandedBack()) {
-            expect(isAppShortcut(eventFor(target, false), false)).toBe(!kept.includes(target));
+    test('on macOS a terminal keeps only the palette and the find keys of what a text field hands back', () => {
+        for (const target of shellShortcuts(true)) {
+            expect(isAppShortcut(eventFor(target, true), true)).toBe(!textFieldOnly.includes(target));
+        }
+    });
+
+    test('off macOS Ctrl+W, Ctrl+T, Ctrl+\\, Ctrl+B and Ctrl+Alt+[ ] stay with the program too', () => {
+        for (const target of shellShortcuts(true)) {
+            expect(isAppShortcut(eventFor(target, false), false)).toBe(!kept.includes(target) && !textFieldOnly.includes(target));
         }
     });
 
@@ -193,7 +206,7 @@ describe('what a terminal hands back after a rebind', () => {
     });
 
     test('is the new key, and no longer the old one', () => {
-        setOverride('split-right', chord);
+        rebind('split-right', chord);
 
         expect(isAppShortcut(eventFor(chord, true), true)).toBe(true);
         expect(isAppShortcut(eventFor(DEFAULT_KEYS['split-right'], true), true)).toBe(false);
@@ -204,13 +217,13 @@ describe('what a terminal hands back after a rebind', () => {
 
         expect(isAppShortcut(eventFor(DEFAULT_KEYS['split-right'], false), false)).toBe(false);
 
-        setOverride('split-right', ctrlKey);
+        rebind('split-right', ctrlKey);
 
         expect(isAppShortcut(eventFor(ctrlKey, false), false)).toBe(true);
     });
 
     test('hands the sidebar back to a text field off macOS once its key is changed', () => {
-        setOverride('sidebar', chord);
+        rebind('sidebar', chord);
 
         expect(isShellShortcut(eventFor(chord, false), false)).toBe(true);
     });
@@ -218,8 +231,8 @@ describe('what a terminal hands back after a rebind', () => {
     test('follows the palette and the effort keys of a composer', () => {
         const effort = shortcutOf('Mod+Alt+U');
 
-        setOverride('palette', chord);
-        setOverride('chat-effort-up', effort);
+        rebind('palette', chord);
+        rebind('chat-effort-up', effort);
 
         expect(isShellShortcut(eventFor(chord, true), true)).toBe(true);
         expect(isShellShortcut(eventFor(DEFAULT_KEYS.palette, true), true)).toBe(false);

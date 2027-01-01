@@ -2,6 +2,7 @@ import { errorText } from '../error-text.ts';
 import { SecretFiles } from '../secrets/secret-files.ts';
 import { SecretService } from '../secrets/secret-service.ts';
 import type { AgentStores, AgentsBundle } from './agents.ts';
+import { cardPorts } from './card-ports.ts';
 import type { LaunchesBundle } from './launches.ts';
 import type { DaemonSeams } from './seams.ts';
 
@@ -20,18 +21,16 @@ interface SecretsInput {
 
 /* A card for a launch hands its value to the launch's own store; every other card writes files. */
 export function wireSecrets({ home, stores, agents, launches, seams }: SecretsInput): SecretsBundle {
-    const { chats } = agents;
+    const { chats, answered } = cardPorts(() => agents);
     const service = new SecretService({
         store: launches.secretStore,
         files: new SecretFiles(home, () => seams.clock.now()),
         launches: launches.store,
         chats: {
-            hold: (nodeId, key) => void chats.holdForPerson(nodeId, key),
-            release: (nodeId, key) => chats.releaseHold(nodeId, key),
-            answered: (nodeId, wake) =>
-                void agents.outboxLink.oweAnswer(nodeId, wake).catch((e: unknown) => console.error(`Owing the answer of a card failed: ${errorText(e)}`)),
+            ...chats,
+            answered,
             record: (nodeId, record) =>
-                void chats.addSecret(nodeId, record).catch((e: unknown) => console.error(`Keeping a secret card in its chat failed: ${errorText(e)}`))
+                void agents.chats.addSecret(nodeId, record).catch((e: unknown) => console.error(`Keeping a secret card in its chat failed: ${errorText(e)}`))
         }
     });
 

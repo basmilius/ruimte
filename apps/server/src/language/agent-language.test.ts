@@ -45,11 +45,11 @@ describe('places as an agent writes them', () => {
                 children: [{ name: 'email', kind: 8, detail: 'varchar(255)', range: range(1, 4, 9) }]
             }
         ];
-        expect(symbolsOf(tree, 'CREATE TABLE users (\n    email varchar(255)\n);', 'a.sql')).toEqual([
+        expect(symbolsOf(tree, 'CREATE TABLE users (\n    email varchar(255)\n);')).toEqual([
             { name: 'users', kind: 'class', detail: null, depth: 0, line: 1, column: 14, endLine: 1, endColumn: 19 },
             { name: 'email', kind: 'field', detail: 'varchar(255)', depth: 1, line: 2, column: 5, endLine: 2, endColumn: 10 }
         ]);
-        expect(symbolsOf([{ name: 'f', kind: 12, location: { range: range(0, 0) }, containerName: 'A' }], 'f', 'a.php')[0]).toMatchObject({
+        expect(symbolsOf([{ name: 'f', kind: 12, location: { range: range(0, 0) }, containerName: 'A' }], 'f')[0]).toMatchObject({
             kind: 'function',
             detail: 'A'
         });
@@ -59,7 +59,6 @@ describe('places as an agent writes them', () => {
 interface Rig {
     agent: AgentLanguage;
     asked: { method: string; params: object }[];
-    context: SqlFileContext;
 }
 
 interface RigOptions {
@@ -83,7 +82,6 @@ function rig(options: RigOptions = {}): Rig {
         host: {
             forAgent: async (_projectId, request, work) =>
                 work({
-                    storedPath: request.path.replace('/work/', ''),
                     absolutePath: request.path,
                     text,
                     unsaved: request.disk !== text,
@@ -113,7 +111,7 @@ function rig(options: RigOptions = {}): Rig {
         sql: { fileContext: async () => context },
         readText: async () => text
     });
-    return { agent, asked, context };
+    return { agent, asked };
 }
 
 describe('the language tool of an agent', () => {

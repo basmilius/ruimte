@@ -1,3 +1,4 @@
+import i18next from 'i18next';
 import { useSyncExternalStore } from 'react';
 import { dropStaleNotices, finished, settling, showCloseHeld, saveCapture, showUnsaved, stopCapture } from '@/capture/flow';
 import { captureServices, subscribeCaptureServices, type CaptureServices } from '@/capture/ports';
@@ -31,6 +32,18 @@ export function startCaptureControls(): () => void {
     };
 }
 
+/* What the floating controls say beside the time. A warning takes the place of the name there, since anywhere in this window it could end up in the video. */
+function controlsLabel(state: RecordingState): string {
+    switch (state.warning) {
+        case 'near-limit':
+            return i18next.t('shell:capture.controls.nearLimit');
+        case 'falling-behind':
+            return i18next.t('shell:capture.controls.fallingBehind');
+        default:
+            return state.label;
+    }
+}
+
 function followRecorder(services: CaptureServices): () => void {
     const bridge = desktop();
     const { recorder, output } = services;
@@ -39,14 +52,12 @@ function followRecorder(services: CaptureServices): () => void {
 
     const follow = (): void => {
         const state = recorder.current();
-        const next = state?.phase === 'recording' && state.startedAt !== null ? `${state.startedAt}\n${state.label}` : null;
+        const controls = state?.phase === 'recording' && state.startedAt !== null ? { startedAt: state.startedAt, label: controlsLabel(state) } : null;
+        const next = controls === null ? null : `${controls.startedAt}\n${controls.label}`;
 
         if (next !== shown) {
             shown = next;
-
-            bridge?.showCaptureControls?.(
-                state !== null && next !== null && state.startedAt !== null ? { startedAt: state.startedAt, label: state.label } : null
-            );
+            bridge?.showCaptureControls?.(controls);
         }
 
         const was = phase;
@@ -84,7 +95,7 @@ function followRecorder(services: CaptureServices): () => void {
         }
     });
 
-    const offFinished = recorder.onFinished(finished);
+    const offFinished = recorder.onFinished((done) => finished(done, output));
 
     return () => {
         unsubscribe();

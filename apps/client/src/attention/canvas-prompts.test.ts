@@ -13,6 +13,8 @@ import {
 import { isRuimtePrompt, waitingPrompt } from '@/prompts/ruimte-prompts';
 import { endpointKey } from '@/state/keys';
 import type { SessionsByKey } from '@/state/sessions';
+import { agentInfoOf } from '../../testing/agent-state';
+import { taskOf } from '../../testing/task';
 import { canvasPrompts, samePrompts, stackFront, standingRequestsOf, type CanvasPrompt, type CanvasPromptsInput } from './canvas-prompts';
 
 const ENDPOINT = 'local';
@@ -42,14 +44,7 @@ function listed(requestId: string, createdAt: number): NonNullable<ChatInfo['req
 }
 
 function agent(status: AgentInfo['status'], updatedAt: number): AgentInfo {
-    return {
-        kind: 'claude',
-        agentSessionId: 'session',
-        transcriptPath: null,
-        status,
-        live: true,
-        updatedAt
-    };
+    return { ...agentInfoOf(status), updatedAt };
 }
 
 function node(id: string, kind: 'chat' | 'terminal' | 'note') {
@@ -238,6 +233,30 @@ describe('canvasPrompts', () => {
         expect(snoozed.map((prompt) => prompt.ownerId)).toEqual(['design', 'docs']);
     });
 
+    test('a card of a sub-agent stands under the chat that delegated to it and names the agent, unless it has a node of its own', () => {
+        const secret: SecretRequest = {
+            requestId: 's1',
+            nodeId: 'helper',
+            projectId: 'p1',
+            delivery: 'file',
+            label: 'API key',
+            reason: 'To read the roadmap',
+            replaces: false,
+            createdAt: 10,
+            expiresAt: 900_010
+        };
+        const delegates = new Map([[key('docs'), [{ endpointId: ENDPOINT, task: taskOf('build', { title: 'Build the roadmap' }) }]]]);
+        const base = input({ nodes: [node('docs', 'chat')], chats: {}, secrets: [secret], delegates });
+        const { prompts } = canvasPrompts(base);
+
+        expect(prompts.map((prompt) => [kindOf(prompt), prompt.title, prompt.ownerId])).toEqual([['secret-request', 'docs', 'docs']]);
+        expect(prompts[0]!.subject).toMatchObject({ prompt: { source: { label: 'Build the roadmap' } } });
+        expect(canvasPrompts({ ...base, snoozes: { [key('docs')]: LATER } }).prompts).toEqual([]);
+
+        const placed = canvasPrompts({ ...base, nodes: [node('docs', 'chat'), node('helper', 'chat')] });
+        expect(placed.prompts.map((prompt) => prompt.ownerId)).toEqual(['helper']);
+    });
+
     test('a snooze counts on the machine its node runs on', () => {
         const remote = { ...node('docs', 'chat'), machine: 'other' };
         const chats = { [endpointKey('other', 'docs')]: chatOf([{ ...approval, id: 'docs-a', requestId: 'docs-a', createdAt: 10 }]) };
@@ -302,11 +321,18 @@ describe('standingRequestsOf', () => {
 
 describe('stackFront', () => {
     test('the card being read stays in front, and an answered one hands its place to the next', () => {
-        expect(stackFront(['a', 'b', 'c'], null, 0)).toBe('a');
-        expect(stackFront(['new', 'a', 'b'], 'b', 1)).toBe('b');
-        expect(stackFront(['a', 'c'], 'b', 1)).toBe('c');
-        expect(stackFront(['a'], 'b', 1)).toBe('a');
-        expect(stackFront([], 'b', 1)).toBeNull();
+        const front = (ids: string[], activeId: string | null, lastIndex: number): string | undefined =>
+            stackFront(
+                ids.map((id) => ({ id })),
+                activeId,
+                lastIndex
+            )?.id;
+
+        expect(front(['a', 'b', 'c'], null, 0)).toBe('a');
+        expect(front(['new', 'a', 'b'], 'b', 1)).toBe('b');
+        expect(front(['a', 'c'], 'b', 1)).toBe('c');
+        expect(front(['a'], 'b', 1)).toBe('a');
+        expect(front([], 'b', 1)).toBeUndefined();
     });
 });
 

@@ -10,7 +10,7 @@ let package = Package(
     products: [.library(name: "RuimteVoice", targets: ["RuimteVoice"])],
     dependencies: [
         .package(path: "../RuimtePulsar"),
-        .package(url: "https://github.com/livekit/webrtc-xcframework.git", exact: "150.7871.03"),
+        .package(url: "https://github.com/livekit/webrtc-xcframework.git", exact: "150.7871.10"),
     ],
     targets: [
         .target(

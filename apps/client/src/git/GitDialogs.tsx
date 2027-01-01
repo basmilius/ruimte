@@ -1,15 +1,17 @@
 import { Button, FormError, Icon, Input, Menu, Dialog, ScrollArea } from '@adecore/ui';
-import clsx from 'clsx';
+import type { GitWorkingAgent } from '@ruimte/contracts';
 import { Search } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+
+/* The filter shows above the list once there are more rows than a person scans at a glance. */
+const FILTER_FROM = 10;
 
 export interface Choice {
     value: string;
     label: string;
     /* What the row says on its right: where a branch lives, when a stash was made. */
     hint?: string;
-    disabled?: boolean;
 }
 
 interface ChoiceProps {
@@ -17,8 +19,6 @@ interface ChoiceProps {
     title: string;
     description?: ReactNode;
     choices: readonly Choice[];
-    /* Shown above the list once there are more rows than a person scans at a glance. */
-    filterFrom?: number;
     empty: string;
     loading?: boolean;
     error?: string | null;
@@ -27,7 +27,7 @@ interface ChoiceProps {
     onClose(): void;
 }
 
-export function GitChoice({ open, title, description, choices, filterFrom = 10, empty, loading = false, error, onRetry, onPick, onClose }: ChoiceProps) {
+export function GitChoice({ open, title, description, choices, empty, loading = false, error, onRetry, onPick, onClose }: ChoiceProps) {
     const { t } = useTranslation('panels');
     /* The filter belongs to one opening of the dialog; closing it is what empties the field. */
     const [filter, setFilter] = useState({ open, query: '' });
@@ -45,7 +45,7 @@ export function GitChoice({ open, title, description, choices, filterFrom = 10, 
             <Dialog.Popup size="sm">
                 <Dialog.Title>{title}</Dialog.Title>
                 {description !== undefined && <Dialog.Text className="mt-1">{description}</Dialog.Text>}
-                {choices.length > filterFrom && (
+                {choices.length > FILTER_FROM && (
                     <span className="relative mt-4 block">
                         <Icon icon={Search} size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-text-faint" aria-hidden />
                         <Input
@@ -73,8 +73,7 @@ export function GitChoice({ open, title, description, choices, filterFrom = 10, 
                         <button
                             key={choice.value}
                             /* A dialog is no menu, so these rows draw their own hover and focus ring. */
-                            className={clsx('menu-item w-full text-left hover:bg-surface-hover', choice.disabled && 'opacity-50 hover:bg-transparent')}
-                            disabled={choice.disabled}
+                            className="menu-item w-full text-left hover:bg-surface-hover"
                             onClick={() => onPick(choice.value)}
                         >
                             <span className="truncate font-mono text-sm">{choice.label}</span>
@@ -87,9 +86,25 @@ export function GitChoice({ open, title, description, choices, filterFrom = 10, 
     );
 }
 
+/* The line a question gets while agents are in a turn on the files it is about; nothing without any. */
+export function WorkingAgentsNote({ agents }: { agents: readonly GitWorkingAgent[] }) {
+    const { t } = useTranslation('panels');
+
+    if (agents.length === 0) {
+        return null;
+    }
+
+    const titles = agents.map((agent) => agent.title).filter((title) => title !== '');
+    const unnamed = agents.length - titles.length;
+    const names = [...(unnamed === 0 ? [] : [t('git.dialog.agents.unnamed', { count: unnamed })]), ...titles].join(', ');
+
+    return <span className="mt-2 block text-sm text-status-needs-you">{t('git.dialog.agents.working', { count: agents.length, names })}</span>;
+}
+
 interface DivergedProps {
     open: boolean;
     branch: string;
+    agents: readonly GitWorkingAgent[];
     busy: boolean;
     onPick(strategy: 'merge' | 'rebase'): void;
     onClose(): void;
@@ -100,13 +115,16 @@ interface DivergedProps {
  * commit or as the local commits replayed on top. Git picks neither on its own, and neither does the
  * panel, since the answer is about what the history should read like afterwards.
  */
-export function GitDiverged({ open, branch, busy, onPick, onClose }: DivergedProps) {
+export function GitDiverged({ open, branch, agents, busy, onPick, onClose }: DivergedProps) {
     const { t } = useTranslation('panels');
     return (
         <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
             <Dialog.Popup size="sm">
                 <Dialog.Title>{t('git.dialog.diverged.title', { branch })}</Dialog.Title>
-                <Dialog.Text className="mt-1">{t('git.dialog.diverged.description')}</Dialog.Text>
+                <Dialog.Text className="mt-1">
+                    {t('git.dialog.diverged.description')}
+                    <WorkingAgentsNote agents={agents} />
+                </Dialog.Text>
                 <div className="mt-4 flex flex-col gap-2">
                     {(['merge', 'rebase'] as const).map((strategy) => (
                         <button

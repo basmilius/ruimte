@@ -20,7 +20,6 @@ type Sdk = typeof import('@sentry/electron/main');
 const NO_RENDERER_IPC = 0 as IPCMode;
 
 let sdk: Sdk | null = null;
-let starting = false;
 let failed = false;
 const waiting: ShellProblem[] = [];
 
@@ -29,8 +28,8 @@ const waiting: ShellProblem[] = [];
  * into the bundle, so a checkout, `bun dev` and a local `dist` stay silent whatever their environment says.
  * `DO_NOT_TRACK` silences a release too.
  */
-export function telemetryBuild(env: NodeJS.ProcessEnv = process.env, release: boolean = app.isPackaged && process.env.RUIMTE_TELEMETRY === '1'): boolean {
-    return reportsIn(release, env);
+export function telemetryBuild(): boolean {
+    return reportsIn(app.isPackaged && process.env.RUIMTE_TELEMETRY === '1', process.env);
 }
 
 /*
@@ -38,10 +37,10 @@ export function telemetryBuild(env: NodeJS.ProcessEnv = process.env, release: bo
  * per run without a user. No tracing, no breadcrumbs, no logs, and nothing from a page: the client reports its own.
  */
 export function startTelemetry(): void {
-    if (!telemetryBuild() || starting) {
+    if (!telemetryBuild()) {
         return;
     }
-    starting = true;
+
     void import('@sentry/electron/main')
         .then((loaded) => {
             const beforeSend = shellBeforeSend(
@@ -144,4 +143,14 @@ export function reportShellProblem(problem: ShellProblem): void {
         return;
     }
     sdk.captureEvent(problemEvent(problem));
+}
+
+/*
+ * Waits until the reports that were taken are sent, at most `ms`; at once where nothing reports. The SDK has
+ * to know the limit: without one it also takes a report that waits on disk to send it again, and the app
+ * could exit before that one is out. It leaves the session alone: the SDK keeps that on disk as ended when
+ * the app exits and sends it at the next start.
+ */
+export async function sendShellReports(ms: number): Promise<void> {
+    await sdk?.flush(ms);
 }

@@ -6,6 +6,7 @@
     "exports": {
         ".": "./src/index.ts",
         "./base64": "./src/base64.ts",
+        "./byte-read": "./src/byte-read.ts",
         "./extension-actions": "./src/extension-actions.ts",
         "./extension-api": "./src/extension-api.ts",
         "./extension-client": "./src/extension-client.ts",
@@ -26,7 +27,7 @@
         "./project-icons": "./src/project-icons.ts"
     },
     "scripts": {
-        "typecheck": "bun check --no-script",
+        "typecheck": "bun check --no-script --incremental",
         "generate:swift": "bun scripts/generate-swift.ts && bun scripts/generate-swift-tables.ts && bun scripts/generate-port-fixtures.ts && bun scripts/generate-port-merge.ts && bun scripts/generate-port-plan.ts && bun scripts/generate-port-format.ts && bun scripts/generate-port-chat.ts && bun ../../apps/ios/Scripts/generate-renderer.ts && bun ../../apps/ios/Scripts/generate-visual.ts && bun ../../apps/ios/Scripts/generate-design.ts && bun ../../apps/ios/Scripts/generate-mermaid.ts && bun ../../apps/ios/Scripts/generate-model-viewer.ts && bun ../../apps/ios/Scripts/generate-file-icons.ts && bun ../../apps/ios/Scripts/generate-sounds.ts && bun ../../apps/server/scripts/generate-native-ui.ts",
         "check:swift": "bun scripts/generate-swift.ts --check && bun scripts/generate-swift-tables.ts --check && bun scripts/generate-port-fixtures.ts --check && bun scripts/generate-port-merge.ts --check && bun scripts/generate-port-plan.ts --check && bun scripts/generate-port-format.ts --check && bun scripts/generate-port-chat.ts --check && bun ../../apps/ios/Scripts/generate-renderer.ts --check && bun ../../apps/ios/Scripts/generate-visual.ts --check && bun ../../apps/ios/Scripts/generate-design.ts --check && bun ../../apps/ios/Scripts/generate-mermaid.ts --check && bun ../../apps/ios/Scripts/generate-model-viewer.ts --check && bun ../../apps/ios/Scripts/generate-file-icons.ts --check && bun ../../apps/ios/Scripts/generate-sounds.ts --check && bun ../../apps/server/scripts/generate-native-ui.ts --check"
     },
@@ -34,6 +35,7 @@
         "@adecore/agent-contracts": "catalog:",
         "@adecore/diagram": "catalog:",
         "@adecore/drawing": "catalog:",
+        "@adecore/intelligent-ui": "catalog:",
         "@adecore/lsp": "catalog:",
         "@adecore/plan": "catalog:",
         "@adecore/utils": "catalog:",
@@ -41,7 +43,7 @@
         "zod": "^4.6.7"
     },
     "devDependencies": {
-        "@types/bun": "^1.4.5",
+        "@types/bun": "^1.5.0",
         "typescript": "^7.1.2"
     }
 }

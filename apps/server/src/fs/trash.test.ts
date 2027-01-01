@@ -1,12 +1,25 @@
-import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from 'bun:test';
+import * as filesystem from 'node:fs/promises';
 import { lstat, mkdir, mkdtemp, readFile, readdir, readlink, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { RECYCLE_BIN_SCRIPT, RECYCLE_BIN_SOURCE, RecycleBinExit } from './recycle-bin.ts';
 import { trashPath, type SpawnTrash } from './trash.ts';
 
 let root: string;
 let home: string;
+
+/* Trashes files that share a name at the same time, and answers what the trash holds of them. */
+async function trashedTogether(platform: 'darwin' | 'linux', folder: string): Promise<string[]> {
+    const paths = ['one', 'two', 'three'].map((name) => join(root, name, 'a.txt'));
+    await Promise.all(paths.map((path) => mkdir(dirname(path))));
+    await Promise.all(paths.map((path) => writeFile(path, basename(dirname(path)))));
+
+    await Promise.all(paths.map((path) => trashPath(path, platform, home, {})));
+
+    const names = await readdir(folder);
+    return (await Promise.all(names.map((name) => readFile(join(folder, name), 'utf8')))).sort();
+}
 
 beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'ruimte-fs-trash-'));
@@ -50,6 +63,10 @@ describe('trashPath on macOS', () => {
 
         expect((await readdir(join(home, '.Trash'))).sort()).toEqual(['a 2.txt', 'a.txt']);
         expect(await readFile(join(home, '.Trash', 'a 2.txt'), 'utf8')).toBe('2');
+    });
+
+    test('keeps every file when files of one name are trashed at once', async () => {
+        expect(await trashedTogether('darwin', join(home, '.Trash'))).toEqual(['one', 'three', 'two']);
     });
 
     test('moves a symbolic link as the link', async () => {
@@ -108,6 +125,51 @@ describe('trashPath on Linux', () => {
         const trash = join(home, '.local', 'share', 'Trash');
         expect((await readdir(join(trash, 'files'))).sort()).toEqual(['a 2.txt', 'a.txt']);
         expect((await readdir(join(trash, 'info'))).sort()).toEqual(['a 2.txt.trashinfo', 'a.txt.trashinfo']);
+    });
+
+    test('keeps every file when files of one name are trashed at once', async () => {
+        expect(await trashedTogether('linux', join(home, '.local', 'share', 'Trash', 'files'))).toEqual(['one', 'three', 'two']);
+    });
+
+    test('keeps a file the trash holds without its info file', async () => {
+        const file = join(root, 'a.txt');
+        const files = join(home, 'data', 'Trash', 'files');
+        await mkdir(files, { recursive: true });
+        await Promise.all([writeFile(file, 'new'), writeFile(join(files, 'a.txt'), 'old')]);
+
+        await trashPath(file, 'linux', home, { XDG_DATA_HOME: join(home, 'data') });
+
+        expect(await readFile(join(files, 'a.txt'), 'utf8')).toBe('old');
+        expect(await readFile(join(files, 'a 2.txt'), 'utf8')).toBe('new');
+    });
+
+    test('takes a file on a volume without hard links', async () => {
+        const file = join(root, 'a.txt');
+        await writeFile(file, 'a');
+        const links = spyOn(filesystem, 'link').mockRejectedValue(Object.assign(new Error('EPERM: operation not permitted, link'), { code: 'EPERM' }));
+
+        try {
+            await trashPath(file, 'linux', home, { XDG_DATA_HOME: join(home, 'data') });
+        } finally {
+            links.mockRestore();
+        }
+
+        expect(await readdir(join(home, 'data', 'Trash', 'files'))).toEqual(['a.txt']);
+    });
+
+    test('fails, and leaves the file and no info file, when the claim cannot be written', async () => {
+        const file = join(root, 'a.txt');
+        await writeFile(file, 'a');
+        const writes = spyOn(filesystem, 'writeFile').mockRejectedValue(Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }));
+
+        try {
+            await expect(trashPath(file, 'linux', home, { XDG_DATA_HOME: join(home, 'data') })).rejects.toMatchObject({ code: 'trash-failed' });
+        } finally {
+            writes.mockRestore();
+        }
+
+        expect(await readFile(file, 'utf8')).toBe('a');
+        expect(await readdir(join(home, 'data', 'Trash', 'info'))).toEqual([]);
     });
 });
 

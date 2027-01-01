@@ -1,13 +1,15 @@
 import type { GitSuggestMessageResult } from '@ruimte/contracts';
 import type { ProviderRegistry } from '../providers/registry.ts';
 import { jsonObjectIn, oneShotProvider, runOneShot, type OneShotOptions } from './one-shot.ts';
-import { git, toplevel, GitError } from './run.ts';
+import { git, gitOrThrow, toplevel, GitError } from './run.ts';
 
 // Enough of the change for a subject line; a patch past this says nothing the first pages did not.
 const MAX_PATCH_BYTES = 24 * 1024;
 const MAX_NAME_STATUS_BYTES = 4 * 1024;
 // A CLI that has not answered by now is one the person is waiting on for nothing.
 const TIMEOUT_MS = 60_000;
+// The prompt holds the patch, but a project's CLAUDE.md may keep its commit rules in another file or in a skill.
+const CLAUDE_TOOLS = ['Read', 'Skill'];
 
 /*
  * What the CLI is asked. It gets the file list and the patch and has to answer JSON, because a
@@ -26,32 +28,37 @@ export function buildMessagePrompt(nameStatus: string, patch: string): string {
         '- American English. No em dashes or en dashes.',
         '',
         'Files:',
-        nameStatus.trim() === '' ? '(none reported)' : nameStatus.trim(),
+        nameStatus.trim(),
         '',
         'Patch:',
         patch.trim() === '' ? '(empty)' : patch.trim()
     ].join('\n');
 }
 
-/* The message the CLI answered; output without one falls back to its first line as the subject. */
+/* The message the CLI answered; plain text falls back to its first line as the subject, and JSON that does not parse is no message. */
 export function parseSuggestion(output: string): GitSuggestMessageResult | null {
     const parsed = jsonObjectIn(output);
     if (typeof parsed === 'object' && parsed !== null && 'subject' in parsed && typeof parsed.subject === 'string') {
         const body = 'body' in parsed && typeof parsed.body === 'string' ? parsed.body : '';
         return { subject: parsed.subject.trim(), body: body.trim() };
     }
-    const first = output
+    const lines = output
         .split('\n')
         .map((line) => line.trim())
-        .find((line) => line !== '');
-    return first === undefined ? null : { subject: first, body: '' };
+        .filter((line) => line !== '');
+    const first = lines[0];
+    if (first === undefined || first.startsWith('```') || lines.some((line) => line.startsWith('{'))) {
+        return null;
+    }
+    return { subject: first, body: '' };
 }
 
 /* What a commit message is written from: the staged patch, or the working tree when nothing is staged. */
 async function stagedInput(top: string): Promise<{ nameStatus: string; patch: string } | null> {
     for (const scope of [['--cached'], []]) {
-        const nameStatus = (await git(['diff', ...scope, '--name-status'], top)) ?? '';
+        const nameStatus = await gitOrThrow(['diff', ...scope, '--name-status'], top);
         if (nameStatus.trim() !== '') {
+            // The file list alone is enough for a subject, so a patch git cannot write goes out as an empty one.
             const patch = (await git(['diff', ...scope, '--no-color', '--no-ext-diff', '--unified=1'], top)) ?? '';
             return { nameStatus: nameStatus.slice(0, MAX_NAME_STATUS_BYTES), patch: patch.slice(0, MAX_PATCH_BYTES) };
         }
@@ -66,10 +73,13 @@ export async function suggestMessage(cwd: string, registry: ProviderRegistry, op
         throw new GitError('git-failed', 'There are no staged changes to describe.');
     }
     const provider = await oneShotProvider(registry, options, 'write a commit message');
-    const result = await runOneShot(provider, top, buildMessagePrompt(input.nameStatus, input.patch), TIMEOUT_MS, options);
+    const result = await runOneShot(provider, top, buildMessagePrompt(input.nameStatus, input.patch), TIMEOUT_MS, { ...options, claudeTools: CLAUDE_TOOLS });
     const suggestion = result.code === 0 ? parseSuggestion(result.stdout) : null;
     if (suggestion === null || suggestion.subject === '') {
-        throw new GitError('git-failed', `${provider.name} wrote no message: ${result.stderr.trim() || 'no output'}`);
+        throw new GitError(
+            'git-failed',
+            `${provider.name} wrote no message: ${result.stderr.trim() || (result.stdout.trim() === '' ? 'no output' : 'its answer could not be read')}`
+        );
     }
     return suggestion;
 }

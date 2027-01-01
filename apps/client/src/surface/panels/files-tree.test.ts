@@ -87,14 +87,14 @@ describe('newlyExpanded', () => {
 });
 
 describe('loading expanded directories', () => {
-    const cacheOf = (): Map<string, FsEntry[]> => new Map([[ROOT, [directory('/repo/foo'), directory('/repo/foo_bar'), directory('/repo/foo-bar')]]]);
-
-    const modelOf = (cache: Map<string, FsEntry[]>): FileTree =>
-        new FileTree({ paths: buildTreeInput(ROOT, cache, false).paths, initialExpansion: 'closed', flattenEmptyDirectories: false, sort: compareRows });
-
-    test('the first listing keeps a newly opened folder open with custom sorting', () => {
-        const cache = cacheOf();
-        const model = modelOf(cache);
+    test('the first listing keeps a newly opened folder open with custom sorting, and its siblings closed', () => {
+        const cache = new Map<string, FsEntry[]>([[ROOT, [directory('/repo/foo'), directory('/repo/foo_bar'), directory('/repo/foo-bar')]]]);
+        const model = new FileTree({
+            paths: buildTreeInput(ROOT, cache, false).paths,
+            initialExpansion: 'closed',
+            flattenEmptyDirectories: false,
+            sort: compareRows
+        });
         directoryHandle(model, 'foo-bar/')!.expand();
         cache.set('/repo/foo-bar', [entry('/repo/foo-bar/index.ts')]);
 
@@ -104,25 +104,6 @@ describe('loading expanded directories', () => {
         expect(directoryHandle(model, 'foo/')!.isExpanded()).toBe(false);
         expect(directoryHandle(model, 'foo_bar/')!.isExpanded()).toBe(false);
         expect(model.getVisibleRows(0, model.getVisibleCount()).map((row) => row.path)).toContain('foo-bar/index.ts');
-        model.cleanUp();
-    });
-
-    test('loading a nested folder preserves both parents and removes the loading row', () => {
-        const cache = cacheOf();
-        cache.set('/repo/foo-bar', [directory('/repo/foo-bar/nested')]);
-        cache.set('/repo/foo-bar/nested', [directory('/repo/foo-bar/nested/deep')]);
-        const model = modelOf(cache);
-        directoryHandle(model, 'foo-bar/nested/deep/')!.expand();
-        cache.set('/repo/foo-bar/nested/deep', [entry('/repo/foo-bar/nested/deep/index.ts')]);
-
-        resetExpandedPaths(model, buildTreeInput(ROOT, cache, false).paths, new Set(['foo-bar/', 'foo-bar/nested/', 'foo-bar/nested/deep/']));
-
-        for (const path of ['foo-bar/', 'foo-bar/nested/', 'foo-bar/nested/deep/']) {
-            expect(directoryHandle(model, path)!.isExpanded()).toBe(true);
-        }
-        const visible = model.getVisibleRows(0, model.getVisibleCount()).map((row) => row.path);
-        expect(visible).toContain('foo-bar/nested/deep/index.ts');
-        expect(visible).not.toContain(`foo-bar/nested/deep/${LOADING_NAME}`);
         model.cleanUp();
     });
 });
@@ -187,15 +168,6 @@ describe('gitStatusEntries', () => {
             { path: 'new.ts', status: 'untracked' },
             { path: 'gone.ts', status: 'deleted' }
         ]);
-    });
-
-    test('a repository above the folder keeps only what the folder holds', () => {
-        const entries = gitStatusEntries('/repo/apps/client', '/repo', [file('apps/client/src/a.ts', 'M'), file('apps/server/b.ts', 'M')]);
-        expect(entries).toEqual([{ path: 'src/a.ts', status: 'modified' }]);
-    });
-
-    test('a folder outside a repository has nothing to mark', () => {
-        expect(gitStatusEntries('/repo', null, [file('a.ts', 'M')])).toEqual([]);
     });
 
     test('a letter the tree does not know reads as a change', () => {

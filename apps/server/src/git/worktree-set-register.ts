@@ -1,11 +1,12 @@
-import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import { mkdir, readdir, rm } from 'node:fs/promises';
+import { join, relative } from 'node:path';
 import { KeyedSerializer } from '@adecore/utils/async';
-import { isNotFound } from '@adecore/utils/errors';
 import { writeAtomic } from '@adecore/utils/fs';
 import { isWithin } from '@adecore/utils/path';
 import { z } from 'zod';
+import { toPosix } from '../disk/posix-path.ts';
 import { folderKey } from './checkpoints.ts';
+import { readRecords } from './record-file.ts';
 
 const MemberSchema = z.object({
     // The main checkout of the member's repository, and its label in the git panel.
@@ -30,7 +31,16 @@ const SetSchema = z.object({
 export type WorktreeSetMember = z.infer<typeof MemberSchema>;
 export type WorktreeSetRecord = z.infer<typeof SetSchema>;
 
-const FileSchema = z.object({ version: z.literal(1), sets: z.record(z.string(), z.unknown()) });
+/* The set whose folder holds `path`, or one of whose members does. */
+function holdingIn(sets: ReadonlyMap<string, WorktreeSetRecord>, path: string): { path: string; record: WorktreeSetRecord } | null {
+    for (const [setPath, record] of sets) {
+        if (isWithin(setPath, path) || record.members.some((member) => isWithin(member.path, path))) {
+            return { path: setPath, record };
+        }
+    }
+
+    return null;
+}
 
 /*
  * The worktree sets the daemon made for each project folder, keyed by the folder an agent of the set starts in:
@@ -57,87 +67,55 @@ export class WorktreeSetRegister {
     }
 
     private async readFile(file: string): Promise<Map<string, WorktreeSetRecord>> {
-        const sets = new Map<string, WorktreeSetRecord>();
-        let raw: string;
+        return await readRecords(file, 'sets', SetSchema);
+    }
 
-        try {
-            raw = await readFile(file, 'utf8');
-        } catch (e) {
-            if (isNotFound(e)) {
-                return sets;
-            }
+    /* Every file of the register, with the sets in it. */
+    private async *stored(): AsyncGenerator<[string, Map<string, WorktreeSetRecord>]> {
+        const names = await readdir(this.dir).catch(() => []);
 
-            throw e;
+        for (const name of names.filter((candidate) => candidate.endsWith('.json'))) {
+            const file = join(this.dir, name);
+
+            yield [file, await this.readFile(file)];
         }
-
-        let parsed: ReturnType<typeof FileSchema.safeParse>;
-
-        try {
-            parsed = FileSchema.safeParse(JSON.parse(raw));
-        } catch {
-            return sets;
-        }
-
-        if (!parsed.success) {
-            return sets;
-        }
-
-        for (const [path, entry] of Object.entries(parsed.data.sets)) {
-            const record = SetSchema.safeParse(entry);
-
-            if (record.success) {
-                sets.set(path, record.data);
-            }
-        }
-
-        return sets;
     }
 
     /* Every set of every folder, for a question about a path whose project is not known. */
-    async all(): Promise<Map<string, WorktreeSetRecord>> {
-        const names = await readdir(this.dir).catch(() => []);
-        const sets = new Map<string, WorktreeSetRecord>();
+    private async all(): Promise<Map<string, WorktreeSetRecord>> {
+        const all = new Map<string, WorktreeSetRecord>();
 
-        for (const name of names.filter((candidate) => candidate.endsWith('.json'))) {
-            for (const [path, record] of await this.readFile(join(this.dir, name))) {
-                sets.set(path, record);
+        for await (const [, sets] of this.stored()) {
+            for (const [path, record] of sets) {
+                all.set(path, record);
             }
         }
 
-        return sets;
+        return all;
     }
 
     /* Reads every set into memory, once at start; each write keeps it current after that. */
     async load(): Promise<void> {
-        const names = await readdir(this.dir).catch(() => []);
-
-        for (const name of names.filter((candidate) => candidate.endsWith('.json'))) {
-            this.known.set(join(this.dir, name), await this.readFile(join(this.dir, name)));
+        for await (const [file, sets] of this.stored()) {
+            this.known.set(file, sets);
         }
     }
 
     /* `holding` from memory. */
     holdingKnown(path: string): { path: string; record: WorktreeSetRecord } | null {
         for (const sets of this.known.values()) {
-            for (const [setPath, record] of sets) {
-                if (isWithin(setPath, path) || record.members.some((member) => isWithin(member.path, path))) {
-                    return { path: setPath, record };
-                }
+            const found = holdingIn(sets, path);
+
+            if (found !== null) {
+                return found;
             }
         }
 
         return null;
     }
 
-    /* The set whose folder holds `path`, or one of whose members does. */
     async holding(path: string): Promise<{ path: string; record: WorktreeSetRecord } | null> {
-        for (const [setPath, record] of await this.all()) {
-            if (isWithin(setPath, path) || record.members.some((member) => isWithin(member.path, path))) {
-                return { path: setPath, record };
-            }
-        }
-
-        return null;
+        return holdingIn(await this.all(), path);
     }
 
     /*
@@ -149,7 +127,7 @@ export class WorktreeSetRegister {
             if (record.members.some((member) => member.path === path)) {
                 return record.members
                     .filter((member) => member.path !== path && isWithin(path, member.path))
-                    .map((member) => relative(path, member.path).split(sep).join('/'));
+                    .map((member) => toPosix(relative(path, member.path)));
             }
         }
 
@@ -168,7 +146,7 @@ export class WorktreeSetRegister {
         });
     }
 
-    async update(folder: string, change: (sets: Map<string, WorktreeSetRecord>) => void): Promise<void> {
+    private async update(folder: string, change: (sets: Map<string, WorktreeSetRecord>) => void): Promise<void> {
         const file = this.fileOf(folder);
 
         await this.writes.run(file, async () => {

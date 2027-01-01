@@ -114,10 +114,10 @@ export class ProjectRegistry {
     update(change: (entries: RegistryEntry[]) => RegistryEntry[]): Promise<void> {
         return this.writes.run(async () => {
             const entries = change(await this.load());
-            this.entries = entries;
             await mkdir(this.home, { recursive: true, mode: 0o700 });
             // Durable like the project files: after a power loss the machine's list is the old one or the new one, never empty.
             await this.write(this.path, `${JSON.stringify({ projects: [...entries, ...this.kept] }, null, 2)}\n`, undefined, { durable: true });
+            this.entries = entries;
             this.updated.forEach((listener) => listener());
         });
     }

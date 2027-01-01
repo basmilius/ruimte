@@ -5,7 +5,7 @@ import SwiftUI
 
 /// A switch of the machine that `endpoint.setIdentity` takes beside the name and icon. The case is the field's name, and
 /// reading it through `keyPath` keeps a renamed field from building.
-enum EndpointSwitch: String {
+enum EndpointSwitch: String, CaseIterable {
     case resumeAtReset, agentsDeleteAnyView, reachOpenProjects, visualReplies
 
     var keyPath: KeyPath<EndpointInfo, Bool?> {
@@ -19,14 +19,14 @@ enum EndpointSwitch: String {
 }
 
 /// The accounts and defaults of the installed CLIs on one machine, only to read: accounts are managed in Ruimte on
-/// the Mac.
+/// the machine.
 @MainActor @Observable final class MachineAgentsModel {
     struct Agent: Identifiable, Equatable {
         let kind: String
         let name: String
         let version: String?
         let chat: Bool
-        let models: [ProviderModel]
+        var models: [ProviderModel]
         let defaultModel: String?
         var accounts: [Account]
         var id: String { kind }
@@ -56,15 +56,23 @@ enum EndpointSwitch: String {
         guard !state.busy else { return }
         await state.read(loaded: !agents.isEmpty) { stillTheLatest in
             let providers = try await AgentCatalog.load(client)
-            let accounts = try? await client.request(.accountsList).decoded(as: AccountsSnapshot.self)
-            let endpoint = try? await client.request(.endpointInfo).decoded(as: EndpointInfo.self)
+            var accounts = snapshot
+            var endpoint: EndpointInfo?
+            var failure: (any Error)?
+            do {
+                accounts = try await client.request(.accountsList).decoded(as: AccountsSnapshot.self)
+            } catch { failure = error }
+            do {
+                endpoint = try await client.request(.endpointInfo).decoded(as: EndpointInfo.self)
+            } catch { failure = failure ?? error }
             let computer = try? await client.request(.computerStatus)
             try stillTheLatest()
             self.providers = providers
             snapshot = accounts
             agents = Self.agents(providers: providers, accounts: accounts)
-            self.endpoint = endpoint
+            if let endpoint { self.endpoint = endpoint }
             self.computer = computer?["present"] == .bool(true) ? computer : nil
+            if let failure { throw failure }
         }
     }
 
@@ -119,10 +127,10 @@ enum EndpointSwitch: String {
     static func detail(state: String?, plan: String? = nil, email: String? = nil, message: String? = nil) -> String {
         switch state {
         case "ready":
-            let parts = [plan, email].compactMap { $0 }
+            let parts = [PlanName.of(plan), email].compactMap { $0 }
                 .filter { !$0.isEmpty }
-            return parts.isEmpty ? String(localized: "Logged in") : parts.joined(separator: " · ")
-        case "signed-out": return String(localized: "Not logged in")
+            return parts.isEmpty ? String(localized: "Signed in") : parts.joined(separator: " · ")
+        case "signed-out": return String(localized: "Not signed in")
         case "disabled": return String(localized: "Off", comment: "An agent account that is turned off")
         case "checking", nil: return String(localized: "Checking")
         case "folder-missing": return String(localized: "Its folder is missing")
@@ -132,12 +140,10 @@ enum EndpointSwitch: String {
     }
 }
 
-/// The installed CLIs of a machine, each opening its accounts, then the defaults of the chats this phone starts and
-/// Computer Use. Accounts are only read here.
+/// The installed CLIs of a machine, each opening its accounts, then the switches and Computer Use of the machine itself. Accounts are only read here.
 struct MachineAgentsPage: View {
     let session: SharedMachineSession
     @State private var model: MachineAgentsModel
-    private let preferences = ChatPreferences.shared
 
     init(session: SharedMachineSession) {
         self.session = session
@@ -145,12 +151,13 @@ struct MachineAgentsPage: View {
     }
 
     var body: some View {
-        MobileForm {
+        PageList {
             RemotePageStatus(state: model.state) { Task { await model.load() } }
+                .padding(.horizontal, PageMetrics.margin)
+                .pageListLoose()
             if !model.state.loading || !model.agents.isEmpty {
                 installed
-                defaults
-                computerUse
+                onThisMachine
             }
         }
         .navigationTitle("Agents")
@@ -163,100 +170,30 @@ struct MachineAgentsPage: View {
     }
 
     @ViewBuilder private var installed: some View {
-        Section {
+        PageGroup(String(localized: "Installed")) {
             ForEach(model.agents) { agent in
-                NavigationLink {
+                SettingLink(title: agent.name, subtitle: subtitle(agent)) {
                     MachineAgentPage(session: session, model: model, agent: agent)
-                } label: {
-                    HStack(spacing: MobileSpacing.medium) {
-                        ProviderMark(provider: agent.kind, size: MobileMetrics.statusGlyph)
-                            .frame(width: MobileMetrics.statusColumn)
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(agent.name)
-                            Text(agentSubtitle(agent)).font(.caption).foregroundStyle(MobileStyle.muted).lineLimit(1)
-                        }
-                    }
+                } leading: {
+                    ProviderMark(provider: agent.kind, size: MobileMetrics.statusGlyph)
+                        .frame(width: MobileMetrics.statusColumn)
+                        .accessibilityHidden(true)
                 }
             }
             if model.agents.isEmpty {
-                Text("No agent CLI on this machine.").foregroundStyle(MobileStyle.muted)
-            }
-        } header: {
-            MobileSectionTitle("Installed")
-        } footer: {
-            Text("Add, rename, sign in and remove accounts in Ruimte on the Mac.")
-        }
-    }
-
-    private func agentSubtitle(_ agent: MachineAgentsModel.Agent) -> String {
-        var parts = [agent.version].compactMap { $0 }
-        if agent.accounts.count == 1, let account = agent.accounts.first { parts.append(account.detail) }
-        if agent.accounts.count > 1 { parts.append(String(localized: "\(agent.accounts.count) accounts")) }
-        return parts.joined(separator: " · ")
-    }
-
-    @ViewBuilder private var defaults: some View {
-        Section {
-            Picker(
-                "Permissions",
-                selection: Binding(
-                    get: { preferences.runtimeMode }, set: { preferences.rememberRuntimeMode($0) })
-            ) {
-                ForEach(ChatRuntimeMode.all, id: \.self) { mode in
-                    Text(ChatRuntimeMode.label(mode)).tag(mode)
-                }
-            }
-            .pickerStyle(.menu)
-            ForEach(model.agents.filter { $0.chat && !$0.models.isEmpty }) { agent in
-                modelPicker(agent)
-            }
-            if model.endpoint?.resumeAtReset != nil {
-                Toggle("Chats resume after a limit", isOn: endpointBinding(.resumeAtReset))
-                    .disabled(model.state.busy)
-            }
-            if model.endpoint?.agentsDeleteAnyView != nil {
-                Toggle("Agents may delete any view or node", isOn: endpointBinding(.agentsDeleteAnyView))
-                    .disabled(model.state.busy)
-            }
-            if model.endpoint?.reachOpenProjects != nil {
-                Toggle("Agents may reach all open projects", isOn: endpointBinding(.reachOpenProjects))
-                    .disabled(model.state.busy)
-            }
-            if model.endpoint?.visualReplies != nil {
-                Toggle(isOn: endpointBinding(.visualReplies)) {
-                    Text("Visual replies")
-                    Text(
-                        "Agents may show a chart, table or mockup above a reply. Off, they answer in text. Existing visuals stay."
-                    )
-                }
-                .disabled(model.state.busy)
-            }
-        } header: {
-            MobileSectionTitle("Defaults")
-        } footer: {
-            Text("The chats this iPhone starts use these, on every machine.")
-        }
-    }
-
-    private func modelPicker(_ agent: MachineAgentsModel.Agent) -> some View {
-        Picker(
-            "\(agent.name) model",
-            selection: Binding(
-                get: {
-                    preferences.selections[agent.kind]?["model"]?.stringValue ?? agent.defaultModel
-                        ?? agent.models.first?.slug ?? ""
-                },
-                set: { slug in
-                    preferences.rememberSelection(
-                        .object(["model": .string(slug), "options": .object([:])]), provider: agent.kind)
-                })
-        ) {
-            ForEach(agent.models.map(\.slug), id: \.self) { slug in
-                Text(ModelName.of(slug, in: agent.models)).tag(slug)
+                PageNote(text: String(localized: "No agent CLI on this machine."))
             }
         }
-        .pickerStyle(.menu)
+        PageNote(text: Self.accountsNote(machine: session.machine.name))
+    }
+
+    static func accountsNote(machine: String) -> String {
+        String(localized: "Add, rename, sign in and remove accounts in Ruimte on \(machine).")
+    }
+
+    private func subtitle(_ agent: MachineAgentsModel.Agent) -> String? {
+        if agent.accounts.count > 1 { return String(localized: "\(agent.accounts.count) accounts") }
+        return agent.accounts.first?.detail
     }
 
     private func endpointBinding(_ setting: EndpointSwitch) -> Binding<Bool> {
@@ -265,19 +202,39 @@ struct MachineAgentsPage: View {
             set: { value in Task { await model.set(setting, value) } })
     }
 
-    @ViewBuilder private var computerUse: some View {
-        if let computer = model.computer {
-            Section {
-                LabeledContent {
-                    Text(computerState(computer))
-                } label: {
-                    Label(String(localized: "Computer Use"), lucideIcon: "mouse-pointer-2")
+    private var hasSwitches: Bool {
+        EndpointSwitch.allCases.contains { model.endpoint?[keyPath: $0.keyPath] != nil }
+    }
+
+    @ViewBuilder private var onThisMachine: some View {
+        if hasSwitches || model.computer != nil {
+            PageGroup(String(localized: "On this machine")) {
+                toggle(.resumeAtReset, String(localized: "Chats resume after a limit"))
+                toggle(.agentsDeleteAnyView, String(localized: "Agents may delete any view or node"))
+                toggle(.reachOpenProjects, String(localized: "Agents may reach all open projects"))
+                toggle(
+                    .visualReplies, String(localized: "Visual replies"),
+                    subtitle: String(localized: "Agents can show a chart, table or mockup above a reply."))
+                if let computer = model.computer {
+                    PageRow(title: String(localized: "Computer Use")) {
+                        EmptyView()
+                    } trailing: {
+                        Text(verbatim: computerState(computer))
+                    }
                 }
-            } header: {
-                MobileSectionTitle("On this machine")
-            } footer: {
-                Text("Turn on Computer Use and let an agent into an app on the machine itself.")
             }
+            if model.computer != nil {
+                PageNote(
+                    text: String(
+                        localized: "Turn on Computer Use and let an agent into an app on the machine itself."))
+            }
+        }
+    }
+
+    @ViewBuilder private func toggle(_ setting: EndpointSwitch, _ title: String, subtitle: String? = nil) -> some View {
+        if model.endpoint?[keyPath: setting.keyPath] != nil {
+            SettingToggle(title: title, subtitle: subtitle, isOn: endpointBinding(setting))
+                .disabled(model.state.busy)
         }
     }
 
@@ -290,5 +247,16 @@ struct MachineAgentsPage: View {
             return String(localized: "Needs permission")
         }
         return String(localized: "On", comment: "Computer Use is turned on")
+    }
+}
+
+/// A plan as its provider writes it, where the CLI reports a word of its own.
+enum PlanName {
+    static func of(_ plan: String?) -> String? {
+        guard let plan, !plan.isEmpty else { return nil }
+        switch plan.lowercased() {
+        case "prolite", "pro_lite", "pro-lite": return "Pro Lite"
+        default: return plan.capitalized
+        }
     }
 }

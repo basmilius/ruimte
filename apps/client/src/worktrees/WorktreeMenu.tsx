@@ -2,24 +2,11 @@ import { useChats } from '@adecore/agents-react/state';
 import { Button, Dialog, Icon, Menu, Spinner, Tooltip } from '@adecore/ui';
 import { formatNumber } from '@adecore/ui/format';
 import type { Worktree, WorktreeSet } from '@ruimte/contracts';
-import {
-    ArrowDown,
-    ArrowUp,
-    CircleAlert,
-    Eye,
-    FolderX,
-    GitFork,
-    GitMerge,
-    LocateFixed,
-    Lock,
-    MessageSquare,
-    MoreHorizontal,
-    ScanSearch,
-    Trash
-} from 'lucide-react';
+import { ArrowDown, ArrowUp, CircleAlert, FolderX, GitFork, LocateFixed, Lock, MessageSquare } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { WorktreeNode } from '@/controllers/worktrees';
+import { focusChat } from '@/plan/plan-actions';
 import { nodeWorking } from '@/state/agent-work';
 import { useEndpointId } from '@/state/current-endpoint';
 import { hasActiveCanvas, useDocument } from '@/state/document';
@@ -29,17 +16,7 @@ import { hasWork, nodeNames, nodesInWorktree, workBadgesLabel } from '@/worktree
 import { memberWorktree, setAsWorktree } from '@/worktree-rules/worktree-sets';
 import type { Inspection } from '@/worktrees/use-worktree-inspection';
 
-/* What a worktree row can be asked besides being entered. */
-export interface WorktreeActions {
-    /* Enters the worktree and opens everything it holds in a tab. */
-    onView(worktree: Worktree): void;
-    onMerge(worktree: Worktree): void;
-    onRemove(worktree: Worktree): void;
-    onReveal(nodeId: string): void;
-    onInspect(worktree: Worktree, agentWorking: boolean): void;
-}
-
-/* Outside the menu that asks for it, since the menu closes the moment its row is picked. */
+/* Whether a worktree can go, asked from the menu of its row. */
 export function WorktreeInspectDialog({ inspected, onClose, onRemove }: { inspected: Inspection | null; onClose(): void; onRemove(worktree: Worktree): void }) {
     const { t } = useTranslation('panels');
     return (
@@ -73,6 +50,26 @@ export function WorktreeInspectDialog({ inspected, onClose, onRemove }: { inspec
     );
 }
 
+/* Brings the node that works in a worktree into view: on its canvas, or for one that stands on none by opening its chat. */
+export function ShowNodeItem({ node, onReveal }: { node: WorktreeNode; onReveal(nodeId: string): void }) {
+    const { t } = useTranslation('panels');
+    const onCanvas = useDocument(hasActiveCanvas);
+
+    if (node.offCanvas === true) {
+        return node.kind === 'chat' ? (
+            <Menu.Item onClick={() => focusChat(node.id)}>
+                <Icon icon={MessageSquare} size={14} /> {t('file.agent.openChat')}
+            </Menu.Item>
+        ) : null;
+    }
+
+    return onCanvas ? (
+        <Menu.Item onClick={() => onReveal(node.id)}>
+            <Icon icon={LocateFixed} size={14} /> {t('file.menu.showOnCanvas')}
+        </Menu.Item>
+    ) : null;
+}
+
 interface WorktreeRowsProps {
     worktrees: readonly Worktree[];
     /* Every node of the project, on every canvas, so a row can name the node working in it. */
@@ -81,29 +78,23 @@ interface WorktreeRowsProps {
     current: string | null;
     /* The repository the worktrees were made from, named on each row while the project holds several. */
     repo: string | null;
-    busy: boolean;
-    /* Without these a row only enters its worktree. */
-    actions?: WorktreeActions;
     onEnter(worktree: Worktree): void;
 }
 
 /*
- * The worktrees of the project's repository as rows of the chip's menu. A row enters its worktree, and
- * the button at its end holds everything else a worktree can be asked. A worktree whose folder is gone
- * still has a row, since this is the one place it shows up once its canvas is cleaned up.
+ * The worktrees of the project's repository as rows of the chip's menu, each entering its worktree. What
+ * else a worktree can be asked is in the list of the git panel (`WorktreeList`).
  */
-export function WorktreeRows({ worktrees, nodes, current, repo, busy, actions, onEnter }: WorktreeRowsProps) {
+export function WorktreeRows({ worktrees, nodes, current, repo, onEnter }: WorktreeRowsProps) {
     const { t } = useTranslation('panels');
     const endpointId = useEndpointId();
     const sessions = useSessions((s) => s.byKey);
     const chats = useChats((s) => s.activityByKey);
-    const onCanvas = useDocument(hasActiveCanvas);
 
     return worktrees.map((worktree) => {
         const working = nodesInWorktree(nodes, worktree);
         const names = nodeNames(working);
         const agentWorking = working.some((node) => nodeWorking(node, sessions, chats, endpointId));
-        const reveal = working[0]?.id ?? null;
         return (
             <Menu.Row key={worktree.path}>
                 <Menu.Item className="min-w-0 grow" disabled={worktree.missing === true} onClick={() => onEnter(worktree)}>
@@ -134,53 +125,15 @@ export function WorktreeRows({ worktrees, nodes, current, repo, busy, actions, o
                     <WorkCounts worktree={worktree} />
                     {worktree.path === current && <Menu.Check kind="radio" checked />}
                 </Menu.Item>
-                {actions !== undefined && (
-                    <Menu.SubmenuRoot>
-                        <Menu.RowSubmenuTrigger icon={MoreHorizontal} label={t('worktree.menu.actions')} disabled={busy} />
-                        <Menu.Popup>
-                            {!worktree.missing && (
-                                <>
-                                    <Menu.Item onClick={() => actions.onView(worktree)}>
-                                        <Icon icon={Eye} size={14} /> {t('worktree.menu.view')}
-                                    </Menu.Item>
-                                    <Menu.Item onClick={() => actions.onMerge(worktree)}>
-                                        <Icon icon={GitMerge} size={14} /> {t('worktree.menu.merge')}
-                                    </Menu.Item>
-                                </>
-                            )}
-                            {reveal !== null && onCanvas && (
-                                <Menu.Item onClick={() => actions.onReveal(reveal)}>
-                                    <Icon icon={LocateFixed} size={14} /> {t('file.menu.showOnCanvas')}
-                                </Menu.Item>
-                            )}
-                            <Menu.Item onClick={() => actions.onInspect(worktree, agentWorking)}>
-                                <Icon icon={ScanSearch} size={14} /> {t('worktree.menu.inspect')}
-                            </Menu.Item>
-                            <Menu.Separator />
-                            <Menu.Item className="text-status-error" onClick={() => actions.onRemove(worktree)}>
-                                <Icon icon={Trash} size={14} /> {t('worktree.menu.remove')}
-                            </Menu.Item>
-                        </Menu.Popup>
-                    </Menu.SubmenuRoot>
-                )}
             </Menu.Row>
         );
     });
-}
-
-/* What a set's row can be asked besides being entered. */
-export interface WorktreeSetActions {
-    onMerge(set: WorktreeSet): void;
-    onRemove(set: WorktreeSet): void;
-    onReveal(nodeId: string): void;
 }
 
 interface WorktreeSetRowsProps {
     sets: readonly WorktreeSet[];
     nodes: readonly WorktreeNode[];
     current: string | null;
-    busy: boolean;
-    actions?: WorktreeSetActions;
     onEnter(set: WorktreeSet): void;
 }
 
@@ -189,19 +142,17 @@ interface WorktreeSetRowsProps {
  * repository with the work that repository holds. A member is also an ordinary worktree of its repository,
  * which is why the plain rows leave members out.
  */
-export function WorktreeSetRows({ sets, nodes, current, busy, actions, onEnter }: WorktreeSetRowsProps) {
+export function WorktreeSetRows({ sets, nodes, current, onEnter }: WorktreeSetRowsProps) {
     const { t } = useTranslation('panels');
     const endpointId = useEndpointId();
     const sessions = useSessions((s) => s.byKey);
     const chats = useChats((s) => s.activityByKey);
-    const onCanvas = useDocument(hasActiveCanvas);
 
     return sets.map((set) => {
         const whole = setAsWorktree(set);
         const working = nodesInWorktree(nodes, whole);
         const names = nodeNames(working);
         const agentWorking = working.some((node) => nodeWorking(node, sessions, chats, endpointId));
-        const reveal = working[0]?.id ?? null;
         return (
             <Menu.Row key={set.path}>
                 <Menu.Item className="min-w-0 grow" disabled={whole.missing === true} onClick={() => onEnter(set)}>
@@ -236,27 +187,6 @@ export function WorktreeSetRows({ sets, nodes, current, busy, actions, onEnter }
                     </span>
                     {set.path === current && <Menu.Check kind="radio" checked />}
                 </Menu.Item>
-                {actions !== undefined && (
-                    <Menu.SubmenuRoot>
-                        <Menu.RowSubmenuTrigger icon={MoreHorizontal} label={t('worktree.menu.actions')} disabled={busy} />
-                        <Menu.Popup>
-                            {whole.missing !== true && (
-                                <Menu.Item onClick={() => actions.onMerge(set)}>
-                                    <Icon icon={GitMerge} size={14} /> {t('worktree.menu.merge')}
-                                </Menu.Item>
-                            )}
-                            {reveal !== null && onCanvas && (
-                                <Menu.Item onClick={() => actions.onReveal(reveal)}>
-                                    <Icon icon={LocateFixed} size={14} /> {t('file.menu.showOnCanvas')}
-                                </Menu.Item>
-                            )}
-                            <Menu.Separator />
-                            <Menu.Item className="text-status-error" onClick={() => actions.onRemove(set)}>
-                                <Icon icon={Trash} size={14} /> {t('worktree.menu.remove')}
-                            </Menu.Item>
-                        </Menu.Popup>
-                    </Menu.SubmenuRoot>
-                )}
             </Menu.Row>
         );
     });
@@ -267,13 +197,11 @@ interface WorktreeBarProps {
     label: string;
     names: string;
     tooltip: string;
-    /* True while the selection put the panel here, which the row marks. */
-    following?: boolean;
     children?: ReactNode;
 }
 
 /* The row under a panel's header that says the panel is inside a worktree, and who works in it. */
-export function WorktreeBar({ label, names, tooltip, following = false, children }: WorktreeBarProps) {
+export function WorktreeBar({ label, names, tooltip, children }: WorktreeBarProps) {
     return (
         <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border pr-2 pl-3 text-sm">
             <Tooltip label={tooltip}>
@@ -286,7 +214,6 @@ export function WorktreeBar({ label, names, tooltip, following = false, children
                             <span className="truncate">{names}</span>
                         </span>
                     )}
-                    {following && <Icon icon={LocateFixed} size={12} className="shrink-0 text-text-faint" />}
                 </span>
             </Tooltip>
             <span className="grow" />
@@ -296,7 +223,7 @@ export function WorktreeBar({ label, names, tooltip, following = false, children
 }
 
 /* How far the worktree is ahead and behind and how many files it changed, or that it is clean; nothing until it is counted. */
-function WorkCounts({ worktree }: { worktree: Worktree }) {
+export function WorkCounts({ worktree }: { worktree: Worktree }) {
     const { t } = useTranslation('panels');
     const work = worktree.work;
     if (work === undefined) {

@@ -4,7 +4,6 @@ import { ContextMenu, DocumentTab, TabStrip as CoreTabStrip } from '@adecore/ui'
 import { sessionStatus, type AgentStatus, type FromMachine, type ProjectView } from '@ruimte/contracts';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { closeTabAction } from '@/action-port/person-actions';
 import { WaitingCount } from '@/attention/WaitingCount';
 import { useBrowserDisplayTitle } from '@/browser/title';
 import { useDatabaseConnectionList } from '@/database/connections';
@@ -33,7 +32,7 @@ import {
 import { useGit } from '@/state/git';
 import { endpointKey } from '@/state/keys';
 import { useSessionRow } from '@/state/sessions';
-import { setTabPinned } from '@/state/tab-close';
+import { closeTabGuarded, setTabPinned } from '@/state/tab-close';
 import { isUnsavedDraft, useTextDrafts } from '@/state/text-drafts';
 import { useViewPinned } from '@/state/view-pins';
 import { writePathsDrag } from '@/surface/canvas/drop';
@@ -120,11 +119,11 @@ function LineCount({ tabKey }: { tabKey: string }) {
  * A file, its diff or a whole commit. Changes share one tab: the strip keeps the file's name so it stays
  * readable, with the mark that says this is a diff and not the file.
  */
-function FileTabItem({ tab, tabKey, label }: { tab: FileTab; tabKey: string; label: string }) {
+function FileTabItem({ tab, label }: { tab: FileTab; label: string }) {
     const { t } = useTranslation('panels');
     const endpointId = useEndpointId();
     const unsaved = useTextDrafts((s) => tab.view === undefined && isUnsavedDraft(s.rows[endpointKey(endpointId, tab.path)]));
-    const split = useGit((s) => s.counts[tabKey]?.split);
+    const split = useGit((s) => s.counts[tab.key]?.split);
     const commit = tab.view?.commit;
     const whole =
         commit !== undefined
@@ -136,13 +135,13 @@ function FileTabItem({ tab, tabKey, label }: { tab: FileTab; tabKey: string; lab
     const hint = whole !== null ? (sentence === null ? whole : `${whole} (${sentence})`) : tab.view ? basenameOf(tab.path) : tab.path;
     return (
         <TabShell
-            id={tabKey}
+            id={tab.key}
             label={label}
             hint={hint}
             glyph={<LooseGlyph tab={tab} />}
-            detail={tab.view ? <LineCount tabKey={tabKey} /> : undefined}
+            detail={tab.view ? <LineCount tabKey={tab.key} /> : undefined}
             unsavedLabel={unsaved ? t('file.unsaved.mark') : undefined}
-            {...looseControls(tabKey, tab.pinned)}
+            {...looseControls(tab.key, tab.pinned)}
             /* A diff is a tab about a comparison, so there is nothing for a canvas or a composer to take from it. */
             onDragData={
                 tab.view === undefined
@@ -152,7 +151,7 @@ function FileTabItem({ tab, tabKey, label }: { tab: FileTab; tabKey: string; lab
                       }
                     : undefined
             }
-            menu={<FileMenuItems tabKey={tabKey} />}
+            menu={<FileMenuItems tabKey={tab.key} />}
         />
     );
 }
@@ -175,23 +174,16 @@ function DatabaseTabItem({ tab }: { tab: DatabaseTab }) {
     );
 }
 
-function ArtifactTabItem({ tab, label }: { tab: ArtifactTab; label: string }) {
-    return <TabShell id={tab.key} label={label} hint={label} glyph={<LooseGlyph tab={tab} />} {...looseControls(tab.key, tab.pinned)} menu={null} />;
-}
-
-/* A comparison and a snapshot name no file of the working tree, so they offer no file menu and give no file to drag. */
-function SessionTabItem({ tab, label }: { tab: SessionTab; label: string }) {
+/* An artifact, a comparison and a snapshot name no file of the working tree, so they offer no file menu and give no file to drag. */
+function PathlessTabItem({ tab, label }: { tab: ArtifactTab | SessionTab; label: string }) {
     return <TabShell id={tab.key} label={label} hint={label} glyph={<LooseGlyph tab={tab} />} {...looseControls(tab.key, tab.pinned)} menu={null} />;
 }
 
 function LooseTabItem({ view }: { view: LooseCellView }) {
-    if (isArtifactTab(view.tab)) {
-        return <ArtifactTabItem tab={view.tab} label={view.name} />;
+    if (isArtifactTab(view.tab) || isSessionTab(view.tab)) {
+        return <PathlessTabItem tab={view.tab} label={view.name} />;
     }
-    if (isSessionTab(view.tab)) {
-        return <SessionTabItem tab={view.tab} label={view.name} />;
-    }
-    return isDatabaseTab(view.tab) ? <DatabaseTabItem tab={view.tab} /> : <FileTabItem tab={view.tab} tabKey={view.id} label={view.name} />;
+    return isDatabaseTab(view.tab) ? <DatabaseTabItem tab={view.tab} /> : <FileTabItem tab={view.tab} label={view.name} />;
 }
 
 function NeedsYouMark({ status }: { status: FromMachine<AgentStatus> | undefined }) {
@@ -235,7 +227,7 @@ function ProjectTabItem({ view }: { view: ProjectView }) {
             }
             pinned={pinned}
             onDoubleClick={() => setTabPinned(view.id, !pinned)}
-            onClose={() => closeTabAction(view.id)}
+            onClose={() => void closeTabGuarded(view.id)}
             menu={<ViewMenuItems viewId={view.id} kind={view.kind} />}
         />
     );

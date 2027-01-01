@@ -3,20 +3,20 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Diagnostic } from '@adecore/lsp';
 import type { DatabaseConnection, ProjectContent } from '@ruimte/contracts';
 import { DatabaseService, databaseHelperPath } from '../database/database-service.ts';
 import { SchemaSnapshots } from '../database/schema-snapshots.ts';
 import { SqlAnalysis } from '../database/sql-analysis.ts';
+import type { FileDownload } from '../disk/download.ts';
 import { MachineHome } from '../disk/machine-home.ts';
 import { tarGz } from '../disk/test-archives.ts';
 import { realTimers } from '../timers.ts';
 import type { SessionEvent } from '../wire.ts';
 import { AgentLanguage } from './agent-language.ts';
 import { LanguageHost } from './host.ts';
-import { cargoCommand, NativePolicy, phpLanguageServerCheckout, sqlLanguageServerCheckout, type Download } from './native.ts';
+import { cargoCommand, NativePolicy, phpLanguageServerCheckout, sqlLanguageServerCheckout } from './native.ts';
 import { spawnLanguageProcess } from './runtime.ts';
-import { eventually } from './test-integration.ts';
+import { diagnosticsOf, eventually } from './test-integration.ts';
 
 /*
  * The SQL server and the SQL in the strings of the PHP server, built from their checkouts as Install does
@@ -37,7 +37,7 @@ if (!ready) {
 
 const STUBS = tarGz([{ path: 'stubs/standard/standard_0.php', text: '<?php\n\nfunction strlen(string $string): int {}\n' }]);
 
-const download: Download = async (_url, destination) => {
+const download: FileDownload = async (_url, destination) => {
     await writeFile(destination, STUBS);
 };
 
@@ -57,11 +57,6 @@ let connections: DatabaseConnection[] = [];
 const passwords: Record<string, string> = {};
 const events: SessionEvent[] = [];
 const exits: Promise<unknown>[] = [];
-
-function diagnosticsOf(path: string, server: string): Diagnostic[] {
-    const report = events.findLast((event) => event.event === 'language.diagnostics' && event.payload.path === path && event.payload.server === server);
-    return report && report.event === 'language.diagnostics' ? (report.payload.diagnostics as Diagnostic[]) : [];
-}
 
 describe.skipIf(!ready)('the SQL servers against a snapshot of the project database', () => {
     let connection: DatabaseConnection;
@@ -163,7 +158,7 @@ describe.skipIf(!ready)('the SQL servers against a snapshot of the project datab
         expect(opened.servers).toEqual(['sql-native']);
         const unknown = await eventually(
             'the unknown column',
-            () => diagnosticsOf('queries/users.sql', 'sql-native'),
+            () => diagnosticsOf(events, 'queries/users.sql', 'sql-native'),
             (list) => list.some((item) => item.message.includes('emial'))
         );
         expect(unknown.find((item) => item.message.includes('emial'))?.code).toBe('unresolved-column');
@@ -182,7 +177,7 @@ describe.skipIf(!ready)('the SQL servers against a snapshot of the project datab
         await analysis.bind('p1', 'queries/users.sql', { connectionId: null }, 'c1');
         await eventually(
             'the column no longer reported',
-            () => diagnosticsOf('queries/users.sql', 'sql-native'),
+            () => diagnosticsOf(events, 'queries/users.sql', 'sql-native'),
             (list) => !list.some((item) => item.message.includes('emial'))
         );
     }, 120_000);
@@ -192,7 +187,7 @@ describe.skipIf(!ready)('the SQL servers against a snapshot of the project datab
         await host.open('c1', { projectId: 'p1', path: 'find.php', languageId: 'php', text: PHP });
         const problems = await eventually(
             'the unknown column in the string',
-            () => diagnosticsOf('find.php', 'php-native'),
+            () => diagnosticsOf(events, 'find.php', 'php-native'),
             (list) => list.some((item) => item.source === 'sql' && item.message.includes('emial')),
             120_000
         );
@@ -233,7 +228,7 @@ describe.skipIf(!ready)('the SQL servers against a snapshot of the project datab
                 await host.open('c1', { projectId: 'p1', path: 'queries/server.sql', languageId: 'sql', text });
                 const found = await eventually(
                     'the unknown column of the server table',
-                    () => diagnosticsOf('queries/server.sql', 'sql-native'),
+                    () => diagnosticsOf(events, 'queries/server.sql', 'sql-native'),
                     (list) => list.some((item) => item.message.includes('totl'))
                 );
                 // RETURNING after DELETE is MariaDB's and not MySQL's, so the dialect the snapshot names decides it.

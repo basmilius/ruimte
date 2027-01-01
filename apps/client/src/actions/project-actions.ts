@@ -4,7 +4,6 @@ import {
     isRecentProject,
     type ChatMovePayload,
     type ChatMoveResult,
-    type ProjectClosingResult,
     type ProjectIconChoice,
     type ProjectIconName,
     type ProjectSummary
@@ -14,7 +13,7 @@ import { asksFirst } from '@/actions/developer-actions';
 import { asRefusal, refusing } from '@/actions/refusal';
 import { plural } from '@/actions/words';
 import type { ProjectClient } from '@/clients/project/project-client';
-import { sessionNodesOf } from '@/clients/project/project-sessions';
+import { sessionNodesOf, type ClosingAnswer } from '@/clients/project/project-sessions';
 import { closingProject, deleteProject, openFolderOn, openProject, projectSwitch } from '@/project/open';
 import type { SwitchOutcome } from '@/project/project-switch';
 import { closeProjectOn } from '@/project/windows';
@@ -25,6 +24,7 @@ import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { closeAuxWindowsOf } from '@/view-windows/main-window';
+import { unsavedWork, type UnsavedWork } from '@/workspace/unsaved-work';
 import { windowWorkspace } from '@/workspace/window';
 
 export interface ListedProject {
@@ -47,9 +47,12 @@ export interface ProjectMachine {
     open(endpointId: string, projectId: string): Promise<SwitchOutcome>;
     openFolder(endpointId: string, folder: string, createFolder: boolean): Promise<SwitchOutcome>;
     /* What closing would end, asked of the machine; null for a machine that cannot be reached. */
-    closing(endpointId: string, summary: ProjectSummary, local: number | null): Promise<ProjectClosingResult | null>;
-    close(endpointId: string, summary: ProjectSummary): Promise<void>;
-    remove(endpointId: string, projectId: string, removeFiles: boolean): Promise<void>;
+    closing(endpointId: string, summary: ProjectSummary, local: number | null): Promise<ClosingAnswer | null>;
+    /* False when the project stays open; `letGo` runs once nothing can keep it open any more. */
+    close(endpointId: string, summary: ProjectSummary, letGo: () => Promise<void>): Promise<boolean>;
+    /* What a deletion would lose; null when everything is saved. */
+    unsaved(endpointId: string, projectId: string): UnsavedWork | null;
+    remove(endpointId: string, projectId: string, removeFiles: boolean, lost: UnsavedWork | null): Promise<void>;
     rename(project: ListedProject, name: string): Promise<void>;
     setColor(project: ListedProject, color: string): Promise<void>;
     /* Null clears a picked icon, so the project wears its default again. */
@@ -94,6 +97,7 @@ const LIVE_MACHINE: ProjectMachine = {
     openFolder: openFolderOn,
     closing: closingProject,
     close: closeProjectOn,
+    unsaved: unsavedWork,
     remove: deleteProject,
     rename: (project, name) =>
         changeProject(
@@ -128,8 +132,8 @@ const LIVE_MACHINE: ProjectMachine = {
     moveChat: async (endpointId, payload) => (await import('@/project/move-chat')).moveChatOn(endpointId, payload)
 };
 
-/* In the words the close dialog uses, so Voice asks what a person reads. */
-function closeConsequences(answer: ProjectClosingResult | null): string[] {
+/* The facts `closeWarning` gives a person in the close dialog, in English for Voice. */
+function closeConsequences(answer: ClosingAnswer | null): string[] {
     if (answer === null) {
         return ['Its machine cannot be reached, so only this window lets go of it.'];
     }
@@ -137,6 +141,9 @@ function closeConsequences(answer: ProjectClosingResult | null): string[] {
         return [
             `${plural(answer.otherClients, 'other client')} still ${answer.otherClients === 1 ? 'has' : 'have'} it open, so nothing stops running. It moves to Recent here only.`
         ];
+    }
+    if (answer.sessions === null) {
+        return ['The machine did not say what is running in it. Every running session ends: a terminal loses its scrollback and an agent stops.'];
     }
     return answer.sessions === 0
         ? ['Nothing in it is running. It moves to Recent just as it was left.']
@@ -152,6 +159,8 @@ function closeConsequences(answer: ProjectClosingResult | null): string[] {
  */
 export function projectActions(document: StoreApi<DocumentState>, overrides: Partial<ProjectMachine> = {}): ActionHandlers<void> {
     const machine: ProjectMachine = { ...LIVE_MACHINE, ...overrides };
+    /* What the question about deleting a project named, for the yes that follows. */
+    const named = new Map<string, UnsavedWork | null>();
 
     const listed = (endpointId: string, projectId: string): ListedProject => {
         const project = machine.projects().find((row) => row.endpointId === endpointId && row.projectId === projectId);
@@ -193,9 +202,13 @@ export function projectActions(document: StoreApi<DocumentState>, overrides: Par
             if (asksFirst(call)) {
                 return { confirmation: { title: `Close “${project.name}”?`, consequences: closeConsequences(answer) } };
             }
-            // Before the close, since the machine keeps a project running while one of its auxiliary windows still has it.
-            await closeAuxWindowsOf(endpointKey(endpointId, projectId));
-            await machine.close(endpointId, project.summary);
+            // The machine keeps a project running while one of its auxiliary windows still has it, so those go before it hears of the close.
+            if (!(await machine.close(endpointId, project.summary, () => closeAuxWindowsOf(endpointKey(endpointId, projectId))))) {
+                throw new ActionRefusal(
+                    'still-open',
+                    `“${project.name}” is still open: its save conflict was not left behind, or the tab beside it did not open. Do not claim it is closed.`
+                );
+            }
             return { output: { ...projectOutput(project), sessions: answer?.sessions ?? null, otherClients: answer?.otherClients ?? null } };
         },
         'project.create': async ({ endpointId, folder, createFolder }) => {
@@ -208,7 +221,15 @@ export function projectActions(document: StoreApi<DocumentState>, overrides: Par
         },
         'project.delete': async ({ endpointId, projectId, removeFiles }, { confirmed }) => {
             const project = listed(endpointId, projectId);
+            if (await machine.switching()) {
+                throw new ActionRefusal('project-switching', 'A project switch is in progress. Wait for it to finish.');
+            }
+            const key = endpointKey(endpointId, projectId);
+
             if (!confirmed) {
+                const lost = machine.unsaved(endpointId, projectId);
+                named.set(key, lost);
+
                 return {
                     confirmation: {
                         title: `Delete “${project.name}”?`,
@@ -216,12 +237,15 @@ export function projectActions(document: StoreApi<DocumentState>, overrides: Par
                             `It leaves the list of ${project.machine}${project.active ? ', and closes here first so its sessions end' : ''}.`,
                             removeFiles === true
                                 ? `Its project file in ${project.folder} is removed too; every other file in the folder stays.`
-                                : `The folder ${project.folder} and every file in it stay.`
+                                : `The folder ${project.folder} and every file in it stay.`,
+                            ...(lost === null ? [] : [lost.line])
                         ]
                     }
                 };
             }
-            await refusing(machine.remove(endpointId, projectId, removeFiles === true));
+            const lost = named.get(key) ?? null;
+            named.delete(key);
+            await refusing(machine.remove(endpointId, projectId, removeFiles === true, lost));
             return { output: projectOutput(project) };
         },
         'project.setAppearance': async ({ endpointId, projectId, name, icon, image, color }) => {

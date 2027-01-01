@@ -2,6 +2,7 @@ import type { Area } from '../area.ts';
 import { isOwner } from '../auth/access.ts';
 import type { AgentDatabases } from '../database/agent-databases.ts';
 import type { DatabaseConnectionStore } from '../database/connection-store.ts';
+import type { DatabaseChanges } from '../database/database-changes.ts';
 import type { DatabaseService } from '../database/database-service.ts';
 import type { SqlAnalysis } from '../database/sql-analysis.ts';
 import type { Dispatcher } from '../dispatcher.ts';
@@ -10,16 +11,17 @@ interface DatabaseDeps {
     service: DatabaseService;
     connections: DatabaseConnectionStore;
     agents: Pick<AgentDatabases, 'accessFor' | 'setAccess' | 'handPasswords' | 'subscribe' | 'close'>;
+    changes: Pick<DatabaseChanges, 'subscribe'>;
     sql: Pick<SqlAnalysis, 'state' | 'bind' | 'refresh' | 'passwordsHanded' | 'subscribe'>;
 }
 
 /* A client is its own owner of database sessions, so one socket never reaches another's. */
 export function databaseArea(deps: DatabaseDeps): Area {
-    const { service, connections, agents, sql } = deps;
+    const { service, connections, agents, changes, sql } = deps;
 
     return {
         name: 'database',
-        sources: [connections, agents, sql],
+        sources: [connections, agents, changes, sql],
         handlers: (dispatcher) => registerRequests(dispatcher, deps),
         closed: (clientId) => service.release(clientId),
         stop: [
@@ -29,7 +31,7 @@ export function databaseArea(deps: DatabaseDeps): Area {
     };
 }
 
-/* The saved connections close before the templates, and the database agents after them, in main's order. */
+/* An area of its own, so in the list of `wiring/areas.ts` the saved connections close before the templates and the database agents after them. */
 export function databaseConnectionsLifecycle(connections: Pick<DatabaseConnectionStore, 'closeAll'>): Area {
     return {
         name: 'database connections',

@@ -1,7 +1,7 @@
 import type { ChatSendExtras } from '@adecore/agents-react/chat';
 import { recentChatMessages } from '@adecore/agents-react/chat';
 import { useChats, providersOf, type ChatThreadItem } from '@adecore/agents-react/state';
-import { ActionRefusal, ActionRegistry, type ActionHandlers } from '@ruimte/actions';
+import { ActionRefusal, ActionRegistry, type ActionCall, type ActionHandlers } from '@ruimte/actions';
 import type { ProviderInfo } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
 import { canvasActions } from '@/actions/canvas-actions';
@@ -16,21 +16,22 @@ import { launchActions, type LaunchReach } from '@/actions/launch-actions';
 import { layoutActions } from '@/actions/layout-actions';
 import { machineActions, type MachineReach } from '@/actions/machine-actions';
 import type { WholeSaving } from '@/actions/move-items-actions';
-import { chatClientOfNode, sessionClientOfNode } from '@/actions/node-machine';
+import { chatClientOfNode, loadedChatClientOf, sessionClientOfNode } from '@/actions/node-machine';
 import { pageActions, type PageMachine } from '@/actions/page-actions';
 import { projectActions, type ProjectMachine } from '@/actions/project-actions';
 import { refusing } from '@/actions/refusal';
 import { resolveTarget } from '@/actions/resolve-target';
 import { checkClientRevision } from '@/actions/revision';
-import { sessionActions, sessionTitle, type SessionMachine } from '@/actions/session-actions';
+import { chatTitle, sessionActions, sessionTitle, type SessionMachine } from '@/actions/session-actions';
 import { terminalPrepareActions } from '@/actions/terminal-prepare-actions';
 import { viewActions, type ViewImages } from '@/actions/view-actions';
+import { noteChatCleared } from '@/design/chat-glances';
 import { designFoldersOnDisk } from '@/design/design-read';
+import { endpointOfChatId } from '@/project/loose-chats';
 import { liveViewDeletion, type ViewDeletionMachine } from '@/project/view-deletion';
 import { currentEndpointId } from '@/state/current-endpoint';
 import type { DocumentState } from '@/state/document';
 import { endpointKey } from '@/state/keys';
-import { endpointOfNodeId } from '@/state/node-endpoint';
 import { shownFolderOf, useProject } from '@/state/project';
 import { diagramClient, drawingClient, projectClient } from '@/workspace/connections';
 
@@ -50,21 +51,21 @@ interface ClientActionMachine {
     /* The project file, for a change saved whole or not at all. */
     saving: WholeSaving;
     viewImages: ViewImages;
-    developer: Partial<DeveloperMachine>;
-    sessions: Partial<SessionMachine>;
-    content: Partial<ContentMachine>;
-    files: Partial<FilesMachine>;
-    database: Partial<DatabaseMachine>;
-    chatSearch: Partial<ChatSearchMachine>;
-    pages: Partial<PageMachine>;
-    projects: Partial<ProjectMachine>;
-    machine: Partial<MachineReach>;
-    launches: Partial<LaunchReach>;
+    developer?: Partial<DeveloperMachine>;
+    sessions?: Partial<SessionMachine>;
+    content?: Partial<ContentMachine>;
+    files?: Partial<FilesMachine>;
+    database?: Partial<DatabaseMachine>;
+    chatSearch?: Partial<ChatSearchMachine>;
+    pages?: Partial<PageMachine>;
+    projects?: Partial<ProjectMachine>;
+    machine?: Partial<MachineReach>;
+    launches?: Partial<LaunchReach>;
 }
 
 const LIVE_MACHINE: ClientActionMachine = {
-    sendChat: (chatId, text, extras) => chatClientOfNode(chatId).send(chatId, text, extras),
-    clearChat: (chatId, force) => chatClientOfNode(chatId).clear(chatId, force),
+    sendChat: async (chatId, text, extras) => (await loadedChatClientOf(chatId)).send(chatId, text, extras),
+    clearChat: async (chatId, force) => (await loadedChatClientOf(chatId)).clear(chatId, force),
     inspectChat: (chatId) => chatClientOfNode(chatId).inspect(chatId),
     clearTerminal: (terminalId) => sessionClientOfNode(terminalId).clear(terminalId),
     providers: () => providersOf(currentEndpointId()).providers,
@@ -72,17 +73,7 @@ const LIVE_MACHINE: ClientActionMachine = {
     designFolders: () => designFoldersOnDisk(currentEndpointId(), shownFolderOf(useProject.getState().current)),
     viewDeletion: liveViewDeletion,
     saving: projectClient,
-    viewImages: projectClient,
-    developer: {},
-    sessions: {},
-    content: {},
-    files: {},
-    database: {},
-    chatSearch: {},
-    pages: {},
-    projects: {},
-    machine: {},
-    launches: {}
+    viewImages: projectClient
 };
 
 export function createClientActionRegistry(document: StoreApi<DocumentState>, machine: Partial<ClientActionMachine> = {}): ActionRegistry<void> {
@@ -111,6 +102,19 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
         ...LIVE_MACHINE,
         ...machine
     };
+
+    const chatTitled = (chatId: string, call?: ActionCall<void>): string => {
+        const chat = chatTitle(document, chatId, call);
+        if (!chat) {
+            // A person also works in chats no view holds, such as the one of Home.
+            if (call?.actor.kind === 'person') {
+                return chatId;
+            }
+            throw new ActionRefusal('unknown-chat', `No AI Chat with id “${chatId}” exists in this project.`);
+        }
+        return chat;
+    };
+
     const handlers: ActionHandlers<void> = {
         ...terminalPrepareActions(),
         ...extensionVoiceActions(),
@@ -145,11 +149,8 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
             clearTerminal(terminalId);
             return { output: { terminalId, terminal } };
         },
-        'chat.send': async ({ chatId, prompt, delivery, mentions, skills, chats, quoteSource, attachments, references }, call) => {
-            const chat = sessionTitle(document, chatId, 'chat');
-            if (!chat) {
-                throw new ActionRefusal('unknown-chat', `No AI Chat with id “${chatId}” exists in this project.`);
-            }
+        'chat.send': async ({ chatId, prompt, delivery, mentions, skills, chats, quotes, listed, attachments, references, referenceNames }, call) => {
+            const chat = chatTitled(chatId, call);
             const text = call.actor.kind === 'person' ? prompt : prompt.trim();
             if (text.trim() === '' && (attachments ?? []).length === 0) {
                 throw new ActionRefusal('empty-prompt', 'A message needs text or an attachment.');
@@ -160,18 +161,17 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
                     ...(mentions == null ? {} : { mentions }),
                     ...(skills == null ? {} : { skills }),
                     ...(chats == null ? {} : { chats }),
-                    ...(quoteSource == null ? {} : { quoteSource }),
+                    ...(quotes == null ? {} : { quotes }),
+                    ...(listed == null ? {} : { listed }),
                     ...(attachments == null ? {} : { attachments }),
-                    ...(references == null ? {} : { references })
+                    ...(references == null ? {} : { references }),
+                    ...(referenceNames == null ? {} : { referenceNames })
                 })
             );
             return { output: { chatId, chat, ...submitted } };
         },
         'chat.clear': async ({ chatId, force }, call) => {
-            const chat = sessionTitle(document, chatId, 'chat');
-            if (!chat) {
-                throw new ActionRefusal('unknown-chat', 'This AI Chat no longer exists in the current project.');
-            }
+            const chat = chatTitled(chatId, call);
             if (asksFirst(call)) {
                 return {
                     confirmation: {
@@ -185,15 +185,14 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
             }
             // Anyone but a person already said yes to stopping a turn in the way; a person's composer asks on chat-busy.
             await refusing(clearChat(chatId, call.actor.kind === 'person' ? force === true : true));
+            noteChatCleared(endpointOfChatId(chatId), chatId);
             return { output: { chatId, chat } };
         },
-        'chat.read': async ({ chatId, limit }) => {
-            const chat = sessionTitle(document, chatId, 'chat');
-            if (!chat) {
-                throw new ActionRefusal('unknown-chat', `No AI Chat with id “${chatId}” exists in this project.`);
-            }
-            const state = useChats.getState().byKey[endpointKey(endpointOfNodeId(chatId), chatId)];
-            if (state) {
+        'chat.read': async ({ chatId, limit }, call) => {
+            const chat = chatTitled(chatId, call);
+            const state = useChats.getState().byKey[endpointKey(endpointOfChatId(chatId), chatId)];
+            // A chat nobody opened here has a row too, with its status alone.
+            if (state && !state.historyPending) {
                 return { output: { chatId, chat, ...recentChatMessages(state.items, state.order, limit ?? 20) } };
             }
             // Voice says the rest of a long answer is a read away, also of a chat on a view nobody opened.

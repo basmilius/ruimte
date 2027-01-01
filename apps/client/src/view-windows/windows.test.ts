@@ -1,29 +1,36 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { ProjectCanvasView, ProjectDocument, ProjectLocal, ProjectSummary } from '@ruimte/contracts';
+import type { ProjectDocument, ProjectLocal, ProjectSummary } from '@ruimte/contracts';
 import { auxWindowKey } from '@ruimte/desktop-bridge';
 import { localIdOf, readClientLocal, writeClientLocal } from '@/clients/project/client-local';
-import { commandPlace } from '@/commands/behavior';
+import { commandPlace, provideCommandRelay } from '@/commands/behavior';
 import type { DesktopBridge } from '@/desktop/bridge';
 import { viewIdsIn } from '@/layout/split';
+import { undoLatestDeletion } from '@/project/view-trash';
+import { useDesignChat } from '@/state/design-chat';
 import { useDocument } from '@/state/document';
 import { useProject } from '@/state/project';
+import { useToasts } from '@/state/toasts';
 import { setAuxWindowId } from '@/state/window-target';
+import { usePromptFront } from '@/surface/canvas/prompt-stack';
+import type { Workspace } from '@/workspace/connections';
+import { useWindow } from '@/workspace/window';
+import { memoryStorage } from '../../testing/memory-storage';
+import { canvasOf } from '../../testing/project-fixtures';
+import { settleAll } from '../../testing/settle';
+import { AUX_COMMAND_RELAY } from './aux-commands';
 import { startAuxWindow } from './aux-window';
-import { windowDragType } from './drag';
+import { carryToWindows, watchDragOut, windowDragType } from './drag';
+import { addHandedDeletion, readHandedDeletions } from './handed-deletions';
 import { startMainWindow } from './main-window';
 import type { WindowMessage } from './messages';
 import { usePendingViews } from './pending-views';
 import { readAuxViews, writeAuxViews } from './registry';
-import { endFollowing, moveToNewWindow, startFollowing } from './windows';
+import { endFollowing, moveToMainWindow, moveToNewWindow, startFollowing } from './windows';
 
 const PROJECT = 'local:p1';
 
-function view(id: string): ProjectCanvasView {
-    return { kind: 'canvas', id, name: id, nodes: [], texts: [], edges: [], layouts: [] };
-}
-
 function document(ids: readonly string[]): ProjectDocument {
-    return { version: 3, rev: 1, name: 'p', color: '#000', views: ids.map(view) };
+    return { version: 3, rev: 1, name: 'p', color: '#000', views: ids.map((id) => canvasOf(id)) };
 }
 
 function side(...ids: string[]): ProjectLocal {
@@ -38,17 +45,6 @@ function standing(): string[] {
     const { layout } = useDocument.getState();
 
     return layout === null ? [] : viewIdsIn(layout);
-}
-
-/* The storage every window of the app shares, in memory. */
-function memory(): Storage {
-    const map = new Map<string, string>();
-
-    return {
-        getItem: (key: string) => map.get(key) ?? null,
-        setItem: (key: string, value: string) => void map.set(key, value),
-        removeItem: (key: string) => void map.delete(key)
-    } as Storage;
 }
 
 interface FakeShell {
@@ -102,13 +98,6 @@ function fakeShell(alive: string[]): FakeShell {
     return shell;
 }
 
-/* Lets what waits on the shell's answers run. */
-async function settle(): Promise<void> {
-    for (let turn = 0; turn < 10; turn += 1) {
-        await Promise.resolve();
-    }
-}
-
 const scope = globalThis as unknown as { window?: unknown; localStorage?: Storage };
 const before = { window: scope.window, localStorage: scope.localStorage };
 let stop: () => void = () => undefined;
@@ -119,13 +108,28 @@ function open(shell: FakeShell, ids: readonly string[], local: ProjectLocal): vo
     useProject.getState().setCurrent({ projectId: 'p1', name: 'P' } as ProjectSummary, 1, 'local');
 }
 
+function trash(): string[] {
+    return useDocument.getState().trashed.map(({ view }) => view.id);
+}
+
+/* Call before the window starts. The answer tells it that another window wrote to the storage. */
+function followStorage(): () => void {
+    const listeners: ((event: { key: null }) => void)[] = [];
+    Object.assign(scope.window as object, {
+        addEventListener: (type: string, listener: (event: { key: null }) => void) => void (type === 'storage' && listeners.push(listener))
+    });
+
+    return () => listeners.forEach((listener) => listener({ key: null }));
+}
+
 beforeEach(() => {
-    scope.localStorage = memory();
+    scope.localStorage = memoryStorage() as unknown as Storage;
 });
 
 afterEach(() => {
     stop();
     stop = () => undefined;
+    provideCommandRelay(null);
     setAuxWindowId(undefined);
     usePendingViews.getState().set([]);
     useProject.getState().setCurrent(null, 0, null);
@@ -139,7 +143,7 @@ describe('the window that has the project', () => {
         writeAuxViews(auxWindowKey(PROJECT, 'w1'), ['b']);
         open(shell, ['a', 'b'], side('a', 'b'));
         stop = startMainWindow();
-        await settle();
+        await settleAll();
 
         expect(standing()).toEqual(['a']);
 
@@ -147,7 +151,10 @@ describe('the window that has the project', () => {
 
         expect(standing()).toEqual(['a']);
         expect(shell.opened).toEqual([[auxWindowKey(PROJECT, 'w1')]]);
-        expect(shell.posted).toEqual([{ to: auxWindowKey(PROJECT, 'w1'), message: { type: 'show', viewId: 'b' } }]);
+        expect(shell.posted).toEqual([
+            { to: auxWindowKey(PROJECT, 'w1'), message: { type: 'ready' } },
+            { to: auxWindowKey(PROJECT, 'w1'), message: { type: 'show', viewId: 'b' } }
+        ]);
     });
 
     test('opens nothing of an auxiliary window a person closed, whose views are its own to show again', async () => {
@@ -156,7 +163,7 @@ describe('the window that has the project', () => {
         writeClientLocal(localStorage, 'local', localIdOf('p1', 'w1'), side('b'));
         open(shell, ['a', 'b'], side('a'));
         stop = startMainWindow();
-        await settle();
+        await settleAll();
         shell.alive = [];
         shell.closed(auxWindowKey(PROJECT, 'w1'));
 
@@ -170,12 +177,30 @@ describe('the window that has the project', () => {
         expect(shell.opened).toEqual([]);
     });
 
+    test('finishes the deletions of auxiliary windows that are gone, when the project opens and when a person closes one', async () => {
+        const finished: string[][] = [];
+        const projects = { finishAuxDeletions: (alive: string[]) => finished.push(alive) };
+        const shell = fakeShell(['w1', 'w2']);
+        open(shell, ['a'], side('a'));
+        useWindow.getState().show({ kind: 'workspace', workspace: { connection: { projects } } as unknown as Workspace });
+
+        try {
+            stop = startMainWindow();
+            await settleAll();
+            shell.closed(auxWindowKey(PROJECT, 'w1'));
+
+            expect(finished).toEqual([['w1', 'w2'], ['w2']]);
+        } finally {
+            useWindow.getState().show({ kind: 'start' });
+        }
+    });
+
     test('keeps what an auxiliary window of a project that is not on screen left, for the next time that project opens', async () => {
         const shell = fakeShell([]);
         writeClientLocal(localStorage, 'local', localIdOf('p2', 'w9'), side('x'));
         open(shell, ['a'], side('a'));
         stop = startMainWindow();
-        await settle();
+        await settleAll();
         shell.closed(auxWindowKey('local:p2', 'w9'));
 
         expect(standing()).toEqual(['a']);
@@ -186,24 +211,25 @@ describe('the window that has the project', () => {
         const shell = fakeShell([]);
         open(shell, ['a', 'b'], side('a', 'b'));
         stop = startMainWindow();
-        await settle();
+        await settleAll();
 
-        expect(await moveToNewWindow(['b'])).toBe(true);
+        await moveToNewWindow(['b']);
+
         expect(standing()).toEqual(['a']);
 
         const key = String(shell.opened[0]?.[0]);
         shell.message(key, { type: 'ready' });
 
-        expect(shell.posted).toEqual([{ to: key, message: { type: 'give', items: [{ kind: 'view', id: 'b' }], place: null } }]);
+        expect(shell.posted).toEqual([{ to: key, message: { type: 'give', items: [{ kind: 'view', id: 'b' }] } }]);
     });
 
     test('keeps a view while the window it is dragged into follows the pointer, and hands it over when the drag ends there', async () => {
         const shell = fakeShell([]);
         open(shell, ['a', 'b'], side('a', 'b'));
         stop = startMainWindow();
-        await settle();
+        await settleAll();
         startFollowing(['b'], [{ kind: 'view', id: 'b' }]);
-        await settle();
+        await settleAll();
         const key = String(shell.drags[0]?.[1]);
 
         expect(shell.drags).toEqual([['start', key, false]]);
@@ -217,16 +243,16 @@ describe('the window that has the project', () => {
 
         expect(shell.drags.at(-1)).toEqual(['end', key, true]);
         expect(standing()).toEqual(['a']);
-        expect(shell.posted.at(-1)).toEqual({ to: key, message: { type: 'give', items: [{ kind: 'view', id: 'b' }], place: null } });
+        expect(shell.posted.at(-1)).toEqual({ to: key, message: { type: 'give', items: [{ kind: 'view', id: 'b' }] } });
     });
 
     test('keeps a view whose drag ended anywhere else, and has the window that followed it closed', async () => {
         const shell = fakeShell([]);
         open(shell, ['a', 'b'], side('a', 'b'));
         stop = startMainWindow();
-        await settle();
+        await settleAll();
         startFollowing(['b'], [{ kind: 'view', id: 'b' }]);
-        await settle();
+        await settleAll();
         await endFollowing(false);
 
         expect(shell.drags.at(-1)).toEqual(['end', String(shell.drags[0]?.[1]), false]);
@@ -239,27 +265,147 @@ describe('the window that has the project', () => {
         writeAuxViews(auxWindowKey(PROJECT, 'w1'), ['b']);
         open(shell, ['a', 'b'], side('a'));
         stop = startMainWindow();
-        await settle();
-        shell.message(auxWindowKey(PROJECT, 'w1'), { type: 'give', items: [{ kind: 'view', id: 'b' }], place: null });
+        await settleAll();
+        shell.message(auxWindowKey(PROJECT, 'w1'), { type: 'give', items: [{ kind: 'view', id: 'b' }] });
 
         expect(standing()).toEqual(['a', 'b']);
+    });
+
+    test('keeps a view given to a project in the back until the window shows that project, whatever else changes meanwhile', async () => {
+        const aux = auxWindowKey(PROJECT, 'w1');
+        const shell = fakeShell(['w1']);
+        open(shell, ['a', 'b'], side('a'));
+        useProject.getState().setCurrent({ projectId: 'p2', name: 'P2' } as ProjectSummary, 1, 'local');
+        stop = startMainWindow();
+        await settleAll();
+        shell.message(aux, { type: 'give', items: [{ kind: 'view', id: 'b' }] });
+        useProject.getState().setSwitching(true);
+
+        expect(standing()).toEqual(['a']);
+
+        useProject.getState().setCurrent({ projectId: 'p1', name: 'P' } as ProjectSummary, 1, 'local');
+
+        expect(standing()).toEqual(['a', 'b']);
+        expect(shell.posted.filter(({ to }) => to === aux)).toEqual([{ to: aux, message: { type: 'took', ids: ['b'] } }]);
+    });
+
+    test('drops what a closed auxiliary window of a project in the back asked', async () => {
+        const aux = auxWindowKey(PROJECT, 'w1');
+        const shell = fakeShell(['w1']);
+        open(shell, ['a', 'b'], side('a'));
+        useProject.getState().setCurrent({ projectId: 'p2', name: 'P2' } as ProjectSummary, 1, 'local');
+        stop = startMainWindow();
+        await settleAll();
+        shell.message(aux, { type: 'give', items: [{ kind: 'view', id: 'b' }] });
+        shell.alive = [];
+        shell.closed(aux);
+        useProject.getState().setCurrent({ projectId: 'p1', name: 'P' } as ProjectSummary, 1, 'local');
+
+        expect(standing()).toEqual(['a']);
     });
 
     test('lets go of a view another window took out of a drag', async () => {
         const shell = fakeShell(['w1']);
         open(shell, ['a', 'b'], side('a', 'b'));
         stop = startMainWindow();
-        await settle();
+        await settleAll();
         shell.message(auxWindowKey(PROJECT, 'w1'), { type: 'took', ids: ['b'] });
 
         expect(standing()).toEqual(['a']);
+    });
+
+    test('runs a command once when it arrives twice, and again when a person asks for it again', async () => {
+        const aux = auxWindowKey(PROJECT, 'w1');
+        const shell = fakeShell(['w1']);
+        const ran: string[] = [];
+        provideCommandRelay({ placeOf: () => 'relayed', relay: (id) => void ran.push(id) });
+        open(shell, ['a'], side('a'));
+        stop = startMainWindow();
+        await settleAll();
+        shell.posted.length = 0;
+        shell.message(aux, { type: 'run', id: 'one', command: 'settings' });
+        shell.message(aux, { type: 'run', id: 'one', command: 'settings' });
+
+        expect(ran).toEqual(['settings']);
+        expect(shell.posted.map(({ message }) => message)).toEqual([
+            { type: 'ran', id: 'one' },
+            { type: 'ran', id: 'one' }
+        ]);
+
+        shell.message(aux, { type: 'run', id: 'two', command: 'settings' });
+
+        expect(ran).toEqual(['settings', 'settings']);
+    });
+
+    test('takes over the deletion an auxiliary window left as it went, and an Undo opens that window again', async () => {
+        const aux = auxWindowKey(PROJECT, 'w1');
+        const shell = fakeShell(['w1']);
+        writeAuxViews(aux, ['b']);
+        open(shell, ['a', 'b'], side('a'));
+        const stored = followStorage();
+        stop = startMainWindow();
+        await settleAll();
+
+        addHandedDeletion(PROJECT, { viewId: 'b', aux: 'w1' });
+        stored();
+        writeAuxViews(aux, null);
+        shell.alive = [];
+        shell.closed(aux);
+        await settleAll();
+
+        expect(trash()).toEqual(['b']);
+        expect(standing()).toEqual(['a']);
+        expect(useToasts.getState().toasts.map(({ id }) => id)).toEqual(['deleted-view-b']);
+
+        undoLatestDeletion(useDocument);
+
+        expect(useDocument.getState().views.map(({ id }) => id)).toEqual(['a', 'b']);
+        expect(standing()).toEqual(['a']);
+        expect(shell.opened.map(([key]) => key)).toEqual([aux]);
+
+        shell.message(aux, { type: 'ready' });
+
+        expect(shell.posted.at(-1)).toEqual({ to: aux, message: { type: 'give', items: [{ kind: 'view', id: 'b' }] } });
+    });
+
+    test('finds a deletion left while it was closed, and shows the view itself when no window opened for its Undo', async () => {
+        const shell = fakeShell([]);
+        addHandedDeletion(PROJECT, { viewId: 'b', aux: 'w1' });
+        addHandedDeletion(PROJECT, { viewId: 'gone', aux: 'w2' });
+        open(shell, ['a', 'b'], side('a'));
+        stop = startMainWindow();
+        await settleAll();
+
+        expect(trash()).toEqual(['b']);
+        expect(readHandedDeletions(PROJECT)).toEqual([]);
+
+        undoLatestDeletion(useDocument);
+        useDocument.getState().setActiveView('b');
+
+        expect(standing()).toEqual(['b']);
+    });
+
+    test('waits with a deletion for a view that is not in its document yet', async () => {
+        const shell = fakeShell(['w1']);
+        open(shell, ['a'], side('a'));
+        const stored = followStorage();
+        stop = startMainWindow();
+        await settleAll();
+        addHandedDeletion(PROJECT, { viewId: 'b', aux: 'w1' });
+        stored();
+
+        expect(trash()).toEqual([]);
+
+        useDocument.getState().applyMerge([canvasOf('a'), canvasOf('b')], {}, [], {});
+
+        expect(trash()).toEqual(['b']);
     });
 
     test('answers no window of another project', async () => {
         const shell = fakeShell([]);
         open(shell, ['a', 'b'], side('a', 'b'));
         stop = startMainWindow();
-        await settle();
+        await settleAll();
         shell.message(auxWindowKey('local:p2', 'w1'), { type: 'took', ids: ['b'] });
 
         expect(standing()).toEqual(['a', 'b']);
@@ -275,14 +421,14 @@ describe('an auxiliary window', () => {
         open(shell, ['a', 'b'], { activeViewId: null, views: {}, emptyLayout: true });
         let closed = 0;
         stop = startAuxWindow({ close: () => (closed += 1) });
-        await settle();
+        await settleAll();
 
         expect(shell.posted).toEqual([
             { to: PROJECT, message: { type: 'ready' } },
             { to: auxWindowKey(PROJECT, 'w2'), message: { type: 'ready' } }
         ]);
 
-        shell.message(PROJECT, { type: 'give', items: [{ kind: 'view', id: 'b' }], place: null });
+        shell.message(PROJECT, { type: 'give', items: [{ kind: 'view', id: 'b' }] });
         shell.message(auxWindowKey(PROJECT, 'w2'), { type: 'none' });
 
         expect(standing()).toEqual(['b']);
@@ -296,7 +442,7 @@ describe('an auxiliary window', () => {
         open(shell, ['a', 'b'], { activeViewId: null, views: {}, emptyLayout: true });
         let closed = 0;
         stop = startAuxWindow({ close: () => (closed += 1) });
-        await settle();
+        await settleAll();
         shell.message(PROJECT, { type: 'wait', items: [{ kind: 'view', id: 'b' }] });
         shell.message(auxWindowKey(PROJECT, 'w2'), { type: 'none' });
 
@@ -304,10 +450,39 @@ describe('an auxiliary window', () => {
         expect(standing()).toEqual(['b']);
         expect(readAuxViews()).toEqual({ [own]: [] });
 
-        shell.message(PROJECT, { type: 'give', items: [{ kind: 'view', id: 'b' }], place: null });
+        shell.message(PROJECT, { type: 'give', items: [{ kind: 'view', id: 'b' }] });
 
         expect(standing()).toEqual(['b']);
         expect(readAuxViews()).toEqual({ [own]: ['b'] });
+    });
+
+    test('shows a design it is asked for on the chat that comes along', async () => {
+        const shell = fakeShell(['w1']);
+        setAuxWindowId('w1');
+        open(shell, ['a', 'b'], side('a', 'b'));
+        const chats = ['draft', 'newest'].map((id) => ({ id, name: id, node: {} }));
+        useDocument.setState({ views: [canvasOf('a'), { kind: 'design', id: 'b', name: 'Landing', path: 'landing', node: {}, chats }] });
+        stop = startAuxWindow({ close: () => undefined });
+        await settleAll();
+        shell.message(PROJECT, { type: 'show', viewId: 'b', nodeId: 'draft' });
+
+        expect(useDocument.getState().activeViewId).toBe('b');
+        expect(useDesignChat.getState().picked).toEqual({ b: 'draft' });
+        useDesignChat.setState({ picked: {}, listing: {} });
+    });
+
+    test('brings the card of the agent it is asked for to the front of its canvas', async () => {
+        const shell = fakeShell(['w1']);
+        setAuxWindowId('w1');
+        open(shell, ['a', 'b'], side('a', 'b'));
+        stop = startAuxWindow({ close: () => undefined });
+        await settleAll();
+        shell.message(PROJECT, { type: 'show', viewId: 'b' });
+        expect(usePromptFront.getState().request).toBeNull();
+
+        shell.message(PROJECT, { type: 'show', viewId: 'b', nodeId: 'reviewer' });
+        expect(usePromptFront.getState().request?.nodeId).toBe('reviewer');
+        usePromptFront.setState({ request: null });
     });
 
     test('goes when no window has views for it', async () => {
@@ -316,7 +491,7 @@ describe('an auxiliary window', () => {
         open(shell, ['a'], { activeViewId: null, views: {}, emptyLayout: true });
         let closed = 0;
         stop = startAuxWindow({ close: () => (closed += 1) });
-        await settle();
+        await settleAll();
         shell.message(PROJECT, { type: 'none' });
 
         expect(closed).toBe(1);
@@ -328,7 +503,7 @@ describe('an auxiliary window', () => {
         open(shell, ['a', 'b'], side('b'));
         let closed = 0;
         stop = startAuxWindow({ close: () => (closed += 1) });
-        await settle();
+        await settleAll();
 
         expect(readAuxViews()).toEqual({ [own]: ['b'] });
 
@@ -343,11 +518,62 @@ describe('an auxiliary window', () => {
         setAuxWindowId('w1');
         open(shell, ['a', 'b'], side('b'));
         stop = startAuxWindow({ close: () => undefined });
-        await settle();
+        await settleAll();
         useDocument.getState().setActiveView('a');
 
         expect(standing()).toEqual(['b']);
         expect(shell.opened).toEqual([[PROJECT, 'a']]);
+    });
+
+    test('keeps a view it moves to the main window until that window took it, and gives it again to one that was still loading', async () => {
+        const give = { to: PROJECT, message: { type: 'give' as const, items: [{ kind: 'view' as const, id: 'b' }] } };
+        const shell = fakeShell(['w1']);
+        setAuxWindowId('w1');
+        open(shell, ['a', 'b'], side('b'));
+        let closed = 0;
+        stop = startAuxWindow({ close: () => (closed += 1) });
+        await settleAll();
+
+        await moveToMainWindow(['b']);
+
+        expect(shell.opened).toEqual([[PROJECT]]);
+        expect(shell.posted).toEqual([give]);
+        expect(standing()).toEqual(['b']);
+
+        shell.message(PROJECT, { type: 'ready' });
+
+        expect(shell.posted).toEqual([give, give]);
+
+        shell.message(PROJECT, { type: 'took', ids: ['b'] });
+
+        expect(standing()).toEqual([]);
+        expect(closed).toBe(1);
+
+        shell.message(PROJECT, { type: 'ready' });
+
+        expect(shell.posted).toEqual([give, give]);
+    });
+
+    test('leaves a command again to a main window that was still loading, until that window ran it', async () => {
+        const shell = fakeShell(['w1']);
+        setAuxWindowId('w1');
+        open(shell, ['a', 'b'], side('b'));
+        stop = startAuxWindow({ close: () => undefined });
+        await settleAll();
+        AUX_COMMAND_RELAY.relay('settings');
+        AUX_COMMAND_RELAY.relay('settings');
+        const [first, second] = shell.posted;
+
+        expect(first).toMatchObject({ to: PROJECT, message: { type: 'run', command: 'settings' } });
+
+        shell.message(PROJECT, { type: 'ready' });
+
+        expect(shell.posted).toEqual([first!, second!, first!, second!]);
+
+        shell.message(PROJECT, { type: 'ran', id: (first!.message as { id: string }).id });
+        shell.message(PROJECT, { type: 'ready' });
+
+        expect(shell.posted.slice(4)).toEqual([second!]);
     });
 
     test('runs the commands about its grid itself and leaves the ones about the project to the window that has it', async () => {
@@ -355,7 +581,7 @@ describe('an auxiliary window', () => {
         setAuxWindowId('w1');
         open(shell, ['a', 'b'], side('b'));
         stop = startAuxWindow({ close: () => undefined });
-        await settle();
+        await settleAll();
 
         expect(commandPlace('split-right')).toBe('here');
         expect(commandPlace('palette')).toBe('here');
@@ -363,6 +589,18 @@ describe('an auxiliary window', () => {
         expect(commandPlace('settings')).toBe('relayed');
         expect(commandPlace('sidebar')).toBe('dropped');
     });
+});
+
+test('a drop in this window ends its drag, also when the dragged tab left the page and says nothing', () => {
+    const shell = fakeShell([]);
+    open(shell, ['a', 'b'], side('a', 'b'));
+    const host = new EventTarget();
+    stop = watchDragOut(host as Window);
+    carryToWindows({ setData: () => undefined } as unknown as DataTransfer, 'b', false);
+    host.dispatchEvent(new Event('drop'));
+    host.dispatchEvent(Object.assign(new Event('dragleave'), { relatedTarget: null }));
+
+    expect(shell.drags).toEqual([]);
 });
 
 describe('windowDragType', () => {

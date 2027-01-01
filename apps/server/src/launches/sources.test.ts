@@ -18,6 +18,7 @@ import { launchSessionIdOf, LaunchRunner } from './runner.ts';
 import { managerSessions } from './sessions.ts';
 import { LaunchSources, type LaunchSourceHost } from './sources.ts';
 import { launchDigest, LaunchStore } from './store.ts';
+import { choicesIn } from './test-helpers.ts';
 
 type Listing = Awaited<ReturnType<LaunchSourceHost['list']>>['listings'][number];
 
@@ -88,6 +89,8 @@ beforeEach(async () => {
     store = new LaunchStore({
         projects: { folderOf: (projectId) => (projectId === 'p1' ? folder : null), worktreePaths: () => Promise.resolve([]) },
         approvals,
+        afterSettle: choicesIn(),
+        beforeStart: choicesIn(),
         seams: new FakeWatch(),
         sources
     });
@@ -294,6 +297,27 @@ describe('the launches a source of an extension lists', () => {
             [API, false]
         ]);
         await expect(store.inWorktree('p1', API, join(root, 'worktree'))).rejects.toMatchObject({ code: 'launch-not-a-task' });
+    });
+
+    test('run in the project folder also for an agent in a worktree, on the approval of their fingerprint, and are never approved for worktrees', async () => {
+        const fix = join(root, 'worktrees', 'fix');
+        const place = { path: fix, mirrors: [{ from: folder, to: fix }] };
+
+        await mkdir(place.path, { recursive: true });
+        await store.save('p1', 0, []);
+
+        expect(await runner.start('p1', WEB, { actor: 'agent', place })).toMatchObject({ outcome: 'held', held: [{ launchId: WEB, cwd: folder }] });
+        await expect(store.approveWorktrees('p1', WEB)).rejects.toMatchObject({ code: 'cwd-outside-project' });
+        await expect(store.chooseBeforeStart('p1', WEB)).rejects.toMatchObject({ code: 'launch-not-a-task' });
+        await expect(store.chooseAfterSettle('p1', WEB)).rejects.toMatchObject({ code: 'launch-not-a-task' });
+        expect((await store.read('p1')).worktrees ?? []).toEqual([]);
+
+        await approveEverything();
+        expect(await runner.start('p1', WEB, { actor: 'agent', place })).toEqual({ outcome: 'started' });
+        expect(adapter.spawned).toHaveLength(1);
+
+        await sourceChanged([harbor('digest-2')]);
+        expect((await runner.restart('p1', WEB, { actor: 'agent', place })).outcome).toBe('held');
     });
 
     test('read to an agent as launches with their source, held until a person approved them', async () => {

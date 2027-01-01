@@ -1,12 +1,13 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DatabaseConnection, ProjectContent, RuntimeMode } from '@ruimte/contracts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import { DatabaseAccessStore } from '../database/agent-access.ts';
-import { AgentDatabases, connectionTarget } from '../database/agent-databases.ts';
+import { AgentDatabases } from '../database/agent-databases.ts';
 import { DatabasePasswords } from '../database/agent-passwords.ts';
+import { connectionTarget } from '../database/connection-target.ts';
 import { DatabaseService } from '../database/database-service.ts';
 import { FakeHelper, type FakeAnswer } from '../database/fake-helper.ts';
 import { MachineHome } from '../disk/machine-home.ts';
@@ -63,6 +64,7 @@ let helper: FakeHelper;
 let service: DatabaseService;
 let released: string[];
 let connections: DatabaseConnection[];
+let connectionsOf: () => Promise<DatabaseConnection[]>;
 let access: DatabaseAccessStore;
 let passwords: DatabasePasswords;
 let agents: AgentDatabases;
@@ -102,6 +104,7 @@ beforeEach(async () => {
         { id: 'away', name: 'Away', shared: false, config: { engine: 'sqlite', path: join(root, 'elsewhere.sqlite') } },
         { id: 'linked', name: 'Linked', shared: false, config: { engine: 'sqlite', path: join(folder, 'data', 'linked.sqlite') } }
     ];
+    connectionsOf = async () => connections;
     access = new DatabaseAccessStore(join(root, 'home'));
     await access.load();
     passwords = new DatabasePasswords();
@@ -113,7 +116,7 @@ beforeEach(async () => {
                 return service.release(owner);
             }
         },
-        connections: { connectionsOf: async () => connections },
+        connections: { connectionsOf: () => connectionsOf() },
         projects: { holdersOf: () => ['client-1'] },
         access,
         passwords,
@@ -131,6 +134,7 @@ beforeEach(async () => {
         databases: agents,
         visuals: {
             enabled: () => visualsOn,
+            measure: async () => undefined,
             publish: async (_chatId: string, input: { title: string; html: string }) => {
                 published.push(input);
                 return { id: 'visual-1', title: input.title, at: 0, maxHeight: 2000, size: input.html.length };
@@ -153,6 +157,80 @@ async function run(tool: string, input: Record<string, unknown> = {}, caller = '
 function opened(): Record<string, unknown>[] {
     return helper.written.filter((message) => message.method === 'open').map((message) => message.params.connection as Record<string, unknown>);
 }
+
+/* A worktree of the project's repository, with chat-1 working in it. */
+async function workInWorktree(files: string[]): Promise<string> {
+    const worktree = join(root, 'worktree');
+    await mkdir(join(worktree, 'data'), { recursive: true });
+
+    for (const file of files) {
+        await writeFile(join(worktree, file), '');
+    }
+
+    CONTENT.views[0] = { kind: 'chat', id: 'chat-1', name: 'Planner', node: { cwd: worktree } } as ProjectContent['views'][number];
+    host = {
+        ...host,
+        checkouts: {
+            setOf: async () => null,
+            repos: async () => [],
+            checkoutOf: async (path: string) => ({ root: path.startsWith(worktree) ? worktree : folder, main: folder })
+        }
+    } as unknown as AgentHost;
+
+    return worktree;
+}
+
+describe('database tools of an agent in a worktree', () => {
+    const planner = CONTENT.views[0]!;
+
+    afterEach(() => {
+        CONTENT.views[0] = planner;
+    });
+
+    test('open the copy of the file in its own worktree and say so', async () => {
+        const worktree = await workInWorktree(['data/local.sqlite']);
+        const own = join(worktree, 'data', 'local.sqlite');
+        script = (method) => (method === 'page' ? { result: PAGE } : undefined);
+
+        expect(await run('database_query', { connection: 'local', sql: 'SELECT 1' })).toContain(`file\t${own}\tyour worktree`);
+        expect(opened()).toEqual([{ engine: 'sqlite', path: own, readOnly: true }]);
+        expect(await run('database_list')).toContain(`local\tLocal\tsqlite\t${own}\tread\tyour worktree`);
+    });
+
+    test('open the file of the project folder when the worktree has none, and say so', async () => {
+        await workInWorktree([]);
+        script = (method) => (method === 'page' ? { result: PAGE } : undefined);
+        const lines = await run('database_query', { connection: 'local', sql: 'SELECT 1' });
+
+        expect(lines).toContain(`file\t${join(folder, 'data', 'local.sqlite')}\tproject folder`);
+        expect(lines.at(-1)).toStartWith('note\tYour worktree has no copy of this file');
+    });
+
+    test('write to it only on a connection a person set to write', async () => {
+        const worktree = await workInWorktree(['data/local.sqlite']);
+        expect((await run('database_execute', { connection: 'local', sql: 'DELETE FROM orders' }))[0]).toStartWith('refused\tdatabase-write-off\t');
+
+        await agents.setAccess('p1', 'local', 'write', 'client-1', true);
+        script = (method) => (method === 'execute' ? { result: { results: [], inTransaction: false } } : undefined);
+        await run('database_execute', { connection: 'local', sql: 'DELETE FROM orders' });
+        expect(opened()).toEqual([{ engine: 'sqlite', path: join(worktree, 'data', 'local.sqlite') }]);
+    });
+
+    test('keep the file of another worktree and one a link leads to closed', async () => {
+        const worktree = await workInWorktree([]);
+        const other = join(root, 'other');
+        await mkdir(other);
+        await writeFile(join(other, 'other.sqlite'), '');
+        await symlink(join(other, 'other.sqlite'), join(worktree, 'data', 'linked.sqlite'));
+        connections.push({ id: 'other', name: 'Other', shared: false, config: { engine: 'sqlite', path: join(other, 'other.sqlite') } });
+
+        for (const connection of ['other', 'linked']) {
+            expect((await run('database_tables', { connection }))[0]).toStartWith('refused\tdatabase-outside-project\t');
+        }
+
+        expect(opened()).toEqual([]);
+    });
+});
 
 describe('database tools', () => {
     test('lists the connections with where they point and what agents may do, never a password', async () => {
@@ -290,8 +368,9 @@ describe('database tools', () => {
         );
     });
 
-    test('a statement that fails ends execute with its code and what ran before it', async () => {
+    test('a statement that fails ends execute with its code, what ran before it and whether a transaction took that back', async () => {
         await agents.setAccess('p1', 'local', 'write', 'client-1', true);
+        let inTransaction = false;
         script = (method) =>
             method === 'execute'
                 ? {
@@ -305,17 +384,25 @@ describe('database tools', () => {
                                   elapsedMs: 0
                               }
                           ],
-                          inTransaction: true
+                          inTransaction
                       }
                   }
                 : undefined;
-        expect(await run('database_execute', { connection: 'local', sql: 'INSERT INTO t VALUES (1); INSERT INTO nope VALUES (1)' })).toEqual([
+        const failed = [
             'refused\tquery-failed\tStatement 2 failed: no such table: nope',
             'statement\t1\tINSERT INTO t VALUES (1)',
             'done\t1\tlast-insert-id\t7',
             'elapsed\t1 ms',
             'statement\t2\tINSERT INTO nope VALUES (1)',
             'note\tThe statements before it ran; the ones after it did not'
+        ];
+        const input = { connection: 'local', sql: 'INSERT INTO t VALUES (1); INSERT INTO nope VALUES (1)' };
+        expect(await run('database_execute', input)).toEqual(failed);
+
+        inTransaction = true;
+        expect(await run('database_execute', input)).toEqual([
+            ...failed,
+            'note\tThe transaction left open was rolled back, so nothing since its BEGIN was saved'
         ]);
     });
 
@@ -424,6 +511,17 @@ describe('UI database access', () => {
         connections.push({ id: 'new', name: 'New', shared: true, config: { engine: 'sqlite', path: join(folder, 'data', 'local.sqlite') } });
         await expect(agents.authorizeUiRead(place(), 'new', grants)).rejects.toThrow('not readable');
     });
+    test('connections that do not read grant no database, and leave the other sources of the block theirs', async () => {
+        const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+        connectionsOf = () => Promise.reject(new Error('a connections file does not parse'));
+
+        try {
+            expect(await agents.captureUiAccess(place())).toEqual([]);
+            expect(logged).toHaveBeenCalledTimes(1);
+        } finally {
+            logged.mockRestore();
+        }
+    });
     test('a captured target must be the fingerprint, never the connection target itself', async () => {
         const grants = await agents.captureUiAccess(place());
         expect(grants[0]!.target).toMatch(/^[a-f\d]{64}$/);
@@ -442,6 +540,19 @@ describe('UI database access', () => {
         await agents.authorizeUiRead(place(), 'shop', grants);
         passwords.forget('p1');
         await expect(agents.authorizeUiRead(place(), 'shop', grants)).rejects.toThrow('password');
+    });
+    test('a server without a password feeds a UI read, and one whose password is gone does not', async () => {
+        connections[0] = shop();
+        const grants = await agents.captureUiAccess(place());
+        await agents.authorizeUiRead(place(), 'shop', grants);
+        script = (method) => (method === 'page' ? { result: PAGE } : undefined);
+        const answer = await agents.query(place(), 'chat-1', 'shop', 'SELECT 1', { schema: null, limit: 1, uiAccess: grants });
+        expect(answer.connection).toBe('Shop');
+
+        passwords.hand('p1', 'client-1', [{ connectionId: 'shop', target: connectionTarget(connections[0]!.config), password: 'secret' }]);
+        const held = await agents.captureUiAccess(place());
+        passwords.forget('p1');
+        await expect(agents.authorizeUiRead(place(), 'shop', held)).rejects.toThrow('password');
     });
     test('the read itself rechecks its captured target and current access', async () => {
         const grants = await agents.captureUiAccess(place());

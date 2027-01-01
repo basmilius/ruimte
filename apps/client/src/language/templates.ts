@@ -14,7 +14,6 @@ import {
     type TemplateSettings
 } from '@ruimte/contracts';
 import i18next from 'i18next';
-import { useSyncExternalStore } from 'react';
 import { useToasts } from '@/state/toasts';
 import { TransportError, type Transport, fireAndForget } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
@@ -30,7 +29,7 @@ export type TemplateInput =
  * `project` is null when the project has none to read, `projectTooNew` when its file is from a newer Ruimte
  * and `projectInvalid` when it is JSON that breaks the schema.
  */
-interface TemplatesSnapshot {
+export interface TemplatesSnapshot {
     readonly personal: PersonalTemplates;
     readonly project: ProjectTemplates | null;
     readonly projectTooNew: boolean;
@@ -226,10 +225,4 @@ export class TemplatesTracker extends SnapshotTracker<TemplatesSnapshot | null> 
             });
         }
     }
-}
-
-export function useTemplates(tracker: TemplatesTracker): TemplatesSnapshot | null {
-    const subscribe = (listener: () => void) => tracker.subscribe(listener);
-
-    return useSyncExternalStore(subscribe, () => tracker.getSnapshot());
 }

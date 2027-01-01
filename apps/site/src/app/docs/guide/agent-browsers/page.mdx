@@ -1,0 +1,47 @@
+import { BrowserRunVignette } from '@/components/features/BrowserRunVignette.tsx';
+
+export const metadata = { title: 'Browsers for agents' };
+
+# Browsers for agents
+
+<p className="lead">An agent in an AI chat can open pages in Chrome, Firefox and WebKit, click and type in them, and check what it built. You watch the pages in the chat.</p>
+
+<BrowserRunVignette />
+
+## What you need
+
+A browser on the machine the chat runs on. There is nothing to turn on: ask the agent to try a page, such as "check that signing in still works on localhost:3000, also on a phone". It uses Chrome unless you name another, as in "try it in Firefox and WebKit too".
+
+| Browser | What the machine needs |
+| --- | --- |
+| Chrome | Chrome, Edge, Brave or Chromium |
+| Firefox | Firefox. On Ubuntu, the snap version cannot open the empty profile the agent gets, so install the `.deb` from Mozilla |
+| WebKit | A Mac. WebKit is what Safari draws its pages with, and it comes with macOS |
+
+Every browser starts empty, without your sign-ins and without your history. It opens no window, and what it stored is gone once it closes. Your own Firefox or Chrome can stay open.
+
+## Watch it work
+
+The chat shows the work as one card. It has a picture of each page, the step the agent is at and how long it has been going. When the agent tries a page in more than one browser or at more than one size, the card shows one picture for each, with its own count of steps.
+
+Click a picture to see the page larger. The other pages stand beside it as tabs.
+
+**Pause** makes the agent wait before its next step, until you choose **Resume**. **Stop** closes its browsers. When a step does not work on one page, the line under that picture turns red and the other pages go on.
+
+A card leaves out the text the agent typed in it, but the picture shows the page as it is. Once the agent is done, the card shows the last pictures and how many steps it took. The pictures are not kept with the chat, so after you close Ruimte the card shows an icon instead.
+
+If the card says that live pages are turned off, turn on **Browser and device streaming** for that machine under Settings, Account. The agent works either way.
+
+## Public addresses
+
+An agent opens a page on the machine or your local network without asking. For an address on the internet, Ruimte asks **Let an agent open example.com?** first, unless the chat has Full access.
+
+Your answer holds for every public address until the agent's browsers close. It also covers a page that sends the browser on to another site. After **Don't allow** the agent can go on with local pages.
+
+<Note>An agent never opens Ruimte's own ports.</Note>
+
+## Turn it off
+
+Turn off **Agents can use browsers** under Settings, Agents. The browsers that are open close right away. Each machine has its own switch.
+
+A browser node is something else: that is a page you open on the canvas, where an agent can look but not click or type. See [Browsers and devices](/docs/guide/browsers-and-devices#what-an-agent-may-do-in-a-browser).

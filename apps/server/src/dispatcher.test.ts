@@ -194,7 +194,7 @@ describe('Dispatcher and a peer', () => {
         await dispatcher.handle(socket, JSON.stringify({ id: 'r1', type: 'endpoint.leaveAccount', payload: {} }));
         expect(socket.last()).toMatchObject({ ok: false, error: { code: 'forbidden' } });
         expect(() => dispatcher.register('endpoint.signRegistration', () => ({}) as never, { owner: true, peer: true })).toThrow(/owner-only/);
-        expect(dispatcher.has('endpoint.signRegistration')).toBe(false);
+        expect(dispatcher.types()).not.toContain('endpoint.signRegistration');
     });
 
     test('lists the peer requests apart from the rest', () => {

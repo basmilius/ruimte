@@ -1,19 +1,18 @@
-import RuimtePulsar
 import RuimteShared
 import SwiftUI
 import UIKit
 
-/// The values are `RuimteColors` in `RuimtePulsar`, which the Live Activity widget reads from its own target; this
+/// The values are `RuimteColors` in `RuimteShared`, which the Live Activity widget reads from its own target; this
 /// only gives each one the UIKit and SwiftUI shape the app draws with.
 enum MobileStyle {
-    static let accentColor = adaptive(RuimteColors.accent)
+    static let accentColor = adaptive(RuimteColors.accent, contrasted: Contrasted.accent)
     static let accent = Color(uiColor: accentColor)
     static let onAccent = Color(uiColor: adaptive(RuimteColors.onAccent))
     static let canvasColor = adaptive(RuimteColors.canvas)
     static let surfaceColor = adaptive(RuimteColors.surface)
     static let panelColor = adaptive(RuimteColors.panel)
     static let textColor = adaptive(RuimteColors.text)
-    static let mutedColor = adaptive(RuimteColors.muted)
+    static let mutedColor = adaptive(RuimteColors.muted, contrasted: Contrasted.muted)
     static let canvas = Color(uiColor: canvasColor)
     static let surface = Color(uiColor: surfaceColor)
     static let panel = Color(uiColor: panelColor)
@@ -22,30 +21,31 @@ enum MobileStyle {
     static let hover = Color(uiColor: adaptive(RuimteColors.hover))
     static let active = Color(uiColor: adaptive(RuimteColors.active))
     static let pressed = Color(uiColor: adaptive(RuimteColors.pressed))
-    static let borderColor = adaptive(RuimteColors.border)
+    static let borderColor = adaptive(RuimteColors.border, contrasted: Contrasted.border)
     static let border = Color(uiColor: borderColor)
     static let text = Color(uiColor: textColor)
     static let muted = Color(uiColor: mutedColor)
-    static let faintColor = adaptive(RuimteColors.faint)
+    /// For chevrons, lines and marks that repeat what a text says. Text itself takes `muted`.
+    static let faintColor = adaptive(RuimteColors.faint, contrasted: Contrasted.faint)
     static let faint = Color(uiColor: faintColor)
-    static let positive = Color(uiColor: adaptive(RuimteColors.positive))
-    static let statusRunningColor = adaptive(RuimteColors.statusRunning)
-    static let statusErrorColor = adaptive(RuimteColors.statusError)
-    static let statusNeedsYouColor = adaptive(RuimteColors.statusNeedsYou)
-    static let statusIdleColor = adaptive(RuimteColors.statusIdle)
+    static let positive = Color(uiColor: adaptive(RuimteColors.positive, contrasted: Contrasted.positive))
+    static let statusRunningColor = adaptive(RuimteColors.statusRunning, contrasted: Contrasted.running)
+    static let statusErrorColor = adaptive(RuimteColors.statusError, contrasted: Contrasted.error)
+    static let statusNeedsYouColor = adaptive(RuimteColors.statusNeedsYou, contrasted: Contrasted.needsYou)
+    static let statusIdleColor = adaptive(RuimteColors.statusIdle, contrasted: Contrasted.positive)
     static let statusRunning = Color(uiColor: statusRunningColor)
     static let statusError = Color(uiColor: statusErrorColor)
     static let statusNeedsYou = Color(uiColor: statusNeedsYouColor)
     static let statusIdle = Color(uiColor: statusIdleColor)
     /// The hairline a card is edged with. An alpha over whatever lies behind, so not an opaque token in `RuimteColors`.
-    static let hairline = Color(uiColor: translucent(dark: 0.06, light: 0.08))
+    static let hairline = Color(uiColor: translucent(dark: 0.06, light: 0.08, contrasted: 0.45))
     /// The line between two rows of one list.
-    static let separator = Color(uiColor: translucent(dark: 0.07, light: 0.08))
+    static let separator = Color(uiColor: translucent(dark: 0.07, light: 0.08, contrasted: 0.45))
     /// The one quiet ground: a quiet capsule, an icon button, a chip. Translucent, so it reads the same on a surface, a
     /// panel or a card, where the opaque `hover` would vanish on a panel of the same gray.
-    static let fill = Color(uiColor: translucent(dark: 0.08, light: 0.05))
+    static let fill = Color(uiColor: translucent(dark: 0.08, light: 0.05, contrasted: 0.14))
     /// The ground of a code line inside a card.
-    static let subtleFill = Color(uiColor: translucent(dark: 0.05, light: 0.035))
+    static let subtleFill = Color(uiColor: translucent(dark: 0.05, light: 0.035, contrasted: 0.1))
     /// The grounds of a swipe action. The system draws a swipe's label white, so these keep the light value in both
     /// appearances, where the lighter dark values would leave that label below 3 to 1.
     static let swipeAction = RuimteColorToken.color(RuimteColors.statusRunning.light)
@@ -78,8 +78,10 @@ enum MobileStyle {
         RuimteColors.nodeAccents[id].map { adaptive(RuimteColorToken(light: $0, dark: $0)) }
     }
 
-    static func adaptive(_ token: RuimteColorToken) -> UIColor {
+    /// `contrasted` replaces the token while the system's Increase Contrast is on; without one the token stays.
+    static func adaptive(_ token: RuimteColorToken, contrasted: RuimteColorToken? = nil) -> UIColor {
         UIColor { traits in
+            let token = traits.accessibilityContrast == .high ? contrasted ?? token : token
             let hex = traits.userInterfaceStyle == .dark ? token.dark : token.light
             return UIColor(
                 red: CGFloat((hex >> 16) & 0xff) / 255,
@@ -88,19 +90,43 @@ enum MobileStyle {
         }
     }
 
-    private static func translucent(dark: CGFloat, light: CGFloat) -> UIColor {
+    /// `contrasted` is the alpha while Increase Contrast is on.
+    private static func translucent(dark: CGFloat, light: CGFloat, contrasted: CGFloat) -> UIColor {
         UIColor { traits in
-            traits.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: dark) : UIColor(white: 0, alpha: light)
+            let high = traits.accessibilityContrast == .high
+            return traits.userInterfaceStyle == .dark
+                ? UIColor(white: 1, alpha: high ? contrasted : dark)
+                : UIColor(white: 0, alpha: high ? contrasted : light)
         }
+    }
+
+    /// What a token becomes under Increase Contrast: text and status colors reach 7 to 1 on every ground they stand on,
+    /// and lines 3 to 1.
+    enum Contrasted {
+        static let accent = RuimteColorToken(light: 0x0b3fc4, dark: RuimteColors.accent.dark)
+        static let muted = RuimteColorToken(light: 0x45454d, dark: 0xc4c4cc)
+        static let faint = RuimteColors.muted
+        static let border = RuimteColorToken(light: 0x7f7f89, dark: 0x6f6f7b)
+        static let positive = RuimteColorToken(light: 0x14532d, dark: RuimteColors.positive.dark)
+        static let running = RuimteColorToken(light: 0x1e3a8a, dark: 0x93c5fd)
+        static let error = RuimteColorToken(light: 0x7f1d1d, dark: 0xfca5a5)
+        static let needsYou = RuimteColorToken(light: 0x78350f, dark: RuimteColors.statusNeedsYou.dark)
     }
 }
 
 struct MobilePageSurface: ViewModifier {
+    @Environment(\.inSidebar) private var inSidebar
+
     func body(content: Content) -> some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(MobileStyle.surface.ignoresSafeArea(.container))
-            .containerBackground(MobileStyle.surface, for: .navigation)
+            .background {
+                Group {
+                    if inSidebar { WorkspaceGround() } else { MobileStyle.surface }
+                }
+                .ignoresSafeArea(.container)
+            }
+            .containerBackground(inSidebar ? MobileStyle.canvas : MobileStyle.surface, for: .navigation)
     }
 }
 
@@ -125,25 +151,6 @@ struct MobileList<Content: View>: View {
 
 /// A form or a picker as a plain list on the ground of its page or sheet: no card around it, each section's title above
 /// its rows, and the hairline between two rows. A grouped list, since a plain one pins its titles under the bar.
-/// The iPad's sidebar: rows that light up when picked, without lines between them.
-struct MobileSidebarPage<Content: View>: View {
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        List {
-            content
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-                .listSectionSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 8, leading: 32, bottom: 8, trailing: 32))
-        }
-        .modifier(MobileSidebarList())
-        .buttonStyle(MobileListActionStyle())
-        .font(.callout)
-        .foregroundStyle(MobileStyle.text)
-    }
-}
-
 struct MobileForm<Content: View>: View {
     @ViewBuilder var content: Content
 
@@ -226,6 +233,7 @@ extension View {
             .listSectionSpacing(MobileSpacing.small)
             .environment(\.defaultMinListRowHeight, MobileMetrics.compactRow)
             .scrollContentBackground(.hidden)
+            .modifier(PageColumn())
             .modifier(MobilePageSurface())
             .font(.callout)
             .foregroundStyle(MobileStyle.text)

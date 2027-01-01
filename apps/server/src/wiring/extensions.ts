@@ -45,8 +45,8 @@ import { HostFolders } from '../host-role.ts';
 import { LaunchSources } from '../launches/sources.ts';
 import { HEADLESS_TERMINAL } from '../outbox/start-agent.ts';
 import { markDrawnChat } from '../projects/drawn-chat.ts';
-import { quote } from '../providers/launch.ts';
 import type { ProfileStart } from '../sessions/manager.ts';
+import { shellQuoteAlways } from '../shell-quote.ts';
 import type { DaemonBundles } from './bundles.ts';
 import type { Later } from './later.ts';
 import type { DaemonSeams } from './seams.ts';
@@ -354,7 +354,7 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
                 .agents.query({ projectId, folder }, 'extension', connection, sql, { schema: null, limit: EXTENSION_QUERY_ROWS });
 
             return {
-                columns: result.columns.map((column) => (typeof column === 'string' ? column : column.name)),
+                columns: result.columns.map((column) => column.name),
                 rows: result.rows.map((row) => [...row]),
                 hasMore: result.hasMore
             };
@@ -540,7 +540,7 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
                 const described = await host.profileSpawn(profile.extension, profile.id, { project, cwd });
 
                 return {
-                    exec: [described.command, ...(described.args ?? [])].map(quote).join(' '),
+                    exec: [described.command, ...(described.args ?? [])].map(shellQuoteAlways).join(' '),
                     ...(described.env === undefined ? {} : { env: described.env }),
                     ...(described.cwd === undefined ? {} : { cwd: await insideProject(project.folder, described.cwd, worktreePaths) })
                 };

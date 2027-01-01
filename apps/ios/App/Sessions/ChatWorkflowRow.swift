@@ -21,7 +21,7 @@ struct WorkflowPhaseView: Identifiable, Equatable {
     let title: String?
     let agents: [WorkflowAgentView]
 
-    var settled: Int { agents.count(where: { $0.state == .done || $0.state == .failed }) }
+    var settled: Int { agents.count(where: { $0.state != .running && $0.state != .waiting }) }
 }
 
 /// The second line of an agent: the tool it last called, drawn apart from what it was called on, and a line of text.
@@ -71,6 +71,20 @@ enum ChatWorkflowLayout {
         return loose.isEmpty ? phases : [WorkflowPhaseView(id: "loose", title: nil, agents: loose)] + phases
     }
 
+    /// The phase of the agent that started last among those at work, and before any is the first that has none at work
+    /// yet; nil once the workflow stopped running, since then nothing is live.
+    static func livePhase(_ phases: [WorkflowPhaseView], running: Bool) -> WorkflowPhaseView? {
+        guard running else { return nil }
+        var live: (phase: WorkflowPhaseView, startedAt: Double)?
+        for phase in phases {
+            for view in phase.agents where view.state == .running {
+                let startedAt = view.agent.startedAt ?? 0
+                if live.map({ startedAt >= $0.startedAt }) ?? true { live = (phase, startedAt) }
+            }
+        }
+        return live?.phase ?? phases.first { $0.settled == 0 }
+    }
+
     /// What the line of an agent that is not at work says about its time; one at work counts on by itself.
     static func time(_ view: WorkflowAgentView) -> String? {
         switch view.state {
@@ -118,11 +132,37 @@ enum ChatWorkflowLayout {
     /// anything. A saved workflow called by name has no script here.
     static func description(_ input: JSONValue) -> String? {
         guard let script = input["script"]?.stringValue, let meta = metaLiteral(script),
-            let match = meta.firstMatch(of: #/\bdescription\s*:\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/#)
+            let match = meta.firstMatch(
+                of: #/\bdescription\s*:\s*(['"`])((?:\\[\s\S]|(?!\1)[^\\])*)\1/#.matchingSemantics(.unicodeScalar))
         else { return nil }
-        let found = String(match.2).replacing(#/\\(.)/#) { String($0.output.1) }
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let found = JSText.trimmed(unescaped(String(match.2)))
         return found.isEmpty ? nil : found
+    }
+
+    // A backslash at the end of a line joins it to the next one.
+    private static let escapedCharacters = [
+        "n": "\n", "r": "\r", "t": "\t", "b": "\u{8}", "f": "\u{C}", "v": "\u{B}", "0": "\0", "\n": "", "\r\n": "",
+    ]
+
+    /// The text a string literal stands for. It is put together in UTF-16, since a script may write an emoji as the
+    /// two halves of a surrogate pair.
+    private static func unescaped(_ text: String) -> String {
+        let escapes = text.matches(
+            of: #/\\(?:u\{0*((?:10|[0-9a-fA-F])?[0-9a-fA-F]{1,4})\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(\r\n|[\s\S]))/#
+                .matchingSemantics(.unicodeScalar))
+        var units: [UInt16] = []
+        var index = text.startIndex
+        for escape in escapes {
+            units += text[index..<escape.range.lowerBound].utf16
+            if let code = (escape.output.1 ?? escape.output.2 ?? escape.output.3).flatMap({ UInt32($0, radix: 16) }) {
+                units += Unicode.Scalar(code).map { Array(String($0).utf16) } ?? [UInt16(truncatingIfNeeded: code)]
+            } else if let character = escape.output.4.map(String.init) {
+                units += (escapedCharacters[character] ?? character).utf16
+            }
+            index = escape.range.upperBound
+        }
+        units += text[index...].utf16
+        return String(decoding: units, as: UTF16.self)
     }
 
     // The CLI's previews start with a markdown heading as often as not, which says nothing on one line.
@@ -133,18 +173,26 @@ enum ChatWorkflowLayout {
             .first { !$0.isEmpty }
     }
 
-    /// The literal from its opening brace to the one that closes it, skipping braces inside strings.
+    /// The literal from its opening brace to the one that closes it, skipping braces inside strings and without the
+    /// comments in it.
     private static func metaLiteral(_ script: String) -> String? {
         guard let start = script.firstMatch(of: #/export\s+const\s+meta\s*=\s*\{/#) else { return nil }
-        let characters = Array(script[script.index(before: start.range.upperBound)...])
+        let characters = Array(script[script.index(before: start.range.upperBound)...].unicodeScalars)
+        var literal = String.UnicodeScalarView()
         var depth = 0
-        var quote: Character?
+        var quote: Unicode.Scalar?
         var i = 0
         while i < characters.count {
             let character = characters[i]
+            if quote == nil, let end = commentEnd(characters, from: i) {
+                i = end
+                continue
+            }
+            literal.append(character)
             if let open = quote {
                 if character == "\\" {
                     i += 1
+                    if i < characters.count { literal.append(characters[i]) }
                 } else if character == open {
                     quote = nil
                 }
@@ -155,17 +203,31 @@ enum ChatWorkflowLayout {
             } else if character == "}" {
                 depth -= 1
                 if depth == 0 {
-                    return String(characters[...i])
+                    return String(literal)
                 }
             }
             i += 1
         }
         return nil
     }
+
+    /// Where the comment that starts here ends; nil when none does, also for a block comment that never closes.
+    private static func commentEnd(_ characters: [Unicode.Scalar], from start: Int) -> Int? {
+        guard characters[start] == "/", start + 1 < characters.count else { return nil }
+        let body = start + 2
+        if characters[start + 1] == "/" {
+            let lineEnds: Set<Unicode.Scalar> = ["\n", "\r", "\u{2028}", "\u{2029}"]
+            return characters[body...].firstIndex(where: lineEnds.contains) ?? characters.count
+        }
+        guard characters[start + 1] == "*" else { return nil }
+        return characters.indices.dropFirst(body).first {
+            characters[$0] == "*" && $0 + 1 < characters.count && characters[$0 + 1] == "/"
+        }.map { $0 + 2 }
+    }
 }
 
-/// A Workflow call: where it stands and how its agents are doing, then its name, what it is for and its phases with
-/// the agents each started, and a Stop while it runs, which may be long after the turn that started it ended.
+/// A workflow on one line, with the phase it is in; opening it lists its agents under their phase. It stays in sight
+/// after the turn that launched it ended.
 struct ChatWorkflowRow: View {
     let item: ChatToolItem
     let workflow: ChatToolItemWorkflow
@@ -178,137 +240,116 @@ struct ChatWorkflowRow: View {
 
     var body: some View {
         let phases = ChatWorkflowLayout.phases(workflow, running: running)
+        let description = ChatWorkflowLayout.description(item.input)
+        let stalled = running && workflow.stalledAt != nil
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 4) {
-                header(ChatWorkflowLayout.counts(phases))
-                if running, let taskID = workflow.taskId, context != nil {
-                    Button {
-                        stop(taskID)
-                    } label: {
-                        Image(lucide: "square", size: 14).frame(width: 36, height: 28).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain).foregroundStyle(MobileStyle.muted)
-                    .accessibilityLabel("Stop")
+            ChatLine(tone: failed ? .failed : nil, open: expanded, press: .folds { expanded.toggle() }) {
+                if running {
+                    Spinner(size: ChatLineMetrics.icon).foregroundStyle(MobileStyle.statusRunning)
+                } else if !failed, let provider = presentation?.provider {
+                    ChatAgentMark(provider: provider)
+                } else {
+                    Image(lucide: "workflow", size: ChatLineMetrics.icon)
                 }
+            } words: {
+                Text(workflow.name ?? String(localized: "Workflow")).chatLineName()
+                // Open, the description stands under the line.
+                if let aside = Self.phaseLine(phases, running: running) ?? (expanded ? nil : description) {
+                    Text(aside).monospacedDigit().chatLineAside()
+                }
+            } side: {
+                side(ChatWorkflowLayout.counts(phases), stalled: stalled)
             }
             if expanded {
-                ChatToolBodyView(item: item).padding(.vertical, 4)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                if let name = workflow.name {
-                    Text(name).font(.subheadline.weight(.medium)).foregroundStyle(MobileStyle.text).lineLimit(1)
-                }
-                if let description = ChatWorkflowLayout.description(item.input) {
-                    Text(description).font(.caption).foregroundStyle(MobileStyle.muted).lineLimit(2)
-                }
-                if running, workflow.stalledAt != nil {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Image(lucide: "triangle-alert", size: 12).foregroundStyle(MobileStyle.statusNeedsYou)
-                        Text("No progress for five minutes. It is still running, and you can stop it.")
+                VStack(alignment: .leading, spacing: 0) {
+                    if let description { Text(description).padding(.vertical, 4) }
+                    if stalled { Text("It is still running, and you can stop it.").padding(.vertical, 4) }
+                    ForEach(phases) { phaseBlock($0) }
+                    // Only a failure has more to say than its agents do.
+                    if failed, ChatToolBody.opens(item) { ChatToolBodyView(item: item).padding(.vertical, 4) }
+                    if running, let taskID = workflow.taskId, context != nil {
+                        Button("Stop") { stop(taskID) }.buttonStyle(MobileCapsuleButtonStyle(size: .small))
+                            .padding(.vertical, 6)
                     }
-                    .font(.caption).foregroundStyle(MobileStyle.muted)
-                    .padding(.top, 4)
-                    .accessibilityElement(children: .combine)
                 }
-                ForEach(phases) { phase in
-                    phaseBlock(phase).padding(.top, 8)
-                }
+                .font(.footnote).foregroundStyle(MobileStyle.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .chatLineChildren()
             }
-            .padding(.leading, 22).padding(.top, 4)
         }
         .failureAlert("Could not stop the task", $failure)
     }
 
-    @ViewBuilder private func header(_ counts: WorkflowCounts) -> some View {
-        let opens = ChatToolBody.opens(item)
-        let line = HStack(spacing: 8) {
-            Image(lucide: "workflow", size: 14).foregroundStyle(running ? MobileStyle.accent : .primary)
-            ChatLiveLabel(text: Self.stateWord(item), active: running).lineLimit(1).fixedSize()
-            Spacer(minLength: 0)
-            if counts.total > 0 {
-                Text(Self.countsText(counts)).font(.caption).foregroundStyle(MobileStyle.faint).monospacedDigit()
-                    .lineLimit(1)
-            }
-            if opens {
-                Image(lucide: expanded ? "chevron-down" : "chevron-right", size: 12)
-                    .foregroundStyle(MobileStyle.faint)
-            }
+    /// "Review, 2 of 5" for the phase a workflow is in; nil once none is.
+    static func phaseLine(_ phases: [WorkflowPhaseView], running: Bool) -> String? {
+        guard let live = ChatWorkflowLayout.livePhase(phases, running: running), let title = live.title else {
+            return nil
         }
-        .font(.footnote).foregroundStyle(failed ? MobileStyle.statusError : MobileStyle.muted)
-        .frame(minHeight: 28).contentShape(Rectangle())
-        if opens {
-            ChatExpansionButton(expanding: !expanded) {
-                expanded.toggle()
-            } label: {
-                line
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-        } else {
-            line.accessibilityElement(children: .combine)
+        return live.agents.isEmpty
+            ? title
+            : String(
+                localized: "\(title), \(live.settled) of \(live.agents.count)",
+                comment: "The phase a workflow is in, and how many of its agents are done")
+    }
+
+    /// That nothing moves any more, that it failed or was cut off, and otherwise how many agents it has.
+    @ViewBuilder private func side(_ counts: WorkflowCounts, stalled: Bool) -> some View {
+        if stalled {
+            Text("no progress for 5 minutes", comment: "A workflow whose agents do nothing, lowercase")
+                .foregroundStyle(MobileStyle.statusNeedsYou)
+        } else if failed {
+            Text("failed", comment: "On the line of a call, lowercase").foregroundStyle(MobileStyle.statusError)
+        } else if item.stopped == true {
+            Text("interrupted", comment: "On the line of a call that was cut off, lowercase")
+        } else if counts.total > 0 {
+            Text(Self.countsText(counts)).monospacedDigit()
         }
     }
 
     @ViewBuilder private func phaseBlock(_ phase: WorkflowPhaseView) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if let title = phase.title {
-                HStack(spacing: 8) {
-                    Text(title).fontWeight(.medium).foregroundStyle(MobileStyle.text).lineLimit(1)
-                    Group {
-                        if phase.agents.isEmpty {
-                            Text("not started", comment: "A workflow's phase none of whose agents started")
-                        } else {
-                            Text(verbatim: "\(phase.settled)/\(phase.agents.count)").monospacedDigit()
-                        }
-                    }
-                    .foregroundStyle(MobileStyle.faint).fixedSize()
-                    Spacer(minLength: 0)
+        if let title = phase.title {
+            ChatLine {
+                Image(lucide: "workflow", size: ChatLineMetrics.icon)
+            } words: {
+                Text(title).lineLimit(1)
+            } side: {
+                if phase.agents.isEmpty {
+                    Text("not started", comment: "A workflow's phase none of whose agents started")
+                } else {
+                    Text("\(phase.settled) of \(phase.agents.count)", comment: "How many steps of a list are done")
+                        .monospacedDigit()
                 }
-                .font(.caption)
-                .frame(minHeight: 28)
-                .accessibilityElement(children: .combine)
             }
-            ForEach(phase.agents) { view in
-                agentLine(view)
-            }
-        }
-    }
-
-    @ViewBuilder private func agentLine(_ view: WorkflowAgentView) -> some View {
-        let agent = view.agent
-        // One still waiting has no transcript yet.
-        if let agentID = agent.agentId, let presentation {
-            Button {
-                presentation.conversationRequest = SubagentCrumb(
-                    toolUseID: Self.agentRef(agentID), description: agent.label)
-            } label: {
-                WorkflowAgentLine(view: view, provider: presentation.info?.provider, opens: true)
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Opens the conversation")
+            if !phase.agents.isEmpty { agentLines(phase).chatLineChildren() }
         } else {
-            WorkflowAgentLine(view: view, provider: presentation?.info?.provider, opens: false)
+            agentLines(phase)
         }
     }
 
-    static func stateWord(_ item: ChatToolItem) -> String {
-        if item.state == .running { return String(localized: "Workflow running") }
-        return ChatToolPresentation.failed(item) ? String(localized: "Workflow failed") : String(localized: "Workflow done")
+    private func agentLines(_ phase: WorkflowPhaseView) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(phase.agents) { view in
+                WorkflowAgentLine(view: view, provider: presentation?.provider, press: press(view.agent))
+            }
+        }
     }
 
-    /// "3 agents · 1 working · 2 done": the total, then each state that has an agent, in the color of its state.
+    /// One still waiting has no transcript yet.
+    private func press(_ agent: ChatToolItemWorkflowAgentsItem) -> ChatLinePress {
+        guard let agentID = agent.agentId, let presentation else { return .none }
+        return .leads {
+            presentation.conversationRequest = SubagentCrumb(
+                toolUseID: Self.agentRef(agentID), description: agent.label)
+        }
+    }
+
+    /// "3 agents · 1 failed".
     static func countsText(_ counts: WorkflowCounts) -> AttributedString {
         var text = AttributedString(String(localized: "\(counts.total) agents"))
-        let parts: [(Int, String, Color)] = [
-            (counts.running, String(localized: "\(counts.running) working"), MobileStyle.statusRunning),
-            (counts.done, String(localized: "\(counts.done) done"), MobileStyle.statusIdle),
-            (counts.failed, String(localized: "\(counts.failed) failed"), MobileStyle.statusError),
-        ]
-        for (count, words, color) in parts where count > 0 {
-            text += AttributedString(" · ")
-            var part = AttributedString(words)
-            part.foregroundColor = color
-            text += part
+        if counts.failed > 0 {
+            var failed = AttributedString(String(localized: "\(counts.failed) failed"))
+            failed.foregroundColor = MobileStyle.statusError
+            text += AttributedString(" · ") + failed
         }
         return text
     }
@@ -330,65 +371,31 @@ struct ChatWorkflowRow: View {
     }
 }
 
+/// One agent of a workflow: its label, what it does or did, and its time.
 private struct WorkflowAgentLine: View {
     let view: WorkflowAgentView
     let provider: String?
-    let opens: Bool
+    let press: ChatLinePress
 
     var body: some View {
-        let agent = view.agent
         let failed = view.state == .failed
         let preview = ChatWorkflowLayout.preview(view)
-        HStack(alignment: .top, spacing: 8) {
-            ChatAgentMark(provider: provider, dot: Self.dot(view.state))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(agent.label).font(.caption.weight(.medium))
-                    .foregroundStyle(failed ? MobileStyle.statusError : MobileStyle.text).lineLimit(1)
-                if preview.tool != nil || preview.text != nil {
-                    Self.previewText(preview).font(.caption2).foregroundStyle(MobileStyle.muted).lineLimit(1)
-                }
+        ChatLine(tone: failed ? .failed : nil, press: press) {
+            if view.state == .running {
+                Spinner(size: ChatLineMetrics.icon).foregroundStyle(MobileStyle.statusRunning)
+            } else {
+                ChatAgentMark(provider: provider)
             }
-            Spacer(minLength: 0)
-            HStack(spacing: 6) {
-                if view.state == .running, let startedAt = agent.startedAt {
-                    ChatElapsed(startedAt: startedAt)
-                } else if let time = ChatWorkflowLayout.time(view) {
-                    Text(time).monospacedDigit()
-                }
-                if failed {
-                    Image(lucide: "x", size: 12).foregroundStyle(MobileStyle.statusError)
-                }
-                if opens {
-                    Image(lucide: "chevron-right", size: 12)
-                }
+        } words: {
+            Text(view.agent.label).chatLineName()
+            let words = [preview.tool, preview.text].compactMap { $0 }.joined(separator: " ")
+            if !words.isEmpty { Text(verbatim: words).chatLineAside() }
+        } side: {
+            if view.state == .running, let startedAt = view.agent.startedAt {
+                ChatElapsed(startedAt: startedAt)
+            } else if let time = ChatWorkflowLayout.time(view) {
+                Text(time).monospacedDigit().foregroundStyle(failed ? MobileStyle.statusError : MobileStyle.muted)
             }
-            .font(.caption).foregroundStyle(MobileStyle.faint).fixedSize()
-            .frame(minHeight: 18)
-        }
-        .padding(.vertical, 4)
-        .frame(minHeight: 32).contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-    }
-
-    private static func previewText(_ preview: WorkflowAgentPreview) -> Text {
-        var text = AttributedString()
-        if let tool = preview.tool {
-            var name = AttributedString(tool)
-            name.font = .system(.caption2, design: .monospaced)
-            text += name
-        }
-        if let line = preview.text {
-            text += AttributedString(preview.tool == nil ? line : " · \(line)")
-        }
-        return Text(text)
-    }
-
-    private static func dot(_ state: WorkflowAgentState) -> Color {
-        switch state {
-        case .running: MobileStyle.statusRunning
-        case .done: MobileStyle.statusIdle
-        case .failed: MobileStyle.statusError
-        case .waiting, .stopped: MobileStyle.faint
         }
     }
 }

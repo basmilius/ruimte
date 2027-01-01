@@ -20,9 +20,7 @@ describe('the whole output of a tool call', () => {
     test('is never asked of an older machine, which keeps the beginning on screen', async () => {
         const { asked, transport } = machine(['chat.attach']);
 
-        await expect(readToolOutput(transport, 'chat-1', 'tool-1')).rejects.toThrow(
-            "This chat's machine runs an older Ruimte and cannot show the full output."
-        );
+        await expect(readToolOutput(transport, 'chat-1', 'tool-1')).rejects.toThrow("Update Ruimte on this chat's machine to see the full output.");
         expect(asked).toEqual([]);
     });
 

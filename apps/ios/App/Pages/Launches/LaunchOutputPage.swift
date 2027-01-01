@@ -13,6 +13,7 @@ struct LaunchOutputPage: View {
     @State private var deleting: LaunchEntry?
     @State private var deviceFinder: LaunchDeviceFinder
     @State private var shownDevice: DeviceInfo?
+    @State private var browsing: LaunchAddress?
     @Environment(\.dismiss) private var dismiss
 
     init(store: ProjectLaunches, launchID: String) {
@@ -54,32 +55,22 @@ struct LaunchOutputPage: View {
         .mobileSheet(isPresented: $editing) { LaunchEditorSheet(store: store, launchID: launchID) }
         .navigationDestination(isPresented: $shownDevice.isPresent()) {
             if let device = shownDevice {
-                DeviceViewPage(client: store.client, reference: LaunchDevice.reference(device))
+                DeviceViewPage(client: store.client, reference: DeviceView.reference(device))
                     .navigationTitle(device.name)
                     .navigationBarTitleDisplayMode(.inline)
             }
         }
-        .onAppear { deviceFinder.follow(command: command) }
-        .onChange(of: command) { _, command in deviceFinder.follow(command: command) }
-        .onDisappear { deviceFinder.stop() }
-        .alert(
-            "Delete \(deleting?.name ?? String(localized: "this launch"))?",
-            isPresented: $deleting.isPresent(),
-            presenting: deleting
-        ) { launch in
-            Button("Delete launch", role: .destructive) {
-                Task {
-                    await store.delete(launch.id)
-                    if store.problem == nil { dismiss() }
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { launch in
-            Text(
-                launch.shared
-                    ? "It goes from the project file, for everyone who shares the project."
-                    : "It goes from the launches only you have on this machine.")
+        .navigationDestination(item: $browsing) { LaunchBrowserPage(address: $0, store: store) }
+        .onAppear {
+            store.appear()
+            deviceFinder.follow(command: command)
         }
+        .onChange(of: command) { _, command in deviceFinder.follow(command: command) }
+        .onDisappear {
+            deviceFinder.stop()
+            store.disappear()
+        }
+        .modifier(LaunchDeleteModifier(deleting: $deleting, store: store) { dismiss() })
     }
 
     @ViewBuilder private func content(_ view: LaunchView, output: LaunchView?) -> some View {
@@ -111,15 +102,19 @@ struct LaunchOutputPage: View {
         .padding(.top, MobileSpacing.small)
     }
 
-    /// Where the command runs, what it is, and the address it answers on once running. The address is the machine's
-    /// own, which a phone cannot open, so it is only shown.
+    /// Where the command runs, what it is, and the address it answers on once running, which opens in the browser.
     private func commandCard(_ output: LaunchView) -> some View {
         let launch = output.launch
-        let address = output.phase == .running ? launch.url.map(LaunchLogic.shortAddress) : nil
+        let address = output.phase == .running ? LaunchAddress(output) : nil
         return VStack(alignment: .leading, spacing: 3) {
-            Text(verbatim: LaunchPath.cwd(launch.cwd, in: store.folder)).foregroundStyle(MobileStyle.muted)
+            Text(verbatim: LaunchLogic.folder(of: launch, in: store.folder)).foregroundStyle(MobileStyle.muted)
             Text(verbatim: "$ \(launch.command ?? "")")
-            if let address { Text(verbatim: address).foregroundStyle(MobileStyle.accent) }
+            if let address {
+                LaunchAddressButton(address: address, client: store.client, open: { browsing = $0 }) {
+                    Text(verbatim: address.short).foregroundStyle(MobileStyle.accent)
+                        .padding(.vertical, 6).contentShape(.rect)
+                }
+            }
         }
         .font(.footnote.monospaced())
         .lineLimit(1)

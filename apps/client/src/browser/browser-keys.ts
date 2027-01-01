@@ -37,6 +37,7 @@ export const BROWSER_KEY_HANDLERS: readonly KeyHandler[] = [
             return false;
         }
         press.event.preventDefault();
+        browserRegistry.personDrives(key);
         if (forward) {
             browserRegistry.forward(key);
         } else {

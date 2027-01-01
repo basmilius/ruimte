@@ -18,6 +18,9 @@ const DEFAULT_TIMEOUT_MS = 1000;
 /* Long enough for a daemon that is snapshotting its sessions on the way out of a restart. */
 const DEFAULT_WAIT_MS = 20_000;
 
+/* A first start on a slow disk, or under a virus scanner that reads the whole binary, takes longer than that. */
+const STARTING_WAIT_MS = 60_000;
+
 const POLL_MS = 25;
 
 /*
@@ -25,6 +28,13 @@ const POLL_MS = 25;
  * A daemon that still boots answers with `starting`, which is a Ruimte machine and not an answer to wait on yet.
  */
 export async function probeHealth(port: number, options: HealthProbeOptions = {}): Promise<MachineHealth | null> {
+    const answer = await askHealth(port, options);
+
+    return answer === 'timed-out' ? null : answer;
+}
+
+/* Tells a port that takes the connection and stays silent, as a daemon with a stuck event loop does, from one nobody holds. */
+async function askHealth(port: number, options: HealthProbeOptions): Promise<MachineHealth | 'timed-out' | null> {
     const ask = options.fetch ?? fetch;
     try {
         const response = await ask(`http://127.0.0.1:${port}${MACHINE_HEALTH_PATH}`, { signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS) });
@@ -38,8 +48,8 @@ export async function probeHealth(port: number, options: HealthProbeOptions = {}
             service: parsed.data.service ?? null,
             starting: parsed.data.starting === true
         };
-    } catch {
-        return null;
+    } catch (e) {
+        return e instanceof DOMException && e.name === 'TimeoutError' ? 'timed-out' : null;
     }
 }
 
@@ -49,18 +59,40 @@ export interface HealthWaitOptions extends HealthProbeOptions {
     sleep?: (ms: number) => Promise<void>;
 }
 
-/* Resolves once the port answers with a health `accept` takes, one that finished starting; rejects when it does not within the time. */
+/*
+ * Resolves once the port answers with a health `accept` takes, one that finished starting; rejects when it does not
+ * within the time. A daemon that says it is starting gets longer, since it holds the port and is on its way, also while
+ * an ask times out. A refused connection means it ended, and brings the shorter time back.
+ */
 export async function waitForHealth(port: number, accept: (health: MachineHealth) => boolean, options: HealthWaitOptions = {}): Promise<void> {
     const { now, sleep } = clockOf(options);
-    const deadline = now() + (options.within ?? DEFAULT_WAIT_MS);
-    while (now() < deadline) {
-        const health = await probeHealth(port, options);
-        if (health !== null && !health.starting && accept(health)) {
-            return;
+    const within = options.within ?? DEFAULT_WAIT_MS;
+    const startedAt = now();
+    let last: MachineHealth | null = null;
+
+    while (now() - startedAt < (last?.starting === true ? Math.max(within, STARTING_WAIT_MS) : within)) {
+        const answer = await askHealth(port, options);
+
+        if (answer !== 'timed-out') {
+            last = answer;
+
+            if (last !== null && !last.starting && accept(last)) {
+                return;
+            }
         }
+
         await sleep(POLL_MS);
     }
-    throw new Error('The background service did not come up');
+
+    throw new Error(`The background service did not come up: ${lastSeen(last)}`);
+}
+
+function lastSeen(health: MachineHealth | null): string {
+    if (health === null) {
+        return 'nothing answered';
+    }
+
+    return health.starting ? 'it was still starting' : 'another version answered';
 }
 
 /* Asks the port, and while a Ruimte daemon on it is still starting asks again until it is done or the time is up; then the last answer. */
@@ -70,7 +102,11 @@ export async function settledHealth(port: number, options: HealthWaitOptions = {
     let health = await probeHealth(port, options);
     while (health?.starting === true && now() < deadline) {
         await sleep(POLL_MS);
-        health = await probeHealth(port, options);
+        const answer = await askHealth(port, options);
+
+        if (answer !== 'timed-out') {
+            health = answer;
+        }
     }
 
     return health;

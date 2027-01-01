@@ -691,8 +691,16 @@ const CALLS: TestCalls = {
     },
     'canvas.link': {
         answer(project, from, to) {
-            project.nodeOnCanvas(from);
-            project.nodeOnCanvas(to);
+            const { viewId } = project.nodeOnCanvas(from);
+
+            if (project.nodes.get(to.id)?.viewId !== viewId) {
+                throw new Refused('not-found', `No node ${to.id} on the canvas of ${from.id}`);
+            }
+
+            if (from.id === to.id) {
+                throw new Refused('refused', 'No line goes from a node to itself, or to or from a folded one');
+            }
+
             project.tellingNodes(() => {
                 project.addEdge(from.id, to.id);
                 project.changed();
@@ -703,12 +711,11 @@ const CALLS: TestCalls = {
         answer(project, from, to) {
             project.nodeOnCanvas(from);
 
-            const between = (one: string, other: string): number => project.edges.findIndex((edge) => edge.from === one && edge.to === other);
-            const at = between(from.id, to.id) >= 0 ? between(from.id, to.id) : between(to.id, from.id);
+            const kept = project.edges.filter((edge) => !((edge.from === from.id && edge.to === to.id) || (edge.from === to.id && edge.to === from.id)));
 
-            if (at >= 0) {
+            if (kept.length < project.edges.length) {
                 project.tellingNodes(() => {
-                    project.edges.splice(at, 1);
+                    project.edges.splice(0, project.edges.length, ...kept);
                     project.changed();
                 });
             }

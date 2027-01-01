@@ -78,11 +78,7 @@ export function agentAreas(host: ProjectCallHost): Pick<typeof PublicClient.agen
         stream: (prompt, options) => streamed(host, prompt, heldCopy(options)),
         // Stopped with the extension too, so a chat of one turned off opens as a view of its own again.
         onShow(listener) {
-            const stop = onDrawnChatShow(id, (chatId) => tell('agents.onShow', () => listener({ id: chatId })));
-
-            hold(stop);
-
-            return stop;
+            return hold(onDrawnChatShow(id, (chatId) => tell('agents.onShow', () => listener({ id: chatId }))));
         }
     };
 }
@@ -138,7 +134,7 @@ async function* streamed(
 
     signal?.addEventListener('abort', abort);
     // A load taken down stops reading, and the run behind it stops with the loop.
-    hold(() => wake());
+    const letGo = hold(() => wake());
 
     try {
         while ((!done || pieces.length > 0) && live() && !stopped) {
@@ -170,6 +166,7 @@ async function* streamed(
         }
     } finally {
         stop();
+        letGo();
         signal?.removeEventListener('abort', abort);
 
         // A loop that broke off leaves no one to read the rest, so the process stops with it.

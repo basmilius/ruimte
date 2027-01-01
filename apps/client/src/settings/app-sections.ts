@@ -5,8 +5,9 @@ import { NOTIFICATION_SETTINGS_ROWS } from '@/agents/settings-rows';
 import type { SettingsSectionDefinition } from '@/registry/settings-sections';
 import { APP_SETTINGS_ROWS } from '@/settings/app-rows';
 
+/* The id of an app row starts with the section that draws it. */
 function rowsOf(section: string) {
-    return APP_SETTINGS_ROWS.filter((row) => row.section === section);
+    return APP_SETTINGS_ROWS.filter((row) => row.id.startsWith(`${section}.`));
 }
 
 /* The preferences of the app itself and of the surfaces you work in; each other section comes from the feature it is about. */
@@ -94,6 +95,9 @@ export const APP_SETTINGS_SECTIONS: readonly SettingsSectionDefinition[] = [
         description: () => i18next.t('settings:sections.about.description'),
         pane: lazyNamed(() => import('@/settings/panes/AboutPane'), 'AboutPane'),
         hero: lazyNamed(() => import('@/settings/panes/AboutPane'), 'AboutHero'),
+        // The words of the bar are light until the word Ruimte has gone under it, since the sky is night in both themes.
+        heroBar: { from: 260, over: 46, theme: 'dark' },
+        backdrop: lazyNamed(() => import('@/settings/panes/AboutSky'), 'AboutSky'),
         rows: rowsOf('about')
     }
 ];

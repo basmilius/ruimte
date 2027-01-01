@@ -1,3 +1,4 @@
+import { clipText } from '@ruimte/contracts';
 import { AddressBookRequestError, MachineIconSchema, type RegisterMachinePayload } from '@ruimte/pulsar';
 import type { Endpoint } from '@/state/endpoints';
 import { errorCodeOf } from './account-refusal';
@@ -5,6 +6,10 @@ import { errorCodeOf } from './account-refusal';
 // The first wait after a failed registration, doubled with every failure after it up to the cap.
 export const REGISTER_RETRY_MIN_MS = 30_000;
 export const REGISTER_RETRY_MAX_MS = 30 * 60_000;
+
+export function registerRetryDelay(failures: number): number {
+    return Math.min(REGISTER_RETRY_MIN_MS * 2 ** (failures - 1), REGISTER_RETRY_MAX_MS);
+}
 
 // What the address book stores of a name; a longer label is cut to this before it is signed.
 const MACHINE_NAME_MAX = 80;
@@ -61,7 +66,7 @@ interface Failure {
  */
 function recordKeyOf(record: MachineRecord): string {
     const icon = MachineIconSchema.safeParse(record.icon);
-    return JSON.stringify([record.name.slice(0, MACHINE_NAME_MAX), icon.success ? icon.data : null, record.brokerUrl, record.publicKey]);
+    return JSON.stringify([clipText(record.name, MACHINE_NAME_MAX), icon.success ? icon.data : null, record.brokerUrl, record.publicKey]);
 }
 
 /*
@@ -170,7 +175,7 @@ export class AutoRegistrar {
             const count = (failure?.count ?? 0) + 1;
             this.failures.set(machineId, {
                 count,
-                retryAt: this.now() + Math.min(REGISTER_RETRY_MIN_MS * 2 ** (count - 1), REGISTER_RETRY_MAX_MS),
+                retryAt: this.now() + registerRetryDelay(count),
                 error: e
             });
             return 'failed';

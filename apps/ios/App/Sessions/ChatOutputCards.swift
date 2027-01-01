@@ -115,7 +115,9 @@ enum ChatOutputCards {
                 ).decoded(as: ArtifactListResult.self)
             else { return }
             let items = answer.artifacts
-            for item in items where item.versionCount > 1 {
+            let several = Set(items.filter { $0.versionCount > 1 }.map(\.id))
+            var versions = versions.filter { several.contains($0.key) }
+            for item in items where several.contains(item.id) {
                 guard
                     let read = try? await client.request(
                         .artifactGet, payload: .object(["artifactId": .string(item.id)])
@@ -124,26 +126,55 @@ enum ChatOutputCards {
                 versions[item.id] = read.versions
             }
             guard !Task.isCancelled else { return }
+            self.versions = versions
             deliver(ChatOutputCards.saved(chatID: chatID, items: items, versions: versions))
         }
     }
 }
 
-/// The versions a turn of a chat saved, as one block of tight rows, each opening its item. An item's last version
-/// in the block shows what it holds under its row when one of its files draws inline. Read only, as Output is on a
+/// The versions a turn of a chat saved, a card each. An item's last version among them stands open with what it holds
+/// when one of its files draws inline, since the agent's reply leaves out what this shows. Read only, as Output is on a
 /// phone.
 struct ChatOutputCardView: View {
     let card: ChatOutputCard
     let presentation: ChatPresentation
     let client: any MachineRequesting
+    /// The versions a person folded.
+    @State private var folded: Set<String> = []
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(card.saved.enumerated()), id: \.element.version.id) { index, entry in
-                row(entry)
-                if let preview = Self.preview(card.saved, at: index) {
-                    ChatSavedPreviewView(entry: entry, preview: preview, client: client) { open(entry) }
+                version(entry, preview: Self.preview(card.saved, at: index))
+            }
+        }
+    }
+
+    private func version(_ entry: ChatSavedVersion, preview: ChatSavedPreview?) -> some View {
+        let id = entry.version.id
+        let open = preview != nil && !folded.contains(id)
+        return ChatLineCard(
+            open: open,
+            press: preview == nil
+                ? .leads { self.open(entry) }
+                : .folds { if !folded.insert(id).inserted { folded.remove(id) } }
+        ) {
+            Image(lucide: OutputKind.icon(entry.kind), size: ChatLineMetrics.icon)
+        } words: {
+            Text(verbatim: entry.title).chatLineName()
+            Text("Saved to Output").chatLineAside()
+        } side: {
+            if entry.version.number > 1 {
+                Text("version \(entry.version.number)", comment: "A version of an item of Output, lowercase")
+                    .monospacedDigit()
+            }
+        } content: {
+            if let preview {
+                VStack(alignment: .leading, spacing: 8) {
+                    ChatSavedPreviewView(entry: entry, preview: preview, client: client) { self.open(entry) }
+                    Button("Open") { self.open(entry) }.buttonStyle(MobileCapsuleButtonStyle(size: .small))
                 }
+                .padding(.horizontal, ChatLineMetrics.cardPadding).padding(.bottom, 12)
             }
         }
     }
@@ -158,34 +189,5 @@ struct ChatOutputCardView: View {
     private func open(_ entry: ChatSavedVersion) {
         presentation.outputRequest = ChatOutputOpen(
             artifactID: entry.artifactID, title: entry.title, versionID: entry.latest ? nil : entry.version.id)
-    }
-
-    private func row(_ entry: ChatSavedVersion) -> some View {
-        let what = Self.what(entry.version)
-        return Button {
-            open(entry)
-        } label: {
-            HStack(spacing: 8) {
-                Image(lucide: OutputKind.icon(entry.kind), size: 14)
-                    .foregroundStyle(MobileStyle.muted)
-                    .frame(width: 24, height: 24)
-                    .background(MobileStyle.subtleFill, in: RoundedRectangle(cornerRadius: 6))
-                Text(verbatim: entry.title).fontWeight(.medium).foregroundStyle(MobileStyle.text).lineLimit(1)
-                Text(what).foregroundStyle(MobileStyle.muted).lineLimit(1).layoutPriority(1)
-                Spacer(minLength: 0)
-            }
-            .font(.footnote)
-            .frame(minHeight: 36).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "\(entry.title), \(what)"))
-        .accessibilityAddTraits(.isButton)
-    }
-
-    static func what(_ version: OutputVersion) -> String {
-        version.number == 1
-            ? String(localized: "Saved to Output")
-            : String(localized: "Version \(version.number) saved to Output")
     }
 }

@@ -1,4 +1,4 @@
-import type { ChatItem } from '@ruimte/contracts';
+import { clipText, type ChatItem } from '@ruimte/contracts';
 
 interface ChatExcerptMessage {
     role: 'user' | 'assistant';
@@ -29,7 +29,7 @@ function spoken(item: ChatItem): item is MessageItem {
 }
 
 function clip(text: string, limit: number): string {
-    return text.length <= limit ? text : `${text.slice(0, Math.max(0, limit - 1))}…`;
+    return text.length <= limit ? text : `${clipText(text, limit - 1)}…`;
 }
 
 /*

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Referable } from '@adecore/agents-react/chat';
 import { isCanvasView, type ProjectNode, type ProjectText, type ProjectView } from '@ruimte/contracts';
-import { projectReferables, withReachedProjects } from '@/chat/referables';
+import { ProjectReferables, withReachedProjects } from '@/chat/referables';
 import fixture from '../../../ios/Tests/Fixtures/view-references.json';
 
 function node(id: string, kind: ProjectNode['kind'], title: string, extra: Partial<ProjectNode> = {}): ProjectNode {
@@ -41,7 +41,11 @@ function textsOf(view: ProjectView): readonly ProjectText[] {
     return isCanvasView(view) ? view.texts : [];
 }
 
-describe('projectReferables', () => {
+function projectReferables(views: readonly ProjectView[], nodes: typeof nodesOf, texts: typeof textsOf, chatId: string): readonly Referable[] {
+    return new ProjectReferables(views, nodes, texts).of(chatId);
+}
+
+describe('ProjectReferables', () => {
     test('a chat on a canvas gets what stands there first, a drawing node standing for its view', () => {
         expect(projectReferables(VIEWS, nodesOf, textsOf, 'chat-here')).toEqual([
             { id: 'note-1', name: 'Research', kind: 'note', group: 'canvas' },
@@ -86,22 +90,66 @@ describe('projectReferables', () => {
     });
 });
 
+describe('the chats of a design', () => {
+    const later = [
+        { id: 'later', name: 'Second pass', node: {} },
+        { id: 'latest', name: 'Third pass', node: {} }
+    ];
+    const desktop = { kind: 'design', id: 'desktop', name: 'Desktop', path: 'designs/desktop', node: {}, chats: later } as unknown as ProjectView;
+    const board = {
+        ...BOARD,
+        nodes: [node('chat-here', 'chat', 'Lead'), node('site', 'design', 'Site', { chats: later }), node('note-1', 'note', 'Research')]
+    } as ProjectView;
+    const lead = { kind: 'chat', id: 'lead', name: 'Lead', node: {} } as unknown as ProjectView;
+
+    const rows = (views: ProjectView[], chatId: string) =>
+        projectReferables(views, nodesOf, () => [], chatId).map((item) => [item.id, item.group, (item.trail ?? []).map((step) => step.id).join('/')]);
+
+    test('come right after their design view, under it', () => {
+        expect(rows([desktop, lead], 'lead')).toEqual([
+            ['desktop', 'views', ''],
+            ['later', 'views', 'desktop'],
+            ['latest', 'views', 'desktop']
+        ]);
+    });
+
+    test('leave out the one that asks, and the design with it when that is its first chat', () => {
+        expect(rows([desktop, lead], 'later').map(([id]) => id)).toEqual(['desktop', 'latest', 'lead']);
+        expect(rows([desktop, lead], 'desktop').map(([id]) => id)).toEqual(['later', 'latest', 'lead']);
+    });
+
+    test('of a design node come under that node, on the canvas of the chat that asks and from a chat view alike', () => {
+        expect(rows([board, lead], 'chat-here').slice(0, 4)).toEqual([
+            ['site', 'canvas', ''],
+            ['later', 'canvas', 'site'],
+            ['latest', 'canvas', 'site'],
+            ['note-1', 'canvas', '']
+        ]);
+        expect(rows([board, lead], 'lead')).toEqual([
+            ['board', 'views', ''],
+            ['chat-here', 'views', 'board'],
+            ['site', 'views', 'board'],
+            ['later', 'views', 'board/site'],
+            ['latest', 'views', 'board/site'],
+            ['note-1', 'views', 'board']
+        ]);
+        expect(rows([board, lead], 'later').map(([id]) => id)).toEqual(['chat-here', 'site', 'latest', 'note-1', 'board', 'lead']);
+    });
+});
+
 describe('the offer the iPhone shares', () => {
     test('is the same list, groups, order and names the iPhone offers for the fixture project', () => {
         const views = fixture.views as unknown as ProjectView[];
-        const nodesOf = (view: ProjectView): readonly ProjectNode[] => (isCanvasView(view) ? view.nodes : []);
-        const textsOf = (view: ProjectView): readonly ProjectText[] => (isCanvasView(view) ? view.texts : []);
         expect(projectReferables(views, nodesOf, textsOf, fixture.chatId)).toEqual(fixture.referables as Referable[]);
     });
 });
 
 describe('references across canvases and projects', () => {
     const canvas = { kind: 'canvas', id: 'board', name: 'Board', nodes: [node('runner', 'terminal', 'Runner')], texts: [] } as unknown as ProjectView;
-    const nodesOfBoard = (view: ProjectView): ProjectNode[] => (isCanvasView(view) ? (view.nodes as ProjectNode[]) : []);
 
     test('a chat view reaches a node through the canvas it stands on', () => {
         const chatView = { kind: 'chat', id: 'lead', name: 'Lead' } as unknown as ProjectView;
-        const items = projectReferables([chatView, canvas], nodesOfBoard, () => [], 'lead');
+        const items = projectReferables([chatView, canvas], nodesOf, textsOf, 'lead');
 
         expect(items.map((item) => item.id)).toEqual(['board', 'runner']);
         expect(items[1]?.trail).toEqual([{ id: 'board', name: 'Board', kind: 'canvas' }]);

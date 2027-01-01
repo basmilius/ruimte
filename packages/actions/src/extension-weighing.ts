@@ -85,8 +85,7 @@ export const EXTENSION_WEIGHING: Readonly<Record<ActionName, ExtensionWeighing>>
     'node.layout': covered('canvas.update'),
     'link.list': covered('canvas.nodes'),
     'link.create': open('canvas.link', 'canvas.write'),
-    'link.delete': open('canvas.unlink', 'canvas.write'),
-    'link.deleteMany': covered('canvas.unlink'),
+    'link.deleteMany': open('canvas.unlink', 'canvas.write'),
 
     'layout.save': OWN_WINDOW,
     'layout.apply': OWN_WINDOW,
@@ -112,16 +111,22 @@ export const EXTENSION_WEIGHING: Readonly<Record<ActionName, ExtensionWeighing>>
     'visual.remove': AS_CALLER,
     'chat.attach': AS_CALLER,
     'context.list': AS_CALLER,
+    'context.find': covered('chats.search'),
     'context.read': open('context.read', 'context.read'),
 
     'terminal.preparePreview': OWN_TERMINAL,
     'terminal.prepare': OWN_TERMINAL,
     'chat.search': open('chats.search', 'chats.read'),
     'chat.external': closed('Lists sessions a person ran outside Ruimte, which are no part of the project.'),
+    'project.search': closed(
+        'Finds words in the Output, the plans and the work of agents in one call, each of which has a permission of its own; `chats.search` and `files.search` are open.'
+    ),
     'chat.inspect': open('chats.inspect', 'chats.read'),
     'chat.stopTurn': open('chats.stop', 'chats.control'),
     'chat.unqueue': open('chats.unqueue', 'chats.control'),
     'chat.editQueued': RUNNING_CHAT,
+    'chat.moveQueued': RUNNING_CHAT,
+    'chat.stopQueue': RUNNING_CHAT,
     'chat.sendNow': closed('Cuts into a turn that is running, which only the person does.'),
     'chat.compact': open('chats.compact', 'chats.control'),
     'chat.restart': RUNNING_CHAT,
@@ -296,6 +301,8 @@ export const EXTENSION_WEIGHING: Readonly<Record<ActionName, ExtensionWeighing>>
     'browser.reload': open('browser.reload', 'browser.control'),
     'browser.stop': open('browser.stop', 'browser.control'),
     'browser.screenshot': open('browser.screenshot', 'browser.read'),
+    'browser.run': closed('Runs headless pages that belong to the session of one agent, and an extension has no session.'),
+    'browserRun.control': closed('Pauses or ends the pages an agent works in, which only the person does.'),
 
     'computer.answerApproval': COMPUTER,
     'computer.apps': COMPUTER,

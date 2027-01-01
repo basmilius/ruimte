@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
+import { cleanTitle } from '@adecore/agents';
 import { AttachmentStore, BookmarkStore, ChatCore, ChatStore, ClaudeTitleReader, VisualStore } from '@adecore/agents/chat';
-import { AgentLineageStore, NoticeNotes, NoticeStore, TaskStore, restartBackgroundLimits, unshownNotes, type Clock } from '@adecore/agents/coordination';
+import { AgentLineageStore, NoticeNotes, NoticeStore, restartBackgroundLimits, unshownNotes, type Clock } from '@adecore/agents/coordination';
 import { homeFolder } from '@ruimte/service/home';
 import { PendingPromptStore } from '../agent-calls/pending-prompts.ts';
 import { AgentStore } from '../agents/agent-store.ts';
@@ -10,7 +11,7 @@ import { artifactReport } from '../artifacts/artifact-report.ts';
 import { bestEffort } from '../best-effort.ts';
 import { ChatManager } from '../chat/chat-manager.ts';
 import { MoveJournal } from '../chat/move-journal.ts';
-import { ruimteUiSources } from '../chat/ui-sources.ts';
+import { ruimteUiSources, type UiSourceHosts } from '../chat/ui-sources.ts';
 import type { ComputerUse } from '../computer/computer-use.ts';
 import { ComputerUseStore } from '../computer/store.ts';
 import { ContextStore } from '../context/context-store.ts';
@@ -20,10 +21,10 @@ import { openedChildSource } from '../context/opened-child.ts';
 import { hasDatabaseConnections } from '../database/connection-store.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
 import type { EndpointIdentity } from '../endpoint-id.ts';
-import { errorText } from '../error-text.ts';
 import type { Checkpoints } from '../git/checkpoints.ts';
 import { fileChange } from '../git/diff.ts';
 import { readLog } from '../git/log.ts';
+import { worktreePlaceOf } from '../git/worktree-place.ts';
 import { NodeLifecycle } from '../node-lifecycle.ts';
 import { OutboxStore } from '../outbox/outbox.ts';
 import { agentChatOpening } from '../outbox/start-agent.ts';
@@ -31,13 +32,17 @@ import { restartConnectPeers } from '../peer/giver/connect-peer.ts';
 import { OneShotPlace } from '../peer/worker/one-shot-place.ts';
 import { PlanStore } from '../plans/plan-store.ts';
 import { grantedFolders } from '../projects/added-folders.ts';
+import { MovedTaskStore } from '../projects/moved-tasks.ts';
 import { projectAccountChooser } from '../projects/project-accounts.ts';
 import { standsOffCanvas } from '../projects/project-index.ts';
 import { ProjectProposals } from '../projects/project-proposals.ts';
 import { referenced } from '../projects/references.ts';
+import { scratchFolderOf } from '../projects/scratch-folder.ts';
 import { UntrustedFolders } from '../projects/untrusted.ts';
+import { defaultClaudeMemoryFolder } from '../providers/claude-memory.ts';
 import { personShell } from '../pty/pty.ts';
 import { routineReport } from '../routines/routine-report.ts';
+import { CHAT_TOKEN_VARIABLE } from '../ruimte-mcp.ts';
 import { CommandApprovals } from '../sessions/command-approvals.ts';
 import { SessionManager } from '../sessions/manager.ts';
 import { ModeApprovals, personModeOf } from '../sessions/mode-approvals.ts';
@@ -47,23 +52,17 @@ import { ShortTextModels } from '../short-text/model.ts';
 import { RUIMTE_SKILLS } from '../skills/catalog.ts';
 import { RuimteSkills } from '../skills/ruimte-skills.ts';
 import { withSkillTitlesRead } from '../skills/skill-note.ts';
+import { HandedTaskStore } from '../tasks/handed-tasks.ts';
 import { wakefulClock } from '../timers.ts';
 import { agentBounds } from './agent-bounds.ts';
 import { wakeForWaitingMessages } from './agent-messages.ts';
-import type { AgentWorkBundle } from './agent-work.ts';
-import type { ArtifactsBundle } from './artifacts.ts';
-import type { DatabasesBundle } from './databases.ts';
-import type { DevicesBundle } from './devices.ts';
-import type { ExtensionsBundle } from './extensions.ts';
-import type { GitBundle } from './git.ts';
-import type { LaunchesBundle } from './launches.ts';
+import type { DaemonBundles } from './bundles.ts';
+import { cardPorts } from './card-ports.ts';
+import type { Later } from './later.ts';
 import { OutboxLink } from './outbox.ts';
-import type { ProjectsBundle } from './projects.ts';
 import type { ProvidersBundle } from './providers.ts';
-import type { RoutinesBundle } from './routines.ts';
 import type { DaemonRuntime } from './runtime.ts';
 import type { DaemonSeams } from './seams.ts';
-import type { UsageBundle } from './usage.ts';
 
 const CHAT_UNLOAD_AFTER_MS = 10 * 60_000;
 // Longer than the unload: a chat on screen is one a person may type in again any moment.
@@ -79,7 +78,9 @@ export interface AgentStores {
     lineage: AgentLineageStore;
     notices: NoticeStore;
     outbox: OutboxStore;
-    tasks: TaskStore;
+    tasks: HandedTaskStore;
+    /* Which of those tasks went to another project with their chat. */
+    movedTasks: MovedTaskStore;
     commandApprovals: CommandApprovals;
     modeApprovals: ModeApprovals;
     computerStore: ComputerUseStore;
@@ -95,7 +96,8 @@ export async function loadAgentStores(home: string, clock: Clock): Promise<Agent
     const lineage = new AgentLineageStore(home);
     const notices = new NoticeStore(home, () => clock.now());
     const outbox = new OutboxStore(home);
-    const tasks = new TaskStore(home);
+    const tasks = new HandedTaskStore(home);
+    const movedTasks = new MovedTaskStore(home, tasks);
     const commandApprovals = new CommandApprovals(home);
     const modeApprovals = new ModeApprovals(home);
     const computerStore = new ComputerUseStore(home);
@@ -111,6 +113,7 @@ export async function loadAgentStores(home: string, clock: Clock): Promise<Agent
             await restartConnectPeers(outbox, clock.now());
         }),
         tasks.load(),
+        movedTasks.load(),
         commandApprovals.load(),
         modeApprovals.load(),
         computerStore.load(),
@@ -125,6 +128,7 @@ export async function loadAgentStores(home: string, clock: Clock): Promise<Agent
         notices,
         outbox,
         tasks,
+        movedTasks,
         commandApprovals,
         modeApprovals,
         computerStore,
@@ -133,18 +137,9 @@ export async function loadAgentStores(home: string, clock: Clock): Promise<Agent
 }
 
 /* What the agents reach that is wired after them, asked only once a session or a chat runs. */
-interface AgentsLater {
-    projects(): ProjectsBundle;
-    git(): GitBundle;
-    devices(): DevicesBundle;
-    databases(): DatabasesBundle;
-    launches(): LaunchesBundle;
-    usage(): UsageBundle;
-    work(): AgentWorkBundle;
-    artifacts(): ArtifactsBundle;
-    routines(): RoutinesBundle;
-    extensions(): ExtensionsBundle;
-}
+type AgentsLater = Later<
+    Pick<DaemonBundles, 'projects' | 'git' | 'devices' | 'databases' | 'launches' | 'usage' | 'work' | 'artifacts' | 'routines' | 'extensions' | 'home'>
+>;
 
 interface AgentsInput {
     runtime: DaemonRuntime;
@@ -164,12 +159,12 @@ export interface AgentsBundle {
     // The generic chats, which most of the daemon reads and drives, and Ruimte's own part over them.
     chats: ChatCore;
     chatManager: ChatManager;
+    /* What a UI block reads a project through, for the cards on Home too. */
+    uiHosts: UiSourceHosts;
     context: ContextStore;
     outboxLink: OutboxLink;
-    attachments: AttachmentStore;
     checkpoints: Checkpoints;
     plans: PlanStore;
-    bookmarks: BookmarkStore;
     visuals: VisualStore;
     /* What came from another machine, which never runs on the configuration of the files it sent. */
     untrusted: UntrustedFolders;
@@ -215,6 +210,12 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
         folders: () => later.projects().store.peers.worktreeFolders(),
         cwdOf: (nodeId) => chats.get(nodeId)?.info.cwd ?? sessions.get(nodeId)?.cwd ?? null
     });
+    // Loose chats have nothing in common to remember, and work of another machine stays out of the person's own memory.
+    const memoryFolder = (nodeId: string): string | undefined => {
+        const folder = identity.shareClaudeMemory ? folderOf(nodeId) : null;
+
+        return folder === null || folder === scratchFolderOf(config.home) || untrusted.node(nodeId) ? undefined : defaultClaudeMemoryFolder(folder, seams.env);
+    };
     const oneShot = new OneShotPlace(config.home, untrusted);
     const textModels = new ShortTextModels({
         choice: () => identity.textModel,
@@ -222,11 +223,7 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
         accounts: providers.accounts,
         cwdFor: (folder) => oneShot.cwdFor(folder)
     });
-    const proposals = new ProjectProposals({
-        chats: { hold: (chatId, key) => void chats.holdForPerson(chatId, key), release: (chatId, key) => chats.releaseHold(chatId, key) },
-        answered: (chatId, wake) =>
-            void outboxLink.oweAnswer(chatId, wake).catch((e: unknown) => console.error(`Owing the answer of a card failed: ${errorText(e)}`))
-    });
+    const proposals = new ProjectProposals(cardPorts(() => ({ chats, outboxLink })));
     stores.lifecycle.on('closed', (chatId) => proposals.forget(chatId));
     const messagesFor = (targetId: string): string[] => notices.take(targetId).map(renderNotice);
     // A CLI names its session from the prompt it got, so a skill Ruimte ships reads as its title there too.
@@ -256,6 +253,7 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
         standalone: (sessionId) => standsOffCanvas(index().locate(sessionId)),
         computerUse: () => computer.usable,
         reachOpenProjects: () => identity.reachOpenProjects,
+        memoryFolder,
         commands: bounds.commands,
         modeCeiling: bounds.modeCeiling,
         personMode: (sessionId) => {
@@ -334,36 +332,38 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
             later.work().tasks.coordinator.messagesSettled(chatId);
         })
     );
+    const uiHosts: UiSourceHosts = {
+        place: (chatId) => index().locate(chatId),
+        node: (id) => {
+            const place = index().locate(id);
+            return !place || index().isHiddenChat(id)
+                ? null
+                : {
+                      projectId: place.projectId,
+                      canvasId: place.canvasId,
+                      title: index().titleFor(id) ?? id,
+                      hidden: later.projects().store.hiddenAgents.get(id) !== undefined
+                  };
+        },
+        worktreePaths: (folder) => later.git().checkouts.paths(folder),
+        worktreeAt: (folder, cwd) => worktreePlaceOf(later.git().checkouts, folder, cwd),
+        gitStatus: (cwd) => later.git().statuses.status(cwd),
+        gitLog: readLog,
+        // A checkout may hold the home, so the file is judged where it really lies before git reads it.
+        gitDiff: async (root, path, options) => {
+            await machineHome.refuse(root);
+            await machineHome.refuseHolding(resolve(root, path));
+
+            return await fileChange(root, path, options);
+        },
+        launches: (projectId) => later.launches().agentHost.list(projectId),
+        tasks: (chatId) => tasks.ofParent(chatId),
+        databases: () => later.databases().agents,
+        extensionSources: () => later.extensions().uiSources
+    };
     const chatManager: ChatManager = new ChatManager({
         providers: providers.providers,
-        intelligentUi: ruimteUiSources({
-            place: (chatId) => index().locate(chatId),
-            node: (id) => {
-                const place = index().locate(id);
-                return !place || index().isHiddenChat(id)
-                    ? null
-                    : {
-                          projectId: place.projectId,
-                          canvasId: place.canvasId,
-                          title: index().titleFor(id) ?? id,
-                          hidden: later.projects().store.hiddenAgents.get(id) !== undefined
-                      };
-            },
-            worktreePaths: (folder) => later.git().checkouts.paths(folder),
-            gitStatus: (cwd) => later.git().statuses.status(cwd),
-            gitLog: readLog,
-            // A checkout may hold the home, so the file is judged where it really lies before git reads it.
-            gitDiff: async (root, path, options) => {
-                await machineHome.refuse(root);
-                await machineHome.refuseHolding(resolve(root, path));
-
-                return await fileChange(root, path, options);
-            },
-            launches: (projectId) => later.launches().agentHost.list(projectId),
-            tasks: (chatId) => tasks.ofParent(chatId),
-            databases: () => later.databases().agents,
-            extensionSources: () => later.extensions().uiSources
-        }),
+        intelligentUi: ruimteUiSources(uiHosts),
         store: new ChatStore(config.home, { attachments }),
         // A chat no window shows and that has nothing under way holds its whole thread, and an idle CLI, for nobody; its record has the thread.
         unloadAfterMs: CHAT_UNLOAD_AFTER_MS,
@@ -380,13 +380,23 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
             later.usage().limits.applyLive(update);
         },
         claudeTitles,
-        // One one-shot call per chat of a CLI that names nothing itself (Codex, Grok, ...), on that CLI first.
-        // The machine's text model, when a person picked one, names every new chat; else that CLI first.
+        // The machine's text model, when a person picked one, names every new chat. Without one, only a CLI that
+        // names nothing itself (Codex, Grok, ...) gets a one-shot call, on that CLI first. A hidden agent with a given title asks neither.
         titlePolicy: () => textModels.titlePolicy(),
-        nameChat: (provider, base) => {
+        nameChat: async (provider, base) => {
+            // The core names no chat here, but the environment of its CLI carries the token that does.
+            const chatId = chatManager.chatIdForToken(base.env?.[CHAT_TOKEN_VARIABLE] ?? '');
+            // Cleaned here, since Codex gets the title as this returns it.
+            const given = chatId === null ? null : cleanTitle(index().givenHiddenTitle(chatId));
+
+            if (given !== null) {
+                return given;
+            }
+
             // A skill Ruimte ships reads as its title, so a chat started with `$ruimte-design` is not named after Ruimte.
             const input = { ...base, prompt: withSkillTitlesRead(base.prompt, RUIMTE_SKILLS), answer: withSkillTitlesRead(base.answer, RUIMTE_SKILLS) };
-            return textModels.title(input, async () => seams.nameChat(providers.providers, provider, { ...input, cwd: await oneShot.cwdFor(input.cwd) }));
+
+            return await textModels.title(input, async () => seams.nameChat(providers.providers, provider, { ...input, cwd: await oneShot.cwdFor(input.cwd) }));
         },
         onInterruptedRun: outboxLink.onInterruptedRun,
         lostWork: (chatId, lost) => outboxLink.oweLostWork(chatId, lost, tasks.openFor(chatId) !== undefined),
@@ -397,6 +407,7 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
             reachOpenProjects: () => identity.reachOpenProjects,
             visualReplies: () => identity.visualReplies,
             promptSuggestions: () => identity.promptSuggestions,
+            memoryFolder,
             grantedFolders: (chatId, cwd) => {
                 const place = index().locate(chatId);
                 const git = later.git();
@@ -425,13 +436,19 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
             projectFolder: folderOf,
             holdsProject: async (chatId, clientId) => {
                 const place = index().locate(chatId);
-                return place !== null && later.projects().store.holdsFolder(clientId, place.folder);
+                return place !== null && ((await later.projects().store.holdsFolder(clientId, place.folder)) || later.home().home.converses(clientId, chatId));
             },
             contextSources: (chatId) => context.list(chatId),
-            reference: (chatId, id) => index().referenceBeside(chatId, id) ?? (identity.reachOpenProjects ? index().referenceElsewhere(chatId, id) : null),
+            reference: (chatId, id) =>
+                later.artifacts().reference(chatId, id) ??
+                index().referenceBeside(chatId, id) ??
+                (identity.reachOpenProjects ? index().referenceElsewhere(chatId, id) : null),
             standalone: (chatId) => standsOffCanvas(index().locate(chatId)),
-            inlineChat: (chatId) => index().isHiddenChat(chatId),
+            inlineChat: (chatId) => index().isHiddenChat(chatId) && later.home().chats.roleOf(chatId) !== 'chat',
+            homeRole: (chatId) => later.home().chats.roleOf(chatId),
+            homePrompt: (chatId, text) => later.home().promptNote(chatId, text),
             design: (chatId) => index().designOf(chatId),
+            designFolder: (chatId) => index().designFolderOfChat(chatId),
             turnEnded: (chatId, state) => {
                 void stores.lifecycle.emit('turnEnded', chatId, state);
                 if (index().designOf(chatId) !== null) {
@@ -446,8 +463,10 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
             messageNotes: (chatId) => new NoticeNotes(notices, chatId, MESSAGE_WORDS),
             // The other reader: what a chat has to show a person in its thread, which is never taken from the model.
             unshownMessages: (chatId) => unshownNotes(notices, chatId, MESSAGE_WORDS),
+            holdForWorktree: (session) => later.launches().beforeStart.opening(session),
             firstPrompt: (chatId) => prompts.take(chatId),
             taskRows: (chatId) => tasks.ofParent(chatId),
+            taskOf: (taskId) => tasks.get(taskId),
             dropWakes: (chatId) => tasks.dropWake(chatId),
             endChildren: (chatId) => later.work().endChildren.stopNode(chatId, 'a person cleared this chat'),
             endedAt: (chatId) => lineage.endedAt(chatId),
@@ -472,12 +491,11 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
         snapshotSchedule,
         chats,
         chatManager,
+        uiHosts,
         context,
         outboxLink,
-        attachments,
         checkpoints,
         plans,
-        bookmarks,
         visuals,
         untrusted,
         oneShot,

@@ -7,7 +7,7 @@ import { useSettings } from '@/state/settings';
 import { useToasts } from '@/state/toasts';
 import { machineUsage } from '@/transport';
 import { fireAndForget } from '@/transport-api/transport';
-import type { DictationEngine, DictationSession } from './engine';
+import { DictationError, type DictationEngine, type DictationSession } from './engine';
 import { dictationFailureText } from './failure';
 import { helperEngine } from './helper';
 
@@ -105,7 +105,7 @@ function discardDictation(): void {
 
 export function observeSpeech(): () => void {
     const bridge = desktop()?.speech;
-    if (!bridge?.state) {
+    if (!bridge) {
         return () => undefined;
     }
     if (observers++ === 0) {
@@ -204,7 +204,7 @@ export function toggleDictation(target: DictationTarget): void {
     if (!language) {
         insertion.dispose?.();
         insertion = null;
-        useDictation.setState({ targetId: target.id, phase: 'error', error: i18next.t('voice:dictation.unsupportedLanguage') });
+        failWith(target.id, new DictationError('unsupportedLanguage'));
         return;
     }
     releaseAudio = claimMicrophone(discardDictation);

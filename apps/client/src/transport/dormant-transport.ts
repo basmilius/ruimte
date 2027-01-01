@@ -25,11 +25,9 @@ export class DormantTransport implements PooledTransport {
         return () => undefined;
     }
 
-    switchTo(): void {}
-
-    retarget(): void {}
-
     reconnect(): void {}
+
+    retry(): void {}
 
     dispose(): void {}
 }

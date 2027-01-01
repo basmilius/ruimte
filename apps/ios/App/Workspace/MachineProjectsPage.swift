@@ -9,6 +9,8 @@ final class MachineProjectList {
     private(set) var projects: [ProjectSummary] = []
     let work = RemotePageState()
     @ObservationIgnored private let session: SharedMachineSession
+    /// Whether the machine or the copy on the phone said what there is, which may be nothing.
+    @ObservationIgnored private var loaded = false
     // A machine that takes `project.watch` says when a project it does not hold changed on disk; the summary events
     // only cover the projects some client holds.
     @ObservationIgnored private lazy var live = LiveResource(
@@ -19,6 +21,7 @@ final class MachineProjectList {
         self.session = session
         if let data = UserDefaults.standard.data(forKey: cacheKey), let cached = try? JSONValue.decode(data) {
             projects = (cached.arrayValue ?? []).compactMap { try? $0.decoded(as: ProjectSummary.self) }
+            loaded = true
         }
     }
 
@@ -28,14 +31,21 @@ final class MachineProjectList {
     var listed: [ProjectSummary] { projects.filter { !$0.isChats } }
     var chats: ProjectSummary? { projects.first(where: \.isChats) }
 
-    func follow() { live.start() }
+    // A push from the machine's page to its projects leaves one page before the next appears.
+    @ObservationIgnored private lazy var viewers = LiveHolds(
+        graceMilliseconds: 2_000, ended: { [weak self] in self?.live.stop() })
 
-    func unfollow() { live.stop() }
+    func follow() {
+        viewers.retain()
+        live.start()
+    }
+
+    func unfollow() { viewers.release() }
 
     func load() async {
         guard session.connected else { return }
         let connection = session.generation
-        await work.read(loaded: false) { stillTheLatest in
+        await work.read(loaded: loaded) { stillTheLatest in
             let result = try await session.rpc.request(.projectList)
             try stillTheLatest()
             // An answer for a link that has since been rebuilt says nothing about the one on screen now.
@@ -43,6 +53,7 @@ final class MachineProjectList {
             projects = try result.decoded(as: ProjectListResult.self).projects.sorted {
                 $0.lastOpenedAt > $1.lastOpenedAt
             }
+            loaded = true
             if let data = try? JSONEncoder().encode(projects) { UserDefaults.standard.set(data, forKey: cacheKey) }
         }
     }
@@ -55,6 +66,7 @@ struct MachineProjectsPage: View {
     @State private var openingFolder = false
     @State private var newChat = false
     @Environment(\.openMobileWorkspace) private var openWorkspace
+    @Environment(\.movedOn) private var movedOn
 
     var body: some View {
         MobileList {
@@ -62,10 +74,11 @@ struct MachineProjectsPage: View {
                 Section {
                     MachineProjectsHeading(title: String(localized: "Chats"))
                     if session.connected {
-                        NewChatRow(machines: [session.machine]) { _ in newChat = true }
+                        NewChatRow(start: movedOn.then { newChat = true })
                     }
                     if let chats = list.chats {
                         Button {
+                            movedOn()
                             openWorkspace(
                                 MobileWorkspace(session: session, projectID: chats.projectId, summary: chats))
                         } label: {
@@ -86,6 +99,7 @@ struct MachineProjectsPage: View {
                     id: \.projectId
                 ) { project in
                     Button {
+                        movedOn()
                         openWorkspace(
                             MobileWorkspace(session: session, projectID: project.projectId, summary: project))
                     } label: {
@@ -117,10 +131,15 @@ struct MachineProjectsPage: View {
         .searchable(text: $search, prompt: "Find a project")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button(String(localized: "Open folder"), lucideIcon: "folder-open") { openingFolder = true }
-                    .disabled(!session.connected)
+                Button(String(localized: "Open folder"), lucideIcon: "folder-open") {
+                    movedOn()
+                    openingFolder = true
+                }
+                .disabled(!session.connected)
             }
         }
+        .onAppear { list.follow() }
+        .onDisappear { list.unfollow() }
         .refreshable { await list.load() }
         .mobileSheet(isPresented: $newChat) {
             NewChatSheet(session: session) { place in
@@ -154,6 +173,7 @@ struct OpenFolderSheet: View {
     @State private var work = RemotePageState()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openMobileWorkspace) private var openWorkspace
+    @Environment(\.movedOn) private var movedOn
 
     /// Opens with the machine's start folder filled in, since that is where a person keeps their work there.
     init(session: SharedMachineSession) {
@@ -179,8 +199,11 @@ struct OpenFolderSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(role: .confirm) { Task { await open() } }
-                        .disabled(work.busy || folder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button(role: .confirm) {
+                        movedOn()
+                        Task { await open() }
+                    }
+                    .disabled(work.busy || folder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
         }
@@ -189,18 +212,16 @@ struct OpenFolderSheet: View {
 
     private func open() async {
         let path = folder.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !path.isEmpty else { return }
         var payload: [String: JSONValue] = ["folder": .string(path), "createFolder": .bool(createFolder)]
         if !projectName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             payload["name"] = .string(projectName)
         }
         await work.perform {
             let result = try await session.rpc.request(.projectOpen, payload: .object(payload))
-            if let id = try? result.decoded(as: ProjectOpenResult.self).summary.projectId {
-                session.retainProject(id)
-                await session.releaseProject(id)
-                openWorkspace(MobileWorkspace(session: session, projectID: id))
-            }
+            let id = try result.decoded(as: ProjectOpenResult.self).summary.projectId
+            session.retainProject(id)
+            await session.releaseProject(id)
+            openWorkspace(MobileWorkspace(session: session, projectID: id))
             dismiss()
         }
     }

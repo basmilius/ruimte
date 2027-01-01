@@ -12,18 +12,18 @@ import {
     decodeMessage,
     encodeRequest,
     errorCodeOf,
+    errorReasonOf,
     lifetime,
     longTermKey,
     messageLength,
     newTransactionId,
     requestedTransportUdp,
-    sameTransaction,
     textAttribute,
     type StunMessage
 } from './stun.ts';
 
 // A probe that has no answer by then counts as unreachable; a server on another continent answers in well under a second.
-export const PROBE_TIMEOUT_MS = 3_000;
+const PROBE_TIMEOUT_MS = 3_000;
 
 // When a UDP request goes again without an answer (RFC 8489 retransmits the same way, starting at 500 ms).
 const UDP_RETRANSMIT_MS = [500, 1_000];
@@ -164,10 +164,7 @@ function exchangeOver(socket: Socket, timeoutMs: number): StunExchange {
     let buffered = new Uint8Array(0);
     const waiting = new Map<string, (message: StunMessage) => void>();
     socket.on('data', (chunk: Buffer) => {
-        const next = new Uint8Array(buffered.length + chunk.length);
-        next.set(buffered);
-        next.set(chunk, buffered.length);
-        buffered = next;
+        buffered = new Uint8Array(Buffer.concat([buffered, chunk]));
         for (let length = messageLength(buffered); length !== null && buffered.length >= length; length = messageLength(buffered)) {
             const message = decodeMessage(buffered.slice(0, length));
             buffered = buffered.slice(length);
@@ -200,22 +197,25 @@ const openExchange: OpenExchange = (target, timeoutMs) => (target.transport === 
 
 async function ask(exchange: StunExchange, method: number, attributes: Parameters<typeof encodeRequest>[2], key?: Uint8Array): Promise<StunMessage> {
     const transactionId = newTransactionId();
-    const answer = await exchange.ask(encodeRequest(method, transactionId, attributes, key), transactionId);
-    if (!sameTransaction(answer.transactionId, transactionId)) {
-        throw new Error('The answer belongs to another request');
-    }
-    return answer;
+    return await exchange.ask(encodeRequest(method, transactionId, attributes, key), transactionId);
 }
 
 function textOf(value: Uint8Array | null): string | null {
     return value === null ? null : new TextDecoder().decode(value);
 }
 
-type Outcome = Pick<ReachProbe, 'outcome' | 'error'>;
+type Outcome = Pick<ReachProbe, 'outcome' | 'error' | 'code'>;
+
+function refusal(request: string, answer: StunMessage): Outcome {
+    const code = errorCodeOf(answer);
+    const reason = errorReasonOf(answer);
+
+    return { outcome: 'refused', code, error: `${request} answered ${code}${reason === '' ? '' : ` ${reason}`}` };
+}
 
 async function bind(exchange: StunExchange): Promise<Outcome> {
     const answer = await ask(exchange, STUN_METHOD.binding, []);
-    return answer.kind === 'success' ? { outcome: 'ok' } : { outcome: 'refused', error: `Binding answered ${errorCodeOf(answer)}` };
+    return answer.kind === 'success' ? { outcome: 'ok' } : refusal('Binding', answer);
 }
 
 /*
@@ -230,7 +230,7 @@ async function allocate(exchange: StunExchange, target: IceTarget): Promise<Outc
         return { outcome: 'ok' };
     }
     if (errorCodeOf(answer) !== 401) {
-        return { outcome: 'refused', error: `Allocate answered ${errorCodeOf(answer)}` };
+        return refusal('Allocate', answer);
     }
     if (target.username === undefined || target.credential === undefined) {
         return { outcome: 'refused', error: 'The server wants credentials the broker did not give' };
@@ -253,7 +253,7 @@ async function allocate(exchange: StunExchange, target: IceTarget): Promise<Outc
             break;
         }
     }
-    return { outcome: 'refused', error: `Allocate answered ${errorCodeOf(answer)}` };
+    return refusal('Allocate', answer);
 }
 
 /* Asks one server what it is for: a binding of a STUN server, an allocation of a TURN server. */

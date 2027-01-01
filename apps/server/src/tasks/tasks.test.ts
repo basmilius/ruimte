@@ -1,38 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { rm } from 'node:fs/promises';
 import { WAITING_GRACE_MS } from '@adecore/agents/coordination';
 import { claudeStoppingOnResume, fakeClaude, fakeCodexWith, ManualClock } from '@adecore/agents/testing';
 import type { FakeCli } from '@adecore/agents/testing';
-import type { ChatItem, ChatSubagentItem, ChatTurnItem, ProjectContent } from '@ruimte/contracts';
+import type { ChatItem, ChatSubagentItem } from '@ruimte/contracts';
 import { taskFirstPrompt } from '../agent-calls/tasks.ts';
 import { BRIEF_TITLE } from '../chat/chat-manager.ts';
+import { briefBehind, leadAndShellProject, leadIdle, leadWorking, removeNodes } from '../chat/lead-chat-test-helpers.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import { START_LINE_ENV } from '../sessions/session.ts';
-import { bootTestDaemon, invokeTool, releasedProject, turnsOf, type TestDaemon } from '../testing/test-daemon.ts';
+import { bootTestDaemon, invokeTool, releasedProject, stopAll, turnsOf, wakeTurns, type TestDaemon } from '../testing/test-daemon.ts';
 import { nextLine } from '../tools/task-tools.ts';
-
-type Daemon = TestDaemon;
-
-function content(): ProjectContent {
-    return {
-        name: 'repo',
-        color: '#123456',
-        views: [
-            {
-                kind: 'canvas',
-                id: 'main',
-                name: 'Canvas',
-                nodes: [
-                    { id: 'chat-lead', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' },
-                    { id: 'term-lead', kind: 'terminal', title: 'Shell', x: 0, y: 700, w: 560, h: 360 }
-                ],
-                texts: [],
-                edges: [],
-                layouts: []
-            }
-        ]
-    };
-}
 
 let root: string;
 let home: string;
@@ -40,54 +17,23 @@ let folder: string;
 let store: ProjectStore;
 let projectId: string;
 let clock: ManualClock;
-let running: Daemon[];
+let running: TestDaemon[];
 
 beforeEach(async () => {
-    ({ root, home, folder, store, projectId } = await releasedProject('ruimte-tasks-', content()));
+    ({ root, home, folder, store, projectId } = await releasedProject('ruimte-tasks-', leadAndShellProject()));
     clock = new ManualClock();
     running = [];
 });
 
-afterEach(async () => {
-    for (const daemon of running) {
-        await daemon.stop();
-    }
-    store.closeAll();
-    await rm(root, { recursive: true, force: true });
-});
+afterEach(() => stopAll(running, store, root));
 
-async function boot(claudeCli: FakeCli = fakeClaude): Promise<Daemon> {
+async function boot(claudeCli: FakeCli = fakeClaude): Promise<TestDaemon> {
     const daemon = await bootTestDaemon({ home, store, clock, claudeCli: briefBehind(claudeCli) });
     running.push(daemon);
     return daemon;
 }
 
-async function bootStarted(claudeCli?: FakeCli): Promise<Daemon> {
-    const daemon = await boot(claudeCli);
-    return daemon;
-}
-
-/* The fake reads its scenario from the start of a message, where a chat child hears its task's brief, so the brief goes behind it. */
-function briefBehind(cli: FakeCli): FakeCli {
-    return (io) => {
-        const program = cli(io);
-        return {
-            onLine: (line) => {
-                const frame = JSON.parse(line) as { type?: string; message?: { content?: Array<{ text?: unknown }> } };
-                const first = frame.type === 'user' ? frame.message?.content?.[0] : undefined;
-                if (typeof first?.text !== 'string' || !first.text.startsWith(`${BRIEF_TITLE}\n`)) {
-                    program.onLine(line);
-                    return;
-                }
-                const end = first.text.indexOf('\n\n');
-                first.text = `${first.text.slice(end + 2)}\n\n${first.text.slice(0, end)}`;
-                program.onLine(JSON.stringify(frame));
-            }
-        };
-    };
-}
-
-async function delegate(daemon: Daemon, title: string, prompt: string, chat = true): Promise<{ childId: string; taskId: string }> {
+async function delegate(daemon: TestDaemon, title: string, prompt: string, chat = true): Promise<{ childId: string; taskId: string }> {
     const [line] = await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude', terminal: !chat, task: title, prompt });
     const fields = line!.split('\t');
     expect(fields).toHaveLength(6);
@@ -95,7 +41,7 @@ async function delegate(daemon: Daemon, title: string, prompt: string, chat = tr
 }
 
 /* Opens a team of terminal roles with task, each settling only once it calls done. */
-async function delegateTeam(daemon: Daemon, titles: readonly string[]): Promise<Array<{ childId: string; taskId: string }>> {
+async function delegateTeam(daemon: TestDaemon, titles: readonly string[]): Promise<Array<{ childId: string; taskId: string }>> {
     const roles = titles.map((title) => ({ title, prompt: `work on ${title}`, provider: 'claude', terminal: true }));
     const lines = await invokeTool(daemon, 'chat-lead', 'agent_team', { label: 'Crew', task: true, roles: JSON.stringify(roles) });
     expect(lines).toHaveLength(titles.length + 2);
@@ -107,49 +53,38 @@ async function delegateTeam(daemon: Daemon, titles: readonly string[]): Promise<
 }
 
 /* A terminal child reporting back, and the outbox done with whatever that owed. */
-async function report(daemon: Daemon, child: { childId: string; taskId: string }, result: string): Promise<void> {
+async function report(daemon: TestDaemon, child: { childId: string; taskId: string }, result: string): Promise<void> {
     expect(await invokeTool(daemon, child.childId, 'task_done', { result })).toEqual([`done\t${child.taskId}\tchat-lead`]);
     await daemon.until(() => daemon.enqueued.some((work) => work.kind === 'wake-parent' && work.payload.taskId === child.taskId));
     await daemon.worker.settled();
 }
 
-/* The lead with a finished turn behind it, idle and stored, so a wake finds it after a restart too. */
-async function leadIdle(daemon: Daemon): Promise<void> {
-    await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder });
-    await daemon.chats.send('chat-lead', 'plan the work');
-    await daemon.until(() => turnsOf(daemon, 'chat-lead').some((turn) => turn.state === 'done'));
-}
-
-function wakeTurns(daemon: Daemon): ChatTurnItem[] {
-    return turnsOf(daemon, 'chat-lead').filter((turn) => turn.taskIds !== undefined);
-}
-
-function untilWoken(daemon: Daemon): Promise<void> {
+function untilWoken(daemon: TestDaemon): Promise<void> {
     return daemon.until(() => wakeTurns(daemon).some((turn) => turn.state === 'done'));
 }
 
-function leadItems(daemon: Daemon): ChatItem[] {
+function leadItems(daemon: TestDaemon): ChatItem[] {
     return daemon.chats.get('chat-lead')?.thread.list() ?? [];
 }
 
-/* The lead in the middle of a turn, as it is while it calls the tools. */
-async function leadWorking(daemon: Daemon): Promise<void> {
-    await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder });
-    await daemon.chats.send('chat-lead', 'slow');
-    await daemon.until(() => daemon.chats.get('chat-lead')?.info.agentSessionId !== null);
-}
-
 /* Settled and owed: the wake entries are in the outbox, which is where a restart finds them. */
-function settledTasks(daemon: Daemon, count: number) {
+function settledTasks(daemon: TestDaemon, count: number) {
     return (): boolean =>
         daemon.tasks.ofParent('chat-lead').filter((task) => task.status !== 'open').length === count &&
         daemon.outbox.list().filter((entry) => entry.kind === 'wake-parent').length === count;
 }
 
+/* Lets every fake CLI do what it put off, as the real ones do once their background work moves on. */
+function later(daemon: TestDaemon): void {
+    for (const fake of [...daemon.claude.started, ...daemon.codex.started]) {
+        fake.runLater();
+    }
+}
+
 describe('a task wakes the chat that gave it', () => {
     test('three children that settle while the lead works give it exactly one new turn with three results, without polling', async () => {
-        const daemon = await bootStarted();
-        await leadWorking(daemon);
+        const daemon = await boot();
+        await leadWorking(daemon, folder);
 
         const children = [
             await delegate(daemon, 'Lexer', 'fix the tokenizer'),
@@ -211,7 +146,7 @@ describe('a task wakes the chat that gave it', () => {
     test("a chat child's first message is the lead's prompt alone, and the brief is a note it hears on that turn", async () => {
         const daemon = await bootTestDaemon({ home, store, clock });
         running.push(daemon);
-        await leadIdle(daemon);
+        await leadIdle(daemon, folder);
         const child = await delegate(daemon, 'Lexer', 'fix the tokenizer');
         await daemon.until(() => daemon.tasks.get(child.taskId)?.status === 'done');
 
@@ -226,8 +161,8 @@ describe('a task wakes the chat that gave it', () => {
     });
 
     test('a terminal child hears its brief at the end of the prompt on its launch line', async () => {
-        const daemon = await bootStarted();
-        await leadIdle(daemon);
+        const daemon = await boot();
+        await leadIdle(daemon, folder);
         const child = await delegate(daemon, 'Lexer', 'fix the tokenizer', false);
         await daemon.until(() => daemon.adapter.spawned.some((pty) => pty.options.env.RUIMTE_SESSION_ID === child.childId && pty.input.length > 0));
         const pty = daemon.adapter.forSession(child.childId);
@@ -237,8 +172,8 @@ describe('a task wakes the chat that gave it', () => {
     });
 
     test('five children without a team that settle over three wakes give the lead every result exactly once', async () => {
-        const daemon = await bootStarted();
-        await leadIdle(daemon);
+        const daemon = await boot();
+        await leadIdle(daemon, folder);
         const one = await delegate(daemon, 'One', 'work on one', false);
         const two = await delegate(daemon, 'Two', 'work on two', false);
         const three = await delegate(daemon, 'Three', 'work on three', false);
@@ -284,8 +219,8 @@ describe('a task wakes the chat that gave it', () => {
     });
 
     test('clearing a lead with a settled task discards its pending wake', async () => {
-        const daemon = await bootStarted();
-        await leadWorking(daemon);
+        const daemon = await boot();
+        await leadWorking(daemon, folder);
         const child = await delegate(daemon, 'Lexer', 'fix the tokenizer');
         await daemon.until(() => daemon.tasks.get(child.taskId)?.status === 'done');
         await daemon.worker.settled();
@@ -297,8 +232,8 @@ describe('a task wakes the chat that gave it', () => {
     });
 
     test('Clear owes the end of running children before resetting and cancels their tasks without a wake', async () => {
-        const daemon = await bootStarted();
-        await leadWorking(daemon);
+        const daemon = await boot();
+        await leadWorking(daemon, folder);
         const child = await delegate(daemon, 'Lexer', 'slow');
         await daemon.until(() => Boolean(daemon.chats.get(child.childId)?.info.agentSessionId));
         await expect(daemon.chats.clear('chat-lead')).rejects.toMatchObject({ code: 'chat-busy' });
@@ -314,8 +249,8 @@ describe('a task wakes the chat that gave it', () => {
     });
 
     test('Clear of a tasked child cancels the assignment instead of leaving its parent waiting for a lost turn', async () => {
-        const daemon = await bootStarted();
-        await leadWorking(daemon);
+        const daemon = await boot();
+        await leadWorking(daemon, folder);
         const child = await delegate(daemon, 'Lexer', 'slow');
         await daemon.until(() => Boolean(daemon.chats.get(child.childId)?.info.agentSessionId));
         await daemon.chats.clear(child.childId, true);
@@ -326,7 +261,7 @@ describe('a task wakes the chat that gave it', () => {
     });
 
     test('a terminal child that exits without done fails its task, and the lead is woken with that', async () => {
-        const daemon = await bootStarted();
+        const daemon = await boot();
         await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder });
         const child = await delegate(daemon, 'Lexer', 'fix the tokenizer', false);
         await daemon.worker.settled();
@@ -345,7 +280,7 @@ describe('a task wakes the chat that gave it', () => {
     });
 
     test('a terminal child that calls done settles its task with that result, and its exit afterwards changes nothing', async () => {
-        const daemon = await bootStarted();
+        const daemon = await boot();
         await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder });
         const child = await delegate(daemon, 'Lexer', 'fix the tokenizer', false);
         await daemon.worker.settled();
@@ -358,19 +293,18 @@ describe('a task wakes the chat that gave it', () => {
     });
 
     test('a restart between a child settling and the lead waking still wakes the lead exactly once', async () => {
-        const first = await bootStarted();
-        await leadWorking(first);
+        const first = await boot();
+        await leadWorking(first, folder);
         const child = await delegate(first, 'Lexer', 'fix the tokenizer');
         await first.until(settledTasks(first, 1));
         await first.worker.settled();
         expect(first.outbox.list().map((entry) => entry.kind)).toEqual(['wake-parent']);
-        running.splice(running.indexOf(first), 1);
         await first.stop();
 
-        const second = await bootStarted();
+        const second = await boot();
         // The lead's own turn is taken up again first; the wake waits for it and then goes out once.
         await second.chats.recoverInterrupted();
-        await second.until(() => wakeTurns(second).some((turn) => turn.state === 'done'));
+        await untilWoken(second);
         await second.worker.settled();
 
         expect(wakeTurns(second).map((turn) => turn.taskIds)).toEqual([[child.taskId]]);
@@ -381,18 +315,22 @@ describe('a task wakes the chat that gave it', () => {
     });
 
     test('a child whose session is gone on its resume after a restart finishes its turn in a fresh session, settles its task and wakes the lead once', async () => {
-        const first = await bootStarted();
-        await leadIdle(first);
+        const first = await boot();
+        await leadIdle(first, folder);
         const child = await delegate(first, 'Lexer', 'slow');
-        await first.until(() => first.chats.get(child.childId)?.info.agentSessionId != null);
+        // A prompt the CLI did not confirm yet would be sent again instead of resumed.
+        await first.until(() => {
+            const chat = first.chats.get(child.childId);
+            const turn = chat?.thread.get(chat.info.activeTurnId ?? '');
+            return turn?.kind === 'turn' && turn.deliveryPending !== true;
+        });
         const turnId = first.chats.get(child.childId)!.info.activeTurnId!;
         const sessionId = first.chats.get(child.childId)!.info.agentSessionId!;
-        running.splice(running.indexOf(first), 1);
         await first.stop();
 
-        const second = await bootStarted(claudeStoppingOnResume(new Set([sessionId]), 'missing'));
+        const second = await boot(claudeStoppingOnResume(new Set([sessionId]), 'missing'));
         await second.chats.recoverInterrupted();
-        await second.until(() => wakeTurns(second).some((turn) => turn.state === 'done'));
+        await untilWoken(second);
         await second.worker.settled();
 
         expect(turnsOf(second, child.childId).map((turn) => [turn.id, turn.state])).toEqual([[turnId, 'done']]);
@@ -402,42 +340,38 @@ describe('a task wakes the chat that gave it', () => {
         expect(second.outbox.list()).toEqual([]);
     });
 
-    test.each(['exit'] as const)(
-        'a child whose CLI exits at once on its resume after a restart (%s) ends its turn in an error, fails its task and wakes the lead once',
-        async (how) => {
-            const first = await bootStarted();
-            await leadIdle(first);
-            // `slow` keeps the child's first turn open, so the restart catches it in the middle.
-            const child = await delegate(first, 'Lexer', 'slow');
-            await first.until(() => first.chats.get(child.childId)?.info.agentSessionId != null);
-            const turnId = first.chats.get(child.childId)!.info.activeTurnId!;
-            const sessionId = first.chats.get(child.childId)!.info.agentSessionId!;
-            running.splice(running.indexOf(first), 1);
-            await first.stop();
+    test('a child whose CLI exits at once on its resume after a restart ends its turn in an error, fails its task and wakes the lead once', async () => {
+        const first = await boot();
+        await leadIdle(first, folder);
+        // `slow` keeps the child's first turn open, so the restart catches it in the middle.
+        const child = await delegate(first, 'Lexer', 'slow');
+        await first.until(() => first.chats.get(child.childId)?.info.agentSessionId != null);
+        const turnId = first.chats.get(child.childId)!.info.activeTurnId!;
+        const sessionId = first.chats.get(child.childId)!.info.agentSessionId!;
+        await first.stop();
 
-            const second = await bootStarted(claudeStoppingOnResume(new Set([sessionId]), how));
-            await second.chats.recoverInterrupted();
-            await second.until(() => wakeTurns(second).some((turn) => turn.state === 'done'));
-            await second.worker.settled();
+        const second = await boot(claudeStoppingOnResume(new Set([sessionId]), 'exit'));
+        await second.chats.recoverInterrupted();
+        await untilWoken(second);
+        await second.worker.settled();
 
-            // Whether the turn took its second attempt before the CLI went depends on which the daemon hears first.
-            expect(turnsOf(second, child.childId).map((turn) => [turn.id, turn.state])).toEqual([[turnId, 'error']]);
-            expect(second.tasks.get(child.taskId)).toMatchObject({ status: 'failed', wake: 'sent', result: { source: 'turn' } });
-            expect(wakeTurns(second).map((turn) => turn.taskIds)).toEqual([[child.taskId]]);
-            expect(second.chats.get(child.childId)?.info).toMatchObject({ running: false, activeTurnId: null });
-            const notes = second.chats
-                .get(child.childId)!
-                .thread.list()
-                .flatMap((item) => (item.kind === 'note' && item.turnId === turnId && item.level === 'error' ? [item.text] : []));
-            expect(notes.join('\n')).toContain('Claude Code exited with code 1');
-            // Tried once: the CLI started and answered, so there is nothing to retry.
-            expect(second.claude.started.filter((cli) => cli.argv.includes(`--resume=${sessionId}`))).toHaveLength(1);
-            expect(second.outbox.list()).toEqual([]);
-        }
-    );
+        // Whether the turn took its second attempt before the CLI went depends on which the daemon hears first.
+        expect(turnsOf(second, child.childId).map((turn) => [turn.id, turn.state])).toEqual([[turnId, 'error']]);
+        expect(second.tasks.get(child.taskId)).toMatchObject({ status: 'failed', wake: 'sent', result: { source: 'turn' } });
+        expect(wakeTurns(second).map((turn) => turn.taskIds)).toEqual([[child.taskId]]);
+        expect(second.chats.get(child.childId)?.info).toMatchObject({ running: false, activeTurnId: null });
+        const notes = second.chats
+            .get(child.childId)!
+            .thread.list()
+            .flatMap((item) => (item.kind === 'note' && item.turnId === turnId && item.level === 'error' ? [item.text] : []));
+        expect(notes.join('\n')).toContain('Claude Code exited with code 1');
+        // Tried once: the CLI started and answered, so there is nothing to retry.
+        expect(second.claude.started.filter((cli) => cli.argv.includes(`--resume=${sessionId}`))).toHaveLength(1);
+        expect(second.outbox.list()).toEqual([]);
+    });
 
     test('a child a person removes cancels its task, fails its row with a note and wakes nobody', async () => {
-        const daemon = await bootStarted();
+        const daemon = await boot();
         await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder });
         // A question keeps the child's first turn open, so the task is still open when the node goes.
         const child = await delegate(daemon, 'Lexer', 'ask: which color');
@@ -445,15 +379,7 @@ describe('a task wakes the chat that gave it', () => {
         // The start-agent handler checks the node is still placed after its create; removing it before that check lands would let the handler end the chat first.
         await daemon.worker.settled();
 
-        await store.mutate(projectId, (current) => ({
-            content: {
-                ...current,
-                views: current.views.map((view) =>
-                    view.kind === 'canvas' ? { ...view, nodes: view.nodes.filter((node) => node.id !== child.childId), edges: [] } : view
-                )
-            },
-            result: null
-        }));
+        await removeNodes(store, projectId, [child.childId]);
         await daemon.until(() => daemon.tasks.get(child.taskId)?.status === 'cancelled');
         await daemon.chats.kill(child.childId);
         // The note its question owed is due after the node went, and says nothing about a request that no longer waits.
@@ -471,8 +397,8 @@ describe('a task wakes the chat that gave it', () => {
 
 describe('the tasks of one team call wake the lead together', () => {
     test('three roles that settle at different moments while the lead is idle give exactly one wake with three results', async () => {
-        const daemon = await bootStarted();
-        await leadIdle(daemon);
+        const daemon = await boot();
+        await leadIdle(daemon, folder);
         const roles = await delegateTeam(daemon, ['Lexer', 'Parser', 'Docs']);
         await daemon.worker.settled();
         const batchIds = new Set(roles.map((role) => daemon.tasks.get(role.taskId)?.batchId));
@@ -503,8 +429,8 @@ describe('the tasks of one team call wake the lead together', () => {
     });
 
     test('a role that fails and a role a person removes still complete the team', async () => {
-        const daemon = await bootStarted();
-        await leadIdle(daemon);
+        const daemon = await boot();
+        await leadIdle(daemon, folder);
         const [done, failed, removed] = await delegateTeam(daemon, ['Lexer', 'Parser', 'Docs']);
         await daemon.worker.settled();
 
@@ -515,21 +441,7 @@ describe('the tasks of one team call wake the lead together', () => {
         expect(wakeTurns(daemon)).toEqual([]);
 
         // The last role goes last, cancelled, which owes no wake of its own: the held results go out anyway.
-        await store.mutate(projectId, (current) => ({
-            content: {
-                ...current,
-                views: current.views.map((view) =>
-                    view.kind === 'canvas'
-                        ? {
-                              ...view,
-                              nodes: view.nodes.filter((node) => node.id !== removed!.childId),
-                              edges: view.edges.filter((edge) => edge.to !== removed!.childId)
-                          }
-                        : view
-                )
-            },
-            result: null
-        }));
+        await removeNodes(store, projectId, [removed!.childId]);
         await untilWoken(daemon);
         await daemon.worker.settled();
 
@@ -539,8 +451,8 @@ describe('the tasks of one team call wake the lead together', () => {
     });
 
     test('a single agent task wakes the lead on its own beside an open team, and the team comes later in one wake', async () => {
-        const daemon = await bootStarted();
-        await leadIdle(daemon);
+        const daemon = await boot();
+        await leadIdle(daemon, folder);
         const [first, second] = await delegateTeam(daemon, ['Lexer', 'Parser']);
         await daemon.worker.settled();
         await report(daemon, first!, 'Lexer fixed');
@@ -568,22 +480,21 @@ describe('the tasks of one team call wake the lead together', () => {
     });
 
     test('a restart in the middle of a team keeps its results together', async () => {
-        const first = await bootStarted();
-        await leadIdle(first);
+        const first = await boot();
+        await leadIdle(first, folder);
         const roles = await delegateTeam(first, ['Lexer', 'Parser']);
         await first.worker.settled();
         await report(first, roles[0]!, 'Lexer fixed');
         expect(wakeTurns(first)).toEqual([]);
-        running.splice(running.indexOf(first), 1);
         await first.stop();
 
-        const second = await bootStarted();
+        const second = await boot();
         await second.worker.settled();
         expect(second.tasks.get(roles[0]!.taskId)).toMatchObject({ status: 'done', wake: 'pending' });
         expect(wakeTurns(second)).toEqual([]);
 
         await report(second, roles[1]!, 'Parser fixed');
-        await second.until(() => wakeTurns(second).some((turn) => turn.state === 'done'));
+        await untilWoken(second);
         await second.worker.settled();
 
         // Read back from disk, two tasks made at one moment on the manual clock have no order between them.
@@ -594,8 +505,8 @@ describe('the tasks of one team call wake the lead together', () => {
 
 describe('a child on a limit', () => {
     test('stops on the usage limit with its task open, paused until the reset, and wakes the lead once it finishes after it', async () => {
-        const daemon = await bootStarted();
-        await leadIdle(daemon);
+        const daemon = await boot();
+        await leadIdle(daemon, folder);
 
         const child = await delegate(daemon, 'Lexer', 'fix the tokenizer\nlimit:1789000000');
         await daemon.until(() => daemon.tasks.get(child.taskId)?.paused !== undefined);
@@ -616,8 +527,8 @@ describe('a child on a limit', () => {
     });
 
     test('fails its task on an overload nobody tries again, as on any other error', async () => {
-        const daemon = await bootStarted();
-        await leadIdle(daemon);
+        const daemon = await boot();
+        await leadIdle(daemon, folder);
 
         const child = await delegate(daemon, 'Lexer', 'fix the tokenizer\noverloaded');
         await daemon.until(() => daemon.tasks.get(child.taskId)?.status === 'failed');
@@ -627,20 +538,20 @@ describe('a child on a limit', () => {
 });
 
 describe('resume at reset', () => {
-    const bootOn = async (installed: Array<'claude' | 'codex'> = ['claude']): Promise<Daemon> => {
+    const bootOn = async (installed: Array<'claude' | 'codex'> = ['claude']): Promise<TestDaemon> => {
         const daemon = await bootTestDaemon({ home, store, clock, installed, machine: { resumeAtReset: true } });
         running.push(daemon);
         return daemon;
     };
 
-    const owedResumes = (daemon: Daemon) => daemon.outbox.list().filter((entry) => entry.kind === 'resume-limit');
+    const owedResumes = (daemon: TestDaemon) => daemon.outbox.list().filter((entry) => entry.kind === 'resume-limit');
 
     // The manual clock starts at 1 000 000 ms, so the fakes are told a reset ten minutes on, in seconds.
     const RESET_AT = 1_600_000;
 
     test('a Claude child on its limit continues by itself at the reset, and its task settles on that turn', async () => {
         const daemon = await bootOn();
-        await leadIdle(daemon);
+        await leadIdle(daemon, folder);
 
         const child = await delegate(daemon, 'Lexer', `fix the tokenizer\nlimit:${RESET_AT / 1000}`);
         await daemon.until(() => owedResumes(daemon).length === 1 && daemon.tasks.get(child.taskId)?.paused !== undefined);
@@ -658,7 +569,7 @@ describe('resume at reset', () => {
         await untilWoken(daemon);
         const [limited, resumed] = turnsOf(daemon, child.childId);
         expect(limited).toMatchObject({ state: 'error', limit: { kind: 'usage' } });
-        expect(resumed).toMatchObject({ state: 'done', origin: 'agent', label: 'Usage limit reset' });
+        expect(resumed).toMatchObject({ state: 'done', origin: 'agent', label: 'the usage limit reset' });
         expect(daemon.tasks.get(child.taskId)).toMatchObject({ status: 'done', result: { text: expect.stringContaining('usage limit, which has reset now') } });
         expect(daemon.tasks.get(child.taskId)?.paused).toBeUndefined();
         expect(daemon.chats.get(child.childId)?.info.resumeAt).toBeUndefined();
@@ -667,7 +578,7 @@ describe('resume at reset', () => {
 
     test('the resume survives a restart between owing it and the reset, and runs once', async () => {
         const first = await bootOn();
-        await leadIdle(first);
+        await leadIdle(first, folder);
         const child = await delegate(first, 'Lexer', `fix the tokenizer\nlimit:${RESET_AT / 1000}`);
         await first.until(() => owedResumes(first).length === 1);
         await first.worker.settled();
@@ -678,8 +589,8 @@ describe('resume at reset', () => {
         await second.worker.settled();
         expect(owedResumes(second)).toHaveLength(1);
         clock.advance(RESET_AT - clock.now());
-        await second.until(() => wakeTurns(second).some((turn) => turn.state === 'done'));
-        expect(turnsOf(second, child.childId).map((turn) => turn.label ?? turn.state)).toEqual(['error', 'Usage limit reset']);
+        await untilWoken(second);
+        expect(turnsOf(second, child.childId).map((turn) => turn.label ?? turn.state)).toEqual(['error', 'the usage limit reset']);
         expect(second.tasks.get(child.taskId)?.status).toBe('done');
 
         // Run again, as after a restart between the turn it opened and the removal of its file: nothing new.
@@ -689,9 +600,9 @@ describe('resume at reset', () => {
     });
 
     /* A child limited with its resume owed, and the daemon gone after the chat showed the time but before the entry was written. */
-    const shownButNotOwed = async (next: () => Promise<Daemon>): Promise<{ daemon: Daemon; childId: string; taskId: string }> => {
+    const shownButNotOwed = async (next: () => Promise<TestDaemon>): Promise<{ daemon: TestDaemon; childId: string; taskId: string }> => {
         const first = await bootOn();
-        await leadIdle(first);
+        await leadIdle(first, folder);
         const child = await delegate(first, 'Lexer', `fix the tokenizer\nlimit:${RESET_AT / 1000}`);
         await first.until(() => owedResumes(first).length === 1);
         await first.worker.settled();
@@ -714,7 +625,7 @@ describe('resume at reset', () => {
         await daemon.until(() => daemon.tasks.get(taskId)?.wake === 'sent');
         await daemon.worker.settled();
         expect(daemon.tasks.get(taskId)?.status).toBe('done');
-        expect(turnsOf(daemon, childId).map((turn) => turn.label ?? turn.state)).toEqual(['error', 'Usage limit reset']);
+        expect(turnsOf(daemon, childId).map((turn) => turn.label ?? turn.state)).toEqual(['error', 'the usage limit reset']);
     });
 
     test('a resume time left without its entry is taken off when the machine has the switch off by then', async () => {
@@ -745,7 +656,7 @@ describe('resume at reset', () => {
         await daemon.worker.settled();
         expect(turnsOf(daemon, 'chat-lead').map((turn) => [turn.state, turn.label ?? null, turn.taskIds ?? null])).toEqual([
             ['error', null, null],
-            ['done', 'Usage limit reset', null],
+            ['done', 'the usage limit reset', null],
             ['done', 'Lexer', [child.taskId]]
         ]);
         expect(daemon.tasks.get(child.taskId)?.wake).toBe('sent');
@@ -753,7 +664,7 @@ describe('resume at reset', () => {
 
     test('a Codex turn on an overloaded server is tried again after a minute by itself', async () => {
         const daemon = await bootOn(['claude', 'codex']);
-        await leadIdle(daemon);
+        await leadIdle(daemon, folder);
 
         const [line] = await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'codex', task: 'Parser', prompt: 'fix the parser\noverloaded' });
         const fields = line!.split('\t');
@@ -768,7 +679,7 @@ describe('resume at reset', () => {
 
         clock.advance(60_000);
         await daemon.until(() => daemon.tasks.get(taskId)?.status === 'done');
-        expect(turnsOf(daemon, childId)[1]).toMatchObject({ state: 'done', label: 'Overloaded model' });
+        expect(turnsOf(daemon, childId)[1]).toMatchObject({ state: 'done', label: 'the model was overloaded' });
     });
 
     test('the resume lapses when a person writes first, stops the chat or turns its switch off', async () => {
@@ -802,7 +713,7 @@ describe('resume at reset', () => {
     });
 
     test('nothing is owed while the machine has it off, whatever the chat says', async () => {
-        const daemon = await bootStarted();
+        const daemon = await boot();
         await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder });
         daemon.chats.configure({ chatId: 'chat-lead', resumeAtReset: true });
         await daemon.chats.send('chat-lead', `limit:${RESET_AT / 1000}`);
@@ -814,13 +725,13 @@ describe('resume at reset', () => {
 });
 
 describe('a child that waits on input', () => {
-    const waitingNotes = (daemon: Daemon): ChatItem[] => leadItems(daemon).filter((item) => item.kind === 'note' && item.id.startsWith('waiting-'));
+    const waitingNotes = (daemon: TestDaemon): ChatItem[] => leadItems(daemon).filter((item) => item.kind === 'note' && item.id.startsWith('waiting-'));
 
-    const owesNote = (daemon: Daemon, childId: string) => (): boolean =>
+    const owesNote = (daemon: TestDaemon, childId: string) => (): boolean =>
         daemon.enqueued.some((work) => work.kind === 'deliver-waiting' && work.payload.childId === childId);
 
     /* A child with a task that asks, and the lead's note about it in place once the request waited out the grace. */
-    const asking = async (daemon: Daemon, prompt: string, title = 'Lexer'): Promise<{ childId: string; taskId: string }> => {
+    const asking = async (daemon: TestDaemon, prompt: string, title = 'Lexer'): Promise<{ childId: string; taskId: string }> => {
         const notes = waitingNotes(daemon).length;
         const child = await delegate(daemon, title, prompt);
         await daemon.until(owesNote(daemon, child.childId));
@@ -831,8 +742,8 @@ describe('a child that waits on input', () => {
     };
 
     test('an approval that waits for a person leaves the lead one note, and only once the grace is over', async () => {
-        const daemon = await bootStarted();
-        await leadIdle(daemon);
+        const daemon = await boot();
+        await leadIdle(daemon, folder);
         const child = await delegate(daemon, 'Lexer', 'tool: date');
         await daemon.until(owesNote(daemon, child.childId));
 
@@ -850,8 +761,8 @@ describe('a child that waits on input', () => {
     });
 
     test('an approval allowed before the grace is over leaves no note, and the child finishing still wakes the lead once', async () => {
-        const daemon = await bootStarted();
-        await leadIdle(daemon);
+        const daemon = await boot();
+        await leadIdle(daemon, folder);
         const child = await delegate(daemon, 'Lexer', 'tool: date');
         await daemon.until(owesNote(daemon, child.childId));
 
@@ -869,27 +780,26 @@ describe('a child that waits on input', () => {
     });
 
     test('an approval leaves the lead one note that a restart does not bring back, and the child finishing wakes it once', async () => {
-        const first = await bootStarted();
-        await leadIdle(first);
+        const first = await boot();
+        await leadIdle(first, folder);
         const child = await asking(first, 'tool: date');
 
         const [note] = waitingNotes(first);
         expect(note).toMatchObject({ id: `waiting-${child.childId}-req-1`, level: 'info', turnId: null });
         expect(note?.kind === 'note' ? note.text : '').toBe(`Lexer (node ${child.childId}) waits for a person to approve Bash: Run a command`);
-        // A note and no turn: two things wake a chat, and a waiting child is not one of them.
+        // A note and no turn: a waiting child wakes nobody.
         expect(wakeTurns(first)).toEqual([]);
         expect(turnsOf(first, 'chat-lead')).toHaveLength(1);
         expect(first.tasks.get(child.taskId)?.status).toBe('open');
         // The lead's CLI hears it in front of its next turn while the approval still waits; ADE CORE's waiting-child test holds the words.
         expect(first.chats.get('chat-lead')?.holdsPreamble).toBe(true);
-        running.splice(running.indexOf(first), 1);
         await first.stop();
 
-        const second = await bootStarted();
+        const second = await boot();
         await second.chats.create({ chatId: 'chat-lead' });
         // The child's turn is taken up again, its approval gone with the process that asked it, and it finishes.
         await second.chats.recoverInterrupted();
-        await second.until(() => wakeTurns(second).some((turn) => turn.state === 'done'));
+        await untilWoken(second);
         await second.worker.settled();
 
         expect(waitingNotes(second).map((item) => item.id)).toEqual([`waiting-${child.childId}-req-1`]);
@@ -899,8 +809,8 @@ describe('a child that waits on input', () => {
     });
 
     test('the lead answers its own child, the child goes on with that answer, and a person answering after it is refused', async () => {
-        const daemon = await bootStarted();
-        await leadIdle(daemon);
+        const daemon = await boot();
+        await leadIdle(daemon, folder);
         const child = await asking(daemon, 'ask: which color');
         const [note] = waitingNotes(daemon);
         // The fake asks its whole prompt, the task's brief included.
@@ -925,8 +835,8 @@ describe('a child that waits on input', () => {
     });
 
     test('an agent answers no question of a child it did not open, no approval, and no question that was answered', async () => {
-        const daemon = await bootStarted();
-        await leadIdle(daemon);
+        const daemon = await boot();
+        await leadIdle(daemon, folder);
         const asker = await asking(daemon, 'ask: which color');
 
         const [foreign] = await invokeTool(daemon, 'term-lead', 'agent_answer', { id: asker.childId, request: 'req-q', answer: 'Red' });
@@ -949,8 +859,8 @@ describe('a child that waits on input', () => {
     });
 
     test("a background agent's approval outlives the child's turn with one note and its task open, and a person allowing it lets the child finish", async () => {
-        const daemon = await bootStarted();
-        await leadIdle(daemon);
+        const daemon = await boot();
+        await leadIdle(daemon, folder);
         const child = await asking(daemon, 'background approval: ls');
         await daemon.until(() => turnsOf(daemon, child.childId).some((turn) => turn.state === 'done'));
         await daemon.worker.settled();
@@ -980,18 +890,11 @@ describe('a child that waits on input', () => {
 });
 
 describe('a child with work running in the background', () => {
-    /* Lets every fake CLI do what it put off, as the real ones do once their background work moves on. */
-    const later = (daemon: Daemon): void => {
-        for (const fake of [...daemon.claude.started, ...daemon.codex.started]) {
-            fake.runLater();
-        }
-    };
-
-    const backgroundRow = (daemon: Daemon, childId: string): ChatSubagentItem | undefined =>
+    const backgroundRow = (daemon: TestDaemon, childId: string): ChatSubagentItem | undefined =>
         daemon.chats.get(childId)?.thread.find('subagent', (item) => item.background);
 
     /* A Claude child whose first turn ended while the subagent it launched in the background works on. */
-    const launched = async (daemon: Daemon, title = 'Survey'): Promise<{ childId: string; taskId: string }> => {
+    const launched = async (daemon: TestDaemon, title = 'Survey'): Promise<{ childId: string; taskId: string }> => {
         const child = await delegate(daemon, title, 'background: read the docs');
         await daemon.until(() => turnsOf(daemon, child.childId).some((turn) => turn.state === 'done'));
         await daemon.worker.settled();
@@ -999,8 +902,8 @@ describe('a child with work running in the background', () => {
     };
 
     test('does not settle when its turn ends, and settles on the turn its CLI opens once the work is done, waking the lead once', async () => {
-        const daemon = await bootStarted();
-        await leadIdle(daemon);
+        const daemon = await boot();
+        await leadIdle(daemon, folder);
         const child = await launched(daemon);
 
         expect(backgroundRow(daemon, child.childId)?.status).toBe('running');
@@ -1026,8 +929,8 @@ describe('a child with work running in the background', () => {
     });
 
     test('takes done while the work still runs, and its CLI reporting afterwards wakes nobody again', async () => {
-        const daemon = await bootStarted();
-        await leadIdle(daemon);
+        const daemon = await boot();
+        await leadIdle(daemon, folder);
         const child = await launched(daemon);
 
         expect(await invokeTool(daemon, child.childId, 'task_done', { result: 'the survey is under way' })).toEqual([`done\t${child.taskId}\tchat-lead`]);
@@ -1043,8 +946,8 @@ describe('a child with work running in the background', () => {
     });
 
     test('in a team keeps the lead asleep until it is done too, then wakes it once for both', async () => {
-        const daemon = await bootStarted();
-        await leadIdle(daemon);
+        const daemon = await boot();
+        await leadIdle(daemon, folder);
         const roles = [
             { title: 'Survey', prompt: 'background: read the docs', provider: 'claude' },
             { title: 'Lexer', prompt: 'fix the tokenizer', provider: 'claude' }
@@ -1071,13 +974,12 @@ describe('a child with work running in the background', () => {
     });
 
     test('fails a native task lost at restart and wakes its lead once', async () => {
-        const first = await bootStarted();
-        await leadIdle(first);
+        const first = await boot();
+        await leadIdle(first, folder);
         const child = await launched(first);
-        running.splice(running.indexOf(first), 1);
         await first.stop();
 
-        const second = await bootStarted();
+        const second = await boot();
         await second.worker.settled();
         expect(second.tasks.get(child.taskId)).toMatchObject({ status: 'failed', wake: 'sent', result: { source: 'exit' } });
         expect(second.outbox.list()).toEqual([]);
@@ -1089,7 +991,7 @@ describe('a child with work running in the background', () => {
         // The fake reads its scenario from the start of a message, so it is told where the task's brief in front of it ends.
         const daemon = await bootTestDaemon({ home, store, clock, installed: ['claude', 'codex'], codexCli: fakeCodexWith({ resumeLead: BRIEF_TITLE }) });
         running.push(daemon);
-        await leadIdle(daemon);
+        await leadIdle(daemon, folder);
         const [line] = await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'codex', task: 'Survey', prompt: 'spawn agent: survey the docs' });
         const fields = line!.split('\t');
         const childId = fields[0]!;
@@ -1111,19 +1013,13 @@ describe('a child with work running in the background', () => {
 describe('a child with a command running in the background', () => {
     const LIMIT_MS = 30 * 60_000;
 
-    const later = (daemon: Daemon): void => {
-        for (const fake of daemon.claude.started) {
-            fake.runLater();
-        }
-    };
-
-    const owedLimits = (daemon: Daemon) => daemon.outbox.list().filter((entry) => entry.kind === 'background-limit');
+    const owedLimits = (daemon: TestDaemon) => daemon.outbox.list().filter((entry) => entry.kind === 'background-limit');
 
     /*
      * A Claude child whose background subagent sent `command` to the background and answered at once, as
      * in Claude Code 2.1.282: the turn its CLI opened on that answer ended while the command runs on.
      */
-    const commandRunning = async (daemon: Daemon, command: string): Promise<{ childId: string; taskId: string }> => {
+    const commandRunning = async (daemon: TestDaemon, command: string): Promise<{ childId: string; taskId: string }> => {
         const child = await delegate(daemon, 'Sleeper', `background command: ${command}`);
         await daemon.until(() => turnsOf(daemon, child.childId).some((turn) => turn.state === 'done'));
         await daemon.worker.settled();
@@ -1135,8 +1031,8 @@ describe('a child with a command running in the background', () => {
     };
 
     test('whose subagent started it holds the task until it ended, and settles on the turn with what it came to, waking the lead once', async () => {
-        const daemon = await bootStarted();
-        await leadIdle(daemon);
+        const daemon = await boot();
+        await leadIdle(daemon, folder);
         const child = await commandRunning(daemon, 'sleep 30');
 
         expect(daemon.chats.get(child.childId)?.info.background?.map((task) => task.command)).toEqual(['sleep 30']);
@@ -1158,8 +1054,8 @@ describe('a child with a command running in the background', () => {
     });
 
     test('that runs past the limit settles the task then, with the last result and what still ran, and nothing wakes the lead again', async () => {
-        const daemon = await bootStarted();
-        await leadIdle(daemon);
+        const daemon = await boot();
+        await leadIdle(daemon, folder);
         const child = await commandRunning(daemon, 'sleep 3000');
 
         clock.advance(LIMIT_MS - 1);
@@ -1187,15 +1083,14 @@ describe('a child with a command running in the background', () => {
     });
 
     test('fails its task at once after a restart, with the last result and what went down, and wakes the lead once', async () => {
-        const first = await bootStarted();
-        await leadIdle(first);
+        const first = await boot();
+        await leadIdle(first, folder);
         const child = await commandRunning(first, 'sleep 40');
         const [entry] = owedLimits(first);
-        running.splice(running.indexOf(first), 1);
         await first.stop();
 
-        const second = await bootStarted();
-        await second.until(() => wakeTurns(second).some((turn) => turn.state === 'done'));
+        const second = await boot();
+        await untilWoken(second);
         await second.worker.settled();
         expect(second.tasks.get(child.taskId)).toMatchObject({
             status: 'failed',

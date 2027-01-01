@@ -49,6 +49,20 @@ describe('noteVersionChange', () => {
         expect(downgrade.map.get('ruimte.seenVersion')).toBe('0.0.8');
         expect(useToasts.getState().toasts).toEqual([]);
     });
+
+    test('shows no toast when the storage refuses the new version, which would bring it back on every start', () => {
+        const { storage } = storageWith({ 'ruimte.seenVersion': '0.0.7' });
+
+        const refusing = {
+            ...storage,
+            setItem: () => {
+                throw new Error('full');
+            }
+        };
+
+        expect(noteVersionChange('0.0.9', refusing)).toBe('updated');
+        expect(useToasts.getState().toasts).toEqual([]);
+    });
 });
 
 function state(patch: Partial<UpdateState>): UpdateState {

@@ -47,27 +47,25 @@ function reporter(): Promise<Reporter | null> {
 }
 
 /* Errors and rejections nothing caught. React hands an error no boundary caught to `reportError`, which lands here as well. */
-export function startTelemetry(target: Window = window): void {
+export function startTelemetry(): void {
     if (!reports()) {
         return;
     }
-    target.addEventListener('error', (event) => {
+    window.addEventListener('error', (event) => {
         // A script of another origin says only "Script error.", with nothing to read.
         if (event.error !== undefined && event.error !== null) {
             void reporter().then((module) => module?.reportError(event.error, 'onerror', false));
         }
     });
-    target.addEventListener('unhandledrejection', (event) => {
+    window.addEventListener('unhandledrejection', (event) => {
         void reporter().then((module) => module?.reportError(event.reason, 'onunhandledrejection', false));
     });
     void reporter();
 }
 
-/* A metric of `metrics.ts`; nothing outside a release of the desktop app or the station. */
+/* A metric of `metrics.ts`; nothing outside a release build that reports. */
 export function recordPageMetric(metric: PageMetric): void {
-    if (reports()) {
-        void reporter().then((module) => module?.recordMetric(metric));
-    }
+    void reporter().then((module) => module?.recordMetric(metric));
 }
 
 /*

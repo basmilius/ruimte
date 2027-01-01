@@ -54,7 +54,7 @@ afterEach(async () => {
 });
 
 function shownChat(): Element | null {
-    return mounted.host.querySelector('[data-node-id="board"] [aria-label="Chat: Dense"]');
+    return [...mounted.host.querySelectorAll('[data-node-id="board"] h2')].find((title) => title.textContent === 'Dense') ?? null;
 }
 
 test('going to a later chat of a design node, as a notification does, opens its canvas on the node with that chat in front', async () => {

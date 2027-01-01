@@ -78,6 +78,7 @@ export class BrowserPages {
             state: result.state ?? this.state(browserId),
             ...(result.image === undefined ? {} : { image: Buffer.from(result.image, 'base64') }),
             ...(result.text === undefined ? {} : { text: result.text }),
+            ...(result.pageErrors === undefined ? {} : { pageErrors: result.pageErrors }),
             ...(result.error === undefined ? {} : { error: result.error })
         };
     }

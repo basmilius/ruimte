@@ -13,24 +13,25 @@
       "extensions/dev/*"
     ],
     "catalog": {
-      "@adecore/agent-contracts": "0.87.4",
-      "@adecore/agents": "0.87.4",
-      "@adecore/agents-react": "0.87.4",
-      "@adecore/charts": "0.87.4",
-      "@adecore/database": "0.87.4",
-      "@adecore/diagram": "0.87.4",
-      "@adecore/drawing": "0.87.4",
-      "@adecore/editor": "0.87.4",
-      "@adecore/editor-react": "0.87.4",
-      "@adecore/intelligent-ui": "0.87.4",
-      "@adecore/lsp": "0.87.4",
-      "@adecore/merge": "0.87.4",
-      "@adecore/plan": "0.87.4",
-      "@adecore/service": "0.87.4",
-      "@adecore/shell": "0.87.4",
-      "@adecore/terminal": "0.87.4",
-      "@adecore/ui": "0.87.4",
-      "@adecore/utils": "0.87.4"
+      "@adecore/agent-contracts": "0.98.8",
+      "@adecore/agents": "0.98.8",
+      "@adecore/agents-react": "0.98.8",
+      "@adecore/charts": "0.98.8",
+      "@adecore/database": "0.98.8",
+      "@adecore/dev": "0.98.8",
+      "@adecore/diagram": "0.98.8",
+      "@adecore/drawing": "0.98.8",
+      "@adecore/editor": "0.98.8",
+      "@adecore/editor-react": "0.98.8",
+      "@adecore/intelligent-ui": "0.98.8",
+      "@adecore/lsp": "0.98.8",
+      "@adecore/merge": "0.98.8",
+      "@adecore/plan": "0.98.8",
+      "@adecore/service": "0.98.8",
+      "@adecore/shell": "0.98.8",
+      "@adecore/terminal": "0.98.8",
+      "@adecore/ui": "0.98.8",
+      "@adecore/utils": "0.98.8"
     }
   },
   "scripts": {
@@ -41,23 +42,27 @@
     "adecore:check": "bun scripts/adecore.ts check",
     "dev": "bun scripts/adecore.ts status --brief && bun run --filter './apps/*' --filter '!./apps/site' dev",
     "dev:built": "bun scripts/adecore.ts status --brief && bun run --cwd apps/client build && bun run --parallel dev:client:built dev:server dev:desktop:built",
+    "measure:canvas": "bun --conditions=source scripts/measure-canvas/main.ts",
+    "dev:phone": "bun --conditions=source apps/pulsar-worker/scripts/phone-rig/main.ts",
     "dev:client": "bun run --cwd apps/client dev",
     "dev:client:built": "bun run --cwd apps/client preview --port 4212 --strictPort",
     "dev:server": "bun run --cwd apps/server dev",
     "build": "bun run --cwd apps/client build && bun run --cwd apps/desktop build",
     "check": "bun run check:types && bun run check:generated && bun run lint && bun run format:check",
-    "check:types": "bun check --no-script -p tsconfig.scripts.json && bun run --filter '*' typecheck",
+    "check:types": "bun check --no-script --incremental -p tsconfig.scripts.json && bun run --filter '*' typecheck",
     "check:generated": "bun run --cwd packages/contracts check:swift && bun packages/contracts/scripts/generate-extension-vocabularies.ts --check && bun packages/contracts/scripts/generate-extension-inventory.ts --check && bun apps/server/scripts/generate-extension-runtimes.ts --check",
     "generate:extension-runtimes": "bun apps/server/scripts/generate-extension-runtimes.ts",
     "lint": "bun lint --no-script --max-warnings=0 && bun lint --no-script --type-aware --max-warnings=0 -c apps/server/oxlint.promises.json apps/server/src && bun scripts/check-client-conventions.ts && bun scripts/check-test-clock.ts && bun scripts/check-built-ins.ts && bun scripts/check-module-cycles.ts && bun scripts/adecore.ts check",
+    "ci:watch": "bun scripts/watch-ci.ts",
     "symbolicate:electron": "bun scripts/symbolicate-electron.ts",
-    "test": "bun test --conditions=source --parallel --no-isolate --only-failures --timings=test-timings.json",
+    "test": "bun test --conditions=source --parallel=4 --no-isolate --only-failures --timings=test-timings.json",
     "test:windows": "bun test --conditions=source --parallel=8 --no-isolate --only-failures",
     "test:timings": "bun run test --update-timings",
-    "test:dom": "bun --config=dom.bunfig.toml test --conditions=source .dom.test. && bun --config=dom.bunfig.toml test --isolate --conditions=source --path-ignore-patterns='**/*.integration.test.ts' .cold.test.",
+    "test:dom": "bun --config=dom.bunfig.toml test --conditions=source --parallel=4 --no-isolate --only-failures .dom.test. && bun --config=dom.bunfig.toml test --isolate --conditions=source --only-failures --path-ignore-patterns='**/*.integration.test.ts' .cold.test.",
     "test:integration": "bun scripts/test-integration.ts",
     "test:package": "bun scripts/test-integration.ts --suite package",
     "test:devices": "bun scripts/test-integration.ts --suite devices",
+    "test:browsers": "bun scripts/test-integration.ts --suite browsers",
     "ui-check": "bun scripts/ui-check.ts",
     "test:terminal": "bun --config=integration.bunfig.toml test --conditions=source apps/server/src/sessions/terminal-stream.integration.test.ts",
     "fmt": "bun fmt --no-script \"apps/*/{src,testing,scripts,Scripts,build}/**/*.{ts,tsx,mjs,cjs}\" \"apps/*/*.{ts,tsx,mjs}\" \"extensions/**/*.{ts,tsx,js}\" \"packages/*/{src,scripts}/**/*.{ts,tsx}\" \"packages/extension/*.d.ts\" \"scripts/**/*.ts\"",
@@ -68,17 +73,18 @@
     "dist": "bun run --cwd apps/client build && bun run --cwd apps/server compile && bun run --cwd apps/desktop pack"
   },
   "devDependencies": {
+    "@adecore/dev": "catalog:",
     "@adecore/diagram": "catalog:",
     "@adecore/drawing": "catalog:",
     "@adecore/ui": "catalog:",
-    "@types/bun": "^1.4.5",
+    "@types/bun": "^1.5.0",
     "typescript": "^7.1.2",
-    "oxc-parser": "^0.163.0"
+    "oxc-parser": "^0.164.0"
   },
   "trustedDependencies": [
     "electron"
   ],
   "patchedDependencies": {
-    "werift@0.27.0": "patches/werift@0.27.0.patch"
+    "werift@0.29.4": "patches/werift@0.29.4.patch"
   }
 }

@@ -4,18 +4,20 @@ import SwiftUI
 /// a margin of 20, a hairline between two rows from where the title starts, and a card only for something a person
 /// answers.
 enum PageMetrics {
-    static let margin: CGFloat = 20
+    static let margin = MobileSpacing.margin
     static let compactRow = MobileMetrics.compactRow
     static let row = MobileMetrics.rowHeight
     /// Where the title of a row under another row starts, as the views under an unfolded project.
     static let indent: CGFloat = 64
-    static let glyph: CGFloat = 20
+    static let glyph = MobileMetrics.statusColumn
 }
 
 /// A list of flat rows on the page's surface. Each row draws its own margin, so a swipe or a long press lifts the row
 /// from edge to edge. The list draws the line under a row, so a group of rows stands in a `PageGroup`, whose end
 /// draws none.
 struct PageList<Content: View>: View {
+    /// For a page of code, which takes the width there is.
+    var wide = false
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -25,8 +27,30 @@ struct PageList<Content: View>: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .environment(\.defaultMinListRowHeight, 0)
+        .modifier(PageColumn(wide: wide))
         .modifier(MobilePageSurface())
         .foregroundStyle(MobileStyle.text)
+    }
+}
+
+/// Holds the content of a list or form on an iPad to the column of a chat, so their text lines up. The margins are
+/// inside the scroll view, so a drag beside the content scrolls too.
+struct PageColumn: ViewModifier {
+    var wide = false
+    @State private var margin: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        if MobileDevice.isPad, !wide {
+            content
+                .contentMargins(.horizontal, margin > 0 ? margin : nil, for: .scrollContent)
+                .onGeometryChange(for: CGFloat.self) {
+                    max(0, ($0.size.width - MobileMetrics.chatColumn) / 2 - PageMetrics.margin)
+                } action: {
+                    margin = $0
+                }
+        } else {
+            content
+        }
     }
 }
 
@@ -39,6 +63,10 @@ struct PageRow<Leading: View, Trailing: View>: View {
     var muted = false
     var destructive = false
     var picked = false
+    /// The start of the second line in green, for a state that is good.
+    var positive: String?
+    /// Lets the second line run on instead of cutting it off.
+    var wraps = false
     @ViewBuilder var leading: Leading
     @ViewBuilder var trailing: Trailing
     @ScaledMetric(relativeTo: .callout) private var compactHeight = PageMetrics.compactRow
@@ -55,9 +83,12 @@ struct PageRow<Leading: View, Trailing: View>: View {
                     )
                     .lineLimit(1)
                 if let subtitle, !subtitle.isEmpty {
-                    Text(verbatim: subtitle).font(.footnote).foregroundStyle(MobileStyle.muted).lineLimit(1)
+                    second(subtitle).font(.footnote).foregroundStyle(MobileStyle.muted)
+                        .lineLimit(wraps ? nil : 1)
+                        .fixedSize(horizontal: false, vertical: wraps)
                 }
             }
+            .padding(.vertical, wraps ? 11 : 0)
             .frame(maxWidth: .infinity, alignment: .leading)
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             trailing
@@ -73,6 +104,13 @@ struct PageRow<Leading: View, Trailing: View>: View {
             }
         }
         .contentShape(Rectangle())
+        .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] - PageMetrics.margin }
+    }
+
+    private func second(_ subtitle: String) -> Text {
+        guard let positive, subtitle.hasPrefix(positive) else { return Text(verbatim: subtitle) }
+        let start = Text(verbatim: positive).foregroundStyle(MobileStyle.positive)
+        return Text("\(start)\(Text(verbatim: String(subtitle.dropFirst(positive.count))))")
     }
 }
 
@@ -104,7 +142,7 @@ struct PageGlyph: View {
     }
 }
 
-/// A section's title in small muted capitals of weight, with an optional value on the right.
+/// A section's title, small, muted and semibold, with an optional value on the right.
 struct PageSection<Trailing: View>: View {
     let title: String
     var topSpace: CGFloat = 18
@@ -179,12 +217,6 @@ extension PageSection where Trailing == EmptyView {
     }
 }
 
-extension PageSection where Trailing == Text {
-    init(_ title: String, value: String) {
-        self.init(title: title) { Text(verbatim: value) }
-    }
-}
-
 /// The amber count of what waits, in a row or the sidebar.
 struct PageCount: View {
     let count: Int
@@ -202,14 +234,11 @@ struct PageCount: View {
 /// A muted value with a chevron, the trailing part of a row that opens a choice.
 struct PageValue: View {
     let value: String
-    var chevron = true
 
     var body: some View {
         HStack(spacing: 6) {
             Text(verbatim: value).lineLimit(1)
-            if chevron {
-                PageChevron()
-            }
+            PageChevron()
         }
     }
 }
@@ -223,12 +252,14 @@ struct PageChevron: View {
 /// A line of text above or below a group of rows, in the margin of the page.
 struct PageNote: View {
     let text: String
+    var color: Color = MobileStyle.muted
 
     var body: some View {
         Text(verbatim: text)
             .font(.footnote)
-            .foregroundStyle(MobileStyle.muted)
+            .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, PageMetrics.margin)
             .padding(.vertical, MobileSpacing.small)
             .pageListLoose()
@@ -315,8 +346,11 @@ struct PageBottomBar<Bar: View>: ViewModifier {
     /// How far the tab bar's buttons stand from the screen's side and bottom edges.
     private static var edge: CGFloat { 21 }
     private static var bottomEdge: CGFloat { 22 }
+    /// The home indicator takes 34 points at most. More than this is the tab bar, which a page in a project keeps.
+    private static var homeAreaLimit: CGFloat { 40 }
 
     func body(content: Content) -> some View {
+        let overTabs = homeArea > Self.homeAreaLimit
         // A bar, not an inset, so the scroll view under it fades out to the screen's edge the way it does under the tab
         // bar, where a gradient of our own stopped short of the bottom with a hard edge.
         content.safeAreaBar(edge: .bottom, spacing: 0) {
@@ -327,8 +361,8 @@ struct PageBottomBar<Bar: View>: ViewModifier {
             .modifier(OptionalColorScheme(scheme: tone))
             .padding(.horizontal, Self.edge)
             // Into the home indicator's area as far as the tab bar goes; without one, the same distance from the edge.
-            .padding(.bottom, max(0, Self.bottomEdge - homeArea))
-            .offset(y: max(0, homeArea - Self.bottomEdge))
+            .padding(.bottom, overTabs ? 10 : max(0, Self.bottomEdge - homeArea))
+            .offset(y: overTabs ? 0 : max(0, homeArea - Self.bottomEdge))
         }
         .scrollEdgeEffectHidden(!fade, for: .bottom)
         .onGeometryChange(for: CGFloat.self) {
@@ -382,22 +416,5 @@ private struct PageGlassLabelStyle: LabelStyle {
             configuration.title
         }
         .padding(.horizontal, MobileSpacing.large)
-    }
-}
-
-/// A project's tile: its picture, or its first letter on a ground of its own.
-struct PageLetterTile: View {
-    let letter: String
-    var small = false
-    var ground: Color = Color(white: 0.24)
-
-    var body: some View {
-        let side: CGFloat = small ? 24 : 32
-        Text(verbatim: letter.prefix(1).uppercased())
-            .font(small ? .caption.weight(.bold) : .subheadline.weight(.bold))
-            .foregroundStyle(.white)
-            .frame(width: side, height: side)
-            .background(ground, in: RoundedRectangle(cornerRadius: small ? 7 : 9))
-            .accessibilityHidden(true)
     }
 }

@@ -44,11 +44,14 @@ function fakeCamera(files: CameraHost['files'] = FILES): Fake {
             fake.simctl.push({ arguments_, env });
             return { exitCode: 0, stderr: '' };
         },
-        (_ms, run) => {
-            fake.timers.push(run);
-            return () => {
+        {
+            setTimeout: (run) => {
+                fake.timers.push(run);
+                return run;
+            },
+            clearTimeout: (run) => {
                 fake.timers = fake.timers.filter((candidate) => candidate !== run);
-            };
+            }
         }
     );
     return fake;
@@ -179,6 +182,53 @@ describe('the camera of a simulator', () => {
 
         expect(second.spawned[0]?.[2]).not.toBe(first.spawned[0]?.[2]);
         expect(second.spawned[0]?.[4]).not.toBe(first.spawned[0]?.[4]);
+    });
+
+    test('runs two choices for one simulator after each other, on one helper', async () => {
+        const fake = fakeCamera();
+
+        await Promise.all([
+            fake.camera.set('C0FFEE', 'com.example.scan', 'placeholder'),
+            fake.camera.set('C0FFEE', 'com.example.other', 'file', '/Users/bas/Code/app/qr.png')
+        ]);
+
+        expect(fake.spawned).toHaveLength(1);
+        expect(fake.sent).toEqual([{ action: 'switch', source: 'image', arg: '/Users/bas/Code/app/qr.png' }]);
+        expect(fake.simctl.filter((call) => call.arguments_[0] === 'launch').map((call) => call.arguments_[2])).toEqual([
+            'com.example.scan',
+            'com.example.other'
+        ]);
+    });
+
+    test('ends a helper that is still starting when the simulator stops, and starts none for a choice that waited', async () => {
+        let listening: (answers: boolean) => void = () => undefined;
+        let spawned: () => void = () => undefined;
+        const starting = new Promise<void>((resolve) => (spawned = resolve));
+        const processes: { killed: boolean }[] = [];
+        const camera = new SimulatorCamera(
+            '/Users/bas/.ruimte',
+            {
+                files: FILES,
+                spawn: () => {
+                    const process = { killed: false };
+                    processes.push(process);
+                    spawned();
+
+                    return { kill: () => (process.killed = true) };
+                },
+                listening: () => new Promise((resolve) => (listening = resolve)),
+                send: async () => true
+            },
+            async () => ({ exitCode: 0, stderr: '' })
+        );
+        const choices = Promise.allSettled([camera.set('C0FFEE', 'com.example.scan', 'placeholder'), camera.set('C0FFEE', 'com.example.other', 'placeholder')]);
+
+        await starting;
+        camera.stop('C0FFEE');
+        listening(true);
+
+        expect((await choices).map((choice) => choice.status)).toEqual(['rejected', 'rejected']);
+        expect(processes).toEqual([{ killed: true }]);
     });
 
     test('stops every helper at once, for a daemon that stops', async () => {

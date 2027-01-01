@@ -306,7 +306,7 @@ describe('the launches an extension lists', () => {
         await until(() => dialogText().includes('Nothing from Harbor is approved or started'));
 
         expect(dialogText()).toContain('still waiting: web, api, db');
-        expect(dialogText()).toContain('web changed since this card asked');
+        expect(dialogText()).toContain('web changed after this card appeared');
         expect(dialogText()).not.toContain('bun run');
         expect(machine.requests('launches.approveSource')).toEqual([]);
     });
@@ -322,7 +322,7 @@ describe('the launches an extension lists', () => {
 
         await act(async () => machine.emit('launch.approvals', { approvals: [{ ...CARD, changed: true }] }));
 
-        expect(everything()).toContain('web changed since this card asked');
+        expect(everything()).toContain('web changed after this card appeared');
         expect(shown()).toBe(withCard - 1);
     });
 

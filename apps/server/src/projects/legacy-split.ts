@@ -1,5 +1,5 @@
 import { fileExists } from '@adecore/utils/fs';
-import { mergeFiles, overlayOfLegacy, privateFileOf, viewShareRefusal, type ProjectContent, type ProjectSharedFile, type ProjectView } from '@ruimte/contracts';
+import { mergeFiles, overlayOfLegacy, privateFileOf, viewShareRefusal, type ProjectContent, type ProjectSharedFile } from '@ruimte/contracts';
 import { privatePathOf } from './project-files.ts';
 
 /*
@@ -38,8 +38,8 @@ export async function splitLegacy(
     }
     // `mergeFiles` drops a shared file view off the folder, so the one this person had stays theirs.
     const own = tracked ? read.file.views.filter((view) => viewShareRefusal(view) === 'path-outside-project') : read.file.views;
-    const shared = tracked ? read.file.views.filter((view) => !own.includes(view)).map((view: ProjectView) => view.id) : [];
-    const file = { ...privateFileOf(own, read.legacyRev), order: read.file.views.map((view: ProjectView) => view.id) };
+    const shared = tracked ? read.file.views.filter((view) => !own.includes(view)).map((view) => view.id) : [];
+    const file = { ...privateFileOf(own, read.legacyRev), order: read.file.views.map((view) => view.id) };
     const merged = mergeFiles(read.file, tracked ? { ...file, overlay: overlayOfLegacy(read.file.views) } : file, fallback);
     return { content: merged.content, shared, overlayFields: merged.overlayFields, rev: read.legacyRev, privateText: null };
 }

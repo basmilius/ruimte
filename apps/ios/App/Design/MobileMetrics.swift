@@ -19,9 +19,12 @@ enum MobileSpacing {
     /// The edge of a page to its cards and rows, the same on every page.
     static let margin: CGFloat = 20
     static let cardPadding: CGFloat = 18
+    /// Half the gap between two cards above and below each. A card pads its own content, so its sides stand in from the
+    /// margin by that padding and the content lines up with the page.
+    static let cardInsets = EdgeInsets(
+        top: medium / 2, leading: margin - cardPadding, bottom: medium / 2, trailing: margin - cardPadding)
 }
 
-/// The fixed sizes of the design. A shape is a tile, a card or a capsule; nothing else takes a radius of its own.
 /// How long ago something happened, short enough for the right edge of a row: now, 6m, 2h, then the moment itself.
 enum MobileTime {
     static func since(_ date: Date, now: Date = .now) -> String {
@@ -33,6 +36,7 @@ enum MobileTime {
     }
 }
 
+/// The fixed sizes of the design. A shape is a tile, a card or a capsule; nothing else takes a radius of its own.
 enum MobileMetrics {
     /// A code block or a field inside a card.
     static let tileRadius: CGFloat = 10

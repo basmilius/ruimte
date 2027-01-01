@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { designNodeChats, type ProjectDesignView } from '@ruimte/contracts';
+import { referenceNote } from '../projects/references.ts';
 import { agentHostFixture, type CanvasFixture } from './agent-host-fixture-test-helpers.ts';
 
 let fx: CanvasFixture;
@@ -53,6 +54,19 @@ describe('a further chat of a design', () => {
             { name: 'Dark mode', titleSource: 'user' },
             { name: 'Claude Code 3', titleSource: undefined }
         ]);
+    });
+
+    test('starts by the call the note of the # names, with a task whose result comes back', async () => {
+        await fx.pointAt('chat-1', ['desktop']);
+        const call = /`agent_start cli (\S+) view (\S+) prompt P`/.exec(referenceNote(fx.pointed['chat-1']!)!)!;
+
+        const { status, lines } = await fx.invoke('agent_start', { cli: call[1], view: call[2], prompt: 'A new start screen', task: 'Start screen' }, 'chat');
+
+        expect(status).toBe(200);
+        const nodeId = lines[0]!.split('\t')[0]!;
+        expect((await chatsOf('desktop')).map(({ id, name }) => ({ id, name }))).toEqual([{ id: nodeId, name: 'Start screen' }]);
+        expect(fx.store.index.designOf(nodeId)).toMatchObject({ onCanvas: false });
+        expect(lines[0]!.split('\t')).toHaveLength(6);
     });
 
     test('is refused in a design the chat reaches neither over a line nor through a #', async () => {

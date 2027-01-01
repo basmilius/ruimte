@@ -2,7 +2,7 @@
  * The project a test runs against, in memory: its views, nodes, lines, chats, terminals and files. `createTestHost` and
  * `createTestServer` both stand on it, so a call of `ProjectApi` answers alike on either (`test-project-calls.ts`).
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DrawingElement } from '@adecore/drawing/protocol';
 import {
@@ -110,16 +110,23 @@ export function wire<Value>(value: unknown): Value {
 
 export type TestManifest = NonNullable<Options['manifest']> & { api?: number | string };
 
-function manifestIn(folder: string): TestManifest {
-    try {
-        return JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8')) as TestManifest;
-    } catch {
-        return {};
-    }
-}
-
 export function errorText(e: unknown): string {
     return e instanceof Error ? e.message : String(e);
+}
+
+/* A JSON file of the author's project, or null when there is none. A broken one fails the test by its name. */
+export function projectJson(folder: string, path: string): unknown {
+    const file = join(folder, path);
+
+    if (!existsSync(file)) {
+        return null;
+    }
+
+    try {
+        return JSON.parse(readFileSync(file, 'utf8'));
+    } catch (e) {
+        throw new Error(`${path} could not be read: ${errorText(e)}`);
+    }
 }
 
 /* The text of `files.search` as a pattern, near enough to how the machine reads it for a test. */
@@ -228,7 +235,7 @@ export abstract class TestProject {
         defaults: { id: string; name: string; folder: string; view: string },
         machine: TestMachineProjects = new TestMachineProjects()
     ) {
-        const manifest = { ...manifestIn(folder), ...options.manifest };
+        const manifest: TestManifest = { ...(projectJson(folder, 'manifest.json') as TestManifest | null), ...options.manifest };
         // An author's own run is a dev link, where a proposed part works; a test names `installed` to see what a person gets.
         const provenance = options.provenance ?? 'dev-link';
 
@@ -526,11 +533,28 @@ export abstract class TestProject {
     /* Takes nodes off their canvas with the lines to them. */
     protected takeOut(ids: readonly string[]): void {
         this.tellingNodes(() => {
-            const gone = ids.filter((id) => this.nodes.delete(id));
+            const gone = new Set(ids.filter((id) => this.nodes.has(id)));
+
+            // A group goes with its last member, and the members of a group that goes stay without one.
+            for (const { groupId } of [...gone].flatMap((id) => this.nodes.get(id) ?? [])) {
+                if (groupId !== null && [...this.nodes.values()].every((node) => node.groupId !== groupId || gone.has(node.id))) {
+                    gone.add(groupId);
+                }
+            }
+
+            for (const node of this.nodes.values()) {
+                if (node.groupId !== null && gone.has(node.groupId)) {
+                    node.groupId = null;
+                }
+            }
+
+            for (const id of gone) {
+                this.nodes.delete(id);
+            }
 
             refill(
                 this.edges,
-                this.edges.filter((edge) => !gone.includes(edge.from) && !gone.includes(edge.to))
+                this.edges.filter((edge) => !gone.has(edge.from) && !gone.has(edge.to))
             );
             this.changed();
         });
@@ -903,7 +927,13 @@ export abstract class TestProject {
     private freeId(kind: string): string {
         let id = `${kind}-${this.state.nextId}`;
 
-        while (this.nodes.has(id) || this.texts.has(id) || this.views.some((view) => view.id === id) || this.terminals.some((terminal) => terminal.id === id)) {
+        while (
+            this.nodes.has(id) ||
+            this.chats.has(id) ||
+            this.texts.has(id) ||
+            this.views.some((view) => view.id === id) ||
+            this.terminals.some((terminal) => terminal.id === id)
+        ) {
             this.state.nextId += 1;
             id = `${kind}-${this.state.nextId}`;
         }
@@ -964,7 +994,7 @@ export abstract class TestProject {
 
     /* A chat in a view of its own. A hidden one no list of views shows, as the machine keeps one an extension draws. */
     addChatView(title: string, provider: string, hidden = false): { id: string } {
-        const view = hidden ? { id: `chat-${this.chats.size + 1}` } : this.addView('chat', title);
+        const view = hidden ? { id: this.freeId('chat') } : this.addView('chat', title);
 
         this.chats.set(view.id, { id: view.id, title, text: '', provider, status: 'running' });
 

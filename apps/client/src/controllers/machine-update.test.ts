@@ -1,41 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import type { EventMap, EventType, RequestMap, RequestType } from '@ruimte/contracts';
 import type { UpdateState } from '@/desktop/bridge';
-import type { Transport, TransportStatus } from '@/transport-api/transport';
-import type { WatchablePool } from '@/transport/pool-watch';
+import { FakeMachine } from '../../testing/fake-machine';
+import { FakePool } from '../../testing/fake-pool';
 import { machineReportOf, startMachineUpdate } from './machine-update';
-
-class FakeLink implements Transport {
-    status: TransportStatus = 'open';
-    readonly sent: { type: string; payload: unknown }[] = [];
-    private readonly handlers = new Map<string, (payload: unknown) => void>();
-
-    request<T extends RequestType>(type: T, payload: RequestMap[T]['payload']): Promise<RequestMap[T]['result']> {
-        this.sent.push({ type, payload });
-        return Promise.resolve({} as RequestMap[T]['result']);
-    }
-
-    on<E extends EventType>(event: E, handler: (payload: EventMap[E]) => void): () => void {
-        this.handlers.set(event, handler as (payload: unknown) => void);
-        return () => this.handlers.delete(event);
-    }
-
-    emit(event: EventType, payload: unknown): void {
-        this.handlers.get(event)?.(payload);
-    }
-
-    subscribeStatus(): () => void {
-        return () => undefined;
-    }
-}
-
-function poolOf(links: Record<string, FakeLink>): WatchablePool {
-    return {
-        ids: () => Object.keys(links),
-        peek: (endpointId) => links[endpointId] ?? null,
-        subscribe: () => () => undefined
-    };
-}
 
 function shellAt(initial: UpdateState) {
     const calls: string[] = [];
@@ -61,10 +28,10 @@ test('a step this wire does not know tells the machine nothing', () => {
 
 describe('startMachineUpdate', () => {
     test('reports to the local machine only, on open and on every step', () => {
-        const local = new FakeLink();
-        const other = new FakeLink();
+        const local = new FakeMachine();
+        const other = new FakeMachine();
         const { shell } = shellAt({ status: 'current', currentVersion: '1.0.0' });
-        const machine = startMachineUpdate(shell, poolOf({ local, other }));
+        const machine = startMachineUpdate(shell, new FakePool({ local, other }));
         machine.apply({ status: 'available', currentVersion: '1.0.0', version: '1.1.0' });
         expect(local.sent).toEqual([
             { type: 'endpoint.reportUpdate', payload: { status: 'current', currentVersion: '1.0.0' } },
@@ -75,17 +42,17 @@ describe('startMachineUpdate', () => {
     });
 
     test('an install the machine hands back installs a ready update at once', () => {
-        const local = new FakeLink();
+        const local = new FakeMachine();
         const { shell, calls } = shellAt({ status: 'ready', currentVersion: '1.0.0', version: '1.1.0' });
-        startMachineUpdate(shell, poolOf({ local }));
+        startMachineUpdate(shell, new FakePool({ local }));
         local.emit('endpoint.updateInstall', {});
         expect(calls).toEqual(['install']);
     });
 
     test('one not yet downloaded downloads first and installs once it is ready', () => {
-        const local = new FakeLink();
+        const local = new FakeMachine();
         const { shell, calls, set } = shellAt({ status: 'available', currentVersion: '1.0.0', version: '1.1.0' });
-        const machine = startMachineUpdate(shell, poolOf({ local }));
+        const machine = startMachineUpdate(shell, new FakePool({ local }));
         local.emit('endpoint.updateInstall', {});
         expect(calls).toEqual(['download']);
         const ready: UpdateState = { status: 'ready', currentVersion: '1.0.0', version: '1.1.0' };
@@ -96,9 +63,9 @@ describe('startMachineUpdate', () => {
     });
 
     test('a download that fails leaves the next ready to a person', () => {
-        const local = new FakeLink();
+        const local = new FakeMachine();
         const { shell, calls } = shellAt({ status: 'downloading', currentVersion: '1.0.0', percent: 10 });
-        const machine = startMachineUpdate(shell, poolOf({ local }));
+        const machine = startMachineUpdate(shell, new FakePool({ local }));
         local.emit('endpoint.updateInstall', {});
         machine.apply({ status: 'error', currentVersion: '1.0.0', error: 'offline' });
         machine.apply({ status: 'ready', currentVersion: '1.0.0', version: '1.1.0' });

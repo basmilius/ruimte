@@ -13,30 +13,30 @@ import {
     LockOpen,
     Maximize,
     Minus,
-    PanelLeftClose,
     Package,
+    PanelLeftClose,
     Play,
     Plus,
     Search,
     Settings,
     TabletSmartphone,
     Video,
-    Laptop,
     X,
     type LucideIcon
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import type { CSSProperties, ReactNode } from 'react';
-import { AppIcon } from '../AppIcon.tsx';
+import type { ReactNode } from 'react';
 import { EASE } from '../film/playback.ts';
-import { type AgentStatus, ClaudeMark, StatusDot } from './canvas.tsx';
+import { Wordmark } from '../Wordmark.tsx';
+import { type AgentStatus, type Cli, CliMark, StatusDot } from './canvas.tsx';
 import { Button, IconButton, ProjectGlyph, Separator, TrafficLights } from './primitives.tsx';
+import { PROJECTS } from './projects.ts';
 
 export interface SidebarRow {
     readonly id: string;
     readonly name: string;
-    /** A Lucide glyph, or the Claude mark for a chat or terminal that runs it. */
-    readonly icon: LucideIcon | 'claude';
+    /** A Lucide glyph, or the CLI whose mark a chat or terminal that runs it shows. */
+    readonly icon: LucideIcon | Cli;
     /** A node listed under its expanded canvas. */
     readonly nested?: boolean;
     readonly status?: AgentStatus;
@@ -48,8 +48,12 @@ export interface SidebarRow {
     readonly view?: string;
 }
 
-export function RowIcon({ icon: Icon }: { readonly icon: SidebarRow['icon'] }) {
-    return <span className="grid size-4 shrink-0 place-items-center">{Icon === 'claude' ? <ClaudeMark /> : <Icon size={14} strokeWidth={1.75} />}</span>;
+function RowIcon({ icon: Icon }: { readonly icon: SidebarRow['icon'] }) {
+    return (
+        <span className="grid size-4 shrink-0 place-items-center">
+            {typeof Icon === 'string' ? <CliMark cli={Icon} /> : <Icon size={14} strokeWidth={1.75} />}
+        </span>
+    );
 }
 
 function Row({ row }: { readonly row: SidebarRow }) {
@@ -73,31 +77,19 @@ function Row({ row }: { readonly row: SidebarRow }) {
     );
 }
 
-const GLOW_ORBITS = [
-    { size: 130, alpha: 0.05 },
-    { size: 230, alpha: 0.035 },
-    { size: 340, alpha: 0.025 }
-] as const;
-
-function atTop(size: number): CSSProperties {
-    return { width: size, height: size, margin: `-${size / 2}px 0 0 -${size / 2}px` };
-}
-
-/** `SidebarGlow` in `sidebar/Sidebar.tsx`. */
-function SidebarGlow() {
+/** A panel's header (`shell/Panel.tsx`): as high as the title bar, with a short line at its left and one under it from the title on. */
+export function PanelBar({ title, children }: { readonly title?: string; readonly children?: ReactNode }) {
     return (
-        <div aria-hidden className="sidebar-glow">
-            <span className="sidebar-glow-light" style={atTop(240)} />
-            {GLOW_ORBITS.map((orbit) => (
-                <span key={orbit.size} className="sidebar-glow-orbit" style={{ ...atTop(orbit.size), '--sidebar-glow-alpha': orbit.alpha } as CSSProperties} />
-            ))}
-        </div>
+        <header className="relative flex h-[47px] shrink-0 items-center gap-2 pr-[9px] pl-4 before:absolute before:inset-x-4 before:bottom-0 before:h-px before:bg-border before:content-[''] after:absolute after:top-3.5 after:left-0 after:h-5 after:w-px after:bg-border after:content-['']">
+            {title !== undefined && <span className="shrink-0 text-[13px] font-medium text-text">{title}</span>}
+            {children}
+        </header>
     );
 }
 
 /**
- * `sidebar/Sidebar.tsx`: the wordmark past the traffic lights, what waits on you, then the views. An
- * extension's cards stand at its foot (`SidebarCards.tsx`), and its `sidebarFooter` slot opens the footer.
+ * `sidebar/Sidebar.tsx`: what waits on you, then the views. An extension's cards
+ * stand at its foot (`SidebarCards.tsx`), and its `sidebarFooter` slot opens the footer.
  */
 export function Sidebar({
     waiting,
@@ -111,16 +103,7 @@ export function Sidebar({
     readonly footer?: ReactNode;
 }) {
     return (
-        <aside className="relative isolate flex h-full w-[248px] shrink-0 flex-col border-r border-border bg-surface">
-            <SidebarGlow />
-            <div className="relative flex h-12 shrink-0 items-center justify-between pr-2 pl-[92px]">
-                <TrafficLights className="absolute top-[18px] left-[17px]" />
-                <span className="inline-flex h-6 items-center gap-1.75 font-brand text-[14px] font-semibold text-(--wordmark)">
-                    <AppIcon size={18} className="rounded-[4px]" />
-                    Ruimte
-                </span>
-                <IconButton icon={PanelLeftClose} />
-            </div>
+        <aside className="app-edge flex h-full w-[248px] shrink-0 flex-col">
             <div className="mt-2 min-h-0 grow overflow-hidden px-2">
                 <AnimatePresence initial={false}>
                     {waiting.length > 0 && (
@@ -155,16 +138,13 @@ export function Sidebar({
                             )
                         )}
                     </AnimatePresence>
-                    <span className="flex h-8 items-center gap-2 rounded-md px-2 text-[14px] text-text-muted">
-                        <Plus size={14} strokeWidth={1.75} /> New view
-                    </span>
                 </motion.div>
             </div>
             {cards}
-            <div className="flex items-center justify-end gap-1 border-t border-border p-2">
+            <div className="flex shrink-0 items-center justify-end gap-1 border-t border-border px-2 py-1.5">
                 {footer}
-                <span className="flex h-8 w-5 items-center justify-center">
-                    <span className="size-2 rounded-full bg-status-idle" />
+                <span className="flex h-8 min-w-0 grow items-center gap-2 rounded-md px-2 text-[14px] text-text-muted">
+                    <Plus size={14} strokeWidth={1.75} /> New view
                 </span>
             </div>
         </aside>
@@ -172,24 +152,23 @@ export function Sidebar({
 }
 
 /**
- * `shell/TopRow.tsx`: the project, and beside it the title of the view when it is the only one on screen.
+ * `shell/TopRow.tsx`: Ruimte, the sidebar toggle and the project, and beside them the title of the view when it is the only one on screen.
  * `trailing` is what the view's bar adds before its close button, such as the `viewToolbar` slot.
  */
-export function TopRow({
-    project = 'acme-web',
-    view,
-    trailing
-}: {
-    readonly project?: string;
-    readonly view?: { readonly icon: SidebarRow['icon']; readonly name: string };
-    readonly trailing?: ReactNode;
-}) {
+export function TopRow({ view, trailing }: { readonly view?: { readonly icon: SidebarRow['icon']; readonly name: string }; readonly trailing?: ReactNode }) {
     return (
-        <div className="flex h-[47px] shrink-0 items-center gap-2 border-b border-border bg-surface pr-1.5 pl-2 text-[13px] text-text-muted">
-            <span className="flex h-8 items-center gap-2 rounded-md px-2">
-                <Laptop size={14} strokeWidth={1.75} />
-                <ProjectGlyph letter="A" color="#f54900" />
-                <span className="text-[14px] font-medium text-text">{project}</span>
+        <div className="app-edge relative flex h-[47px] shrink-0 items-center gap-2 pr-2.5 pl-[86px] text-[13px] text-text-muted">
+            <TrafficLights className="absolute top-[18px] left-[17px]" />
+            {/* As wide as the sidebar, so the line before the project stands in line with the edge of the work. */}
+            <span className="flex w-[162px] shrink-0 items-center gap-2">
+                <Wordmark className="h-auto w-[68px] text-text" />
+                <IconButton icon={PanelLeftClose} />
+                <span className="grow" />
+                <Separator />
+            </span>
+            <span className="flex shrink-0 items-center gap-2 pl-1.5">
+                <ProjectGlyph {...PROJECTS.web} />
+                <span className="text-[14px] font-medium text-text">{PROJECTS.web.name}</span>
                 <ChevronDown size={14} strokeWidth={1.75} />
             </span>
             {view && (
@@ -224,18 +203,19 @@ function RailSeparator() {
 export function Rail({
     panel,
     extension,
+    panelOpen = panel !== undefined || extension?.open === true,
     capture
 }: {
     readonly panel?: RailPanel;
+    /** Set for a panel without a button in the rail, such as the plan. */
+    readonly panelOpen?: boolean;
     readonly extension?: { readonly icon: LucideIcon; readonly open: boolean; readonly badge?: string };
     readonly capture?: 'open' | { readonly time: string };
 }) {
     // `.ade-workspace[data-side-panel] > .ade-workspace-rail`: an open panel gets a line between it and the rail.
-    const panelOpen = panel !== undefined || extension?.open === true;
-
     return (
         <nav
-            className={`flex w-12 shrink-0 flex-col items-center gap-1 bg-[color-mix(in_srgb,var(--surface)_70%,var(--surface-sunken))] pt-[7px] pb-2 ${panelOpen ? 'shadow-[inset_1px_0_var(--separator)]' : ''}`}
+            className={`app-edge flex w-12 shrink-0 flex-col items-center gap-1 pt-[7px] pb-2 ${panelOpen ? 'border-l border-border' : "relative before:absolute before:top-3.5 before:left-0 before:h-5 before:w-px before:bg-border before:content-['']"}`}
         >
             <IconButton icon={Search} />
             <span className="mt-[3px] mb-1 h-px w-5 shrink-0 bg-border" />
@@ -373,8 +353,8 @@ export function WindowBar() {
 }
 
 /**
- * The desktop window around it all: the sidebar and the work on one sheet with the top row above the view
- * and whatever floats over it (the dock, the prompt stack), and the rail behind the sheet at the right.
+ * The desktop window around it all: the title bar, the sidebar and the rail on the ground of the window, with the
+ * glow of the project behind them, and the work on a sheet between them.
  */
 export function AppWindow({
     sidebar,
@@ -391,15 +371,17 @@ export function AppWindow({
     readonly children: ReactNode;
 }) {
     return (
-        <div className="flex h-full w-full overflow-hidden rounded-[12px] border border-white/10 bg-[color-mix(in_srgb,var(--surface)_70%,var(--surface-sunken))] text-[14px] text-text shadow-[0_40px_120px_-20px_rgb(0_0_0/0.8),0_0_0_1px_rgb(0_0_0/0.6)]">
-            {/* `.ade-workspace-sheet`: a rounded right edge, its hairline and its shadow over the rail. Inside the
-                workspace `--border` is `--separator`, which this hairline draws in. */}
-            <div className="relative z-1 flex min-w-0 grow overflow-hidden rounded-r-[12px] bg-surface shadow-[0_0_0_1px_var(--separator),var(--sheet-shadow)]">
-                {sidebar}
-                <main className="flex min-w-0 grow flex-col">
-                    {toolbar}
-                    <div className="relative min-h-0 grow overflow-hidden">{children}</div>
-                </main>
+        <div className="relative isolate flex h-full w-full overflow-hidden rounded-[12px] border border-white/10 bg-[color-mix(in_srgb,var(--surface)_70%,var(--surface-sunken))] text-[14px] text-text shadow-[0_40px_120px_-20px_rgb(0_0_0/0.8),0_0_0_1px_rgb(0_0_0/0.6)]">
+            <span aria-hidden className="app-glow" />
+            <div className="flex min-w-0 grow flex-col">
+                {toolbar}
+                <div className="flex min-h-0 grow">
+                    {sidebar}
+                    {/* `.ade-workspace-sheet`: rounded at the top, its hairline and its shadow over the ground. */}
+                    <div className="relative z-1 flex min-w-0 grow overflow-hidden rounded-t-[12px] bg-surface shadow-[0_0_0_1px_var(--app-edge),var(--sheet-shadow)]">
+                        <main className="relative min-w-0 grow overflow-hidden">{children}</main>
+                    </div>
+                </div>
             </div>
             {sidePanel}
             {rail}

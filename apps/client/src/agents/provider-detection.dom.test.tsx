@@ -3,6 +3,7 @@ import type { ProjectCanvasView, ProviderInfo } from '@ruimte/contracts';
 import { act } from 'react';
 import { startProviderDetection } from '@/transport/provider-detection';
 import { clickOn, mount, openSubmenu, until, type Mounted } from '../../testing/dom';
+import { menuLabels } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { fakeProvider } from '../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -23,10 +24,6 @@ let workspace: FakeWorkspace;
 let page: Mounted;
 let stopDetection: () => void;
 let grokInstalled: boolean;
-
-function menuLabels(): string[] {
-    return [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((item) => item.textContent?.trim() ?? '');
-}
 
 function providers(): ProviderInfo[] {
     return [fakeProvider('claude', 'Claude Code'), fakeProvider('grok', 'Grok', grokInstalled ? {} : { installed: false, version: null })];
@@ -58,7 +55,9 @@ describe('looking for agent CLIs again', () => {
         });
         await until(() => machine.requests('provider.detect').length === 1);
 
-        await clickOn(page.host.querySelector('[aria-label="Add"]') as HTMLElement);
+        // The canvas is a chunk of its own, which may still be loading.
+        await until(() => page.host.querySelector('[aria-label="Add"]') !== null);
+        await clickOn(page.host.querySelector('[aria-label="Add"]'));
         await until(() => document.querySelector('[role="menu"]') !== null);
         await openSubmenu('Agent (Chat)');
         await until(() => menuLabels().includes('Grok'));

@@ -4,7 +4,7 @@ import { EXTENSION_UI_SOURCE } from '@ruimte/contracts/extension-providers';
 import { MAX_AGENT_DEPTH, MAX_TEAM_DEPTH } from '../agent-calls/depth.ts';
 import { NODE_NEW_KINDS } from '../canvas/node-kinds.ts';
 import { tableKinds } from '../providers/table.ts';
-import { uiSourceExamples } from './ui-source-args.ts';
+import { HOME_MAX_CHECKOUTS, HOME_MAX_PULLS, HOME_MAX_ROWS, HOME_PROJECT_SOURCES, HOME_ROWS, homeSourceExamples, uiSourceExamples } from './ui-source-args.ts';
 
 /*
  * Each rule is said once, where the agent decides; what a tool's description, schema, refusal or result
@@ -81,6 +81,9 @@ const EXTENSION_SOURCES_TOLD = 12;
 
 const UI_DETAIL_HINT = '`ui_catalog` gives props and rules';
 
+const UI_CHILDREN_NOTE =
+    'Children sit in their parent, a Stat in Stats: Column in Table, Option in Segmented, Select or Radio, Item in Checklist, Event in Timeline, Place in Map, Image in Gallery, Entry in EntityList, Pane in Columns, Alternative in Alternatives with Pro and Con in it, Branch and Leaf in Tree.';
+
 /*
  * The catalog of UI blocks and how to use it, said only to an agent a person reads in a thread: a
  * hidden task child's answer reaches its parent as text, where a block would be source.
@@ -99,7 +102,7 @@ function extensionSourcesNote(sources: readonly ExtensionSourceNote[]): string {
     return ` Extensions add sources, read as @Query("${EXTENSION_UI_SOURCE}", {source: "<name>", args: {...}}): ${named}. \`ui_catalog\` lists their arguments.`;
 }
 
-function uiNote(databases: boolean, uiFence: string | undefined, extensionSources: readonly ExtensionSourceNote[]): string {
+function uiNote(databases: boolean, uiFence: string | undefined, onHome: boolean, extensionSources: readonly ExtensionSourceNote[]): string {
     // The default name of the library would teach a fence the chat core does not compile.
     if (uiFence === undefined) {
         throw new Error('A chat told about UI blocks needs the fence its core compiles them under (ChatCore.uiFence)');
@@ -109,10 +112,11 @@ function uiNote(databases: boolean, uiFence: string | undefined, extensionSource
         .join(', ');
     // The note ends its example with the closing fence on a line of its own, which the rest must not join.
     return (
-        uiSessionNote({ fenceLanguage: uiFence, catalog: 'names', detailHint: UI_DETAIL_HINT }) +
+        // A person watches Home while its chat works, which looking up the props would hold up.
+        uiSessionNote({ fenceLanguage: uiFence, catalog: onHome ? 'props' : 'names', detailHint: UI_DETAIL_HINT }) +
         [
             'Write a block when the answer has structure a person scans or acts on (numbers to compare, rows, steps, a status, shortcuts after finished work); what a sentence or a short list says stays prose.',
-            'Children sit in their parent, a Stat in Stats: Column in Table, Option in Segmented, Select or Radio, Item in Checklist, Event in Timeline, Place in Map, Image in Gallery, Entry in EntityList, Pane in Columns, Alternative in Alternatives with Pro and Con in it, Branch and Leaf in Tree.',
+            UI_CHILDREN_NOTE,
             'Show an image or model file of your own with `chat_attach` and `attachment=<id>`.',
             'Each items={$rows} as="row" names each item, read without $ as {row.name}. Chart data rows are {label: "Core", passed: 32, failed: 1}. File and Diff paths, and file links, are relative to your working folder; a Node id is one a Ruimte tool printed.',
             `Live data: $name = @Query("source", {args}), with these sources and arguments: ${sources}. git.status gives the branch, ahead, behind, counts per state and the first files.${databases ? ' database.query rows are records for Table and Chart.' : ''} Sources are literal; arguments may reference local inputs. Queries only read, never start work or run writes.${extensionSourcesNote(extensionSources)}`
@@ -120,14 +124,27 @@ function uiNote(databases: boolean, uiFence: string | undefined, extensionSource
     );
 }
 
+/* A chat of a design is the designer already, and one that opens no agents has none to hand it to. */
+const DESIGN_WORK_NOTE =
+    'Design work the person asks for and wants to iterate on goes to `agent_start` with `design` and `task`, or to a new chat in a design they referenced.';
+
 /* What an AI chat is told while visual replies are on; `ui` adds the block catalog, which keeps pages for what it cannot draw. */
-function visualNote(ui: boolean, databases: boolean, uiFence: string | undefined, extensionSources: readonly ExtensionSourceNote[]): string {
+function visualNote(
+    ui: boolean,
+    databases: boolean,
+    designs: boolean,
+    uiFence: string | undefined,
+    onHome: boolean,
+    extensionSources: readonly ExtensionSourceNote[]
+): string {
+    const sketch = designs ? 'a quick sketch' : 'a mockup';
     const page = ui
-        ? 'Keep an HTML visual for what the catalog cannot draw (a free diagram, a collage, a mockup, local images): show a self-contained page above your reply'
-        : 'When a chart, a table, a diagram, a collage of images or a mockup would say more than prose, show a self-contained HTML page above your reply';
+        ? `Keep an HTML visual for what the catalog cannot draw (a free diagram, a collage, ${sketch}, local images): show a self-contained page above your reply`
+        : `When a chart, a table, a diagram, a collage of images or ${sketch} would say more than prose, show a self-contained HTML page above your reply`;
     return [
-        ...(ui ? [uiNote(databases, uiFence, extensionSources)] : []),
+        ...(ui ? [uiNote(databases, uiFence, onHome, extensionSources)] : []),
         `${page} with \`visual_show\`, and let the reply add only what the page does not say.`,
+        ...(designs ? [DESIGN_WORK_NOTE] : []),
         VISUAL_FILES_NOTE,
         VISUAL_LAYOUT_NOTE
     ].join(' ');
@@ -145,9 +162,9 @@ function databaseNote(ui: boolean): string {
 const DEVICE_NOTE =
     'The device tools work on a simulator or phone of this machine by its device id, from `device_list`: take a `device_shot`, act in its pixels with `device_input`, and take the next shot to see what happened.';
 
-/* Without it a model keeps a finished report as a file in the project, or shows it as a page that stays in one thread only. */
+/* Left to judge for itself what is worth keeping, a model publishes every picture and report it makes. A routine's brief asks for Output itself. */
 const OUTPUT_NOTE =
-    "A result the person should keep beyond this conversation (a report, a build, an export, a recording) goes to the project's Output with `artifact_publish`; an answer for now stays in the conversation.";
+    "Show a result in this conversation. Use `artifact_publish` (the project's Output) only when the person, your task or a routine's brief asks to save, export or keep it and names no other place.";
 
 /*
  * A CLI counts an agent with a live background task as busy, and a watch on a log (`tail -f`) never
@@ -162,9 +179,16 @@ const BACKGROUND_WATCH_NOTE =
 export const PUBLISHED_INLINE_NOTE =
     'This chat shows what you publish where you published it, so your reply does not repeat its content or copy its tables: a short summary and what stands out are enough.';
 
+/* Without it a model asked for something every morning reaches for its CLI's own scheduler, which ends with the session and which no person approves. */
+const ROUTINE_NOTE =
+    "Recurring or later work the person wants from this project goes in `routine_new`, never your CLI's own scheduler; the person approves it before it runs. A short wait inside your task stays your own.";
+
+/* The tools of Home are in no other session's list, so without it a model asked for a card there finds nothing. */
+const HOME_NOTE = 'For Home, the page the person opens Ruimte on, read `guide` topic `home` once they ask.';
+
 // The tool rather than the projects themselves, since which projects are open changes during a session.
 const REACH_NOTE =
-    'This machine lets you reach its other open projects: `project_list` lists them, and the tools that take `project` work there. Use that only for what the person asks of another project.';
+    "You may work in the other open projects (`project_list`, then `project`) for what the person asks of them, and search your own project's other chats (`context_list` with `find`).";
 
 // Two chats may carry one name, so the link says which one is meant and follows a rename. A terminal would print it as it is.
 const CHAT_NAMES_NOTE = 'Ids are for tool calls; to the person, link a view, node or chat as `[title](#id)` and name the rest by title, never by id.';
@@ -178,6 +202,8 @@ export function toolsNote({
     visuals = false,
     databases = false,
     reach = false,
+    designs = true,
+    onHome = false,
     uiFence,
     extensionSources = []
 }: {
@@ -190,6 +216,12 @@ export function toolsNote({
     databases?: boolean;
     reach?: boolean;
 
+    /* Whether design work goes to another agent; false in a chat of a design, which does it itself. */
+    designs?: boolean;
+
+    /* Whether the agent works on Home already, and hears about it in full. */
+    onHome?: boolean;
+
     /* The fence the chat core compiles UI blocks under; a chat with visuals is told about blocks, so it needs it. */
     uiFence?: string;
 
@@ -200,11 +232,13 @@ export function toolsNote({
     const ui = depth === 0;
     const closing = [
         ...(reach ? [REACH_NOTE] : []),
-        ...(visuals ? [visualNote(ui, databases, uiFence, extensionSources)] : []),
+        ...(visuals ? [visualNote(ui, databases, designs && depth < MAX_AGENT_DEPTH, uiFence, onHome, extensionSources)] : []),
         ...(databases ? [databaseNote(visuals && ui)] : []),
         ...(computer ? [COMPUTER_NOTE] : []),
         ...(device ? [DEVICE_NOTE] : []),
         OUTPUT_NOTE,
+        ROUTINE_NOTE,
+        ...(onHome ? [] : [HOME_NOTE]),
         BACKGROUND_WATCH_NOTE,
         ui && !terminal ? CHAT_NAMES_NOTE : 'Ids are for tool calls; to the person, name things by their title, never by id.'
     ];
@@ -220,7 +254,7 @@ export function toolsNote({
                       FOLLOW_UP_NOTE,
                       AGENT_PERMISSION_NOTE,
                       TAG_NOTE,
-                      'Set `view` only when the person asks to place the agent on a canvas.'
+                      'Set `view` only when the person asks for a canvas or a `#` reference gives it.'
                   ]
                 : []),
             depth === 0 ? CHAT_VIEW_CANVAS_NOTE : HIDDEN_AGENT_PLACEMENT,
@@ -322,7 +356,7 @@ const DESIGN_CRAFT = {
 };
 
 /* What a chat beside a Design view is told: the craft, and how the person there sees the pages and talks back. */
-function designNote(path: string, onCanvas = false): string {
+function designNote(path: string, onCanvas: boolean): string {
     return [
         `You are a designer working with the person on a design in the folder \`${path}\`, also when you run in another checkout. They see each HTML page of that folder beside this chat, pick one at a time, and every write shows at once.`,
         `They ${DESIGN_CRAFT.answers}`,
@@ -366,6 +400,81 @@ export function designTaskNote(path: string): string {
     ].join(' ');
 }
 
+/* Who hears about Home as its session starts: the chat a person asks from there, or the run of a routine in Chats, which nobody sits beside. */
+export type HomeNoteRole = 'chat' | 'routine';
+
+const HOME_ROLE_NOTES: Record<HomeNoteRole | 'visitor', string> = {
+    chat: 'You are a chat of Home on one device of the person. They may go on in this chat while your answer is open, and once they close it their next question starts a new chat that knows nothing of this one, so whatever has to stay goes on the page. A line in front of a message names the device, the revision of its page and the cards that stand there now, each with its id, column and title. Call `home_read` only when you need what a card says or the page of another device. A change goes to your own device, unless the person names others or asks for all of them. First decide which of two things the message is. A question wants to know something now ("Which pull requests wait on me?", "What did the agents do yesterday?", "Is the release out?"). Answer it in your reply and leave the page as it is: call no `home_layout`, `home_fill` or `home_card`, however long the answer or the list. Start with the answer itself in one or two sentences, since your last reply is what the person sees over the page, and put a UI block under them only where a table or numbers read better; it shows there too. When they ask to keep an answer on Home, put it on the page as a card. A change is about the page: the person asks to show, add, move, rewrite, follow or remove something ("Show what changed this week", "Keep an eye on the builds"), also when they do not name Home. Put that on the page and reply in one or two sentences without a UI block. A message that asks for both gets both. When you cannot tell, answer it as a question and offer in one sentence to put it on the page.',
+    routine: 'This run may write Home. It has no device it was asked from, so name the devices your brief means in `devices`, after `home_read` lists them.',
+    visitor:
+        'Change Home only when the person asks you to. `tool_list` prints these four tools and `tool_run` runs them. Nobody asks you from a device, so name the ones the person means in `devices`, after `home_read` lists them; it also prints the id of your own project. Add or change one card with `home_card`, and use `home_layout` only for a page the person wants written anew. A card marked hidden is not yours to read: keep it by giving only its id.'
+};
+
+/*
+ * The blocks and props a card draws that the catalog does not name to an agent yet, since a chat may still be open in
+ * a client that cannot draw them. A Home that cannot either shows their text.
+ */
+export const HOME_BLOCKS_NOTE = [
+    'A card also takes blocks and props that the list of components leaves out.',
+    '`<Schedule><Each items={$runs} as="run"><Run at={run.at} state={run.state} project={run.projectId}>{run.title}</Run></Each></Schedule>` shows what is planned, read from `routines` or written with a time, a date or words such as "Every Monday" in `at`.',
+    '`<Countdown until="2027-01-29" from="2026-12-01">The site goes live</Countdown>` counts down to a moment by itself; without `from` it draws no bar.',
+    '`<Projects><Project id="<projectId>" name="acme-web">Version 2 is live</Project></Projects>` says a thing about each of a few projects, and a lone `<Project id="<projectId>" name="acme-web"/>` is a chip in a sentence; both open the project.',
+    'News is `<Sources layout="feature">` with a Source per item, whose `detail` says why it matters; the first is drawn large, so put the one that matters most there. A `feed` you show whole is a plain list: `<Sources><Each items={@Filter($news, item, item.url != null)} as="item"><Source title={item.title} url={item.url}/></Each></Sources>`. For a summary in your own words, write the text and put `<Sources layout="hosts">` under it.',
+    '`<Weather condition="partly" temperature={4} facts={["Wind SW 4", "Sunset 16:41"]}>Dry until 14:00, then rain</Weather>` is the weather and `<NowPlaying title="Random Access Memories" detail="Daft Punk" place="Living room"/>` what plays. No source keeps either up to date, so look them up as you write, say in the `note` of the card for when the weather holds, and leave `position` out.',
+    '`<Lines><Line tone="success">The release is live</Line></Lines>` holds a few short remarks.',
+    '`<Stats layout="rows">` gives each number a line, which suits a `trend`; `<Progress layout="segments">` and `<Parts layout="bar">` are the other form of these two.',
+    'A Chart with one series takes `target` with `good="below"` or `good="above"` to color its best bars, `now` to mark this hour, and a sentence between its tags that says what it shows.',
+    'Set `badge` and `tone` on a Summary to say in two or three words how something stands, and make a few words of a text **bold** where they carry it.'
+].join(' ');
+
+/*
+ * What an agent that writes Home hears; a `visitor` is any other agent, which reads it from `guide` once a person
+ * asks it for something there. `catalogFence` is set for one that was not told about UI blocks already.
+ */
+export function homeNote(role: HomeNoteRole | 'visitor', reach: boolean, catalogFence: string | undefined): string {
+    const sources = homeSourceExamples()
+        .map(({ name, args, fields }) => `${name} ${args}${fields === null ? '' : ` with ${fields.join(', ')}`}`)
+        .join('; ');
+
+    return [
+        "Home is the page a person opens Ruimte on, one per device and each with cards of its own. Beside Ruimte's own column it has two columns you fill, `first` and `second`; a card with `wide` takes both while all three fit. A narrower screen shows one or two columns at a time, which the person pages through in that order, and a wide card then leads `first`, so put what matters most in `first`. `home_read` lists the devices and prints a page, `home_layout` sets which cards stand where, `home_fill` fills one of them, and `home_card` puts one card on, replaces it or takes it off and leaves the rest alone. `home_layout` needs the `revision` you know the page by, the newest one you were given: `home_read` prints it, and so does every write. It is refused once somebody else wrote the page since.",
+        HOME_ROLE_NOTES[role],
+        'A title is a label of one to three words that says what the card is about ("Releases", "Tonight"), never a sentence. The news itself stands in the block and in the heading of the page. The `note` of a card says its span or its source in a few words, such as "since Monday". A person may be watching the page while you work and wants to see something at once. So the first thing you do for a card you add or write anew is `home_layout`, also for a single one, in your first call and before you look anything up, with the title of each card. The cards that stay go along by their id, without a title. To move one or make it wide, add only its new `column` or `wide`: it keeps what it says and needs no `home_fill`. Then call `home_fill` for one card at a time, first those that only read live data, which need no looking up, then each other card as soon as you know what it says and before you look up the next. Give the page its heading with the last one, never one that says you are still at work. A card holds the thing itself, never only the names of what it is about or where to find it: a card about news lists the headlines, each with its time and a link. Headlines and other news come from the live source `feed`, which reads the RSS or Atom address of a site by itself and stays up to date: give each site a query and a table of its own, leave a kind of item out with `without` or keep one with `only` (words in the title, the category or the address, such as ["/downloads/"]), and look an address up when you do not know it. What no source gives you look up now, with your web search or by fetching the page or the feed, before you fill the card, and you never write it from memory. When you cannot reach it, leave the card empty and say so in your reply. A refused `home_fill` wrote nothing, so put right what it names and call it again in the same turn. A card still empty when your turn ends goes, or says again what it said before. Keep to a few cards a person takes in at a glance, keep the id of a card you write again, and leave cards nobody asked you to change as they are.',
+        ...(catalogFence === undefined
+            ? []
+            : [uiSessionNote({ fenceLanguage: catalogFence, catalog: 'names', detailHint: UI_DETAIL_HINT }) + UI_CHILDREN_NOTE]),
+        `The body of a card is Ruimte UI markup without a fence, and shows no Image, Gallery, Compare or Model. A choice on a card starts a new chat of Home, which knows only the label and the context of that choice, so let these say what is meant. Prefer live data over numbers you type, which go stale: $rows = @Query("source", {args}), read in items={$rows} as="row" as {row.title}. Only a card reads these sources, where \`project\` null means every project open on this machine but Chats, and for routines Chats too, and never another machine of the person: ${sources}. In a Table, name the few columns that matter and give each Column a \`title\` in the person's language, a state \`as="tag"\` with \`tones\`, a time \`as="date"\` and what is used of a plan \`as="percent"\`. A row with a \`url\` opens it when the person presses the row, so give the url no column; that goes for rows you looked up and wrote as $rows = [{...}] too, which is how a card lists headlines or links. A list is cut off and does not say so: each of these at ${HOME_MAX_ROWS} rows, pulls at the ${HOME_MAX_PULLS} newest of a code host, pulls and ci at ${HOME_MAX_CHECKOUTS} checkouts, and a code host that does not answer is left out while there is something else to show. So never present a count as a total. projects takes the state open, closed or all, last opened first, and with \`days\` only those worked in over so many days, 1 being today; a list of everything the person worked on asks for the state all. A $name holds only literal JSON or one @Query, so @Filter, @Count and the like stand where they are read: items={@Filter($rows, row, row.state == "open")}. agents misses a chat nobody opened since Ruimte started. The state of an agent is ${HOME_ROWS.agents.shape.state.options.join(', ')}, that of ci ${HOME_ROWS.ci.shape.state.options.join(', ')}, and the lastState of a routine ${HOME_ROWS.routines.shape.lastState.unwrap().options.join(', ')}. ${HOME_PROJECT_SOURCES.join(', ')} need \`project\` on the card, the id of an open project. A person sees what a card reads and you do not, so never claim to know it.`,
+        HOME_BLOCKS_NOTE,
+        'For a Home that is written again every morning, propose a routine with `routine_new`, whose brief says what to look up and which devices to write; it runs once the person approves it.',
+        ...(reach
+            ? []
+            : [
+                  'You cannot read the other open projects yourself. When that is what the person asks for, say they can turn on "Agents may reach all open projects" under Agents in the settings.'
+              ])
+    ].join(' ');
+}
+
+interface HomePromptDevice {
+    id: string;
+    name: string;
+    kind: string;
+    page: { rev: number; heading: { title: string } | null; cards: readonly { id: string; column: string; wide?: boolean; title: string }[] };
+}
+
+/* What a chat of Home hears in front of a prompt: its device, and what stands there, so it need not read the page before it changes it. */
+export function homePromptNote({ page, ...device }: HomePromptDevice, card: string | null): string {
+    const from = `Ruimte: this message comes from ${JSON.stringify(device.name)} (${device.kind}, device ${device.id})`;
+
+    const cards = page.cards.map(({ id, column, wide, title }) => `${id} (${column}${wide === true ? ', wide' : ''}) ${JSON.stringify(title)}`);
+    const heading = page.heading === null ? 'no heading' : `the heading ${JSON.stringify(page.heading.title)}`;
+    const stands =
+        cards.length === 0
+            ? `Its page (revision ${page.rev}) has ${heading} and no cards.`
+            : `Its page (revision ${page.rev}) has ${heading} and these cards: ${cards.join('; ')}.`;
+
+    return `${from}${card === null ? '' : `, where the person pressed a choice on the card ${JSON.stringify(card)}`}. ${stands}`;
+}
+
 export interface ChatPromptOptions {
     sources: ContextSource[];
     depth: number;
@@ -381,13 +490,45 @@ export interface ChatPromptOptions {
     extensionSources?: readonly ExtensionSourceNote[];
 
     design?: { folder: string; onCanvas: boolean } | null;
+
+    home?: HomeNoteRole | null;
 }
 
 /* The part of a chat's prompt that is about Ruimte's tools, without the names of what is linked. */
-export function chatNote({ sources, depth, standalone, computer, visuals, databases, reach, uiFence, extensionSources, design }: ChatPromptOptions): string {
-    const tools = toolsNote({ depth, standalone, computer, device: linksDevice(sources), visuals, databases, reach, uiFence, extensionSources });
+export function chatNote({
+    sources,
+    depth,
+    standalone,
+    computer,
+    visuals,
+    databases,
+    reach,
+    uiFence,
+    extensionSources,
+    design,
+    home
+}: ChatPromptOptions): string {
+    const designs = design === null || design === undefined;
+    const onHome = home !== null && home !== undefined;
+    const tools = toolsNote({
+        depth,
+        standalone,
+        computer,
+        device: linksDevice(sources),
+        visuals,
+        databases,
+        reach,
+        designs,
+        onHome,
+        uiFence,
+        extensionSources
+    });
 
-    return design === null || design === undefined ? tools : `${tools} ${designNote(design.folder, design.onCanvas)}`;
+    return [
+        tools,
+        ...(designs ? [] : [designNote(design.folder, design.onCanvas)]),
+        ...(!onHome ? [] : [homeNote(home, reach === true, visuals === true && depth === 0 ? undefined : uiFence)])
+    ].join(' ');
 }
 
 /*
@@ -401,8 +542,8 @@ export function chatPrompt(options: ChatPromptOptions): string {
 }
 
 /*
- * Session start receives the tools note and full link list. Later hooks carry only link changes and
- * queued messages, avoiding repeated instructions on every prompt.
+ * The tools note goes only with a session start, so it is not repeated on every prompt. Every hook names
+ * what is linked and carries the queued messages; a prompt also says which links came and went.
  */
 export function hookContext(
     event: string,

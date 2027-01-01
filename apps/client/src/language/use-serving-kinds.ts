@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { shallow } from 'zustand/shallow';
 import type { EditorLanguage } from './ruimte-editor-language';
 
 export function useServingKinds(language: EditorLanguage): readonly string[] {
@@ -8,7 +9,7 @@ export function useServingKinds(language: EditorLanguage): readonly string[] {
         return language.onProvidersChanged(() => {
             setKinds((before) => {
                 const next = language.app.project.language.service.serversOf(language.uri);
-                return before.length === next.length && before.every((kind, index) => kind === next[index]) ? before : next;
+                return shallow(before, next) ? before : next;
             });
         });
     }, [language]);

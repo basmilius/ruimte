@@ -1,7 +1,6 @@
 import { ToolRefusal } from '@adecore/agents/context';
-import { isCanvasView } from '@ruimte/contracts';
 import { field, type AgentHost } from './host.ts';
-import { checkCwd } from './project-paths.ts';
+import { checkCwd, storedCwd } from './project-paths.ts';
 
 interface RemoteTarget {
     machineId: string;
@@ -79,12 +78,11 @@ export function refuseRemoteStart(input: RemoteStartInput): void {
 
 /* The checkout a worktree on another machine is made from: the folder the caller works in, else the project's. */
 export async function sourceCheckout(
-    host: Pick<AgentHost, 'projects' | 'checkouts'>,
+    host: Pick<AgentHost, 'projects' | 'checkouts' | 'hiddenAgents'>,
     place: { folder: string; projectId: string },
     caller: string
 ): Promise<string> {
-    const content = await host.projects.read(place.projectId);
-    const cwd = content.views.flatMap((view) => (isCanvasView(view) ? view.nodes : [])).find((node) => node.id === caller)?.cwd;
+    const cwd = storedCwd(await host.projects.read(place.projectId), caller, host.hiddenAgents);
     if (cwd === undefined) {
         return place.folder;
     }

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { removeOverlay, useHostDialog, useOverlays, type OpenOverlay } from '@/extensions/host/host-dialog-state';
 
 function ChoiceBody({ choices, value, onChange }: { choices: readonly string[]; value: string; onChange: (value: string) => void }) {
-    return <Select value={value} label="" items={choices.map((label, index) => ({ value: String(index), label }))} onValueChange={onChange} />;
+    return <Select value={value} label="" items={choices.map((choice, index) => ({ value: String(index), label: choice }))} onValueChange={onChange} />;
 }
 
 /*
@@ -60,19 +60,19 @@ export function HostOverlays() {
 export function HostDialogs() {
     const { t } = useTranslation('common');
     const request = useHostDialog((state) => state.request);
-    // What was picked and typed, for the question it was meant for, so the next question starts from its own.
-    const [choice, setChoice] = useState<{ request: object | null; at: string }>({ request: null, at: '0' });
-    const [typed, setTyped] = useState<{ request: object | null; value: string }>({ request: null, value: '' });
+    // What was picked and typed, for the question it was meant for, since these dialogs stay mounted from one question to the next.
+    const [choice, setChoice] = useState<{ request: object; value: string } | null>(null);
+    const [typed, setTyped] = useState<{ request: object; value: string } | null>(null);
 
     if (request === null) {
         return null;
     }
 
-    const picked = choice.request === request ? choice.at : '0';
+    const picked = choice?.request === request ? choice.value : '0';
     // `PromptDialog` has no hidden field, so a masked question draws its own input as the body.
     const masked = request.field?.masked === true;
     const { masked: _masked, ...field } = request.field ?? {};
-    const secret = typed.request === request ? typed.value : (field.initial ?? '');
+    const secret = typed?.request === request ? typed.value : (field.initial ?? '');
 
     const confirmSecret = (): void => {
         if (secret.trim() !== '') {
@@ -92,7 +92,7 @@ export function HostDialogs() {
             onConfirm={(value) => (masked ? confirmSecret() : request.answer(request.choices === undefined ? value : picked))}
             onOpenChange={() => request.answer(null)}
         >
-            {request.choices !== undefined && <ChoiceBody choices={request.choices} value={picked} onChange={(at) => setChoice({ request, at })} />}
+            {request.choices !== undefined && <ChoiceBody choices={request.choices} value={picked} onChange={(value) => setChoice({ request, value })} />}
             {masked && (
                 <Field className="mt-4">
                     <Input

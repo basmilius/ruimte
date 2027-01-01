@@ -3,7 +3,7 @@ import type { Editor } from '@adecore/editor';
 import { Button, ButtonGroup, IconButton } from '@adecore/ui';
 import clsx from 'clsx';
 import { ArrowDown, ArrowUp, FoldVertical } from 'lucide-react';
-import { useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useStore } from 'zustand';
@@ -11,13 +11,11 @@ import { focusChat } from '@/plan/plan-actions';
 import { useReviewFocus } from '@/state/review-focus';
 import { commentRowId, type AgentReview, type ReviewItem } from './agent-review';
 import { colorOfChat } from './agent-runs';
+import { CommentCard, LINE_CHIP } from './CommentCard';
 import { useChatIdentity, useProviderName } from './use-chat-identity';
 
 /* The gutter's width keeps a row's words in line with the code beside it. */
 const INDENT = { paddingLeft: 'var(--se-gutter-width)' };
-
-/* A button of a change is a chip of about a code line, which a `Button` (24px) is too tall to be inside one. */
-const CHIP = 'h-4.5 shrink-0 rounded-sm px-1.75 text-xs leading-4.5 font-sans';
 
 /* Keep, Undo and Comment of one change, where the change stands: after its first line, or after the lines it removed. */
 function ReviewActions({ review, item }: { review: AgentReview; item: ReviewItem }) {
@@ -27,18 +25,18 @@ function ReviewActions({ review, item }: { review: AgentReview; item: ReviewItem
 
     return (
         <span className="inline-flex h-5 items-center gap-0.75">
-            <button type="button" className={clsx(CHIP, 'bg-accent text-accent-text hover:brightness-90')} onClick={() => review.keep(item.run.id)}>
+            <button type="button" className={clsx(LINE_CHIP, 'bg-accent text-accent-text hover:brightness-90')} onClick={() => review.keep(item.run.id)}>
                 {t('file.review.keep')}
             </button>
             {item.undoable && (
-                <button type="button" className={clsx(CHIP, 'bg-surface-hover text-text hover:bg-border')} onClick={() => review.undo(item.run.id)}>
+                <button type="button" className={clsx(LINE_CHIP, 'bg-surface-hover text-text hover:bg-border')} onClick={() => review.undo(item.run.id)}>
                     {t('file.review.undo')}
                 </button>
             )}
             {chat.exists && (
                 <button
                     type="button"
-                    className={clsx(CHIP, 'bg-surface-hover text-text hover:bg-border aria-pressed:bg-border')}
+                    className={clsx(LINE_CHIP, 'bg-surface-hover text-text hover:bg-border aria-pressed:bg-border')}
                     aria-pressed={commenting}
                     onClick={() => (commenting ? review.closeComment() : review.openComment(item.run.id))}
                 >
@@ -102,52 +100,23 @@ function RemovedRow({ review, editor, item }: { review: AgentReview; editor: Edi
 }
 
 /* The comment being typed under a change, which goes to the chat's draft and nowhere else. */
-function CommentCard({ review, item }: { review: AgentReview; item: ReviewItem }) {
+function ReviewComment({ review, item }: { review: AgentReview; item: ReviewItem }) {
     const { t } = useTranslation('panels');
     const text = useStore(review.store, (state) => state.commenting?.text ?? '');
     const chat = useChatIdentity(item.run.chatId);
     const name = useProviderName(item.run.provider);
 
-    function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
-        if (event.nativeEvent.isComposing) {
-            return;
-        }
-        if (event.key === 'Enter' && !event.shiftKey) {
-            event.preventDefault();
-            review.submitComment();
-        } else if (event.key === 'Escape') {
-            event.preventDefault();
-            review.closeComment();
-        }
-    }
-
     return (
-        <div className="py-1.5 pr-4 text-xs" style={INDENT}>
-            <div className="flex w-140 max-w-full flex-col gap-2.5 rounded-lg border border-border bg-surface-raised px-3 py-2.5 text-text shadow-(--float-shadow)">
-                <textarea
-                    autoFocus
-                    rows={2}
-                    aria-label={t('file.review.commentLabel')}
-                    placeholder={t('file.review.commentPlaceholder', { name })}
-                    spellCheck={false}
-                    className="min-h-9.5 resize-none bg-transparent text-sm leading-5 text-text outline-none placeholder:text-text-faint"
-                    value={text}
-                    onChange={(event) => review.setComment(event.target.value)}
-                    onKeyDown={onKeyDown}
-                />
-                <div className="flex items-center gap-1.5">
-                    <span className="min-w-0 grow truncate text-text-muted">
-                        {t('file.review.commentAdds', { label: review.rangeLabel(item), chat: chat.title ?? name })}
-                    </span>
-                    <Button size="xs" onClick={() => review.closeComment()}>
-                        {t('common:action.cancel')}
-                    </Button>
-                    <Button size="xs" variant="primary" disabled={text.trim() === ''} onClick={() => review.submitComment()}>
-                        {t('file.review.addToDraft')}
-                    </Button>
-                </div>
-            </div>
-        </div>
+        <CommentCard
+            label={t('file.review.commentLabel')}
+            placeholder={t('file.review.commentPlaceholder', { name })}
+            note={t('file.review.commentAdds', { label: review.rangeLabel(item), chat: chat.title ?? name })}
+            submitLabel={t('file.review.addToDraft')}
+            text={text}
+            onText={(next) => review.setComment(next)}
+            onSubmit={() => review.submitComment()}
+            onCancel={() => review.closeComment()}
+        />
     );
 }
 
@@ -174,7 +143,7 @@ export function ReviewLayer({ review, editor }: { review: AgentReview; editor: E
                     <span key={item.run.id}>
                         {removed !== undefined && createPortal(<RemovedRow review={review} editor={editor} item={item} />, removed)}
                         {actions !== undefined && createPortal(<ReviewActions review={review} item={item} />, actions)}
-                        {comment !== undefined && createPortal(<CommentCard review={review} item={item} />, comment)}
+                        {comment !== undefined && createPortal(<ReviewComment review={review} item={item} />, comment)}
                     </span>
                 );
             })}

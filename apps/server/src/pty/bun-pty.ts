@@ -81,9 +81,6 @@ class BunPtyProcess implements PtyProcess {
     }
 
     private finishExit(): void {
-        if (this.exitReported) {
-            return;
-        }
         this.exitReported = true;
         if (this.drainTimer !== null) {
             clearTimeout(this.drainTimer);

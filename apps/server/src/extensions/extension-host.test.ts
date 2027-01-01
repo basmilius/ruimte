@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { ExtensionManifest } from '@ruimte/contracts';
+import { NO_MACHINE } from '../testing/extensions.ts';
 import { ExtensionHost, type ExtensionHostOptions } from './extension-host.ts';
 import { machineWith } from './project-calls-test-helpers.ts';
 import type { ExtensionStore, StoredExtension } from './store.ts';
@@ -86,6 +87,7 @@ function hostWith(
         logFile: () => join(folder, 'log.txt')
     };
     const host = new ExtensionHost({
+        ...NO_MACHINE,
         store: store as unknown as ExtensionStore,
         ...options,
         spawnProcess: (() => {
@@ -116,6 +118,28 @@ function hostWith(
             };
         }
     };
+}
+
+/* One that may run actions and start chats, and what it ran of them. */
+function hostThatRuns(): { hosted: Hosted; ran: string[] } {
+    const ran: string[] = [];
+    const hosted = hostWith(
+        { permissions: { 'launches.run': 'Starts launches', 'agents.start': 'Starts chats' } },
+        {
+            machine: machineWith({
+                actions: { run: async (_id, _project, action) => void ran.push(action) },
+                chats: {
+                    start: async () => {
+                        ran.push('chat');
+
+                        return { nodeId: 'node-1' };
+                    }
+                }
+            })
+        }
+    );
+
+    return { hosted, ran };
 }
 
 async function until(condition: () => boolean): Promise<void> {
@@ -274,22 +298,8 @@ describe('ExtensionHost', () => {
     });
 
     test('one that is turned off neither runs an action nor starts a chat', async () => {
-        const ran: string[] = [];
-        const { host } = hostWith(
-            { permissions: { 'launches.run': 'Starts launches', 'agents.start': 'Starts chats' } },
-            {
-                machine: machineWith({
-                    actions: { run: async (_id, _project, action) => void ran.push(action) },
-                    chats: {
-                        start: async () => {
-                            ran.push('chat');
-
-                            return { nodeId: 'node-1' };
-                        }
-                    }
-                })
-            }
-        );
+        const { hosted, ran } = hostThatRuns();
+        const { host } = hosted;
 
         await host.setEnabled('acme.builds', false);
 
@@ -329,22 +339,7 @@ describe('ExtensionHost', () => {
     });
 
     test('an action or a chat asked before a turn off that lands while the store answers neither runs nor starts', async () => {
-        const ran: string[] = [];
-        const hosted = hostWith(
-            { permissions: { 'launches.run': 'Starts launches', 'agents.start': 'Starts chats' } },
-            {
-                machine: machineWith({
-                    actions: { run: async (_id, _project, action) => void ran.push(action) },
-                    chats: {
-                        start: async () => {
-                            ran.push('chat');
-
-                            return { nodeId: 'node-1' };
-                        }
-                    }
-                })
-            }
-        );
+        const { hosted, ran } = hostThatRuns();
         const release = hosted.holdReads();
         const asked = Promise.allSettled([
             hosted.host.calls.runAction('acme.builds', 'project', 'launch.start', { launch: 'web' }),

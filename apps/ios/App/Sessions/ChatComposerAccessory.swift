@@ -6,6 +6,8 @@ struct ChatComposerAccessory: View {
     @Bindable var model: ChatModel
     @Binding var focused: Bool
     let availableHeight: CGFloat
+    /// Whether a suggested prompt may show, which on Home waits until the field is open.
+    var suggests = true
     @State private var dismissedQuery: ChatDraftQuery?
 
     private var query: ChatDraftQuery? {
@@ -15,9 +17,18 @@ struct ChatComposerAccessory: View {
     private var hasContent: Bool {
         (query != nil && query != dismissedQuery) || model.sendProblem != nil || model.composition.validation != nil
             || model.composition.storageProblem != nil || model.composition.problem != nil || !model.connected
-            || model.loading || model.draft.utf16.count >= 100_000 || model.editingQueued != nil
-            || model.composition.removal != nil
+            || model.loading || showsCount || model.editingQueued != nil || model.composition.removal != nil
+            || showsDraftNotice || model.heldForQuestions || offered != nil
     }
+
+    private var offered: String? { suggests ? model.offeredPrompt : nil }
+
+    private var showsDraftNotice: Bool {
+        guard let sync = DraftSync.of(model.machineID) else { return false }
+        return sync.conflicts[model.chatID] != nil || sync.arrived[model.chatID] != nil
+    }
+
+    private var showsCount: Bool { model.draft.utf16.count >= 100_000 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -45,6 +56,9 @@ struct ChatComposerAccessory: View {
                 }
                 .padding(.horizontal, 12).padding(.bottom, 8)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+            }
+            if showsDraftNotice, let sync = DraftSync.of(model.machineID) {
+                DraftNotice(sync: sync, chatID: model.chatID)
             }
             if model.editingQueued != nil {
                 HStack(spacing: 8) {
@@ -76,7 +90,9 @@ struct ChatComposerAccessory: View {
                 .onAppear { UIAccessibility.post(notification: .announcement, argument: removal.message) }
                 .id(removal.id)
             }
-            if let error = model.sendProblem {
+            if model.heldForQuestions { heldNotice }
+            if let offered { suggestion(offered) }
+            if let error = model.shownSendProblem {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(error).font(.subheadline).foregroundStyle(MobileStyle.statusError)
                     HStack {
@@ -90,7 +106,7 @@ struct ChatComposerAccessory: View {
                             Button(
                                 model.editingQueued == nil
                                     ? String(localized: "Try sending again") : String(localized: "Try saving again")
-                            ) { Task { await model.send() } }.disabled(!model.canSend)
+                            ) { Task { await model.sendAgain() } }.disabled(!model.canSend)
                             Button("Dismiss") { model.sendProblem = nil }
                         }
                     }.buttonStyle(.mobileCapsuleSmall).frame(minHeight: 44)
@@ -134,8 +150,9 @@ struct ChatComposerAccessory: View {
                 )
                 .font(.caption).foregroundStyle(MobileStyle.muted).padding(.horizontal, 8)
             }
-            if model.draft.utf16.count >= 100_000 {
-                Text("\(Format.number(Double(model.draft.utf16.count))) / \(Format.number(120_000))").font(.caption)
+            if showsCount {
+                let limit = Format.number(Double(MessageLimits.characters))
+                Text("\(Format.number(Double(model.draft.utf16.count))) / \(limit)").font(.caption)
                     .monospacedDigit()
                     .foregroundStyle(MobileStyle.muted).frame(maxWidth: .infinity, alignment: .trailing)
             }
@@ -144,5 +161,52 @@ struct ChatComposerAccessory: View {
         .task(id: query) {
             if let query { await model.search(query.kind, query: query.text) }
         }
+    }
+
+    private var heldNotice: some View {
+        let open = model.composition.openQuestions.count
+        let words =
+            open == model.composition.quotes.count && model.composition.asksOnly
+            ? String(localized: "No point has an answer yet. Send again to send them as they are.")
+            : String(localized: "\(open) points have no answer. Send again to leave them out.")
+        return HStack(spacing: 8) {
+            Text(words).font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
+            Button("Show") {
+                model.showOpenQuestion()
+                focused = true
+            }
+            .buttonStyle(.mobileCapsuleSmall)
+        }
+        .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 6).frame(minHeight: 44)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .onAppear { UIAccessibility.post(notification: .announcement, argument: words) }
+    }
+
+    private func suggestion(_ prompt: String) -> some View {
+        HStack(spacing: 0) {
+            Button {
+                model.acceptSuggestion()
+                focused = true
+            } label: {
+                HStack(spacing: 8) {
+                    Image(lucide: "sparkles", size: 14).foregroundStyle(MobileStyle.muted)
+                    Text(verbatim: prompt).font(.footnote).lineLimit(2).multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Fills in the suggested message")
+            .accessibilityIdentifier("chat.suggestion")
+            Button {
+                model.dismissSuggestion()
+            } label: {
+                Image(lucide: "x", size: 14)
+            }
+            .buttonStyle(.mobileIcon)
+            .accessibilityLabel("Dismiss suggestion")
+        }
+        .padding(.leading, 12).padding(.trailing, 6)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
     }
 }

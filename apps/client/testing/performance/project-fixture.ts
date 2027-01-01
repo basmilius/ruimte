@@ -1,12 +1,11 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MACHINE_HEALTH_PATH } from '@ruimte/contracts';
 import { localKeyPath } from '@ruimte/service/home';
 import { projectOverlays } from '../../../server/src/projects/overlays.ts';
 import { projectLinks } from '../../../server/src/projects/project-file-test-helpers';
 import { ProjectStore } from '../../../server/src/projects/project-store';
-import { reservedPort, spawnBenchDaemon, stopBenchDaemon } from './bench';
+import { reservedPort, spawnBenchDaemon, stopBenchDaemon, untilListening } from './bench';
 
 interface ProjectFixture {
     daemonUrl: string;
@@ -63,17 +62,7 @@ export async function withProjectFixture<Result>(
         stdout = new Response(child.stdout).text();
         stderr = new Response(child.stderr).text();
         const daemonUrl = `http://127.0.0.1:${port}`;
-        let ready = false;
-        for (let attempt = 0; attempt < 300 && child.exitCode === null; attempt++) {
-            if ((await fetch(`${daemonUrl}${MACHINE_HEALTH_PATH}`, { signal: AbortSignal.timeout(200) }).catch(() => null))?.ok) {
-                ready = true;
-                break;
-            }
-            await Bun.sleep(100);
-        }
-        if (!ready) {
-            throw new Error('Isolated project daemon did not start');
-        }
+        await untilListening(child, daemonUrl, 100);
         const secret = (await readFile(localKeyPath(home), 'utf8')).trim();
         const filePath = join(root, 'project-0', 'fixture.txt');
         return await run({

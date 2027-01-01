@@ -25,11 +25,11 @@ function statusRank(node: SidebarNode): number {
         return node.snoozedUntil ? 4 : 0;
     }
 
-    if (node.status === 'error' || node.status === 'exited') {
+    if (node.stop || node.status === 'error' || node.status === 'exited') {
         return 1;
     }
 
-    const working = node.work === undefined ? node.status === 'running' : node.work !== null;
+    const working = node.work === undefined ? node.status === 'running' : node.work !== null && node.work !== 'held';
 
     if (working) {
         return 2;

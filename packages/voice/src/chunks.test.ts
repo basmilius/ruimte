@@ -8,7 +8,8 @@ describe('context chunks', () => {
         expect(chunks.length).toBeGreaterThan(1);
         expect(chunks.every((chunk) => new TextEncoder().encode(chunk).length <= MAX_APPEND_BYTES)).toBe(true);
         expect(chunks.join('')).toBe(text);
-        expect(chunks.every((chunk) => !chunk.includes('�'))).toBe(true);
+        // Half a character is a lone surrogate, which UTF-8 cannot hold.
+        expect(chunks.map((chunk) => new TextDecoder().decode(new TextEncoder().encode(chunk)))).toEqual(chunks);
     });
 
     test('an empty text is no chunk', () => {

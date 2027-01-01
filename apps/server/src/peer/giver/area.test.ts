@@ -4,13 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
 import type { ServerFrame } from '@ruimte/contracts';
-import { peerStatementMessage } from '@ruimte/pulsar';
-import { generateKeyPair, signMessage } from '../../auth/keys.ts';
+import type { PeerStatement } from '@ruimte/pulsar';
+import { generateKeyPair } from '../../auth/keys.ts';
 import { Dispatcher } from '../../dispatcher.ts';
 import { askOnce } from '../../handlers/test-helpers.ts';
 import { projectOverlays } from '../../projects/overlays.ts';
 import { projectLinks } from '../../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../../projects/project-store.ts';
+import { signedPeerStatement } from '../../pulsar/test-helpers.ts';
 import { remoteArea } from './area.ts';
 import { PeerMachines } from './peer-machines.ts';
 import { PendingAdmissions } from './pending-admissions.ts';
@@ -32,9 +33,8 @@ const MACHINE_KEY = 'A'.repeat(43);
 const addressBook = generateKeyPair();
 const NOW = Date.UTC(2026, 9, 1);
 
-function statementFor(patch: Record<string, unknown> = {}, signer = addressBook): Record<string, unknown> {
-    const issuedAt = NOW;
-    const fields = {
+function statementFor(patch: Partial<PeerStatement> = {}, signer = addressBook): PeerStatement {
+    return signedPeerStatement(signer.privateKey, {
         machineId: 'machine-b',
         machinePublicKey: 'B'.repeat(43),
         accountId: 'account-1',
@@ -42,37 +42,10 @@ function statementFor(patch: Record<string, unknown> = {}, signer = addressBook)
         peerMachineId: 'machine-a',
         peerMachinePublicKey: MACHINE_KEY,
         nonce: 'n'.repeat(22),
-        issuedAt,
-        expiresAt: issuedAt + 600_000,
+        issuedAt: NOW,
+        expiresAt: NOW + 600_000,
         ...patch
-    } as {
-        machineId: string;
-        machinePublicKey: string;
-        accountId: string;
-        peerPublicKey: string;
-        peerMachineId: string;
-        peerMachinePublicKey: string;
-        nonce: string;
-        issuedAt: number;
-        expiresAt: number;
-    };
-    return {
-        ...fields,
-        signature: signMessage(
-            signer.privateKey,
-            peerStatementMessage(
-                fields.machineId,
-                fields.machinePublicKey,
-                fields.accountId,
-                fields.peerPublicKey,
-                fields.peerMachineId,
-                fields.peerMachinePublicKey,
-                fields.nonce,
-                fields.issuedAt,
-                fields.expiresAt
-            )
-        )
-    };
+    });
 }
 
 const LINK = { machineId: 'machine-b', remoteProjectId: 'remote-1', label: 'MacBook Pro', rootCommit: 'abc123' };

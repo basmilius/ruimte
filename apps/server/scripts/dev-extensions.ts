@@ -113,8 +113,9 @@ async function linkOnDaemon(folder: string, startsOff: boolean): Promise<void> {
 
     for (;;) {
         // Read each time: a first start writes the secret only once the daemon is up.
-        const secret = await homeSecret(options);
-        const response = secret === null ? null : await askLocalDaemon(options, secret, EXTENSION_LINK_PATH, { method: 'POST', body: { folder, startsOff } });
+        const key = await homeSecret(options, 'The development daemon wrote no key yet.');
+        const response =
+            'problem' in key ? null : await askLocalDaemon(options, key.secret, EXTENSION_LINK_PATH, { method: 'POST', body: { folder, startsOff } });
 
         if (response?.ok === true) {
             return;

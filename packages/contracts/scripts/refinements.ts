@@ -11,7 +11,7 @@ import { RoutineCronScheduleSchema } from '../src/routine.ts';
  * it. A row names its check by the message the schema gives it, or by the schema when the message is built at run
  * time. `unchecked` rows are rules about data a machine produces or about what only a person's own input meets.
  */
-export interface NamedRefinement {
+interface NamedRefinement {
     readonly name: string;
     readonly phone: 'enforced' | 'unchecked';
     readonly message?: string;
@@ -19,7 +19,7 @@ export interface NamedRefinement {
     readonly params?: Record<string, number | string>;
 }
 
-export const NAMED_REFINEMENTS: readonly NamedRefinement[] = [
+const NAMED_REFINEMENTS: readonly NamedRefinement[] = [
     { name: 'message-content', message: 'A message needs text or an attachment', phone: 'enforced' },
     { name: 'follow-dimensions', message: 'Supply both cols and rows, or follow the existing terminal size', phone: 'enforced' },
     {
@@ -44,6 +44,7 @@ export const NAMED_REFINEMENTS: readonly NamedRefinement[] = [
     { name: 'attachments-total-size', message: 'Attachments must total at most 10 MiB per message', phone: 'unchecked' },
     { name: 'attachment-size', message: 'Attachment exceeds 10 MiB', phone: 'unchecked' },
     { name: 'attachment-base64', message: 'Invalid attachment base64', phone: 'unchecked' },
+    { name: 'draft-size', message: 'A draft exceeds 64 KiB', phone: 'unchecked' },
     { name: 'absolute-path', message: 'must be an absolute path', phone: 'unchecked' }
 ];
 

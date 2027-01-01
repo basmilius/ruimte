@@ -15,7 +15,7 @@ enum ProjectNotifyChoice: String, CaseIterable, Codable, Sendable {
 
     var label: String {
         switch self {
-        case .all: String(localized: "All", comment: "Notifications of a project: everything chosen above")
+        case .all: String(localized: "Default", comment: "Notifications of a project: what is chosen for every project")
         case .needsYou: String(localized: "Needs you only")
         case .off: String(localized: "Off", comment: "Notifications of a project: none")
         }
@@ -52,26 +52,6 @@ struct QuietHours: Equatable, Codable, Sendable {
     var start = 22 * 60
     var end = 7 * 60
 
-    init(on: Bool = false, days: Set<Int> = Set(1...7), start: Int = 22 * 60, end: Int = 7 * 60) {
-        self.on = on
-        self.days = days
-        self.start = start
-        self.end = end
-    }
-
-    /// What a machine holds for this phone (`push.preferences`), as hours that are on; nil for anything that is no hours.
-    init?(wire: JSONValue?) {
-        guard let wire, let start = Self.minutes(wire["start"]?.stringValue), let end = Self.minutes(wire["end"]?.stringValue)
-        else { return nil }
-        let days = Set(
-            (wire["days"]?.arrayValue ?? []).compactMap { entry -> Int? in
-                guard case .number(let number) = entry, let day = Int(exactly: number), (1...7).contains(day) else { return nil }
-                return day
-            })
-        guard !days.isEmpty else { return nil }
-        self.init(on: true, days: days, start: start, end: end)
-    }
-
     static func clock(_ minutes: Int) -> String {
         String(format: "%02d:%02d", minutes / 60, minutes % 60)
     }
@@ -89,6 +69,24 @@ struct QuietHours: Equatable, Codable, Sendable {
             "start": .string(Self.clock(start)), "end": .string(Self.clock(end)),
             "timeZone": .string(timeZone),
         ])
+    }
+}
+
+extension QuietHours {
+    /// What a machine holds for this phone (`push.preferences`), as hours that are on; nil for anything that is no hours.
+    init?(wire: JSONValue?) {
+        guard let wire, let start = Self.minutes(wire["start"]?.stringValue),
+            let end = Self.minutes(wire["end"]?.stringValue)
+        else { return nil }
+        let days = Set(
+            (wire["days"]?.arrayValue ?? []).compactMap { entry -> Int? in
+                guard case .number(let number) = entry, let day = Int(exactly: number), (1...7).contains(day) else {
+                    return nil
+                }
+                return day
+            })
+        guard !days.isEmpty else { return nil }
+        self.init(on: true, days: days, start: start, end: end)
     }
 }
 

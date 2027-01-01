@@ -2,6 +2,7 @@ import type { SessionFs, SpawnChatProcess, suggestChatTitle } from '@adecore/age
 import type { Clock } from '@adecore/agents/coordination';
 import type { ChatProvider, CliDetection, ProviderAccountsOptions, ProviderAccountsService } from '@adecore/agents/providers';
 import type { LimitsUpdate, UsageMonitorOptions } from '@adecore/agents/usage';
+import type { BrowserRunSeam } from '../browser-runs/page-driver.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
 import type { MachineBuiltIn } from '../extensions/built-ins.ts';
 import type { LinuxRuntimes } from '../extensions/linux-runtime.ts';
@@ -20,10 +21,12 @@ import type { ProjectOverlays } from '../projects/overlays.ts';
 import type { ProjectLinks, ProjectStore } from '../projects/project-store.ts';
 import type { refreshAgentModels } from '../providers/model-refresh.ts';
 import type { PtyAdapter } from '../pty/pty.ts';
+import type { SourceAddressLookup } from '../pulsar/ipv6-routes.ts';
 import type { SkillDisk } from '../skills/skill-disk.ts';
 import type { ProjectSource } from '../telemetry/reporter.ts';
 import type { RenderLauncher } from '../visuals/renderer.ts';
 import type { OpenAiLive } from '../voice/openai-live.ts';
+import type { PublicWeb } from '../web/public-get.ts';
 
 /*
  * What the wiring tells that something happened, for a caller that waits on it or writes it down.
@@ -65,8 +68,6 @@ interface ProjectStoreInput {
     home: string;
     links: ProjectLinks;
     overlays: ProjectOverlays;
-    // The daemon's clock, which decides how long a view image nobody wears is kept.
-    now(): number;
 }
 
 /*
@@ -96,6 +97,8 @@ export interface DaemonSeams {
         checkpoints(home: string, machineHome: MachineHome): Checkpoints;
         /* The repository a file is in, for who wrote which lines. */
         repositoryOf(directory: string): Promise<string | null>;
+        /* Whether a program on this machine answers on a port. */
+        portAnswers(port: number): Promise<boolean>;
         /* Runs the person's own `gh`, through which every read of GitHub goes. */
         gh: GhRunner;
     };
@@ -111,6 +114,8 @@ export interface DaemonSeams {
         findProgram(program: string): string[];
     };
     visualLauncher: RenderLauncher;
+    /* The browsers agents run (`browser_run`), with how a name is looked up for them. */
+    browserRuns: BrowserRunSeam;
     /* Where the skills Ruimte ships are written under the machine's home. */
     skillDisk: SkillDisk;
     voiceLive: OpenAiLive;
@@ -132,7 +137,12 @@ export interface DaemonSeams {
     machineSteps: RunMachineStep;
     /* Where Ruimte for Linux comes from for a machine source: this checkout compiled, or npm for a compiled daemon. */
     linuxRuntimes(home: string): LinuxRuntimes;
-
+    network: {
+        /* Which address of this machine the system sends from, which decides the routes a direct connection offers. */
+        sourceAddress: SourceAddressLookup;
+    };
+    /* The public web, as a card on Home reads a feed from it. */
+    web: PublicWeb;
     /* The links to other machines, which a test replaces by one it controls. */
     remote: {
         connections(real: RemoteConnections): Pick<RemoteConnections, 'link'>;

@@ -1,4 +1,5 @@
 import type { CanvasState } from '@/state/canvas';
+import { contentOf, isUnwritten, patchedHistory, withoutUnwritten, writePatcher } from '@/state/canvas-history';
 import {
     hiddenIn,
     patchSnapshot,
@@ -34,29 +35,15 @@ function inOrder<T>(held: Record<string, T>, order: readonly string[] | undefine
     return { ...Object.fromEntries(order.flatMap((id) => (held[id] === undefined ? [] : [[id, held[id]]]))), ...held };
 }
 
-type History = Pick<CanvasState, 'past' | 'future' | 'gapMove' | 'moveUnderWay'>;
-
-/* The history with another writer's additions and deletions taken into every step of it, the moves under way included. */
-function patchedHistory(s: History, arrived: CanvasPatch, groups: CanvasPatch['nodes']): History {
-    const patched = (snapshot: Snapshot): Snapshot => patchSnapshot(snapshot, arrived, groups);
-    const past = s.past.map(patched);
-    const move = s.moveUnderWay;
-    const own = move === null ? -1 : s.past.indexOf(move.step);
-
-    return {
-        past,
-        future: s.future.map(patched),
-        gapMove: s.gapMove === null ? null : { ...s.gapMove, snapshot: patched(s.gapMove.snapshot) },
-        // The move's step stays the object `past` holds, which is how taking the move back knows that step is still its own.
-        moveUnderWay: move === null ? null : { ...move, step: own === -1 ? patched(move.step) : past[own]!, future: move.future.map(patched) }
-    };
-}
-
 /* The move under way, picking up what it carries where the other side has put it since. */
 function pickedUpThere(move: MoveUnderWay | null, placed: CanvasPatch['placedThere']): MoveUnderWay | null {
     const carried = Object.entries(placed ?? {}).filter(([id]) => move?.origins[id] !== undefined);
 
     return move === null || carried.length === 0 ? move : { ...move, origins: { ...move.origins, ...Object.fromEntries(carried) } };
+}
+
+function unwrittenOf(s: CanvasState): string | undefined {
+    return Object.keys(s.texts).find((id) => isUnwritten(s, id));
 }
 
 export function createCanvasContentSlice(
@@ -130,6 +117,12 @@ export function createCanvasContentSlice(
                 const hidden = hiddenIn(nodes, texts, lines);
                 const lost = (id: string | null | undefined): boolean => id !== null && id !== undefined && gone.has(id);
                 const moveUnderWay = pickedUpThere(s.moveUnderWay, patch.placedThere);
+                const patcher = (): ((snapshot: Snapshot) => Snapshot) => {
+                    const written = writePatcher(s, { nodes, texts, lines, edges });
+
+                    return (snapshot) => (reshapes ? patchSnapshot(written(snapshot), arrived, patch.nodes) : written(snapshot));
+                };
+
                 return {
                     merging: true,
                     nodes,
@@ -140,7 +133,7 @@ export function createCanvasContentSlice(
                     edges,
                     layouts: patch.layouts ?? s.layouts,
                     hidden,
-                    ...(reshapes ? patchedHistory({ ...s, moveUnderWay }, arrived, patch.nodes) : { moveUnderWay }),
+                    ...patchedHistory({ ...s, moveUnderWay }, patcher),
                     ...(gone.size === 0
                         ? {}
                         : {
@@ -188,32 +181,27 @@ export function createCanvasContentSlice(
             if (!step) {
                 return;
             }
-            // The mark of a move between canvases belongs to the step, never to the canvas it puts back.
-            const { crossMove: _crossMove, emptiedBy: _emptiedBy, ...previous } = step;
             set({
-                ...previous,
-                lines: previous.lines ?? {},
-                hidden: hiddenIn(previous.nodes, previous.texts, previous.lines),
+                ...contentOf(step),
                 past: s.past.slice(0, -1),
-                future: [snapshotOf(s), ...s.future],
+                // What was there to redo before a text was placed is still held for a text left without words, and no longer follows this step.
+                future: [snapshotOf(s), ...(unwrittenOf(s) === undefined ? s.future : [])],
                 selection: [],
                 bodyFocusId: null
             });
         },
         redo() {
+            if (get().gapMove !== null || get().future.length === 0) {
+                return;
+            }
+            // What is there to redo dates from before the text was placed.
+            const unwritten = unwrittenOf(get());
+            if (unwritten !== undefined) {
+                set(withoutUnwritten(get(), unwritten));
+            }
             const s = get();
-            if (s.gapMove !== null) {
-                return;
-            }
-            const step = s.future[0];
-            if (!step) {
-                return;
-            }
-            const { crossMove: _crossMove, emptiedBy: _emptiedBy, ...next } = step;
             set({
-                ...next,
-                lines: next.lines ?? {},
-                hidden: hiddenIn(next.nodes, next.texts, next.lines),
+                ...contentOf(s.future[0]!),
                 past: [...s.past, snapshotOf(s)],
                 future: s.future.slice(1),
                 selection: [],

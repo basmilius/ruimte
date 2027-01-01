@@ -7,7 +7,7 @@ import { forgetMemoizedWords } from '@/compiler-runtime';
 import { desktop } from '@/desktop/bridge';
 import { activeLanguage } from '@/i18n/active';
 import { NAMESPACES } from '@/i18n/namespaces';
-import { APP_LANGUAGES, FALLBACK_LANGUAGE, type AppLanguage } from '@/state/languages';
+import { APP_LANGUAGES, FALLBACK_LANGUAGE, type AppLanguage, type LanguageChoice } from '@/state/languages';
 import { useSettings } from '@/state/settings';
 
 // Bundle namespaces together so the first render waits on one request per language.
@@ -88,6 +88,10 @@ async function applyLanguage(): Promise<void> {
         return;
     }
     await ensure(language);
+    // Another language was picked while this one loaded, and that pick already did what it had to.
+    if (activeLanguage() !== language) {
+        return;
+    }
     await i18next.changeLanguage(language);
     markDocument(language);
 }
@@ -106,7 +110,7 @@ function redrawForRegion(): void {
  * whole interface rather than one pane. They sit together because the region follows the language
  * unless a person said otherwise, so picking a language moves both.
  */
-export async function chooseLanguage(choice: string): Promise<void> {
+export async function chooseLanguage(choice: LanguageChoice): Promise<void> {
     useSettings.getState().update({ language: choice });
     await applyLanguage();
     redrawForRegion();

@@ -8,11 +8,11 @@ describe('canvas gap frames', () => {
         const node = { id: 'note', kind: 'note', x: 10, y: 20, w: 100, h: 50 } as CanvasNode;
 
         const state = {
-            nodes: Object.assign(Object.create({ inherited: { ...node, id: 'inherited' } }), { note: node, hidden: { ...node, id: 'hidden' } }),
-            lines: Object.assign(Object.create({ inheritedLine: { id: 'inherited-line', x: 0, y: 0, endX: 1, endY: 1 } }), {
+            nodes: { note: node, hidden: { ...node, id: 'hidden' } },
+            lines: {
                 line: { id: 'line', x: 80, y: 90, endX: 20, endY: 30 },
-                hiddenLine: { id: 'hidden-line', x: 0, y: 0, endX: 1, endY: 1 }
-            }),
+                'hidden-line': { id: 'hidden-line', x: 0, y: 0, endX: 1, endY: 1 }
+            },
             hidden: new Set(['hidden', 'hidden-line'])
         } as unknown as Pick<CanvasState, 'nodes' | 'lines' | 'hidden'>;
 
@@ -26,8 +26,9 @@ describe('canvas gap frames', () => {
         const node = { id: '__proto__', kind: 'note', x: 0, y: 0, w: 1, h: 1 } as CanvasNode;
 
         const state = {
-            nodes: { first: node },
-            lines: { second: { id: '__proto__', x: 2, y: 3, endX: 4, endY: 5 } },
+            // As the canvas loads them, which keeps such an id as a key of its own.
+            nodes: Object.fromEntries([[node.id, node]]),
+            lines: Object.fromEntries([['__proto__', { id: '__proto__', x: 2, y: 3, endX: 4, endY: 5 }]]),
             hidden: new Set<string>()
         } as unknown as Pick<CanvasState, 'nodes' | 'lines' | 'hidden'>;
 

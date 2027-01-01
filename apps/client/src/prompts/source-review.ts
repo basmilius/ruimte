@@ -3,7 +3,7 @@ import { oneSourceOf, type LaunchApproval, type LaunchHeld, type LaunchWaiting }
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { titleHere } from '@/i18n/title-here';
-import { launchesWaitingWith } from '@/prompts/ruimte-prompts';
+import { launchesWaitingWith } from '@/prompts/launch-answers';
 
 /* The second step of a launch's card, on which a person reads everything a yes to all of a source covers. */
 interface OpenReview {

@@ -6,11 +6,12 @@ import { Plus } from 'lucide-react';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { draftOf, emptyDraft, type CustomDraft } from '@/language/custom-draft';
-import { CustomServersTracker, useCustomServers } from '@/language/custom-servers';
+import { CustomServersTracker } from '@/language/custom-servers';
 import { CustomServerDialog } from '@/language/CustomServerDialog';
 import type { RuimteProject } from '@/language/ruimte-project';
-import { buildHeldDetail, report, serverDetail, sidecarDetails, useStatuses } from '@/language/server-status';
+import { buildHeldDetail, report, serverDetail, sidecarDetails } from '@/language/server-status';
 import { Dot, LogDialog, ServerActionButtons } from '@/language/ServerParts';
+import { useSnapshot } from '@/language/snapshot-tracker';
 import type { LanguageStatusTracker } from '@/language/status';
 import { actionsOf, groupedStatuses, isOwn, kindOf, nameOf, packageOf, toneOf } from '@/language/status-view';
 import { useWindowProject } from '@/language/window-project';
@@ -176,7 +177,7 @@ function OwnServers({
     onLog(server: string): void;
 }) {
     const { t } = useTranslation('settings');
-    const servers = useCustomServers(custom);
+    const servers = useSnapshot(custom);
     const [dialog, setDialog] = useState<CustomDraft | null>(null);
     const [removing, setRemoving] = useState<CustomLanguageServer | null>(null);
 
@@ -230,7 +231,7 @@ function OwnServers({
 function ServerList({ project }: { project: RuimteProject }) {
     const { t } = useTranslation('settings');
     const tracker = project.status;
-    const statuses = useStatuses(tracker);
+    const statuses = useSnapshot(tracker);
     const own = useWindowCustomServers();
     const [logOf, setLogOf] = useState<string | null>(null);
     const groups = groupedStatuses(statuses.filter((status) => !isOwn(status)));

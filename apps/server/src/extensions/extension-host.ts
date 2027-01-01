@@ -334,7 +334,7 @@ function askName({ method, args }: { method: string; args: readonly unknown[] })
     return method === 'project' && typeof args[1] === 'string' ? args[1] : method;
 }
 
-const NODE_FILES: ExtensionHostFiles = {
+export const NODE_FILES: ExtensionHostFiles = {
     mkdir: (folder) => mkdir(folder, { recursive: true }),
     readText: (file) => readFile(file, 'utf8'),
     write: (file, text, mode) => writeFile(file, text, mode === undefined ? {} : { mode }),
@@ -427,7 +427,7 @@ export class ExtensionHost {
         }
     }
 
-    statusOf(extension: StoredExtension): ExtensionStatus {
+    private statusOf(extension: StoredExtension): ExtensionStatus {
         if (!extension.enabled) {
             return 'disabled';
         }
@@ -1007,7 +1007,7 @@ export class ExtensionHost {
 
         const runtime = bunRuntime();
         const proposedAllowed = allowsProposed(this.provenanceOf(extension));
-        const child = spawnProcess(runtime.command, [...runtime.args, runtimePath, entry, dataFolder], {
+        const child = spawnProcess(runtime.command, [runtimePath, entry, dataFolder], {
             cwd: dataFolder,
             env: {
                 ...process.env,

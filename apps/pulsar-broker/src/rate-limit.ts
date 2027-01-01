@@ -13,7 +13,7 @@ export class RateLimiter {
     private readonly msPerToken: number;
     private readonly now: () => number;
 
-    constructor(capacity: number, windowMs: number, now: () => number = Date.now) {
+    constructor(capacity: number, windowMs: number, now: () => number) {
         this.capacity = capacity;
         this.msPerToken = windowMs / capacity;
         this.now = now;
@@ -40,9 +40,5 @@ export class RateLimiter {
                 this.buckets.delete(key);
             }
         }
-    }
-
-    get size(): number {
-        return this.buckets.size;
     }
 }

@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { RuntimeModeSchema } from '@adecore/agent-contracts/model';
 import { PROJECT_ICON_GROUPS, PROJECT_ICON_KEYWORDS } from '../../../apps/client/src/surface/project-icons.ts';
+import { writeGenerated } from '../../../apps/ios/Scripts/generated.ts';
 import { SIGNING_PURPOSES } from '../../pulsar/src/signing.ts';
 import { ARTIFACT_KINDS } from '../src/artifact.ts';
 import {
@@ -8,15 +9,13 @@ import {
     DevicePermissionDecisionSchema,
     DevicePermissionSchema,
     DeviceTextSizeSchema,
-    DeviceToggleSettingSchema,
-    IOS_SIMULATOR_TOOLS
+    DeviceToggleSettingSchema
 } from '../src/device.ts';
 import { DRAWING_COLORS } from '../src/drawing-host.ts';
 import { CANVAS_GRID, GROUP_HEADER, GROUP_PADDING } from '../src/node-defaults.ts';
 import { NodeKindSchema, PROJECT_VIEW_KINDS } from '../src/project.ts';
 import { PushNotifyKindSchema } from '../src/push.ts';
 import { DEFAULT_VOICE_PREFERENCES } from '../src/voice.ts';
-import { writeGenerated } from './generated.ts';
 
 /*
  * The closed lists the app offers or matches, written from the schemas and tables that own them, so no Swift file
@@ -58,9 +57,6 @@ public enum WireVocabulary {
 
     /// \`DeviceToggleSettingSchema\`.
     public static let deviceToggleSettings: [String] = ${words(DeviceToggleSettingSchema.options)}
-
-    /// \`IOS_SIMULATOR_TOOLS\`: what a simulator that announces no tools can do.
-    public static let iosSimulatorTools: [String] = ${words(IOS_SIMULATOR_TOOLS)}
 
     /// \`DevicePermissionSchema\`.
     public static let devicePermissions: [String] = ${words(DevicePermissionSchema.options)}
@@ -108,6 +104,4 @@ ${Object.keys(SIGNING_PURPOSES)
 
 const outputs = new Map<string, string>([[resolve(ios, 'Packages/RuimtePulsar/Sources/RuimtePulsar/Generated/WireVocabulary.swift'), vocabulary]]);
 
-const written = await writeGenerated(outputs);
-
-console.log(`${written} ${outputs.size} Swift tables.`);
+await writeGenerated(outputs, `${outputs.size} Swift tables`);

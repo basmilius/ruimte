@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 
 const ITEM = 'flex h-5 items-center gap-1 rounded-sm px-1';
 
-export interface CodeLine {
+interface CodeLine {
     readonly code: ReactNode;
 }
 
@@ -56,8 +56,4 @@ export function F({ children }: { readonly children: ReactNode }) {
 
 export function S({ children }: { readonly children: ReactNode }) {
     return <span className="text-ansi-green">{children}</span>;
-}
-
-export function C({ children }: { readonly children: ReactNode }) {
-    return <span className="text-text-faint">{children}</span>;
 }

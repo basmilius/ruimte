@@ -1,14 +1,20 @@
 import { create } from 'zustand';
-import { endpointKey } from '@/state/keys';
-import { useProject } from '@/state/project';
+import { currentProjectKey } from '@/state/project';
 
-export const useAttentionQueue = create<{ projectKey: string | null }>(() => ({ projectKey: null }));
+export type QueueScope = 'project' | 'all';
+
+/* The scope stays as a person left it while the window lives; which project it opened for goes with the dialog. */
+export const useAttentionQueue = create<{ projectKey: string | null; scope: QueueScope }>(() => ({ projectKey: null, scope: 'project' }));
+
+export function setQueueScope(scope: QueueScope): void {
+    useAttentionQueue.setState({ scope });
+}
 
 export function openAttentionQueue(): void {
-    const { current, currentEndpointId } = useProject.getState();
+    const projectKey = currentProjectKey();
 
-    if (current !== null && currentEndpointId !== null) {
-        useAttentionQueue.setState({ projectKey: endpointKey(currentEndpointId, current.projectId) });
+    if (projectKey !== null) {
+        useAttentionQueue.setState({ projectKey });
     }
 }
 

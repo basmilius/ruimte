@@ -41,6 +41,17 @@ test('a held creation directory cannot redirect a write when its name is swapped
     expect(await readFile(join(process.platform === 'win32' ? base : moved, 'proof.txt'), 'utf8')).toBe('proof');
 });
 
+test.skipIf(process.platform === 'win32')('a refused open carries the name of its error', async () => {
+    const root = await realpath(await newHome());
+    symlinkSync(root, join(root, 'linked'));
+    const expected = await stat(root);
+    const open = (name: string) => withCreateParent(root, expected, [], (parent) => parent.open(name, constants.O_RDONLY, 0));
+
+    expect(() => open('linked')).toThrow(expect.objectContaining({ code: 'ELOOP' }));
+    expect(() => open('a'.repeat(300))).toThrow(expect.objectContaining({ code: 'ENAMETOOLONG' }));
+    expect(() => open('missing')).toThrow(expect.objectContaining({ code: 'ENOENT' }));
+});
+
 test('a missing child replaced by a symlink is refused without creating anything in its target', async () => {
     const root = await realpath(await newHome());
     const outside = join(root, 'outside');

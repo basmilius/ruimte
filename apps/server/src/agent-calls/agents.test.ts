@@ -43,6 +43,21 @@ describe('namedAccount', () => {
         await expect(namedAccount(callWith(onModel), 'claude', 'p1', 'codex_work', null)).rejects.toMatchObject({ code: 'account-other-cli' });
     });
 
+    test('takes the tag itself, as the person wrote it', async () => {
+        const onModel = [turn('t1', 'user'), user('u1', 'Review with @model:codex:codex_work/gpt-5.', 't1')];
+
+        expect(await namedAccount(callWith(named), 'codex', 'p1', '@account:codex/codex_work', null)).toBe('codex_work');
+        expect(await namedAccount(callWith(onModel), 'codex', 'p1', '@model:codex:codex_work/gpt-5', null)).toBe('codex_work');
+    });
+
+    test('refuses a tag no person wrote, one of another CLI and a model without an account', async () => {
+        await expect(namedAccount(callWith(named), 'codex', 'p1', '@account:codex/codex_other', null)).rejects.toMatchObject({ code: 'account-not-named' });
+        await expect(namedAccount(callWith([]), 'codex', 'p1', '@account:codex/codex_work', null)).rejects.toMatchObject({ code: 'account-not-named' });
+        await expect(namedAccount(callWith(named), 'claude', 'p1', '@account:codex/codex_work', null)).rejects.toMatchObject({ code: 'account-other-cli' });
+        await expect(namedAccount(callWith(named), 'claude', 'p1', '@model:codex:codex_work/gpt-5', null)).rejects.toMatchObject({ code: 'account-other-cli' });
+        await expect(namedAccount(callWith(named), 'codex', 'p1', '@model:codex/gpt-5', null)).rejects.toMatchObject({ code: 'account-not-named' });
+    });
+
     test('takes an account a person named by its label in plain words, by id or by that label', async () => {
         const inWords = [turn('t1', 'user'), user('u1', 'Use opus sub-agents on the account claude two.', 't1')];
 

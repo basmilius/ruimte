@@ -33,14 +33,14 @@ final class RuimteSkillTests: XCTestCase {
         let text = "Make a $design of $review now"
         let tokens = ChatDraftSyntax.tokens(in: text, mentions: [], skills: ["review", "ruimte-design"])
         XCTAssertEqual(tokens.map(\.value), ["ruimte-design", "review"])
-        XCTAssertEqual(ChatDraftSyntax.sentText(text, tokens: tokens), "Make a $ruimte-design of $review now")
+        XCTAssertEqual(ChatDraftSyntax.sent(text, tokens: tokens).text, "Make a $ruimte-design of $review now")
     }
 
     func testSentTextComesBackIntoADraftByItsTitles() {
         XCTAssertEqual(
-            ChatDraftSyntax.draftText("Make a $ruimte-design of $review", skills: ["ruimte-design", "review"]),
+            ChatDraftSyntax.drafted("Make a $ruimte-design of $review", skills: ["ruimte-design", "review"]).text,
             "Make a $design of $review")
-        XCTAssertEqual(ChatDraftSyntax.draftText("Make a $ruimte-design", skills: []), "Make a $ruimte-design")
+        XCTAssertEqual(ChatDraftSyntax.drafted("Make a $ruimte-design", skills: []).text, "Make a $ruimte-design")
     }
 
     func testTheThreadFindsASentSkillByItsName() {

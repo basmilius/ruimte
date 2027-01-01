@@ -4,12 +4,9 @@ import Testing
 @testable import RuimtePulsar
 
 struct PushCryptoTests {
-    @Test func activityAgentRowsMatchTypeScriptSigningBytes() throws {
-        let fixture = try wireFixture()
-        let sample = try #require(fixture["pushActivitySigning"])
-        #expect(try PushSigning.message(#require(sample["push"])) == sample["message"]?.stringValue)
+    @Test func activityContentDecodesItsAgentRows() throws {
         let state = try JSONDecoder().decode(
-            PushActivityContent.self, from: #require(sample["push"]?["activity"]).encoded())
+            PushActivityContent.self, from: #require(wireFixture()["pushActivity"]).encoded())
         #expect(state.agents?.count == 2)
         #expect(state.agents?.first?.title == "Review café 🚀")
         #expect(state.agents?.first?.startedAt == 900)
@@ -27,6 +24,24 @@ struct PushCryptoTests {
         #expect(
             try ledger.claim(id: "other", expiresAt: 1000, now: 400, unseenNode: "other-machine", issuedAt: 100) == 1)
         #expect(try ledger.claim(id: "next", expiresAt: 1000, now: 500, unseenNode: "node", issuedAt: 400) == 2)
+    }
+
+    @Test func aReadOfMoreThanAMonthAgoIsDroppedAndASignOutForgetsTheRest() throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let ledger = PushReplayLedger(directory: folder)
+        let month: Double = 30 * 24 * 60 * 60 * 1000
+        try ledger.markRead(node: "old", through: 100)
+        try ledger.markRead(node: "recent", through: 200)
+        try ledger.claim(id: "one", expiresAt: month + 1000, now: month + 100, unseenNode: "unseen")
+        #expect(try ledger.readThrough(node: "old") == 0)
+        #expect(try ledger.readThrough(node: "recent") == 200)
+        try ledger.forget()
+        #expect(try ledger.readThrough(node: "recent") == 0)
+        #expect(try ledger.attentionKeys().isEmpty)
+        #expect(throws: PushCryptoError.replay) {
+            try ledger.claim(id: "one", expiresAt: month + 1000, now: month + 200)
+        }
     }
 
     @Test func decryptsReadReceiptAndRejectsAlertTypeSubstitution() throws {
@@ -53,17 +68,6 @@ struct PushCryptoTests {
         #expect(throws: (any Error).self) {
             try key.decryptRead(push, handle: handle, machinePublicKeys: [:], now: 2000)
         }
-    }
-
-    @Test func machineSummaryCountsAreIncludedInSignedBytes() throws {
-        let push = try JSONValue.decode(
-            Data(
-                #"{"machineId":"machine","handle":"handle","id":"id","issuedAt":1,"expiresAt":2,"collapseId":"collapse","pushType":"liveactivity","activity":{"title":"Mac","phase":"needs-you","startedAt":1,"runningCount":2,"attentionCount":1}}"#
-                    .utf8)
-        )
-        #expect(
-            try PushSigning.message(push) == "pulsar-push-v1\n"
-                + #"["machine","handle","id",1,2,"collapse","liveactivity","Mac","needs-you",1,2,1]"#)
     }
 
     @Test func replayClaimsAreAtomicAndExpire() async throws {

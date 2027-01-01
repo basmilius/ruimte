@@ -4,9 +4,9 @@ type DeviceKeyRoute =
     | { kind: 'key'; usage: number }
     /* The paste chord, which pastes the person's own clipboard so accents and emoji arrive too. */
     | { kind: 'paste' }
-    /* A key the device has no use for, or one it repeats by itself; kept from the page. */
+    /* A repeat, which the device makes by itself, or a key that composes; kept from the page. */
     | { kind: 'swallow' }
-    /* A chord of Ruimte's, which stays with its shortcuts. */
+    /* A chord of Ruimte's, which stays with its shortcuts, or a key the device keyboard does not have. */
     | { kind: 'pass' };
 
 export interface KeyPress {

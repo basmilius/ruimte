@@ -22,17 +22,12 @@ const PAPER_MM: Readonly<Record<RenderPaperSize, { width: number; height: number
 };
 
 // The same margin on every side, wide enough for a printer's unprintable edge.
-export const DEFAULT_MARGIN_MM = 15;
+const DEFAULT_MARGIN_MM = 15;
 
 export interface PageLayout {
     size: RenderPaperSize;
     orientation: RenderOrientation;
     margins: RenderMargins;
-    widthMm: number;
-    heightMm: number;
-    marginMm: number;
-    widthPx: number;
-    heightPx: number;
     // Whole pixels, rounded down, so content laid out at this width never runs past the margin.
     contentWidthPx: number;
     contentHeightPx: number;
@@ -64,11 +59,6 @@ export function pageLayout(options: PageOptions = {}): PageLayout {
         size,
         orientation,
         margins,
-        widthMm: round(widthMm),
-        heightMm: round(heightMm),
-        marginMm,
-        widthPx: round(pxOf(widthMm)),
-        heightPx: round(pxOf(heightMm)),
         contentWidthPx,
         contentHeightPx,
         css: `@page { size: ${round(widthMm)}mm ${round(heightMm)}mm; margin: ${marginMm}mm; }\n:root { --render-page-content-width: ${contentWidthPx}px; --render-page-content-height: ${contentHeightPx}px; }`

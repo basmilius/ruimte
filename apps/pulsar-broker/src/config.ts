@@ -49,7 +49,7 @@ export type TurnConfig =
 // A daemon asks again at two thirds of a lifetime and a client before an attempt, so an hour costs nobody a connection.
 const DEFAULT_TURN_TTL_SECONDS = 3_600;
 
-export const DEFAULT_HOST = '127.0.0.1';
+const DEFAULT_HOST = '127.0.0.1';
 export const DEFAULT_PORT = 4400;
 
 export const DEFAULT_LIMITS: BrokerLimits = {
@@ -162,7 +162,7 @@ function turnConfigOf(
 ): TurnConfig {
     const text = (flag: string): string => (flags[flag] ?? env[envNameOf(flag)] ?? '').trim();
     const kind = text('turn') || 'none';
-    // Credentials that outlive a day are what a leaked one costs; a minute is shorter than an attempt.
+    // A leaked credential works until it expires, so a week at most; it has to outlast a connection attempt, so a minute at least.
     const ttlSeconds = number('turn-ttl-seconds', 60, 7 * 86_400, DEFAULT_TURN_TTL_SECONDS);
     if (kind === 'none') {
         return { kind: 'none' };
@@ -225,12 +225,12 @@ function isLoopback(address: string): boolean {
     return address === '::1' || address.startsWith('127.');
 }
 
-export interface ClientHeaders {
+interface ClientHeaders {
     forwardedFor: string | null;
     cfConnectingIp: string | null;
 }
 
-export interface ProxyTrust {
+interface ProxyTrust {
     trustProxy: boolean;
     trustCloudflare: boolean;
 }

@@ -16,10 +16,9 @@ function failureOf(e: unknown): string {
 
 export interface SwitchTarget {
     endpointId: string;
-    /* The project from the cached list, or null for a folder, a new project, or a project the list does not have. */
+    /* The project from the cached list, or null for a folder or a project the list does not have. */
     summary: ProjectSummary | null;
     folder: string | null;
-    name: string | null;
 }
 
 export type SwitchState =

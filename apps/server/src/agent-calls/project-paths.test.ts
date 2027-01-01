@@ -2,7 +2,10 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkDevicePath, startCwdGuard } from './project-paths.ts';
+import type { ProjectContent } from '@ruimte/contracts';
+import type { AgentHost } from './host.ts';
+import { checkDevicePath, startCwdGuard, storedCwd } from './project-paths.ts';
+import { sourceCheckout } from './remote-agent.ts';
 
 describe('checkDevicePath', () => {
     let root: string;
@@ -36,6 +39,65 @@ describe('checkDevicePath', () => {
     test('takes a bundle whose links stay inside and refuses one with a link out of the project', async () => {
         expect(await checkDevicePath(project, 'Good.app', noWorktrees)).toBe(join(project, 'Good.app'));
         await expect(checkDevicePath(project, 'Leaky.app', noWorktrees)).rejects.toMatchObject({ code: 'device-path-refused' });
+    });
+});
+
+describe('the folder a caller works in', () => {
+    const place = { x: 0, y: 0, w: 480, h: 480 };
+    const later = (id: string, cwd: string) => ({ id, name: id, node: { provider: 'claude' as const, cwd } });
+    const content = (cwd: string): ProjectContent => ({
+        name: 'repo',
+        color: '#123456',
+        views: [
+            {
+                kind: 'canvas',
+                id: 'main',
+                name: 'Canvas',
+                nodes: [
+                    { id: 'on-canvas', kind: 'chat', title: 'Chat', ...place, cwd },
+                    { id: 'design-node', kind: 'design', title: 'Design', ...place, path: 'designs/node', chats: [later('later-in-node', cwd)] }
+                ],
+                texts: [],
+                edges: [],
+                layouts: []
+            },
+            { kind: 'chat', id: 'chat-view', name: 'Chat', node: { provider: 'claude', cwd } },
+            { kind: 'terminal', id: 'terminal-view', name: 'Terminal', node: { cwd } },
+            { kind: 'design', id: 'design-view', name: 'Design', node: { provider: 'claude' }, path: 'designs/view', chats: [later('later-in-view', cwd)] }
+        ]
+    });
+    const hiddenAgents = (cwd: string) => ({
+        get: (id: string) =>
+            id === 'hidden' ? { projectId: 'project-1', openedBy: 'on-canvas', node: { id, kind: 'chat' as const, title: 'Hidden', ...place, cwd } } : undefined
+    });
+    const callers = ['on-canvas', 'later-in-node', 'chat-view', 'terminal-view', 'later-in-view', 'hidden'];
+
+    test('is found wherever it stands, and is the project folder without one of its own', () => {
+        expect(callers.map((caller) => storedCwd(content('/w'), caller, hiddenAgents('/w')))).toEqual(callers.map(() => '/w'));
+        expect(['design-node', 'design-view', 'nobody'].map((caller) => storedCwd(content('/w'), caller, hiddenAgents('/w')))).toEqual([
+            undefined,
+            undefined,
+            undefined
+        ]);
+    });
+
+    test('is the checkout another machine makes its worktree from', async () => {
+        const root = await realpath(await mkdtemp(join(tmpdir(), 'ruimte-source-checkout-')));
+        const [folder, worktree] = [join(root, 'project'), join(root, 'worktree')];
+        await mkdir(folder);
+        await mkdir(worktree);
+        const host = {
+            projects: { read: async () => content(worktree) },
+            checkouts: { paths: async () => [worktree] },
+            hiddenAgents: hiddenAgents(worktree)
+        } as unknown as AgentHost;
+
+        try {
+            const sources = await Promise.all([...callers, 'nobody'].map((caller) => sourceCheckout(host, { folder, projectId: 'project-1' }, caller)));
+            expect(sources).toEqual([...callers.map(() => worktree), folder]);
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
     });
 });
 

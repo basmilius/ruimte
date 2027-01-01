@@ -1,17 +1,7 @@
-import { ActionRefusal, type ActionOutput } from '@ruimte/actions';
-import {
-    isCanvasView,
-    isUnknownNode,
-    isUnknownView,
-    type AgentKind,
-    type ProjectNode,
-    type ProjectView,
-    type ProviderInfo,
-    storedPathOf
-} from '@ruimte/contracts';
+import { ActionRefusal } from '@ruimte/actions';
+import { isCanvasView, type AgentKind, type ProjectView, type ProviderInfo, storedPathOf } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
 import { listed } from '@/actions/words';
-import { toWorld } from '@/canvas-model/math';
 import { browserRouteAvailable } from '@/clients/browser/owner-route';
 import { locateView } from '@/layout/split';
 import { basenameOf } from '@/paths/file-path';
@@ -23,13 +13,6 @@ import { useDocument, type DocumentState } from '@/state/document';
 import { useProject } from '@/state/project';
 
 /* What the canvas, view and layout actions share: finding what they act on, and refusing what they cannot. */
-
-export function kindOf(view: ProjectView): ActionOutput<'view.focus'>['kind'] {
-    return isUnknownView(view) ? 'unknown' : view.kind;
-}
-export function kindOfNode(node: ProjectNode): ActionOutput<'node.focus'>['kind'] {
-    return isUnknownNode(node) ? 'unknown' : node.kind;
-}
 
 /* A view in any cell of the grid. Only a view on screen has an editor, and so anything to act on. */
 export function isOnScreen(state: DocumentState, viewId: string): boolean {
@@ -62,13 +45,6 @@ export function canvasNow(document: StoreApi<DocumentState>, viewId: string): Ca
     return canvasOnScreen(document, viewId).canvas;
 }
 
-export function centerWorld(canvas: CanvasState) {
-    return toWorld(canvas.camera, {
-        x: canvas.viewport.w / 2,
-        y: canvas.viewport.h / 2
-    });
-}
-
 export function quoted(names: readonly string[]): string {
     return listed(names.map((name) => `“${name}”`));
 }
@@ -77,10 +53,18 @@ export function hasNode(id: string) {
     return (canvas: CanvasState): boolean => canvas.nodes[id] !== undefined;
 }
 
-export function historyUndo(viewId: string, expectedDepth: number, stillThere?: (canvas: CanvasState) => boolean, steps = 1) {
+/* The last step of a canvas's history. Never its depth, which stays the same once the history is full. */
+export function lastStep(canvas: CanvasState): object | undefined {
+    return canvas.past.at(-1)?.mark;
+}
+
+/* Takes back the step an action just made, so it is called right after that action. */
+export function historyUndo(viewId: string, stillThere?: (canvas: CanvasState) => boolean, steps = 1) {
+    const made = lastStep(canvasNow(useDocument, viewId));
+
     return () => {
         const current = canvasNow(useDocument, viewId);
-        if (current.past.length !== expectedDepth || (stillThere && !stillThere(current))) {
+        if (lastStep(current) !== made || (stillThere && !stillThere(current))) {
             throw new ActionRefusal('stale-undo', 'The canvas changed after this action, so it cannot be safely undone here.');
         }
         for (let i = 0; i < steps; i++) {

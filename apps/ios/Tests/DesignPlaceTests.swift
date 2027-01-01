@@ -9,7 +9,9 @@ final class DesignPlaceTests: XCTestCase {
         "id": .string("site"), "kind": .string("design"), "name": .string("Site"), "path": .string("site"),
         "node": .object(["provider": .string("claude")]),
         "chats": .array([
-            .object(["id": .string("later"), "name": .string("Codex 2"), "node": .object(["provider": .string("codex")])]),
+            .object([
+                "id": .string("later"), "name": .string("Codex 2"), "node": .object(["provider": .string("codex")]),
+            ]),
             .object(["id": .string("broken")]),
         ]),
     ])
@@ -74,9 +76,13 @@ final class DesignPlaceTests: XCTestCase {
         ]
         XCTAssertEqual(DesignFiles.pages(entries).map(\.name), ["a.HTM", "b.html"])
         XCTAssertEqual(DesignFiles.pageName("a.HTM"), "a")
-        XCTAssertTrue(DesignFiles.changeReaches("/p/.ruimte/private/designs/site/x", folder: "/p/.ruimte/private/designs/site", found: true))
-        XCTAssertFalse(DesignFiles.changeReaches("/p/.ruimte/private", folder: "/p/.ruimte/private/designs/site", found: true))
-        XCTAssertTrue(DesignFiles.changeReaches("/p/.ruimte/private", folder: "/p/.ruimte/private/designs/site", found: false))
+        XCTAssertTrue(
+            DesignFiles.changeReaches(
+                "/p/.ruimte/private/designs/site/x", folder: "/p/.ruimte/private/designs/site", found: true))
+        XCTAssertFalse(
+            DesignFiles.changeReaches("/p/.ruimte/private", folder: "/p/.ruimte/private/designs/site", found: true))
+        XCTAssertTrue(
+            DesignFiles.changeReaches("/p/.ruimte/private", folder: "/p/.ruimte/private/designs/site", found: false))
     }
 
     func testAPageTakesTheFilesOfItsFolderAlongAndLeavesTheRestAlone() {
@@ -88,7 +94,8 @@ final class DesignPlaceTests: XCTestCase {
         XCTAssertEqual(DesignFiles.assetPath("./bg%20one.jpg"), "bg one.jpg")
         XCTAssertNil(DesignFiles.assetPath("../outside.png"))
         let page = DesignFiles.withAssets(
-            html, inline: ["img/logo.png": "data:image/png;base64,AA", "./bg%20one.jpg": "data:image/jpeg;base64,BB"])
+            html, inline: ["img/logo.png": "data:image/png;base64,AA", "./bg%20one.jpg": "data:image/jpeg;base64,BB"],
+            room: DesignFiles.Room(left: .max))
         XCTAssertTrue(page.contains(#"<img src="data:image/png;base64,AA">"#))
         XCTAssertTrue(page.contains("url(data:image/jpeg;base64,BB)"))
         XCTAssertTrue(page.contains(#"href="other.html""#))
@@ -106,7 +113,7 @@ final class DesignPlaceTests: XCTestCase {
         XCTAssertEqual(kept.after(.failure(missing)), DesignFiles.Listing(pages: [], found: false, problem: nil))
     }
 
-    /// What `fs.list` answers for a folder that is there and refuses to be read (EACCES), pinned in `list.integration.test.ts`.
+    /// What `fs.list` answers for a folder that is there and refuses to be read (EACCES), pinned in `list.test.ts`.
     func testAnUnreadableFolderIsAnErrorThatKeepsTheEarlierPages() {
         let unreadable = MachineClientError.server(code: "not-readable", message: "That folder cannot be read")
         let next = kept.after(.failure(unreadable))

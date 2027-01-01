@@ -53,7 +53,6 @@ import {
     saveFileProblem,
     type ExtensionManifest,
     type ExtensionRenderFormat,
-    type ExtensionRenderPage,
     type ExtensionResult,
     type NodeAccent,
     type ReadRequestMap,
@@ -79,13 +78,13 @@ import {
 import { useTranslation } from 'react-i18next';
 import { create } from 'zustand';
 import { accentColor } from '@/canvas-model/accents';
-import { clipboardOrRefuse, clipboardTypesMissing, NO_CLIPBOARD, writeClipboardItem } from '@/clipboard';
+import { clipboardTypesMissing, copyTextOrRefuse, NO_CLIPBOARD, writeClipboardItem } from '@/clipboard';
 import { registerGrammar } from '@/code-highlighter';
 import { desktop, type DesktopBridge } from '@/desktop/bridge';
 import { runAction, trackRun, useActionRuns } from '@/extensions/action-runs';
 import { assertShortcut } from '@/extensions/action-shortcuts';
 import { useAgentOf, useProjectAgents, useSubagentsOf } from '@/extensions/agent-hooks';
-import { useCanvasViewOf, useNodeInView } from '@/extensions/canvas-view';
+import { useCanvasViewOf } from '@/extensions/canvas-view';
 import { onExtensionEvent } from '@/extensions/client-events';
 import { sendDevLog } from '@/extensions/dev-log';
 import { DevReport } from '@/extensions/DevReport';
@@ -110,7 +109,16 @@ import { useMachineStorage } from '@/extensions/host/machine-storage';
 import { namedIcon } from '@/extensions/host/named-icon';
 import { projectAreas, projectAreasOf } from '@/extensions/host/project/areas';
 import type { ProjectCallHost, Settle } from '@/extensions/host/project/calls';
-import { assertScope, callScope, currentProjectId, pathInProject, projectFolder, RUN_STOPPED, untilAborted } from '@/extensions/host/project/scope';
+import {
+    assertScope,
+    callScope,
+    currentProjectId,
+    pathInProject,
+    projectFolder,
+    RUN_STOPPED,
+    untilAborted,
+    type CallScope
+} from '@/extensions/host/project/scope';
 import { Refused } from '@/extensions/host/refused';
 import { followServerLink, serverLinkOf, useServerMachine, useServerStorage } from '@/extensions/host/server-link';
 import { said, saidDescription, speak, wordsOf } from '@/extensions/host/words';
@@ -146,6 +154,7 @@ import {
     type SlotName
 } from '@/state/extension-registry';
 import { endpointKey } from '@/state/keys';
+import { useNodeInViewport } from '@/state/node-in-view';
 import { useProject } from '@/state/project';
 import { isUnsavedDraft, useTextDrafts } from '@/state/text-drafts';
 import { useTheme as useUiTheme } from '@/state/theme';
@@ -170,7 +179,6 @@ export interface LoadedExtension {
     // Linked by `ruimte extension dev`, so what it says also goes to that terminal.
     dev?: boolean;
     disposers: (() => void)[];
-    settings: ComponentType | null;
     // Shipped inside the client (`extensions/built-ins.ts`), which only the host may grant more than an installed one.
     builtIn?: boolean;
     // A built-in's words come with the client's own build, by language, rather than from `base`.
@@ -182,9 +190,8 @@ const usePanelParams = create<{ params: Record<string, unknown> }>(() => ({ para
 type UsageLimitsResult = ReadRequestMap['usage.limits']['result'];
 type ExtensionRefusal = Extract<ExtensionResult<never>, { ok: false }>;
 type ServerClient<Server> = PublicClient.ServerClient<Server>;
-
-type LazyComponent<Props = {}> = () => Promise<{ default: ComponentType<Props> }>;
-type Surface<Props = {}> = { component: LazyComponent<Props> } | { frame: string };
+type LazyComponent<Props = {}> = PublicClient.LazyComponent<Props>;
+type Surface<Props = {}> = PublicClient.Surface<Props>;
 
 const ExtensionContext = createContext<LoadedExtension | null>(null);
 const NodeContext = createContext<string | null>(null);
@@ -360,11 +367,7 @@ function fieldGroups(
 type PublicSlots = Partial<Record<SlotName, true | ((context: never) => PublicClient.SlotAnswer)>>;
 
 function assertLazy(surface: { component?: unknown; frame?: unknown }, what: string): void {
-    const problem = lazyComponentProblem(surface, what);
-
-    if (problem !== null) {
-        throw new TypeError(problem);
-    }
+    assertShape(lazyComponentProblem(surface, what));
 }
 
 /* The most the shell takes of a save stream at once. */
@@ -440,29 +443,6 @@ async function pickedFile(extensions: readonly string[]): Promise<{ name: string
     return { name: opened.name, bytes: opened.bytes, path: opened.path };
 }
 
-/* What `host.render` is handed, as the API names it. */
-type PublicRenderTarget<Props> =
-    | { file: string }
-    | { component: LazyComponent<Props>; props?: Props }
-    | { html: string }
-    | { node: { id: string } }
-    | { nodes: { id: string }[] }
-    | { view: { id: string } };
-
-interface PublicPrintOptions {
-    theme?: 'light' | 'dark';
-    page?: ExtensionRenderPage;
-    css?: string;
-    title?: string;
-}
-
-interface PublicRenderOptions extends PublicPrintOptions {
-    format: ExtensionRenderFormat;
-    width?: number;
-    scale?: number;
-    signal?: AbortSignal;
-}
-
 /*
  * What becomes of a document a render took: the call's `deliver`, and a check that throws `unavailable` before anything
  * is drawn when `deliver` could not take a document of that format here.
@@ -526,16 +506,11 @@ function shellRender(format: Exclude<TakenDocument['format'], 'html'>): NonNulla
  */
 function printDelivery(closed: () => void): Delivery {
     return {
-        assertDelivers: (format) => {
-            if (format !== 'pdf') {
-                throw notPrinted(format);
-            }
-
-            shellPrint();
-        },
+        assertDelivers: () => void shellPrint(),
         deliver: async (document) => {
+            // The render window prints what it would put in a PDF, laid out on its pages.
             if (document.format !== 'pdf') {
-                throw notPrinted(document.format);
+                throw new RenderError('unavailable', `A ${document.format} document is not printed`);
             }
 
             const printed = await shellPrint()({ html: document.html, page: document.page });
@@ -549,11 +524,6 @@ function printDelivery(closed: () => void): Delivery {
             return new Uint8Array();
         }
     };
-}
-
-// The render window prints what it would put in a PDF, laid out on its pages.
-function notPrinted(format: TakenDocument['format']): RenderError {
-    return new RenderError('unavailable', `A ${format} document is not printed`);
 }
 
 function shellPrint(): NonNullable<DesktopBridge['printDocument']> {
@@ -684,7 +654,7 @@ const CLIPBOARD_TYPES = { text: 'text/plain', html: 'text/html', png: 'image/png
 
 async function copiedText(text: string): Promise<void> {
     try {
-        await clipboardOrRefuse().writeText(text);
+        await copyTextOrRefuse(text);
     } catch (e) {
         throw clipboardRefusal(e);
     }
@@ -984,15 +954,15 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             sendDevLog(id, 'error', [`${what}: ${text}`]);
         }
     };
-    /*
-     * Why a call came back without its answer, under the code an extension reads. A refusal is no throw, so the terminal
-     * of `extension dev` is where a person still sees it. An argument of the wrong shape is the one thing that throws.
-     */
     // A value the extension stored that was not kept, which a person would otherwise only miss after a reload.
     const storageFailed = (text: string): void => {
         reportFailure('useStorage')(text);
         useToasts.getState().show({ kind: 'error', title: i18next.t('shell:extensions.storageFailed', { name: extension.manifest.name }), description: text });
     };
+    /*
+     * Why a call came back without its answer, under the code an extension reads. A refusal is no throw, so the terminal
+     * of `extension dev` is where a person still sees it. An argument of the wrong shape is the one thing that throws.
+     */
     const refusalOf = (what: string, e: unknown): ExtensionRefusal => {
         if (e instanceof TypeError) {
             throw e;
@@ -1081,6 +1051,11 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             throw withdrawn();
         }
     };
+    // For a step after an await, which stops once the window moved or the load went.
+    const stillOn = (scope: CallScope) => (): void => {
+        assertScope(scope);
+        assertLive();
+    };
     const whileLive =
         <Args extends unknown[]>(run: (...args: Args) => void) =>
         (...args: Args): void => {
@@ -1131,8 +1106,8 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
      */
     const exportTarget = async <Props,>(
         call: 'render' | 'print',
-        target: PublicRenderTarget<Props>,
-        options: PublicPrintOptions & { width?: number; scale?: number; signal?: AbortSignal },
+        target: PublicClient.RenderTarget<Props>,
+        options: PublicClient.PrintOptions & { width?: number; scale?: number; signal?: AbortSignal },
         format: string,
         delivery: (between: () => void) => Delivery
     ): Promise<Uint8Array> => {
@@ -1163,13 +1138,13 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
         const known = format as ExtensionRenderFormat;
         const folder = useProject.getState().current?.folder ?? null;
+        const on = stillOn(scope);
         const between = (): void => {
             if (options.signal?.aborted === true) {
                 throw new Refused('cancelled', RUN_STOPPED);
             }
 
-            assertScope(scope);
-            assertLive();
+            on();
         };
         const { deliver, assertDelivers } = delivery(between);
         const common = {
@@ -1200,7 +1175,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 }
 
                 // A kind that paints this format itself needs no delivery of a document; `renderUnavailable` gave svg to no other.
-                if (known !== 'svg' && (typeof exporter.onStage === 'function' ? exporter.onStage(known) : exporter.onStage)) {
+                if (known !== 'svg' && exporter.onStage) {
                     assertDelivers(known);
                 }
 
@@ -1225,7 +1200,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 return renderedWithinLimit(known === 'svg' ? await withFonts(bytes) : bytes);
             }
 
-            // Only a drawing or a diagram renders to SVG, which `renderUnavailable` already refused.
+            // Only a drawing, a diagram or a canvas of those renders to SVG, and `renderUnavailable` already refused the rest.
             if (known === 'svg') {
                 throw new Refused('unavailable', 'This target cannot be rendered to svg');
             }
@@ -1326,12 +1301,24 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             [extensionNow, transport, name]
         );
     };
-    const hold = (dispose: () => void): void => {
-        if (live()) {
-            extension.disposers.push(dispose);
-        } else {
+    /* Disposes with the extension, or earlier through what this answers, which then leaves nothing held. */
+    const hold = (dispose: () => void): (() => void) => {
+        if (!live()) {
             dispose();
+
+            return () => undefined;
         }
+
+        extension.disposers.push(dispose);
+
+        return () => {
+            const at = extension.disposers.indexOf(dispose);
+
+            if (at !== -1) {
+                extension.disposers.splice(at, 1);
+                dispose();
+            }
+        };
     };
     /* Follows the machine in front with `on`, which answers how to stop, until the answer is called or the extension goes. */
     const followMachineInFront = (on: (link: Transport) => () => void): (() => void) => {
@@ -1354,15 +1341,12 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         // `useWindow` names the machine of the workspace on screen, and `useEndpoints` the one of the start screen.
         const stopWindow = useWindow.subscribe(follow);
         const stopEndpoints = useEndpoints.subscribe(follow);
-        const stop = (): void => {
+
+        return hold(() => {
             stopWindow();
             stopEndpoints();
             stopListening();
-        };
-
-        hold(stop);
-
-        return stop;
+        });
     };
     // Each machine runs `server/` of its own, so only the one in front is heard, as `useServerEvent` hears it.
     const onServerEvent = <Payload,>(name: string, listener: (payload: Payload) => void): (() => void) =>
@@ -2152,14 +2136,11 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 let current = true;
 
                 // Without a machine there are no limits to show until `usage.limitsChanged` brings some.
-                void transport.request('usage.limits', {}).then(
-                    (next) => {
-                        if (current) {
-                            setLimits(next);
-                        }
-                    },
-                    () => undefined
-                );
+                void orNull('usage.limits', transport.request('usage.limits', {})).then((next) => {
+                    if (current && next !== null) {
+                        setLimits(next);
+                    }
+                });
 
                 const stop = transport.on('usage.limitsChanged', setLimits);
 
@@ -2326,7 +2307,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             return useCanvasViewOf(select);
         },
         useInView(node: { id: string }) {
-            return useNodeInView(node.id);
+            return useNodeInViewport(node.id);
         },
         nodeColorValue(color: NodeAccent): string {
             const value = accentColor(color);
@@ -2392,12 +2373,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
                 return () => undefined;
             }
-
-            const stop = onExtensionEvent(id, name, (event) => tell(`onEvent ${name}`, () => listener(readableBy(extension, event))));
-
-            hold(stop);
-
-            return stop;
+            return hold(onExtensionEvent(id, name, (event) => tell(`onEvent ${name}`, () => listener(readableBy(extension, event)))));
         },
         useAgents() {
             hookPermission(useExtension(), 'useAgents');
@@ -2430,11 +2406,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 watch(key: string, listener: () => void): () => void {
                     assertStorageKey('storage.computer.watch', key);
 
-                    const stop = watchExtensionStorage(computerKey(id, key), () => tell('storage.computer.watch', listener));
-
-                    hold(stop);
-
-                    return stop;
+                    return hold(watchExtensionStorage(computerKey(id, key), () => tell('storage.computer.watch', listener)));
                 }
             },
             machine: machineStore('machine'),
@@ -2472,12 +2444,12 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
                 const toast = openBusyToast(say(work.title), say);
                 busyToasts.set(toast.handle, toast);
-                hold(toast.close);
+                const close = hold(toast.close);
 
                 try {
                     return await trackRun(tracked, (signal) => run(signal, toast.handle));
                 } finally {
-                    toast.close();
+                    close();
                 }
             },
             notify: whileLive((text: ExtensionText, options?: { tone?: 'neutral' | 'error'; action?: { title: ExtensionText; run: () => void } }) => {
@@ -2517,13 +2489,13 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
                 return settle('host.pickFile', () => pickedFile(options?.extensions ?? []));
             },
-            render<Props = {}>(target: PublicRenderTarget<Props>, options: PublicRenderOptions) {
+            render<Props = {}>(target: PublicClient.RenderTarget<Props>, options: PublicClient.RenderOptions) {
                 assertShape(renderProblem(target, options));
 
                 // The document itself needs no shell, so a browser makes an HTML one as well.
                 return settle('host.render', () => untilAborted(options.signal, () => exportTarget('render', target, options, options.format, renderDelivery)));
             },
-            print<Props = {}>(target: PublicRenderTarget<Props>, options?: PublicPrintOptions) {
+            print<Props = {}>(target: PublicClient.RenderTarget<Props>, options?: PublicClient.PrintOptions) {
                 assertShape(printProblem(target, options));
 
                 // Taken as for a PDF, since the same render window prints it; what the person did in the dialog is the answer.

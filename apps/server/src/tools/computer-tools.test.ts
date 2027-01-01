@@ -28,7 +28,16 @@ async function approved(setup: ComputerSetup): Promise<void> {
     await call;
 }
 
-function actionFields({ secret: _secret, sessionID: _sessionID, desktopToken: _desktopToken, deadlineMs, ...request }: HelperRequest) {
+function actionFields({
+    agent: _agent,
+    name: _name,
+    color: _color,
+    secret: _secret,
+    sessionID: _sessionID,
+    desktopToken: _desktopToken,
+    deadlineMs,
+    ...request
+}: HelperRequest) {
     expect(deadlineMs).toBeGreaterThan(0);
 
     return request;

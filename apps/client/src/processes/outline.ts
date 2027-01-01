@@ -46,7 +46,7 @@ function add(before: number | null, value: number | null): number | null {
     return value === null ? before : (before ?? 0) + value;
 }
 
-export function totalsOf(rows: readonly { cpu: number | null; memory: number | null; diskRead: number | null; diskWrite: number | null }[]): Totals {
+function totalsOf(rows: readonly { cpu: number | null; memory: number | null; diskRead: number | null; diskWrite: number | null }[]): Totals {
     return rows.reduce<Totals>((sum, row) => ({ cpu: add(sum.cpu, row.cpu), memory: add(sum.memory, row.memory), disk: add(sum.disk, diskOf(row)) }), {
         cpu: null,
         memory: null,
@@ -54,7 +54,7 @@ export function totalsOf(rows: readonly { cpu: number | null; memory: number | n
     });
 }
 
-function sumOf(items: readonly { totals: Totals }[]): Totals {
+export function sumOf(items: readonly { totals: Totals }[]): Totals {
     return items.reduce<Totals>(
         (sum, item) => ({ cpu: add(sum.cpu, item.totals.cpu), memory: add(sum.memory, item.totals.memory), disk: add(sum.disk, item.totals.disk) }),
         { cpu: null, memory: null, disk: null }
@@ -77,8 +77,7 @@ export function processOutline(groups: readonly ProcessGroup[], sources: readonl
     }
 
     const loose = (group: ProcessGroup): OutlineNode => {
-        const { title } = groupTitle(group, titles);
-        return { kind: 'node', id: group.id, title, glyph: { group: group.kind }, groups: [group], totals: totalsOf([group]) };
+        return { kind: 'node', id: group.id, title: groupTitle(group, titles), glyph: { group: group.kind }, groups: [group], totals: totalsOf([group]) };
     };
 
     const nodeOf = (node: NonNullable<ProjectSidebarView['self']>): OutlineNode | null => {

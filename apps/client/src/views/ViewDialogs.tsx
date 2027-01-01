@@ -9,7 +9,7 @@ import { ViewSettingsDialog } from '@/views/ViewSettingsDialog';
 /* Settings, promoting and a new page: everything a view asks before it happens. */
 export function ViewDialogs() {
     const { t } = useTranslation(['shell', 'common']);
-    const dialog = viewDialog.useRequest((request) => request);
+    const dialog = viewDialog.useRequest();
     const setDialog = viewDialog.set;
     const viewId = dialog && 'viewId' in dialog ? dialog.viewId : null;
     const view = useDocument((s) => s.views.find((each) => each.id === viewId) ?? null);

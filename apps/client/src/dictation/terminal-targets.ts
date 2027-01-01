@@ -1,9 +1,7 @@
 import { create } from 'zustand';
-import { endpointKey } from '@/state/keys';
 import type { DictationTarget } from './controller';
 
-export const terminalTargetKey = endpointKey;
-
+/* By `endpointKey` of the machine and the terminal. */
 export const useTerminalDictationTargets = create<{ targets: ReadonlyMap<string, DictationTarget> }>(() => ({ targets: new Map() }));
 
 export function registerTerminalDictationTarget(key: string, target: DictationTarget): () => void {

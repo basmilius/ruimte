@@ -1,0 +1,43 @@
+{
+    "version": "2026-11-02",
+    "sourceRevision": "8a2e7eab99891ab9d7a405561cb1559127767897",
+    "checksumOnly": true,
+    "assets": {
+        "darwin-arm64": {
+            "url": "https://github.com/wgsl-analyzer/wgsl-analyzer/releases/download/2026-11-02/wgsl-analyzer-aarch64-apple-darwin.gz",
+            "sha256": "75ffe8d338677ff92094d4f0f1817aaea16c1460dc93dd093ca348214039113c",
+            "format": "gz",
+            "executable": "wgsl-analyzer"
+        },
+        "darwin-x64": {
+            "url": "https://github.com/wgsl-analyzer/wgsl-analyzer/releases/download/2026-11-02/wgsl-analyzer-x86_64-apple-darwin.gz",
+            "sha256": "680b9b6e3f6f79a823d23d5549dd04d32e0ed0a1e31a06c27f8e9b00b8028c1f",
+            "format": "gz",
+            "executable": "wgsl-analyzer"
+        },
+        "linux-arm64": {
+            "url": "https://github.com/wgsl-analyzer/wgsl-analyzer/releases/download/2026-11-02/wgsl-analyzer-aarch64-unknown-linux-gnu.gz",
+            "sha256": "ed7b91a19970cd78852168587ccfea2b00ec228cbe22352e2e8daddddfed48f6",
+            "format": "gz",
+            "executable": "wgsl-analyzer"
+        },
+        "linux-x64": {
+            "url": "https://github.com/wgsl-analyzer/wgsl-analyzer/releases/download/2026-11-02/wgsl-analyzer-x86_64-unknown-linux-musl.gz",
+            "sha256": "fafbf4ff8c83c201e65ec4a03b55205d485994f6203fd5fffa7dfdb69e10f1a6",
+            "format": "gz",
+            "executable": "wgsl-analyzer"
+        },
+        "win32-arm64": {
+            "url": "https://github.com/wgsl-analyzer/wgsl-analyzer/releases/download/2026-11-02/wgsl-analyzer-aarch64-pc-windows-msvc.zip",
+            "sha256": "48d3606e663a9eff481cb144fdc2074b8f523509f1f79f2f18b1b11c49a1e40b",
+            "format": "zip",
+            "executable": "wgsl-analyzer.exe"
+        },
+        "win32-x64": {
+            "url": "https://github.com/wgsl-analyzer/wgsl-analyzer/releases/download/2026-11-02/wgsl-analyzer-x86_64-pc-windows-msvc.zip",
+            "sha256": "95052fcac2b6448780ee6e1543cacfcc56e7e0817bcdb50b79c1a22c317fc2fb",
+            "format": "zip",
+            "executable": "wgsl-analyzer.exe"
+        }
+    }
+}

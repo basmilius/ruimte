@@ -1,12 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { WorktreeMergePayload } from '@ruimte/contracts';
+import type { WorktreeMergePayload, WorktreeSet } from '@ruimte/contracts';
 import { extensionActionCall } from '../actions/context.ts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import type { AgentMerge, RepoWorktree } from '../git/worktree-host.ts';
-import type { WorktreeSet } from '../git/worktree-sets.ts';
 import { agentHostFixture, type CanvasFixture } from './agent-host-fixture-test-helpers.ts';
 
 let fx: CanvasFixture;
@@ -33,9 +32,7 @@ function hostWith(worktrees: RepoWorktree[]): AgentHost {
                 merges.push(payload);
                 return { actionId: 'merge-1', summary: 'Merged.', output: '', into: 'main' };
             },
-            propose: () => {
-                throw new Error('no cards here');
-            }
+            propose: () => Promise.reject(new Error('no cards here'))
         }
     };
 }
@@ -129,6 +126,36 @@ describe('worktree tools over several repositories', () => {
 
         expect(lines[0]).toStartWith('merged\tlexer\t');
         expect(merges.map((merge) => [merge.repo, merge.path])).toEqual([[join(fx.folder, 'web'), join(fx.worktree, 'web', 'lexer')]]);
+    });
+
+    test('the list and the answer of a merge say how the tests in the worktree went', async () => {
+        const result = { launchId: 'tests', name: 'Unit tests', endedAt: 0, commit: '4f2c9a1d00', changed: false } as const;
+        const row = async (tests: RepoWorktree['tests']): Promise<string | undefined> => {
+            const worktree = { ...worktreeOf('api', 'lexer'), size: { files: 7, added: 212, deleted: 48 }, tests };
+
+            return (await fx.invoke('worktree_list', {}, 'term', hostWith([worktree]))).lines[0]?.split('\t').slice(-2).join('\t');
+        };
+
+        expect(await row({})).toBe('+212 -48 in 7 files\tnot tested');
+        expect(await row({ result: { ...result, exitCode: 0 } })).toEndWith('\tUnit tests passed on 4f2c9a1, ended 1970-01-01T00:00:00.000Z');
+        expect(await row({ result: { ...result, exitCode: 1, changed: true, commitsSince: 2 } })).toMatch(
+            /failed with exit code 1 on 4f2c9a1, .*, 2 commits since$/
+        );
+        expect(
+            await row({ result: { ...result, exitCode: 0, changed: true }, pending: { state: 'running', launchId: 'tests', name: 'Unit tests' } })
+        ).toEndWith(', files changed since, running Unit tests now');
+        expect(await row({ pending: { state: 'approval', launchId: 'tests', name: 'Unit tests' } })).toEndWith(
+            '\tnot tested, Unit tests needs the approval of a person'
+        );
+
+        await fx.lineage.put({ projectId: fx.projectId, nodeId: 'chat-kid', openedBy: 'term-1', depth: 1, agent: true });
+        const merged = await fx.invoke(
+            'worktree_merge',
+            { branch: 'lexer' },
+            'term',
+            hostWith([{ ...worktreeOf('api', 'lexer', 'chat-kid'), tests: { result: { ...result, exitCode: 1 } } }])
+        );
+        expect(merged.lines).toContainEqual(expect.stringMatching(/^tests\tUnit tests failed with exit code 1 on 4f2c9a1/));
     });
 
     describe('a worktree set', () => {

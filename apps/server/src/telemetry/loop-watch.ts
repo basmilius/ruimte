@@ -1,5 +1,11 @@
 export const HANG_THRESHOLD_MS = 5000;
+
+/* From when a block of a daemon that still starts is reported: a slow disk or a virus scanner holds up its first reads, and the app waits this long for it. */
+export const STARTING_THRESHOLD_MS = 20_000;
 export const HEARTBEAT_MS = 1000;
+
+/* A computer that wakes is busy with everything that slept, so the first moments after it say nothing of the daemon. */
+const JUST_WOKE_MS = 10_000;
 
 type LoopVerdict = { state: 'blocked'; sinceMs: number } | { state: 'recovered'; blockedMs: number } | null;
 
@@ -13,14 +19,11 @@ export class LoopWatch {
     private blocked = false;
     private lastPauseEnd = Number.NEGATIVE_INFINITY;
     private readonly thresholdMs: number;
-    private readonly tickMs: number;
 
-    /* `tickMs` is how often the worker checks; a check that comes far later says the worker was suspended too. */
-    constructor(now: number, thresholdMs = HANG_THRESHOLD_MS, tickMs = HEARTBEAT_MS) {
+    constructor(now: number, thresholdMs = HANG_THRESHOLD_MS) {
         this.lastBeat = now;
         this.lastCheck = now;
         this.thresholdMs = thresholdMs;
-        this.tickMs = tickMs;
     }
 
     beat(now: number): LoopVerdict {
@@ -60,12 +63,18 @@ export class LoopWatch {
         return this.lastPauseEnd >= at;
     }
 
+    /* Whether this silence began with a wake from sleep, or the first moments after one. */
+    justWoke(): boolean {
+        return this.lastPauseEnd >= this.lastBeat - JUST_WOKE_MS;
+    }
+
     /* How long ago the process came back from its last suspension; null when it had none. */
     sinceWake(now: number): number | null {
         return Number.isFinite(this.lastPauseEnd) ? now - this.lastPauseEnd : null;
     }
 
+    /* The worker checks every `HEARTBEAT_MS`, so a check that comes far later says the worker was suspended too. */
     private wasSuspended(now: number): boolean {
-        return now - this.lastCheck > 2 * this.tickMs;
+        return now - this.lastCheck > 2 * HEARTBEAT_MS;
     }
 }

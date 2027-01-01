@@ -55,6 +55,7 @@ struct ChatComposerAction: ViewModifier {
 
 struct ChatComposerMorph<Draft: View, Prompt: View>: View {
     let request: ChatItem?
+    let interactive: Bool
     @ViewBuilder let draft: () -> Draft
     @ViewBuilder let prompt: (ChatItem) -> Prompt
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -68,10 +69,11 @@ struct ChatComposerMorph<Draft: View, Prompt: View>: View {
     @State private var transitionID = 0
 
     init(
-        request: ChatItem?,
+        request: ChatItem?, interactive: Bool = true,
         @ViewBuilder draft: @escaping () -> Draft, @ViewBuilder prompt: @escaping (ChatItem) -> Prompt
     ) {
         self.request = request
+        self.interactive = interactive
         self.draft = draft
         self.prompt = prompt
         _retained = State(initialValue: request)
@@ -109,7 +111,8 @@ struct ChatComposerMorph<Draft: View, Prompt: View>: View {
                     .accessibilityHidden(target != 1)
             }
         }
-        .frame(height: draftHeight > 0 ? height : nil, alignment: .bottom)
+        // Without a request the draft gives its own height, or a change of it shows a frame late and without animation.
+        .frame(height: draftHeight > 0 && (retained ?? request) != nil ? height : nil, alignment: .bottom)
         // Keep the visible action and its hit target together above the scroll edge effect.
         .overlayPreferenceValue(ChatComposerActionBoundsKey.self) { bounds in
             GeometryReader { geometry in
@@ -148,7 +151,7 @@ struct ChatComposerMorph<Draft: View, Prompt: View>: View {
         }
         .clipShape(shape)
         // Only the field answers a touch; a prompt card's own buttons do, so the card itself stays still.
-        .glassEffect(request == nil ? .regular.interactive() : .regular, in: shape)
+        .glassEffect(request == nil && interactive ? .regular.interactive() : .regular, in: shape)
         .onPreferenceChange(ChatPromptHeightKey.self) { measured in
             guard let measured, measured.requestID == request?.requestId, measured.height > 0 else { return }
             measuredRequestID = measured.requestID

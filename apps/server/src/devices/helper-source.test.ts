@@ -160,6 +160,20 @@ describe('DeviceHelperSource', () => {
         await expect(waiting).rejects.toMatchObject({ code: 'device-not-streaming' });
     });
 
+    test('fails a call that waits with the error the helper ends on', async () => {
+        const process = new FakeHelperProcess();
+        const source = new DeviceHelperSource('phone-1', () => process);
+        const started = source.start(() => undefined);
+        process.emit({ type: 'ready', width: 1179, height: 2556 });
+        await started;
+
+        const waiting = source.call({ method: 'memoryWarning' });
+        process.emitAfterPreamble({ type: 'error', code: 'device-helper-native', message: 'The touch could not be applied' });
+
+        await expect(waiting).rejects.toEqual(new DeviceHelperFailure('device-helper-native', 'The touch could not be applied'));
+        expect(process.signals).toEqual(['SIGTERM']);
+    });
+
     test('gives up on a call the helper never answers, and forgets it', async () => {
         const process = new FakeHelperProcess();
         const timers: Array<{ ms: number; run: () => void }> = [];
@@ -174,6 +188,9 @@ describe('DeviceHelperSource', () => {
                 return () => timers.splice(timers.indexOf(entry), 1);
             }
         );
+        await expect(source.call({ method: 'isFoldable' })).rejects.toMatchObject({ code: 'device-not-streaming' });
+        expect(timers).toEqual([]);
+
         const started = source.start(() => undefined);
         process.emit({ type: 'ready', width: 1179, height: 2556 });
         await started;

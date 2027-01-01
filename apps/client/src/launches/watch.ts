@@ -2,17 +2,21 @@ import { formatDuration } from '@adecore/ui/format';
 import type { LaunchStatus } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { mayNotify, raiseNotification } from '@/attention/system-notification';
-import { projectOnScreen, showLaunchOutput, startLaunch } from '@/launches/actions';
-import { shownLaunches } from '@/launches/model';
+import { nameOfLaunch, projectOnScreen, showLaunchOutput, startLaunch } from '@/launches/actions';
+import { offerFailedLaunch } from '@/launches/launch-to-chat';
+import { worktreeRunKey } from '@/launches/model';
 import { useLaunches } from '@/launches/state';
+import { basenameOf } from '@/paths/file-path';
 import { endpointKey } from '@/state/keys';
 import { defaultProjectStore } from '@/state/project';
 import { useToasts } from '@/state/toasts';
 import { transportFor } from '@/transport';
 import { fireAndForget } from '@/transport-api/transport';
+import { machineAnswers } from '@/transport/features';
 import { watchPool } from '@/transport/pool-watch';
 
-function readDocument(endpointId: string, projectId: string): void {
+/* Asks the machine for the launches of a project; `useLaunches` holds them once it answered. */
+export function readLaunches(endpointId: string, projectId: string): void {
     void fireAndForget(
         'launches.read',
         transportFor(endpointId)
@@ -23,13 +27,14 @@ function readDocument(endpointId: string, projectId: string): void {
 
 const FAILED_TOAST = 'launch-failed:';
 
+function failedToastId(endpointId: string, status: LaunchStatus): string {
+    const run = status.worktree === undefined ? status.launchId : worktreeRunKey(status.launchId, status.worktree);
+
+    return `${FAILED_TOAST}${endpointId}:${status.projectId}:${run}`;
+}
+
 /* The failure notification of each launch, closed before the next failure of that launch raises its own. */
 const failureNotifications = new Map<string, Notification>();
-
-function launchName(endpointId: string, status: LaunchStatus): string {
-    const document = useLaunches.getState().documents[endpointKey(endpointId, status.projectId)];
-    return (document === undefined ? [] : shownLaunches(document)).find((launch) => launch.id === status.launchId)?.name ?? status.launchId;
-}
 
 /* Only a launch that went down by itself says so; one a person or an agent stopped is expected to end. */
 function announceFailure(endpointId: string, previous: LaunchStatus | undefined, status: LaunchStatus): void {
@@ -38,14 +43,16 @@ function announceFailure(endpointId: string, previous: LaunchStatus | undefined,
     if (!failed || open === null || open.endpointId !== endpointId || open.projectId !== status.projectId) {
         return;
     }
-    const title = i18next.t('launches:failed.title', { name: launchName(endpointId, status) });
-    const description = i18next.t('launches:failed.description', {
-        code: status.exitCode ?? '?',
-        duration: formatDuration((status.endedAt ?? Date.now()) - status.startedAt)
-    });
     const owner = { endpointId, projectId: status.projectId };
-    const id = `${FAILED_TOAST}${endpointId}:${status.projectId}:${status.launchId}`;
-    const show = (): void => showLaunchOutput(status.launchId, owner);
+    const title = i18next.t('launches:failed.title', { name: nameOfLaunch(owner, status.launchId) });
+    const { worktree } = status;
+    const description = i18next.t(worktree === undefined ? 'launches:failed.description' : 'launches:failed.descriptionInWorktree', {
+        code: status.exitCode ?? '?',
+        duration: formatDuration((status.endedAt ?? Date.now()) - status.startedAt),
+        worktree: basenameOf(worktree ?? '')
+    });
+    const id = failedToastId(endpointId, status);
+    const show = (): void => showLaunchOutput(status.launchId, owner, worktree);
     const again = (): void => {
         useToasts.getState().dismiss(id);
         void startLaunch(status.launchId, { owner });
@@ -57,7 +64,13 @@ function announceFailure(endpointId: string, previous: LaunchStatus | undefined,
         description,
         actions: [
             { label: i18next.t('launches:showOutput'), run: show },
-            { label: i18next.t('launches:failed.again'), run: again }
+            // A person starts a launch only in the project folder, which is not where this one failed.
+            ...(worktree === undefined ? [{ label: i18next.t('launches:failed.again'), run: again }] : []),
+            // The toasts stand in the bottom right corner, and the menu opens from there.
+            {
+                label: i18next.t('chat:selection.title'),
+                run: () => void offerFailedLaunch(owner, status, { x: window.innerWidth - 16, y: window.innerHeight - 16 })
+            }
         ]
     });
     if (document.hasFocus() || !mayNotify()) {
@@ -82,11 +95,14 @@ export function startLaunchWatch(): () => void {
             // A failed ask leaves the list as it was; the next open link asks again.
             void fireAndForget(
                 'launch.list',
-                link.request('launch.list', {}).then((result) => useLaunches.getState().setList(endpointId, result.launches))
+                link.request('launch.list', {}).then(({ launches, worktrees }) => {
+                    const inProjects = worktrees === undefined ? launches : launches.filter((status) => status.worktree === undefined);
+                    useLaunches.getState().setList(endpointId, inProjects, worktrees);
+                })
             );
             const open = projectOnScreen();
             if (open !== null && open.endpointId === endpointId) {
-                readDocument(endpointId, open.projectId);
+                readLaunches(endpointId, open.projectId);
 
                 if (starting) {
                     readAtStart = endpointKey(endpointId, open.projectId);
@@ -95,8 +111,30 @@ export function startLaunchWatch(): () => void {
         },
         subscriptions: [
             link.on('launch.status', (status) => {
+                // A machine with a run per worktree says this one in `launch.worktreeStatus` too.
+                if (status.worktree !== undefined && machineAnswers(link.connection, 'launch.approveWorktrees')) {
+                    return;
+                }
+
                 const previous = useLaunches.getState().statuses[endpointKey(endpointId, status.projectId)]?.[status.launchId];
                 useLaunches.getState().setStatus(endpointId, status);
+
+                if (status.state !== 'exited') {
+                    // It runs again, so the output and the restart the toast offers are of a run that is gone.
+                    useToasts.getState().dismiss(failedToastId(endpointId, status));
+                }
+
+                announceFailure(endpointId, previous, status);
+            }),
+            link.on('launch.worktreeStatus', (status) => {
+                const run = worktreeRunKey(status.launchId, status.worktree ?? '');
+                const previous = useLaunches.getState().worktreeRuns[endpointKey(endpointId, status.projectId)]?.[run];
+                useLaunches.getState().setWorktreeStatus(endpointId, status);
+
+                if (status.state !== 'exited') {
+                    useToasts.getState().dismiss(failedToastId(endpointId, status));
+                }
+
                 announceFailure(endpointId, previous, status);
             }),
             link.on('launches.changed', (payload) => useLaunches.getState().setDocument(endpointId, payload.projectId, payload.document))
@@ -118,7 +156,7 @@ export function startLaunchWatch(): () => void {
             }
         }
         if (open !== null && key !== readAtStart) {
-            readDocument(open.endpointId, open.projectId);
+            readLaunches(open.endpointId, open.projectId);
         }
     };
     follow();

@@ -56,40 +56,27 @@
     },
     "now": 2000
   },
-  "pushActivitySigning": {
-    "push": {
-      "machineId": "machine-1",
-      "handle": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-      "id": "IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII",
-      "issuedAt": 1000,
-      "expiresAt": 121000,
-      "collapseId": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
-      "pushType": "liveactivity",
-      "signature": "",
-      "activity": {
-        "title": "Mac",
+  "pushActivity": {
+    "title": "Mac",
+    "phase": "needs-you",
+    "startedAt": 1000,
+    "runningCount": 1,
+    "attentionCount": 1,
+    "agents": [
+      {
+        "nodeId": "review-1",
+        "target": "chat",
+        "title": "Review café 🚀",
         "phase": "needs-you",
-        "startedAt": 1000,
-        "runningCount": 1,
-        "attentionCount": 1,
-        "agents": [
-          {
-            "nodeId": "review-1",
-            "target": "chat",
-            "title": "Review café 🚀",
-            "phase": "needs-you",
-            "startedAt": 900
-          },
-          {
-            "nodeId": "build-2",
-            "target": "terminal",
-            "title": "Build app",
-            "phase": "running"
-          }
-        ]
+        "startedAt": 900
+      },
+      {
+        "nodeId": "build-2",
+        "target": "terminal",
+        "title": "Build app",
+        "phase": "running"
       }
-    },
-    "message": "pulsar-push-v1\n[\"machine-1\",\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII\",1000,121000,\"CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC\",\"liveactivity\",\"Mac\",\"needs-you\",1000,1,1,2,\"review-1\",\"chat\",\"Review café 🚀\",\"needs-you\",900,\"build-2\",\"terminal\",\"Build app\",\"running\"]"
+    ]
   },
   "requestTypes": [
     "accounts.create",
@@ -103,6 +90,7 @@
     "activity.touch",
     "agent.children",
     "agent.resume",
+    "agent.usage",
     "anthropic.configure",
     "anthropic.status",
     "archive.extract",
@@ -125,6 +113,7 @@
     "browser.detach",
     "browser.devServers",
     "browser.driveResult",
+    "browser.errors",
     "browser.hold",
     "browser.input",
     "browser.kill",
@@ -132,6 +121,11 @@
     "browser.open",
     "browser.release",
     "browser.resize",
+    "browserRun.answer",
+    "browserRun.control",
+    "browserRun.status",
+    "browserRun.unwatch",
+    "browserRun.watch",
     "bytes.read",
     "chat.addBookmark",
     "chat.answer",
@@ -150,6 +144,7 @@
     "chat.external",
     "chat.fork",
     "chat.forkInfo",
+    "chat.glances",
     "chat.goal",
     "chat.handoff",
     "chat.history",
@@ -158,6 +153,7 @@
     "chat.list",
     "chat.move",
     "chat.moveInfo",
+    "chat.moveQueued",
     "chat.proposalDecline",
     "chat.proposals",
     "chat.removeBookmark",
@@ -170,6 +166,7 @@
     "chat.send",
     "chat.sendNow",
     "chat.setPreferences",
+    "chat.stopQueue",
     "chat.stopSubagent",
     "chat.stopTask",
     "chat.subagent",
@@ -184,13 +181,18 @@
     "computer.answer",
     "computer.approvals",
     "computer.control",
+    "computer.frame",
     "computer.grants",
+    "computer.icon",
     "computer.requestGrant",
     "computer.restart",
     "computer.revoke",
+    "computer.setAgentScreen",
     "computer.setEnabled",
     "computer.setLanguage",
     "computer.status",
+    "computer.unwatch",
+    "computer.watch",
     "consent.answer",
     "consent.list",
     "credential.create",
@@ -205,6 +207,7 @@
     "database.request",
     "database.snapshot.refresh",
     "design.agent",
+    "design.keep",
     "design.page",
     "device.action",
     "device.boot",
@@ -229,6 +232,8 @@
     "diagram.open",
     "diagram.save",
     "direct.signal",
+    "draft.list",
+    "draft.set",
     "drawing.close",
     "drawing.copy",
     "drawing.open",
@@ -294,7 +299,10 @@
     "fs.browse",
     "fs.create",
     "fs.delete",
+    "fs.findInFile",
     "fs.grep",
+    "fs.grepCancel",
+    "fs.lineIndex",
     "fs.list",
     "fs.locate",
     "fs.read",
@@ -326,6 +334,7 @@
     "git.diff",
     "git.discard",
     "git.fetchBundle",
+    "git.findCommits",
     "git.identity",
     "git.ignoredFiles",
     "git.log",
@@ -343,13 +352,29 @@
     "git.suggestMessage",
     "git.unwatch",
     "git.watch",
+    "git.workingAgents",
     "git.worktree-abort",
     "git.worktree-add",
     "git.worktree-list",
     "git.worktree-merge",
     "git.worktree-remove",
+    "git.worktreeFiles",
+    "git.worktreeFilesCopy",
+    "git.worktreeFilesSave",
+    "git.worktreePort",
+    "git.worktreePortSave",
     "git.worktreeSetRemove",
     "git.worktreeSets",
+    "home.choose",
+    "home.forget",
+    "home.link",
+    "home.prepare",
+    "home.query",
+    "home.start",
+    "home.take",
+    "home.unwatch",
+    "home.watch",
+    "host.branches",
     "host.change",
     "host.changes",
     "host.checkLog",
@@ -382,6 +407,8 @@
     "language.worktreeBuild",
     "launch.approvals",
     "launch.approve",
+    "launch.approveWorktrees",
+    "launch.beforeStart",
     "launch.decline",
     "launch.list",
     "launch.restart",
@@ -436,6 +463,8 @@
     "project.removeInlineChat",
     "project.save",
     "project.save-local",
+    "project.search",
+    "project.searchCancel",
     "project.setAccounts",
     "project.setIcon",
     "project.setIdentity",
@@ -444,6 +473,8 @@
     "project.sidebar",
     "project.unwatch",
     "project.watch",
+    "provenance.commits",
+    "provenance.files",
     "provenance.read",
     "provenance.review",
     "provider.detect",
@@ -501,6 +532,7 @@
     "snooze.list",
     "snooze.set",
     "task.list",
+    "task.read",
     "template.configure",
     "template.list",
     "template.remove",
@@ -545,10 +577,12 @@
   "eventTypes": [
     "accounts.changed",
     "activity.changed",
+    "agent.opened",
     "artifact.changed",
     "browser.drive",
     "browser.frame",
     "browser.status",
+    "browserRun.status",
     "chat.bookmarks",
     "chat.event",
     "chat.proposals",
@@ -560,14 +594,17 @@
     "computer.approvals",
     "computer.grants",
     "computer.status",
+    "computer.view",
     "consent.changed",
     "database.agentAccess.changed",
+    "database.changed",
     "database.connections.changed",
     "device.changed",
     "device.frame",
     "device.operated",
     "diagram.changed",
     "direct.signaled",
+    "draft.changed",
     "drawing.changed",
     "editor.text",
     "endpoint.changed",
@@ -586,6 +623,7 @@
     "git.progress",
     "git.status",
     "git.worktrees",
+    "home.changed",
     "language.custom.changed",
     "language.diagnostics",
     "language.edit",
@@ -597,6 +635,7 @@
     "language.status",
     "launch.approvals",
     "launch.status",
+    "launch.worktreeStatus",
     "launches.changed",
     "peer.changed",
     "peer.taskSettled",
@@ -616,6 +655,7 @@
     "project.showView",
     "project.summary",
     "provenance.changed",
+    "provenance.committed",
     "provider.changed",
     "push.attention",
     "push.notification",
@@ -715,12 +755,6 @@
     {
       "seed": "nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A",
       "publicKey": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
-      "message": "pulsar-maps-ticket-mac-v1\n[\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",1789488000123]",
-      "signature": "r5Cz9ZE51hxY3N667D7mrloG5eDy6q_-gu373Mbf_xbCHp17ko37hGNTYFKPfCh-HJe9_39GXugUN8ZKaXxaAw"
-    },
-    {
-      "seed": "nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A",
-      "publicKey": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
       "message": "pulsar-peer-access-request-v1\n[\"machine-1\",\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"machine-2\",\"nnnnnnnnnnnnnnnnnnnnnnnn\"]",
       "signature": "Bu5HKG3kJzNTZcxJBhzwCrc9mnjEtaieH9g3_7_41CYHKEEbISrHOPt-H5p9u4bOJ95YuUmYA81VScOrkd2qDA"
     },
@@ -735,18 +769,6 @@
       "publicKey": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
       "message": "ruimte-extension-store-v1\n{\"extensions\":[]}",
       "signature": "5DAKazvwSA2odxtrAbUA0NMQ6oEc6HhwHhhEDKGdVt5Uaex5yoYZATkpjpxj8hseOGXbagrqlcwQ8ZFpGB1FDg"
-    },
-    {
-      "seed": "nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A",
-      "publicKey": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
-      "message": "ruimte-daemon-v1\nmachine-1\nchallenge",
-      "signature": "Dr8aMqY-6ewezedqUjx-iAtQFHIB9Kefjvkb3pB4nNAmMfEBCqM_v97TqG4ZpIJ7-iAqOmYxVj1jaEYHiLCoBg"
-    },
-    {
-      "seed": "nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A",
-      "publicKey": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
-      "message": "ruimte-client-v1\nmachine-1\nchallenge\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-      "signature": "XWVMOzfqP_qg6XPwf_7IFQ8DcMSOrkItGEosoMXG7UNfU_AGdiI6G9zjEg2YvZfUlqmzqZD3zCjugb9LXT72AQ"
     },
     {
       "seed": "nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A",
@@ -915,14 +937,6 @@
       "expected": "pulsar-lan-door-v1\n[\"nnnnnnnnnnnnnnnnnnnnnnnn\",\"machine-1\",\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"]"
     },
     {
-      "kind": "mapsTicketMac",
-      "args": [
-        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-        1789488000123
-      ],
-      "expected": "pulsar-maps-ticket-mac-v1\n[\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",1789488000123]"
-    },
-    {
       "kind": "peerAccessRequest",
       "args": [
         "machine-1",
@@ -953,23 +967,6 @@
         "{\"extensions\":[]}"
       ],
       "expected": "ruimte-extension-store-v1\n{\"extensions\":[]}"
-    },
-    {
-      "kind": "daemonChallenge",
-      "args": [
-        "machine-1",
-        "challenge"
-      ],
-      "expected": "ruimte-daemon-v1\nmachine-1\nchallenge"
-    },
-    {
-      "kind": "clientAuth",
-      "args": [
-        "machine-1",
-        "challenge",
-        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-      ],
-      "expected": "ruimte-client-v1\nmachine-1\nchallenge\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
     },
     {
       "kind": "daemonChannel",
@@ -1022,10 +1019,6 @@
     "pushRouting": "pulsar-push-routing-v1",
     "pushEncryption": "pulsar-push-encryption-v1",
     "lanDoor": "pulsar-lan-door-v1",
-    "mapsTicketMac": "pulsar-maps-ticket-mac-v1",
-    "mapsTicketSubject": "pulsar-maps-ticket-subject-v1",
-    "mapsPathKey": "pulsar-maps-path-key-v1",
-    "mapsPath": "pulsar-maps-path-v1",
     "peerAccessRequest": "pulsar-peer-access-request-v1",
     "peerStatement": "pulsar-peer-statement-v1",
     "extensionStore": "ruimte-extension-store-v1",
@@ -1062,6 +1055,127 @@
       "pieces": [
         "="
       ]
+    }
+  ],
+  "toolOutput": [
+    {
+      "output": null,
+      "text": [
+        [
+          "first line\n",
+          1
+        ]
+      ],
+      "length": 11,
+      "sha256": "812702a1550d251abb2b813409daf5960269f1b9d62fa1c027c319e7baca3ae8"
+    },
+    {
+      "output": [
+        [
+          "a",
+          65535
+        ]
+      ],
+      "text": [
+        [
+          "b",
+          1
+        ]
+      ],
+      "length": 65536,
+      "sha256": "daa52f7cd7cfb42355ad9e6ee312f197f96fbabf15ebf96317122156282be694"
+    },
+    {
+      "output": [
+        [
+          "a",
+          65536
+        ]
+      ],
+      "text": [
+        [
+          "b",
+          1
+        ]
+      ],
+      "length": 65536,
+      "sha256": "daa52f7cd7cfb42355ad9e6ee312f197f96fbabf15ebf96317122156282be694"
+    },
+    {
+      "output": [
+        [
+          "a",
+          10
+        ]
+      ],
+      "text": [
+        [
+          "line\r\n",
+          65536
+        ]
+      ],
+      "length": 65536,
+      "sha256": "eee5a944b9567a5bf37b2d265222fa17e473a1ceeb2a199c3fc0609fd7f9dd6f"
+    },
+    {
+      "output": [
+        [
+          "🐇",
+          1
+        ],
+        [
+          "a",
+          65534
+        ]
+      ],
+      "text": [
+        [
+          "b",
+          1
+        ]
+      ],
+      "length": 65535,
+      "sha256": "40afa2e74f110e33ac0da1145f0feec397d472e476916881e9cb37ce5a393749"
+    },
+    {
+      "output": [
+        [
+          "a",
+          1
+        ],
+        [
+          "🐇",
+          1
+        ],
+        [
+          "a",
+          65533
+        ]
+      ],
+      "text": [
+        [
+          "b",
+          1
+        ]
+      ],
+      "length": 65536,
+      "sha256": "6898ea854dbc907a88992a75f9377bea1cca40df16d3586b6d0984b4ca433b9c"
+    },
+    {
+      "output": [
+        [
+          "🚀é終",
+          20000
+        ]
+      ],
+      "text": [
+        [
+          "👩🏽‍💻",
+          9001
+        ]
+      ],
+      "length": 65536,
+      "sha256": "3991a88b1cab1661dc9e1d17cef8565971279c41c6c6c70d77b96ca40ba67b59"
     }
   ],
   "validations": [
@@ -4610,6 +4724,124 @@
             "agent",
             "requests",
             0
+          ]
+        }
+      ]
+    },
+    {
+      "schema": "event.home.changed",
+      "input": {
+        "deviceId": "mac-1",
+        "chat": null,
+        "document": {
+          "rev": 1,
+          "updatedAt": 1000,
+          "heading": null,
+          "cards": [
+            {
+              "id": "next",
+              "column": "third",
+              "title": "All builds pass",
+              "block": {
+                "catalogVersion": 1,
+                "complete": true,
+                "defaults": {},
+                "diagnostics": [],
+                "end": 0,
+                "fallback": "",
+                "id": "builds",
+                "nodes": [],
+                "queries": {},
+                "start": 0
+              },
+              "revision": "r1"
+            },
+            {
+              "id": "builds",
+              "column": "first",
+              "title": "All builds pass",
+              "block": {
+                "catalogVersion": 1,
+                "complete": true,
+                "defaults": {},
+                "diagnostics": [],
+                "end": 0,
+                "fallback": "",
+                "id": "builds",
+                "nodes": [],
+                "queries": {},
+                "start": 0
+              },
+              "revision": "r1"
+            }
+          ]
+        },
+        "devices": [
+          {
+            "id": "mac-1",
+            "name": "Work Mac",
+            "kind": "desktop",
+            "updatedAt": 1000
+          },
+          {
+            "id": "next",
+            "name": "Work Mac",
+            "kind": "desktop",
+            "updatedAt": "later"
+          }
+        ]
+      },
+      "output": {
+        "deviceId": "mac-1",
+        "chat": null,
+        "document": {
+          "rev": 1,
+          "updatedAt": 1000,
+          "heading": null,
+          "cards": [
+            {
+              "id": "builds",
+              "column": "first",
+              "title": "All builds pass",
+              "block": {
+                "id": "builds",
+                "catalogVersion": 1,
+                "start": 0,
+                "end": 0,
+                "complete": true,
+                "defaults": {},
+                "queries": {},
+                "nodes": [],
+                "diagnostics": [],
+                "fallback": ""
+              },
+              "revision": "r1"
+            }
+          ]
+        },
+        "devices": [
+          {
+            "id": "mac-1",
+            "name": "Work Mac",
+            "kind": "desktop",
+            "updatedAt": 1000
+          }
+        ]
+      },
+      "degraded": [
+        {
+          "kind": "dropped-element",
+          "path": [
+            "document",
+            "cards",
+            0
+          ]
+        },
+        {
+          "kind": "dropped-element",
+          "path": [
+            "devices",
+            1
           ]
         }
       ]

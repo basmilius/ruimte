@@ -1,7 +1,7 @@
 /* The rows a feature makes once per thing it holds, each kept at its own place in the order below. */
-export type PaletteSlot = 'language' | 'agents' | 'node-moves' | 'layouts' | 'launches' | 'after-settle';
+export type PaletteSlot = 'language' | 'agents' | 'node-moves' | 'layouts' | 'launches' | 'before-start' | 'after-settle';
 
-export type PaletteOrderEntry = string | { readonly rows: PaletteSlot };
+type PaletteOrderEntry = string | { readonly rows: PaletteSlot };
 
 /*
  * The order of the palette's rows and of the Keyboard pane, by hand: what a person reaches for together stands
@@ -9,6 +9,7 @@ export type PaletteOrderEntry = string | { readonly rows: PaletteSlot };
  * all of these (`palette-order.test.ts` holds that none is missing).
  */
 export const PALETTE_ORDER: readonly PaletteOrderEntry[] = [
+    'home',
     'window-new',
     'window-move',
     'view-window-new',
@@ -20,6 +21,7 @@ export const PALETTE_ORDER: readonly PaletteOrderEntry[] = [
     'chat-new-worktree',
     'chat-send-new',
     'chat-restart',
+    'chat-agent-tree',
     'chat-effort-up',
     'chat-effort-down',
     'chat-message-previous',
@@ -130,6 +132,8 @@ export const PALETTE_ORDER: readonly PaletteOrderEntry[] = [
     'panel-processes',
     { rows: 'launches' },
     'launches-edit',
+    { rows: 'before-start' },
+    'launches-before-start-off',
     { rows: 'after-settle' },
     'launches-after-settle-off',
     'capture-record',

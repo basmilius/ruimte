@@ -8,7 +8,7 @@ struct MarkdownBlock: Sendable, Equatable {
         case quote, list, table, rule
     }
     let kind: Kind
-    let text: String
+    var text: String
     var rows: [[String]] = []
     var children: [MarkdownBlock] = []
     var marker = ""
@@ -32,7 +32,7 @@ struct MarkdownBlock: Sendable, Equatable {
     }
 
     static func parse(_ markdown: String) -> [MarkdownBlock] {
-        let lines = markdown.components(separatedBy: "\n")
+        let lines = MarkdownLines.normalized(markdown).components(separatedBy: "\n")
         var result: [MarkdownBlock] = []
         var index = 0
         var paragraph: [String] = []
@@ -58,7 +58,9 @@ struct MarkdownBlock: Sendable, Equatable {
                 }
                 let closed = index < lines.count
                 result.append(MarkdownBlock(kind: .code(language), text: code.joined(separator: "\n"), closed: closed))
-            } else if line.contains("|"), index + 1 < lines.count, tableDivider(lines[index + 1]) {
+            } else if line.contains("|"), index + 1 < lines.count,
+                tableDivider(lines[index + 1], columns: cells(line).count)
+            {
                 flush()
                 var rows = [cells(line)]
                 index += 2
@@ -135,9 +137,11 @@ struct MarkdownBlock: Sendable, Equatable {
                 result.append(cell.trimmingCharacters(in: .whitespaces))
                 cell = ""
             } else {
+                // The inline parser drops the backslash of an escaped pipe, except in code, where it reads as written.
+                if character == "|" && code && cell.last == "\\" { cell.removeLast() }
                 cell.append(character)
             }
-            if character == "`" && !escaped { code.toggle() }
+            if character == "`" && (code || !escaped) { code.toggle() }
             escaped = character == "\\" && !escaped
         }
         result.append(cell.trimmingCharacters(in: .whitespaces))
@@ -146,9 +150,10 @@ struct MarkdownBlock: Sendable, Equatable {
         return result
     }
 
-    private static func tableDivider(_ line: String) -> Bool {
+    private static func tableDivider(_ line: String, columns: Int) -> Bool {
         let values = cells(line)
-        return !values.isEmpty && values.allSatisfy { $0.contains("-") && $0.allSatisfy { "-: ".contains($0) } }
+        return !values.isEmpty && values.count == columns
+            && values.allSatisfy { $0.contains("-") && $0.allSatisfy { "-: ".contains($0) } }
     }
 
     private static let listPattern = try! NSRegularExpression(
@@ -169,12 +174,21 @@ struct MarkdownBlock: Sendable, Equatable {
     }
 }
 
+enum MarkdownLines {
+    /// The line endings of Windows as plain ones. Swift reads "\r\n" as one character, so no line would end at it.
+    static func normalized(_ text: String) -> String {
+        text.utf8.contains(0x0D) ? text.replacingOccurrences(of: "\r\n", with: "\n") : text
+    }
+}
+
 enum MarkdownSegments {
     static func fence(_ line: String) -> String? {
         guard line.prefix(while: { $0 == " " }).count <= 3 else { return nil }
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         guard let first = trimmed.first, first == "`" || first == "~" else { return nil }
         let run = String(trimmed.prefix(while: { $0 == first }))
+        // Backticks further on make the line inline code, such as ```npm install```.
+        if first == "`" && trimmed.dropFirst(run.count).contains("`") { return nil }
         return run.count >= 3 ? run : nil
     }
 
@@ -184,7 +198,8 @@ enum MarkdownSegments {
             && trimmed.allSatisfy { $0 == fence.first }
     }
 
-    static func split(_ text: String) -> [String] {
+    static func split(_ markdown: String) -> [String] {
+        let text = MarkdownLines.normalized(markdown)
         // Reference definitions can change the interpretation of an earlier paragraph.
         if text.range(of: #"(?m)^ {0,3}\[[^\]]+\]:"#, options: .regularExpression) != nil { return [text] }
         let lines = text.components(separatedBy: "\n")
@@ -205,7 +220,8 @@ enum MarkdownSegments {
                     next.hasPrefix(" ") || next.hasPrefix("\t")
                     || next.range(of: #"^(?:[-+*]|\d+[.)])\s"#, options: .regularExpression) != nil
                 if !next.isEmpty && !continues {
-                    chunks.append(current.joined(separator: "\n") + "\n")
+                    // The empty lines a text opens with, as the one after a card does, are no part of their own.
+                    if !current.allSatisfy(isBlank) { chunks.append(current.joined(separator: "\n") + "\n") }
                     current = []
                 }
             }
@@ -250,9 +266,58 @@ enum MarkdownSegments {
     static func isBlank(_ line: String) -> Bool { line.allSatisfy { $0 == " " || $0 == "\t" } }
 }
 
+/// A part of a paragraph: its text, or a picture that stands in it and is drawn on its own.
+enum MarkdownPiece: Equatable {
+    case text(String)
+    case file(path: String, name: String)
+    case web(URL, name: String)
+
+    // Code, escaped characters and links come first, so a picture inside one stays part of the text. A target may hold
+    // spaces and pairs of parentheses, as the names of screenshots do.
+    private static let pattern = try! NSRegularExpression(
+        pattern: #"(?<!`)(`+)(?!`)[\s\S]+?(?<!`)\1(?!`)|\\[\s\S]"#
+            + #"|\[(?:!\[[^\]]*\]|[^\[\]])*\](?:\((?:[^()\n]|\([^()\n]*\))*\)|\[[^\]]*\])"#
+            + #"|(\*{0,3})!\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\(((?:[^()\n]|\([^()\n]*\))+)\)\2"#)
+
+    /// The pieces of a paragraph in order. A picture whose target leads nowhere stays in the text around it.
+    static func split(_ paragraph: String, cwd: String?) -> [Self] {
+        guard paragraph.contains("![") else { return [.text(paragraph)] }
+        let source = paragraph as NSString
+        var pieces: [Self] = []
+        var end = 0
+        func addText(upTo location: Int) {
+            let text = source.substring(with: NSRange(location: end, length: location - end))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty { pieces.append(.text(text)) }
+        }
+        for match in pattern.matches(in: paragraph, range: NSRange(location: 0, length: source.length)) {
+            guard match.range(at: 4).location != NSNotFound,
+                let picture = picture(
+                    source.substring(with: match.range(at: 4)), name: source.substring(with: match.range(at: 3)),
+                    cwd: cwd)
+            else { continue }
+            addText(upTo: match.range.location)
+            pieces.append(picture)
+            end = NSMaxRange(match.range)
+        }
+        guard end > 0 else { return [.text(paragraph)] }
+        addText(upTo: source.length)
+        return pieces
+    }
+
+    private static func picture(_ target: String, name: String, cwd: String?) -> Self? {
+        if let cwd, let file = ChatFileReference.parse(target, cwd: cwd, explicit: true) {
+            return .file(path: file.path, name: name)
+        }
+        guard let url = URL(string: target), ["http", "https"].contains(url.scheme) else { return nil }
+        return .web(url, name: name)
+    }
+}
+
 actor MarkdownBlockCache {
     private var cached: [String: [MarkdownBlock]] = [:]
-    func parse(_ text: String) -> [MarkdownBlock] {
+    /// `open` for a text that is still written, whose last words may be half of something.
+    func parse(_ text: String, open: Bool = false) -> [MarkdownBlock] {
         var next: [String: [MarkdownBlock]] = [:]
         var blocks: [MarkdownBlock] = []
         for segment in MarkdownSegments.split(text) {
@@ -261,7 +326,111 @@ actor MarkdownBlockCache {
             blocks += parsed
         }
         cached = next
-        return blocks
+        return open ? MarkdownOpenEnd.closed(blocks) : blocks
+    }
+}
+
+/// Reads the end of a text that is still written as what it is about to be: bold words are bold and a link is its
+/// words before the marks that close them are there, and the first lines of a table wait until it is one.
+enum MarkdownOpenEnd {
+    static func closed(_ blocks: [MarkdownBlock]) -> [MarkdownBlock] {
+        guard var last = blocks.last else { return blocks }
+        switch last.kind {
+        case .code, .rule: return blocks
+        case .list, .quote: last.children = closed(last.children)
+        case .table:
+            guard let row = last.rows.indices.last, let cell = last.rows[row].indices.last else { return blocks }
+            last.rows[row][cell] = closed(last.rows[row][cell])
+        case .paragraph:
+            var lines = last.text.components(separatedBy: "\n")
+            // The line after a header is empty until its first mark comes.
+            let written = lines.lastIndex { !$0.allSatisfy(\.isWhitespace) } ?? lines.endIndex
+            if written < lines.endIndex, lines[written].drop(while: \.isWhitespace).hasPrefix("|") {
+                lines.removeSubrange((written + 1)...)
+            }
+            while lines.last?.drop(while: \.isWhitespace).hasPrefix("|") == true { lines.removeLast() }
+            if lines.isEmpty { return Array(blocks.dropLast()) }
+            last.text = closed(lines.joined(separator: "\n"))
+        case .heading: last.text = closed(last.text)
+        }
+        return blocks.dropLast() + [last]
+    }
+
+    /// Closes the marks a line of text leaves open, and leaves out the ones nothing follows yet.
+    static func closed(_ text: String) -> String {
+        var output = Array(text)
+        var open: [(mark: String, at: Int)] = []
+        var index = 0
+        while index < output.count {
+            let character = output[index]
+            var end = index + 1
+            switch character {
+            case "\\": end += 1
+            case "`":
+                while end < output.count, output[end] == character { end += 1 }
+                let mark = String(output[index..<end])
+                if let close = closing(mark, in: output, from: end) {
+                    end = close
+                } else {
+                    // Everything after it is code.
+                    open.append((mark, index))
+                    end = output.count
+                }
+            case "*", "_", "~":
+                while end < output.count, output[end] == character { end += 1 }
+                let mark = String(output[index..<end])
+                let before = index > 0 ? output[index - 1] : " "
+                if open.last?.mark == mark, !before.isWhitespace {
+                    open.removeLast()
+                } else if end == output.count || !output[end].isWhitespace, !before.isLetter, !before.isNumber,
+                    character != "~" || mark.count == 2
+                {
+                    open.append((mark, index))
+                }
+            case "[": open.append(("[", index))
+            case "]":
+                guard let start = open.lastIndex(where: { $0.mark == "[" }) else { break }
+                let label = open[start].at
+                open.removeSubrange(start...)
+                guard end < output.count, output[end] == "(" else { break }
+                if let close = output[end...].firstIndex(of: ")") {
+                    end = close + 1
+                } else {
+                    // Half an address.
+                    output.removeSubrange(index...)
+                    output.remove(at: label)
+                }
+            default: break
+            }
+            index = end
+        }
+        guard !open.isEmpty else { return String(output) }
+        var tail = 0
+        while tail < output.count, output[output.count - 1 - tail].isWhitespace { tail += 1 }
+        let space = output.suffix(tail)
+        output.removeLast(tail)
+        for (mark, at) in open.reversed() {
+            if mark == "[" || at + mark.count >= output.count {
+                output.removeSubrange(at..<min(output.count, at + mark.count))
+            } else {
+                output += mark
+            }
+        }
+        return String(output + space)
+    }
+
+    private static func closing(_ mark: String, in text: [Character], from start: Int) -> Int? {
+        var index = start
+        while index < text.count {
+            guard text[index] == "`" else {
+                index += 1
+                continue
+            }
+            let run = text[index...].prefix { $0 == "`" }.count
+            index += run
+            if run == mark.count { return index }
+        }
+        return nil
     }
 }
 
@@ -272,10 +441,11 @@ enum MarkdownInline {
 
     static func references(_ text: String) -> String {
         guard text.contains("]:") else { return "" }
-        return text.components(separatedBy: "\n").filter(isReferenceDefinition).joined(separator: "\n")
+        return MarkdownLines.normalized(text).components(separatedBy: "\n").filter(isReferenceDefinition).joined(
+            separator: "\n")
     }
 
-    static func parse(_ text: String, references: String) -> AttributedString {
+    static func parse(_ text: String, references: String = "") -> AttributedString {
         let source = references.isEmpty ? text : text + "\n\n" + references
         return
             (try? AttributedString(

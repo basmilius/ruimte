@@ -23,7 +23,7 @@ export function BrowserPlate({ id }: { id: string }) {
     const title = useBrowserRow(id, (row) => row?.title ?? '');
     const url = useBrowserRow(id, (row) => row?.url ?? '');
     const failure = useBrowserRow(id, (row) => row?.error ?? null);
-    const error = failure === null || failure.ownerRoute ? null : classifyLoadError(failure.code, failure.description);
+    const error = failure === null || failure.ownerRoute ? null : classifyLoadError(failure.code, failure.description, failure.crashed);
 
     if (imageUrl !== null && failure === null) {
         return <NodePicture imageUrl={imageUrl} label={t('browser.plate.picture')} />;

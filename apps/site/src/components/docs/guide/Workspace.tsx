@@ -1,9 +1,9 @@
 'use client';
 
 import { Hash, StickyNote, Terminal } from 'lucide-react';
-import { TerminalBody } from '../../app/bodies.tsx';
+import { NoteText, TerminalBody } from '../../app/bodies.tsx';
 import { CanvasEdge, CanvasNode } from '../../app/canvas.tsx';
-import { ApprovalCard, AssistantText, PromptDrawer, PromptStack, ToolRow, UserBubble, WorkingRow } from '../../app/chat.tsx';
+import { ApprovalCard, AssistantText, PromptDrawer, PromptStack, ToolRow, TurnHeader, UserBubble } from '../../app/chat.tsx';
 import { AppWindow, Dock, Rail, Sidebar, TopRow } from '../../app/chrome.tsx';
 import { useTimeline } from '../../film/playback.ts';
 import { Stage } from '../../film/Stage.tsx';
@@ -52,7 +52,7 @@ function WorkspaceScene() {
                     <CanvasEdge from={NOTE} to={CHAT} look="context" />
                     <CanvasEdge from={TERMINAL} to={CHAT} look="context" />
                     <CanvasNode rect={NOTE} kind="note" title="Brief">
-                        <div className="px-3 py-2.5 text-[14px] leading-[21px] text-text">Keep a saved cart for 30 days. Restore it after sign-in.</div>
+                        <NoteText>Keep a saved cart for 30 days. Restore it after sign-in.</NoteText>
                     </CanvasNode>
                     <CanvasNode rect={TERMINAL} kind="terminal" title="tests">
                         <TerminalBody>
@@ -71,14 +71,14 @@ function WorkspaceScene() {
                     <CanvasNode rect={CHAT} kind="chat" agent title="Saved carts" status={waiting ? 'needs-you' : 'running'}>
                         <div className="flex flex-col gap-3 px-4 pt-4">
                             <UserBubble>Build saved carts from the brief, and push when the tests pass.</UserBubble>
-                            <ToolRow tool="read" label="Read" detail="Brief" />
-                            <ToolRow tool="edit" label="Edit" detail="src/cart.ts" live={step === 0} />
+                            <TurnHeader seconds={waiting ? 3 : step * 9 + 14} state={waiting ? 'waiting' : 'working'} counts={waiting ? '2 steps' : '1 step'} />
+                            <ToolRow tool="edit" detail="src/cart.ts" changed={{ added: 18, removed: 4 }} live={step === 0} />
                             <AssistantText shown={step >= 1} text="Saved carts work and the tests pass. Pushing the branch now." />
-                            {!waiting && <WorkingRow seconds={step * 9 + 14} />}
+                            {waiting && <ToolRow tool="bash" detail="git push origin saved-carts" waiting />}
                         </div>
                     </CanvasNode>
                     <PromptDrawer shown={waiting} width={576} inset="px-6">
-                        <PromptStack title="Saved carts" status="needs-you" meta="Claude Code · chat · 12:05">
+                        <PromptStack title="Saved carts" meta="Claude Code · chat · 12:05">
                             <ApprovalCard cwd="~/acme-web" command="git push origin saved-carts" />
                         </PromptStack>
                     </PromptDrawer>

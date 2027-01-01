@@ -20,11 +20,13 @@
         "failed": "Could not load Output.",
         "tooOld": "Update this machine to use Output.",
         "emptyTitle": "Nothing saved yet",
-        "empty": "Shows what agents publish and the pages and images you save from a chat.",
+        "empty": "What agents publish, and what you save from a chat.",
         "noMatch": "Nothing matches these filters.",
         "shown_one": "{{count}} shown, {{size}}",
         "shown_other": "{{count}} shown, {{size}}",
         "storage": "Storage",
+        "storageOf": "Storage of {{machine}}",
+        "machineLine": "{{machine}}: {{what}}",
         "versions_one": "{{count}} version",
         "versions_other": "{{count}} versions",
         "groups": {
@@ -63,6 +65,9 @@
             }
         }
     },
+    "open": {
+        "projectFailed": "Could not open the project of this output."
+    },
     "view": {
         "failed": "Could not show this",
         "openInRoutine": "Open in routine",
@@ -84,27 +89,28 @@
         "noChange": "No changes.",
         "info": "Origin",
         "download": "Download",
-        "downloadTooLarge": "Too large to download. Copy it to the project instead.",
+        "downloadNamed": "Download {{name}}",
+        "downloadAll": "Download all as zip",
+        "downloadTooLarge": "Too large to download. Copy it to the project.",
         "pinToCanvas": "Pin to canvas",
         "downloadFailed": "Could not download the file",
         "downloading": "Downloading {{name}}",
         "downloadProgress": "{{done}} of {{total}}",
         "downloaded": "Downloaded {{name}}",
         "readFailed": "Could not read this file",
-        "noPreview": "No preview.",
+        "noPreviewSize": "No preview, {{size}}",
         "files": "Files"
     },
     "copyHere": {
         "action": "Copy to this machine",
         "copying": "Copying",
-        "tip": "Keeps a copy in Output of {{project}} here.",
         "copied": "Copied to this machine",
         "copiedDetail": "In Output of {{project}}.",
         "failed": "Not copied",
         "unreachable": "{{machine}} is not reachable.",
         "unlinked": "This project is no longer linked to {{machine}}.",
         "gone": "This version is no longer on {{machine}}.",
-        "mismatch": "The copy from {{machine}} was damaged. Nothing was copied.",
+        "mismatch": "The copy from {{machine}} was damaged, so nothing was copied.",
         "diskFull": "The disk is full.",
         "tooLarge": "This version is too large.",
         "other": "Try again."
@@ -122,6 +128,7 @@
         "removedDetail": "No longer in Output."
     },
     "info": {
+        "file": "File",
         "maker": "Made by",
         "makers": {
             "agent": "Agent",
@@ -152,7 +159,7 @@
     },
     "card": {
         "saved": "Saved to Output",
-        "savedVersion": "Version {{number}} saved to Output",
+        "version": "version {{number}}",
         "row": "{{title}}, {{what}}",
         "showAll": "Show all",
         "showLess": "Show less"
@@ -182,6 +189,7 @@
         "removed": "Removed",
         "freed": "{{size}} freed",
         "failed": "Could not remove this",
-        "failedMany": "Could not remove these"
+        "failedMany": "Could not remove these",
+        "outdated": "Update this machine to remove several at once."
     }
 }

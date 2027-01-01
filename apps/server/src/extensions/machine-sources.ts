@@ -13,7 +13,7 @@ import {
 import { RegisterMachinePayloadSchema, type RegisterMachinePayload } from '@ruimte/pulsar';
 import { ClientSinks } from '../client-sinks.ts';
 import { errorText } from '../error-text.ts';
-import { quote } from '../providers/launch.ts';
+import { shellQuote } from '../shell-quote.ts';
 import type { SessionSink } from '../wire.ts';
 import type { MachineCandidateDescription, MachineStartDescription, SpawnDescription } from './descriptions.ts';
 import type { RunMachineStep } from './machine-steps.ts';
@@ -118,8 +118,6 @@ interface Start {
 export const JOIN_COMMAND: readonly string[] = ['ruimte', 'join'];
 
 const ACTIVE: readonly MachineStartState[] = ['preparing', 'starting', 'joining'];
-// A part a shell reads as one word as it stands, so a person reads the approval as the source wrote it.
-const PLAIN_WORD = /^[A-Za-z0-9_@%+=:,./-]+$/;
 
 function keyOf({ projectId, extension, source, candidate }: MachineCandidateTarget): string {
     return [projectId, extension, source, candidate].join('\n');
@@ -130,7 +128,7 @@ function approvalKeyOf(target: MachineCandidateTarget): string {
 }
 
 function commandLine(spawn: SpawnDescription): string {
-    return [spawn.command, ...(spawn.args ?? [])].map((part) => (PLAIN_WORD.test(part) ? part : quote(part))).join(' ');
+    return [spawn.command, ...(spawn.args ?? [])].map(shellQuote).join(' ');
 }
 
 /* What a yes covers: every program with its folder and variables, in order, and what the source said it read. */

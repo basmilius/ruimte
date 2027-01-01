@@ -1,6 +1,6 @@
 import { TerminalAgent } from '@/components/docs/guide/TerminalAgent.tsx';
 import { Shortcut } from '@/components/docs/Shortcut.tsx';
-import { Note, StatusPill } from '@/components/docs/guide/ui.tsx';
+import { StatusPill } from '@/components/docs/guide/ui.tsx';
 
 export const metadata = { title: 'Terminals' };
 
@@ -10,7 +10,7 @@ export const metadata = { title: 'Terminals' };
 
 ## Open a terminal
 
-Press <Shortcut keys="Alt+T" /> on a canvas, or run **New terminal view** from the command palette. It opens your login shell in the project folder, with 10,000 lines of scrollback.
+Press <Shortcut keys="Alt+T" /> on a canvas, or run **New terminal view** from the command palette. It opens your login shell in the project folder. The machine keeps the last 10,000 lines, which agents and launches can read, and opening a terminal shows the last 5,000.
 
 The screen and scrollback stay when you close the window or open the project on another device. When the shell exits, click **Restart**.
 
@@ -42,9 +42,10 @@ New terminal agents start in the permission mode set under Settings, Agents, Ter
 ## Links, ports and files
 
 - Hover a link to see its address. <Shortcut keys="Mod" />-click opens it. Settings, Terminal, Open terminal links in chooses **External browser** (the default) or **Ruimte**, which opens a browser node beside the terminal.
-- A `localhost` link opens only when the terminal runs on the computer in front of you.
+- A `localhost` link belongs to the machine the terminal runs on. When that is another machine, the desktop app opens the link in a browser node, whatever you chose for terminal links. The web app does not open it.
 - On macOS and Windows, a terminal shows a badge such as `:5173` for each port its programs listen on. Click it to open the page in a browser node beside the terminal.
 - Drop a file on a terminal to type its path.
+- Select output, right-click and choose **Add to chat** to put it in a chat's draft with the name of the terminal. You send it yourself.
 
 ## Approve a command from a shared view
 

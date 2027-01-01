@@ -3,8 +3,9 @@ import { defineOutboxKind } from '../kind.ts';
 
 const RoutineRunSchema = z.object({
     kind: z.literal('routine-run'),
-    // The target is `routine:<projectId>:<routineId>`; `due` is the time it is owed for, which `notBefore` holds too.
-    payload: z.object({ routineId: z.string().min(1), due: z.number().int().nonnegative() })
+    // The target is `routine:<projectId>:<routineId>`; `due` is the time it is owed for, which `notBefore` holds too, and
+    // `timeZone` the zone the machine was in then. An entry from before that field counts as owed in the zone of now.
+    payload: z.object({ routineId: z.string().min(1), due: z.number().int().nonnegative(), timeZone: z.string().optional() })
 });
 
 /* Owed to a routine, which has no node for a target. */

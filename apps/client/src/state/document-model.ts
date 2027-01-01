@@ -12,7 +12,7 @@ import {
     type StandaloneNode
 } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
-import { collapseTabHosts, focusedViewId, locateView, viewIdsIn } from '@/layout/split';
+import { cellAt, collapseTabHosts, dropAsTab, dropView, focusedViewId, locateView, viewIdsIn, type CellAt, type SplitZone } from '@/layout/split';
 import type { CanvasState } from '@/state/canvas';
 import type { DiagramState } from '@/state/diagram';
 import type { DocumentState } from '@/state/document';
@@ -47,10 +47,10 @@ export function splitTrash(views: ProjectView[], trashed: TrashedView[]): { view
 
 /* What a new standalone view needs: a chat and a terminal carry a node, a browser carries a page. */
 export type StandaloneRequest =
-    | { kind: 'chat' | 'terminal'; name: string; id?: string; node: StandaloneNode }
-    | { kind: 'design'; name: string; id?: string; node: StandaloneNode; path: string }
-    | { kind: 'browser'; name: string; id?: string; url: string; browserOwner?: string }
-    | { kind: 'device'; name: string; id?: string; device: DeviceReference };
+    | { kind: 'chat' | 'terminal'; name: string; node: StandaloneNode }
+    | { kind: 'design'; name: string; node: StandaloneNode; path: string }
+    | { kind: 'browser'; name: string; url: string; browserOwner?: string }
+    | { kind: 'device'; name: string; device: DeviceReference };
 
 /* Null when the name and its source are already there, so a blur that keeps the name claims no edit. */
 export function withRenamedNode(
@@ -83,9 +83,9 @@ export interface DocumentPeers {
     diagrams: EditorRegistry<DiagramState>;
 }
 
-/* What a view holds right now: its editor while it is on screen, the document's copy otherwise. */
-export function canvasOf(viewId: string | null | undefined, peers: DocumentPeers): CanvasState | null {
-    return (viewId === null || viewId === undefined ? null : peers.canvases.peek(viewId)?.getState()) ?? null;
+/* The editor of a canvas view while it is on screen, null otherwise. */
+function canvasOf(viewId: string, peers: DocumentPeers): CanvasState | null {
+    return peers.canvases.peek(viewId)?.getState() ?? null;
 }
 
 /*
@@ -118,14 +118,14 @@ export function openEditors(
 }
 
 /* Where a view on screen stands. A drawing and a diagram keep their camera in their own editor, a canvas in its own. */
-export function localOfView(view: ProjectView | undefined, peers: DocumentPeers): ProjectViewLocal {
-    if (view && isDrawingView(view)) {
+export function localOfView(view: ProjectView, peers: DocumentPeers): ProjectViewLocal {
+    if (isDrawingView(view)) {
         return { camera: peers.drawings.peek(view.id)?.getState().viewCamera() ?? null, focusedNodeId: null };
     }
-    if (view && isDiagramView(view)) {
+    if (isDiagramView(view)) {
         return { camera: peers.diagrams.peek(view.id)?.getState().viewCamera() ?? null, focusedNodeId: null };
     }
-    const canvas = canvasOf(view?.id, peers);
+    const canvas = canvasOf(view.id, peers);
     if (canvas === null) {
         return { camera: null, focusedNodeId: null };
     }
@@ -187,6 +187,25 @@ export function canStandInCell(state: Pick<DocumentState, 'views' | 'layout'>, i
     const standing = state.layout !== null && locateView(state.layout, id) !== null;
     // A view that stands here may move within this grid, whatever the list of windows says at this moment.
     return view === null ? standing : isOpenableView(view) && (standing || !isElsewhere(id));
+}
+
+let heldInCell: (viewId: string) => boolean = () => false;
+
+/* Handed in by `state/files.ts`, which knows the pins and the edits and stands above the document. */
+export function provideHeldInCell(check: (viewId: string) => boolean): void {
+    heldInCell = check;
+}
+
+/* Whether another view may not take the place of this one: a pinned loose tab, or edits that would go with it. */
+export function isHeldInCell(viewId: string | null): boolean {
+    return viewId !== null && heldInCell(viewId);
+}
+
+/* A view into a cell's zone. One that would take the place of a held view becomes a tab beside it. */
+export function dropBesideHeld(layout: SplitLayout, viewId: string, at: CellAt, zone: SplitZone): SplitLayout {
+    const target = cellAt(layout, at);
+    const replaces = zone === 'center' && target !== null && locateView(layout, viewId) === null;
+    return replaces && isHeldInCell(target.viewId) ? dropAsTab(layout, viewId, at, null) : dropView(layout, viewId, at, zone);
 }
 
 /* The view of the project with this id; a loose view is none, since the document does not hold it. */

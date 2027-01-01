@@ -1,20 +1,7 @@
-import { ROUTE_SCHEMAS, routesOf } from './catalog-schemas.ts';
+import type { z } from 'zod';
+import { ROUTE_SCHEMAS, routesOf, type CATALOG_SCHEMA_V2 } from './catalog-schemas.ts';
 
-interface SeedCatalog {
-    defaultModel: string;
-    profiles: Record<string, { options: unknown[]; contextWindowTokens: Record<string, number> }>;
-    models: Array<{
-        slug: string;
-        name: string;
-        profile: string;
-        badge?: string;
-        vendor?: string;
-        aliases?: string[];
-        legacy?: boolean;
-        minCliVersion?: string;
-        tools?: boolean;
-    }>;
-}
+export type SeedCatalog = Omit<z.infer<typeof CATALOG_SCHEMA_V2>, 'updatedAt'>;
 
 /*
  * Why this catalog may not seed its kind, or null when every route that serves the kind can hand it out. A kind D1

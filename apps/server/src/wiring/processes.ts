@@ -58,18 +58,16 @@ export async function wireProcesses({ config, machineId, agents, launches, proje
     const processes = new ProcessMonitor({
         sampler,
         sessions: () =>
-            sessions.list().map((session) => ({
-                id: session.sessionId,
-                pid: session.pid,
-                exited: session.exited,
-                agent: session.agent ?? null,
-                label: launches.runner.labelOf(session.sessionId) ?? sessions.labelOf(session.sessionId) ?? undefined
+            sessions.processTargets().map((session) => ({
+                ...session,
+                label: launches.runner.labelOf(session.id) ?? sessions.labelOf(session.id) ?? undefined
             })),
         chats: () => chats.processTargets(),
         contextUrl: () => sessions.contextUrl,
         projectOf: (nodeId) => projects.index.locate(nodeId)?.projectId ?? null,
         // Without a SessionEnd a clean exit and a crash look the same, so only these CLIs can be missed.
-        reportsEnd: (kind) => HOOK_EVENTS[kind]?.includes('SessionEnd') === true
+        reportsEnd: (kind) => HOOK_EVENTS[kind]?.includes('SessionEnd') === true,
+        folders: async () => [config.home, ...(await projects.openFolders())]
     });
     const machineWork = (): MachineWork => {
         let children: ((pid: number) => number) | null = null;
@@ -100,6 +98,7 @@ export async function wireProcesses({ config, machineId, agents, launches, proje
             void lifecycle.emit('exited', sessionId);
         }
     };
+    sessions.onAgentHeard = (sessionId) => processes.agentHeard(sessionId);
     sessions.isAgentGone = (sessionId) => processes.isAgentGone(sessionId);
     sessions.holdsForeground = holdsForeground;
     return { sessionPorts, processes, selfUpdate, machineWork };

@@ -1,3 +1,5 @@
+import { isRecord } from '@adecore/utils/record';
+
 /* The graphics as Chromium reports them after a crash. A field it does not give is left out. */
 export interface GpuState {
     readonly vendor?: string;
@@ -81,8 +83,4 @@ function hexId(id: number): string {
 /* A Windows driver version has four numbers, which the scrubber can take for an IP address. */
 function driverLabel(version: string): string {
     return version.replace(/^(\d+\.\d+\.\d+)\.(\d+)$/, '$1 build $2');
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null;
 }

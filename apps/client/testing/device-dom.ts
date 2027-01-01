@@ -1,13 +1,5 @@
-import type { ProjectCanvasView, ProjectNode } from '@ruimte/contracts';
-import { FAKE_SIMULATOR, referenceOf } from './fake-devices';
-
-export function button(label: string): HTMLElement | null {
-    return document.body.querySelector<HTMLElement>(`button[aria-label="${label}"]`);
-}
-
-export function buttonWithText(text: string): HTMLElement | null {
-    return [...document.body.querySelectorAll<HTMLElement>('button')].find((candidate) => candidate.textContent?.trim() === text) ?? null;
-}
+import { deviceReferenceOf, type ProjectCanvasView, type ProjectNode } from '@ruimte/contracts';
+import { FAKE_SIMULATOR } from './fake-devices';
 
 export function phoneCanvas(machine?: string): ProjectCanvasView {
     const phone: ProjectNode = {
@@ -18,7 +10,7 @@ export function phoneCanvas(machine?: string): ProjectCanvasView {
         y: 0,
         w: 420,
         h: 860,
-        device: referenceOf(FAKE_SIMULATOR),
+        device: deviceReferenceOf(FAKE_SIMULATOR),
         ...(machine === undefined ? {} : { machine })
     };
     return { kind: 'canvas', id: 'main', name: 'Main', nodes: [phone], texts: [], edges: [], layouts: [] };

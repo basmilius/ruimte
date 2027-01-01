@@ -2,15 +2,7 @@ import { afterEach, expect } from 'bun:test';
 import { useChats, useProvidersStore } from '@adecore/agents-react/state';
 import { FakeEditor } from '@adecore/editor/fake';
 import { FileIcon } from '@adecore/ui';
-import {
-    REQUEST_SCHEMAS,
-    type ArtifactSummary,
-    type ChatSubagentItem,
-    type ExtensionManifest,
-    type ProjectView,
-    type RequestMap,
-    type RequestType
-} from '@ruimte/contracts';
+import { REQUEST_SCHEMAS, type ArtifactSummary, type ExtensionManifest, type ProjectView, type RequestMap, type RequestType } from '@ruimte/contracts';
 import { base64Of } from '@ruimte/contracts/base64';
 import { parseExtensionActionInput, type ExtensionActionName } from '@ruimte/contracts/extension-actions';
 import { ExtensionError, extensionActionOutputToWire, extensionProjectPath } from '@ruimte/contracts/extension-client';
@@ -73,9 +65,10 @@ import {
     repositoryAnswers
 } from '../../../../../extensions/poc/contract/contract/project';
 import type { NewView } from '../../../../../packages/extension/project';
-import { chatInfoOf } from '../../../testing/chat-info';
+import { chatInfoOf, subagentItem } from '../../../testing/chat-info';
 import { clickOn, mount, until, type Mounted } from '../../../testing/dom';
 import { installDesktop, removeDesktop } from '../../../testing/dom-helpers';
+import { fakeClipboard } from '../../../testing/fake-clipboard';
 import { connectFakeMachine, FakeMachine } from '../../../testing/fake-machine';
 import { fakeProvider } from '../../../testing/fake-provider';
 import { playedCanvas } from '../../../testing/played-canvas';
@@ -128,53 +121,19 @@ afterEach(async () => {
     }
 });
 
-/*
- * The browser's async clipboard, as the window has it: each entry a rich copy wrote, and what it does with one. It
- * refuses as a window without focus does, or holds no picture, as `ClipboardItem.supports` says.
- */
-function installClipboard(behavior: 'refused' | 'unavailable' | undefined): Record<string, Blob>[] {
+/* `refused` rejects a copy as a window without focus does, `unavailable` holds no picture. Answers what each rich copy wrote. */
+function installClipboard(behavior: 'refused' | 'unavailable' | undefined): readonly Record<string, Blob>[][] {
     // A second world in one test starts from the window's own clipboard, so the first one's fake is never what comes back.
     restoreClipboard?.();
 
-    const copies: Record<string, Blob>[] = [];
-    const descriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
-    const itemBefore = (globalThis as { ClipboardItem?: unknown }).ClipboardItem;
-
-    class Item {
-        readonly entries: Record<string, Blob>;
-
-        constructor(entries: Record<string, Blob>) {
-            this.entries = entries;
-        }
-
-        static supports(type: string): boolean {
-            return behavior !== 'unavailable' || type !== 'image/png';
-        }
-    }
-
-    Object.defineProperty(navigator, 'clipboard', {
-        configurable: true,
-        value: {
-            write: async (items: Item[]) => {
-                if (behavior === 'refused') {
-                    throw new DOMException('Document is not focused.', 'NotAllowedError');
-                }
-                copies.push(...items.map((item) => item.entries));
-            },
-            writeText: async () => undefined
-        }
+    const { writes, restore } = fakeClipboard({
+        supports: (type) => behavior !== 'unavailable' || type !== 'image/png',
+        ...(behavior === 'refused' ? { refuse: new DOMException('Document is not focused.', 'NotAllowedError') } : {})
     });
-    (globalThis as { ClipboardItem?: unknown }).ClipboardItem = Item;
-    restoreClipboard = () => {
-        if (descriptor === undefined) {
-            delete (navigator as { clipboard?: unknown }).clipboard;
-        } else {
-            Object.defineProperty(navigator, 'clipboard', descriptor);
-        }
-        (globalThis as { ClipboardItem?: unknown }).ClipboardItem = itemBefore;
-    };
 
-    return copies;
+    restoreClipboard = restore;
+
+    return writes;
 }
 
 function entryOf(action: string) {
@@ -235,8 +194,7 @@ function canvasNodeOf(node: SeedNode): CanvasNode {
             ...frame,
             extension: ID,
             type: node.type,
-            data: node.data,
-            ...(node.dataVersion === undefined ? {} : { dataVersion: node.dataVersion })
+            data: node.data
         };
 
         return { ...frame, kind: 'unknown', title: node.type, raw } as CanvasNode;
@@ -270,29 +228,6 @@ function artifactOf(artifactId: string, title: string): ArtifactSummary {
 // Far beyond any test: a snooze only counts while it stands, and no clock runs here to end it.
 const SNOOZED_UNTIL = 4_102_444_800_000;
 
-function subagentOf(id: string, child: string | undefined): ChatSubagentItem {
-    return {
-        id,
-        kind: 'subagent',
-        turnId: null,
-        createdAt: 1,
-        toolUseId: `spawn-${id}`,
-        description: id,
-        subagentType: null,
-        prompt: null,
-        background: false,
-        status: 'running',
-        startedAt: 1,
-        finishedAt: null,
-        summary: null,
-        result: null,
-        usage: null,
-        lastTool: null,
-        itemsTruncated: false,
-        ...(child === undefined ? {} : { childId: child })
-    };
-}
-
 /* What the machine reports of each seeded agent, in the stores the client keeps it in: a chat's thread, a terminal's session and a snooze. */
 function seedAgents(nodes: readonly SeedNode[]): void {
     const endpointId = currentEndpointId();
@@ -307,7 +242,7 @@ function seedAgents(nodes: readonly SeedNode[]): void {
         const status = agent.doing === 'turn' ? 'running' : 'needs-you';
 
         if (node.kind === 'chat') {
-            const items = (agent.subagents ?? []).map((kid, index) => subagentOf(`${node.id}-kid-${index}`, kid.node));
+            const items = (agent.subagents ?? []).map((kid, index) => subagentItem(`${node.id}-kid-${index}`, { childId: kid.node }));
             const structure = Object.fromEntries(items.map((item) => [item.id, item]));
             const row = { info: chatInfoOf(node.id, { provider: agent.provider, status }), items: structure, structure, order: items.map((item) => item.id) };
 
@@ -353,7 +288,7 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         en: () => import('../../../../../extensions/poc/contract/locales/en.json'),
         nl: () => import('../../../../../extensions/poc/contract/locales/nl.json')
     };
-    const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null, words, ...(dev ? { dev } : {}) };
+    const extension: LoadedExtension = { manifest, base: '/', disposers: [], words, ...(dev ? { dev } : {}) };
     const sent: { chat: string; text: string }[] = [];
     const machine = new FakeMachine();
     const stored = new Map<string, unknown>();
@@ -927,8 +862,8 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         selection: [],
         hidden: new Set((seed.nodes ?? []).flatMap((node) => (node.kind !== 'extension' && node.hidden === true ? [node.id] : []))),
         // At 100%, so what is on screen is the viewport from where the camera looks.
-        camera: { x: -(seed.visible?.x ?? 0), y: -(seed.visible?.y ?? 0), zoom: 1 },
-        viewport: { w: seed.visible?.width ?? 1280, h: seed.visible?.height ?? 800 }
+        camera: { x: 0, y: 0, zoom: 1 },
+        viewport: { w: 1280, h: 800 }
     });
 
     seedAgents(seed.nodes ?? []);
@@ -1203,7 +1138,7 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         toasts: () => toasts.map(({ id: _id, ...toast }) => toast),
         copied: async () =>
             Promise.all(
-                copies.map(async (entry) => ({
+                copies.flat().map(async (entry) => ({
                     ...(entry['text/plain'] === undefined ? {} : { text: await entry['text/plain'].text() }),
                     ...(entry['text/html'] === undefined ? {} : { html: await entry['text/html'].text() }),
                     ...(entry['image/png'] === undefined ? {} : { png: new Uint8Array(await entry['image/png'].arrayBuffer()) })

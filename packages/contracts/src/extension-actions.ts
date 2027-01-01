@@ -169,7 +169,7 @@ interface NodeRef {
     id: string;
 }
 
-export interface ExtensionLaunchSummary {
+interface ExtensionLaunchSummary {
     id: string;
     name: string;
     kind: 'service' | 'task' | 'group';
@@ -182,7 +182,7 @@ export interface ExtensionLaunchSummary {
     source: string | null;
 }
 
-export interface ExtensionRoutineSummary {
+interface ExtensionRoutineSummary {
     id: string;
     title: string;
     kind: 'agent' | 'command' | 'launch';
@@ -320,7 +320,7 @@ export interface ExtensionLanguageSymbol extends LanguageRange {
     depth: number;
 }
 
-export interface ExtensionActionOutputs {
+interface ExtensionActionOutputs {
     'worktree.list': { worktrees: ExtensionWorktreeInfo[]; truncated: boolean };
     'worktree.diff': {
         branch: string;

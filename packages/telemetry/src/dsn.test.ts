@@ -6,9 +6,8 @@ async function wrangler(app: string): Promise<{ vars: Record<string, string> }> 
 }
 
 describe('the DSN table', () => {
-    test('holds the DSN each worker deploys with', async () => {
+    test('holds the DSN the address book deploys with', async () => {
         expect((await wrangler('pulsar-worker')).vars.OBSERVATORY_DSN).toBe(TELEMETRY_DSN.pulsar);
-        expect((await wrangler('maps-worker')).vars.OBSERVATORY_DSN).toBe(TELEMETRY_DSN.maps);
     });
 
     test('gives every surface an app of its own', () => {

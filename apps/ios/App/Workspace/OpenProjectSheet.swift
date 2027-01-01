@@ -5,7 +5,26 @@ import SwiftUI
 /// A folder of a machine on the way to a project. The first step of a machine is where its work starts.
 struct OpenProjectStep: Hashable {
     let machineID: String
+    /// Absolute, or `~` for the start of a machine, which only the machine can resolve.
     let path: String
+    /// The names from Machines down to this folder. The step carries them, since a pushed page is first drawn before
+    /// the sheet's closure has the new path.
+    let trail: [String]
+
+    init(start machine: Machine) {
+        self.init(machineID: machine.id, path: "~", trail: [String(localized: "Machines"), machine.name])
+    }
+
+    private init(machineID: String, path: String, trail: [String]) {
+        self.machineID = machineID
+        self.path = path
+        self.trail = trail
+    }
+
+    func deeper(_ folder: String) -> OpenProjectStep {
+        OpenProjectStep(
+            machineID: machineID, path: folder, trail: trail + [MachinePath(inferring: folder).name(folder)])
+    }
 }
 
 /// Opens a folder on a machine as a project, as Files walks a folder: a search over every machine, what closed
@@ -18,6 +37,7 @@ struct OpenProjectSheet: View {
     @State var path: [OpenProjectStep] = []
     @State private var search = ""
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.movedOn) private var movedOn
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -27,6 +47,7 @@ struct OpenProjectSheet: View {
                     PageGroup(String(localized: "Recent")) {
                         ForEach(Array(recent)) { row in
                             Button {
+                                movedOn()
                                 choose(row.workspace(runtime))
                             } label: {
                                 PageRow(
@@ -46,7 +67,7 @@ struct OpenProjectSheet: View {
                     ForEach(machines, id: \.id) { machine in
                         let session = runtime.session(for: machine)
                         Button {
-                            path = [OpenProjectStep(machineID: machine.id, path: session.endpoint.startFolder ?? "~")]
+                            path = [OpenProjectStep(start: machine)]
                         } label: {
                             PageRow(title: machine.name, subtitle: state(of: machine), muted: !session.connected) {
                                 PageGlyph(
@@ -73,7 +94,7 @@ struct OpenProjectSheet: View {
             .navigationDestination(for: OpenProjectStep.self) { step in
                 if let session = runtime.session(machineID: step.machineID) {
                     OpenProjectFolderPage(
-                        session: session, step: step, trail: trail(to: step),
+                        session: session, step: step,
                         openProjects: Set(
                             projects.open.filter { $0.machine.id == step.machineID }.map(\.summary.folder)),
                         jump: jump, choose: choose, deeper: { path.append($0) }, close: { dismiss() })
@@ -86,7 +107,7 @@ struct OpenProjectSheet: View {
     private func state(of machine: Machine) -> String {
         let session = runtime.session(for: machine)
         guard session.connected else {
-            return ProjectMachineHeading.state(reach: .offline, latency: nil, lastSeen: session.lastSeen)
+            return MachineStateLine.state(reach: .offline, latency: nil, lastSeen: session.lastSeen)
         }
         let open = projects.open.filter { $0.machine.id == machine.id }.count
         guard open > 0 else { return String(localized: "Online") }
@@ -97,14 +118,6 @@ struct OpenProjectSheet: View {
         let machines = runtime.machines.onlineFirst { runtime.session(for: $0).linkState == .offline }
         guard !search.isEmpty else { return machines }
         return machines.filter { $0.name.localizedCaseInsensitiveContains(search) }
-    }
-
-    /// The names of the path from Machines down to a step: the machine for its first folder, then each folder.
-    private func trail(to step: OpenProjectStep) -> [String] {
-        guard let index = path.firstIndex(of: step) else { return [] }
-        let machine = runtime.machines.first { $0.id == step.machineID }?.name ?? ""
-        let folders = path[...index].dropFirst().map { MachinePath(inferring: $0.path).name($0.path) }
-        return [String(localized: "Machines"), machine] + folders
     }
 
     /// A step of the path back up: 0 is Machines, 1 the machine's first folder.
@@ -134,7 +147,6 @@ enum OpenProjectPlace {
 private struct OpenProjectFolderPage: View {
     let session: SharedMachineSession
     let step: OpenProjectStep
-    let trail: [String]
     /// The folders of the machine's open projects, which say so under their name.
     let openProjects: Set<String>
     let jump: (Int) -> Void
@@ -145,6 +157,7 @@ private struct OpenProjectFolderPage: View {
     @State private var listing: FsListResult?
     @State private var state = RemotePageState()
     @State private var opening = RemotePageState()
+    @Environment(\.movedOn) private var movedOn
 
     /// Folders with a `.git` in them, which open as projects rather than one folder deeper.
     private var repositories: Set<String> {
@@ -162,7 +175,8 @@ private struct OpenProjectFolderPage: View {
     }
 
     private var name: String {
-        let current = listing?.path ?? step.path
+        let start = session.endpoint.startFolder ?? ""
+        let current = listing?.path ?? (step.path == "~" && !start.isEmpty ? start : step.path)
         return MachinePath(inferring: current).name(current)
     }
 
@@ -170,15 +184,17 @@ private struct OpenProjectFolderPage: View {
         let repositories = repositories
         let shown = folders.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
         PageList {
-            PageCrumbs(steps: trail, open: jump)
+            PageCrumbs(steps: step.trail, open: jump)
             RemotePageStatus(state: state) { Task { await load() } }
+                .padding(.horizontal, PageMetrics.margin)
+                .pageListLoose()
             ForEach(shown, id: \.path) { entry in
                 let repository = repositories.contains(entry.path)
                 Button {
                     if repository {
                         Task { await open(entry.path) }
                     } else {
-                        deeper(OpenProjectStep(machineID: step.machineID, path: entry.path))
+                        deeper(step.deeper(entry.path))
                     }
                 } label: {
                     PageRow(
@@ -203,7 +219,7 @@ private struct OpenProjectFolderPage: View {
         .searchable(
             text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search in \(name)")
         )
-        .navigationTitle(trail.last ?? session.machine.name)
+        .navigationTitle(step.trail.last ?? session.machine.name)
         .navigationSubtitle(session.machine.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -223,15 +239,18 @@ private struct OpenProjectFolderPage: View {
 
     /// Two levels deep, hidden included, so a folder shows whether it holds a repository.
     private func load() async {
-        await state.perform {
+        await state.read(loaded: listing != nil) { stillTheLatest in
             let resolved = step.path == "~" ? try await MachinePath.startFolder(client: session.rpc) : step.path
             let result = try await session.rpc.request(
-                .fsList, payload: .object(["path": .string(resolved), "depth": .number(2), "hidden": .bool(true)]))
-            listing = try result.decoded(as: FsListResult.self)
+                .fsList, payload: .object(["path": .string(resolved), "depth": .number(2), "hidden": .bool(true)])
+            ).decoded(as: FsListResult.self)
+            try stillTheLatest()
+            listing = result
         }
     }
 
     private func open(_ folder: String) async {
+        movedOn()
         await opening.perform {
             let result = try await session.rpc.request(
                 .projectOpen, payload: .object(["folder": .string(folder), "createFolder": .bool(false)]))

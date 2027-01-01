@@ -1,20 +1,40 @@
 import { describe, expect, test } from 'bun:test';
 import type { MachineMode } from '@ruimte/desktop-bridge';
 import type { MachineModeFile } from '../machine-mode';
+import { WindowClosing } from '../window-closing';
 import type { DesktopIpc } from './ipc';
 import { installMachineMode } from './machine-mode';
 
 interface Rig {
     events: string[];
     choose(next: unknown): Promise<unknown>;
+    settleWindows(): Promise<unknown>;
     runLater(): void;
+    /* The window of the page that asks, 1, closes. */
+    closeAsking(): void;
+    /* That page says it does not go on. */
+    giveUp(): void;
+    quit(): Promise<boolean>;
+    /* Whether the other window that the restart asked, 2, closes now without being asked again. */
+    closesUnasked(): boolean;
 }
 
-function rig(mode: MachineMode, options: { writeFails?: boolean; removeFails?: boolean; keepsRecording?: boolean } = {}): Rig {
+function rig(mode: MachineMode, options: { writeFails?: boolean; removeFails?: boolean; staysOpen?: boolean } = {}): Rig {
     const events: string[] = [];
     const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
     const later: Array<() => void> = [];
-    const ipc = { handle: (channel: string, handler: unknown) => void handlers.set(channel, handler as never) } as unknown as DesktopIpc;
+    const ipc = {
+        handle: (channel: string, handler: unknown) => void handlers.set(channel, handler as never),
+        on: (channel: string, handler: unknown) => void handlers.set(channel, handler as never),
+        senderWindow: () => ({ id: 1 })
+    } as unknown as DesktopIpc;
+    const closing: WindowClosing = new WindowClosing({
+        tell: (windowId) => queueMicrotask(() => closing.take(windowId, options.staysOpen ? 'stay' : 'close')),
+        show: () => undefined,
+        later: () => () => undefined
+    });
+    closing.take(1, 'ready');
+    closing.take(2, 'ready');
     const store: MachineModeFile = {
         read: () => null,
         write(next) {
@@ -37,14 +57,20 @@ function rig(mode: MachineMode, options: { writeFails?: boolean; removeFails?: b
                 }
             }
         },
-        settleCaptures: async () => options.keepsRecording !== true,
+        settleWindows: (asker) => closing.settle(() => [1, 2], asker),
+        calledOff: (asker) => (asker === undefined ? closing.calledOff() : closing.gaveUp(asker)),
         relaunch: () => void events.push('relaunch'),
         later: (run) => void later.push(run)
     });
     return {
         events,
+        settleWindows: () => handlers.get('machine:settle-windows')!({}) as Promise<unknown>,
         choose: (next) => handlers.get('machine:choose')!({}, next) as Promise<unknown>,
-        runLater: () => later.splice(0).forEach((run) => run())
+        runLater: () => later.splice(0).forEach((run) => run()),
+        closeAsking: () => closing.drop(1),
+        giveUp: () => void handlers.get('machine:called-off')!({}),
+        quit: () => closing.settle(() => [1, 2]),
+        closesUnasked: () => closing.mayClose(2, () => undefined)
     };
 }
 
@@ -95,11 +121,56 @@ describe('machine:choose', () => {
         expect(shell.events).toEqual(['write none', 'removeOwnService', 'write local']);
     });
 
-    test('a recording the person keeps leaves the mode and the service as they were, and the choice open', async () => {
-        const shell = rig('local', { keepsRecording: true });
+    test('the page hears that a person stays for unsaved work before it changes anything', async () => {
+        const shell = rig('local', { staysOpen: true });
 
-        await expect(shell.choose('none')).rejects.toThrow('A recording keeps the app open');
-        await expect(shell.choose('none')).rejects.toThrow('A recording keeps the app open');
+        expect(await shell.settleWindows()).toBe(false);
+        expect(shell.events).toEqual([]);
+    });
+
+    test('the other window asks again when the page that asked for the restart goes before it chose', async () => {
+        const shell = rig('local');
+
+        expect(await shell.settleWindows()).toBe(true);
+        shell.closeAsking();
+
+        expect(shell.closesUnasked()).toBe(false);
+    });
+
+    test('a page that does not go on after all leaves a quit that started meanwhile alone', async () => {
+        const shell = rig('local');
+        await shell.settleWindows();
+        await shell.quit();
+
+        shell.giveUp();
+
+        expect(shell.closesUnasked()).toBe(true);
+    });
+
+    test('a choice that was made holds for the other window while the page that made it goes', async () => {
+        const shell = rig('local');
+        await shell.settleWindows();
+        await shell.choose('none');
+        shell.closeAsking();
+
+        expect(shell.closesUnasked()).toBe(true);
+    });
+
+    test.each([
+        ['the choice cannot be written', { writeFails: true }],
+        ['the service cannot be removed', { removeFails: true }]
+    ])('a window asks again at its next close when %s', async (_why, fails) => {
+        const shell = rig('local', fails);
+
+        await expect(shell.choose('none')).rejects.toThrow();
+        expect(shell.closesUnasked()).toBe(false);
+    });
+
+    test('a recording the person keeps leaves the mode and the service as they were, and the choice open', async () => {
+        const shell = rig('local', { staysOpen: true });
+
+        await expect(shell.choose('none')).rejects.toThrow('A window keeps the app open');
+        await expect(shell.choose('none')).rejects.toThrow('A window keeps the app open');
         shell.runLater();
         expect(shell.events).toEqual([]);
     });

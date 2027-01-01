@@ -1,6 +1,6 @@
 import { assetPathOf, DESIGN_ASSET_METHOD, isPagePath } from '@ruimte/contracts';
 import { z } from 'zod';
-import type { DesignCamera } from '@/state/design-chat';
+import type { Camera } from '@/canvas-model/math';
 
 /* The methods between the stage and the runtime in a design page, beside the bridge of every visual. */
 export const DESIGN_METHODS = {
@@ -45,23 +45,23 @@ export const DESIGN_METHODS = {
 export type DesignTool = 'view' | 'comment' | 'edit' | 'draw';
 
 const DesignCameraSchema = z.object({
-    x: z.number().finite(),
-    y: z.number().finite(),
-    zoom: z.number().finite().min(0.01).max(16)
-}) satisfies z.ZodType<DesignCamera>;
+    x: z.number(),
+    y: z.number(),
+    zoom: z.number().min(0.01).max(16)
+}) satisfies z.ZodType<Camera>;
 
 const WheelSchema = z.object({
-    deltaX: z.number().finite(),
-    deltaY: z.number().finite(),
+    deltaX: z.number(),
+    deltaY: z.number(),
     deltaMode: z.number().int().min(0).max(2),
     ctrlKey: z.boolean(),
     metaKey: z.boolean(),
-    timeStamp: z.number().finite(),
-    x: z.number().finite(),
-    y: z.number().finite()
+    timeStamp: z.number(),
+    x: z.number(),
+    y: z.number()
 });
 
-const TweakValueSchema = z.union([z.string().max(500), z.number().finite(), z.boolean()]);
+const TweakValueSchema = z.union([z.string().max(500), z.number(), z.boolean()]);
 export type TweakValue = z.infer<typeof TweakValueSchema>;
 
 const TweakSchema = z.object({
@@ -69,9 +69,9 @@ const TweakSchema = z.object({
     type: z.enum(['color', 'range', 'select', 'toggle', 'text']),
     value: TweakValueSchema,
     options: z.array(z.string().max(200)).max(12).optional(),
-    min: z.number().finite().optional(),
-    max: z.number().finite().optional(),
-    step: z.number().finite().positive().optional(),
+    min: z.number().optional(),
+    max: z.number().optional(),
+    step: z.number().positive().optional(),
     unit: z.string().max(8).optional()
 });
 export type Tweak = z.infer<typeof TweakSchema>;
@@ -80,7 +80,7 @@ export type Tweak = z.infer<typeof TweakSchema>;
 const TweaksSchema = z.record(z.string().regex(/^[a-zA-Z][\w-]{0,39}$/), TweakSchema).refine((tweaks) => Object.keys(tweaks).length <= 24);
 export type Tweaks = z.infer<typeof TweaksSchema>;
 
-const RectSchema = z.object({ x: z.number().finite(), y: z.number().finite(), width: z.number().finite(), height: z.number().finite() });
+const RectSchema = z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() });
 
 const DesignElementSchema = z.object({
     selector: z.string().min(1).max(1000),
@@ -101,7 +101,7 @@ const PageMessageSchema = z.discriminatedUnion('method', [
     message(DESIGN_METHODS.ready, z.object({ canvas: z.boolean(), tweaks: z.unknown(), camera: DesignCameraSchema.optional() })),
     message(DESIGN_METHODS.camera, DesignCameraSchema),
     message(DESIGN_METHODS.wheel, WheelSchema),
-    message(DESIGN_METHODS.pan, z.object({ dx: z.number().finite(), dy: z.number().finite() })),
+    message(DESIGN_METHODS.pan, z.object({ dx: z.number(), dy: z.number() })),
     message(DESIGN_METHODS.press, z.object({})),
     message(DESIGN_METHODS.escape, z.object({})),
     message(DESIGN_METHODS.pick, z.object({ tool: z.enum(['comment', 'edit']), element: DesignElementSchema })),

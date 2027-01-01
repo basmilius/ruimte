@@ -1,10 +1,10 @@
-import { gridPoint, joinGroupUnder, UNKNOWN_KIND, type ProjectCanvasView, type ProjectContent, type ProjectNode } from '@ruimte/contracts';
+import { gridPoint, joinGroupUnder, rectBeside, UNKNOWN_KIND, type ProjectCanvasView, type ProjectContent, type ProjectNode } from '@ruimte/contracts';
 import { nodeDataProblem } from '@ruimte/contracts/extension-client';
 import { nodeDataConflict, nodeDataVersion } from '@ruimte/contracts/extension-storage';
 import type { ExtensionNode, NodePatch, TextPatch } from '../../../../packages/extension/project';
 import { movedTo, resized, settled } from '../canvas/layout.ts';
 import { canvasFull, MAX_CANVAS_NODES } from '../canvas/nodes.ts';
-import { placeBeside, placeFree } from '../canvas/placement.ts';
+import { placeFree } from '../canvas/placement.ts';
 import { newId } from '../projects/ids.ts';
 import { canvasesOf, canvasHolding } from './node-info.ts';
 import { ExtensionRefusal, unknownProject } from './refusal.ts';
@@ -127,7 +127,7 @@ export function extensionNodes(store: ExtensionNodesStore): ExtensionNodesPort {
 
                 const id = newId('extension', content);
                 const anchor = canvas.nodes.find((node) => node.id === beside);
-                const frame = anchor === undefined ? placeFree(canvas.nodes, NODE_SIZE, null) : placeBeside(anchor, NODE_SIZE);
+                const frame = anchor === undefined ? placeFree(canvas.nodes, NODE_SIZE, null) : rectBeside(anchor, NODE_SIZE, 'right');
                 // As a client writes one: a Ruimte without the extension keeps `raw` whole.
                 const raw = {
                     kind: 'extension',

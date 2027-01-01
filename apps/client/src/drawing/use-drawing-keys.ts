@@ -13,10 +13,11 @@ import {
     reorderSelection,
     toggleLockSelection
 } from '@/drawing/drawing-actions';
-import { DRAWING_SHORTCUTS } from '@/drawing/shortcuts';
+import { DRAWING_SHORTCUTS, DRAWING_TOOL_KEYS } from '@/drawing/shortcuts';
 import { anyDialogOpen } from '@/registry/dialog-state';
 import type { DrawingState, DrawingTool } from '@/state/drawing';
 import { useUi } from '@/state/ui';
+import { isTypingTarget } from '@/surface/canvas/typing-target';
 
 /*
  * The one place in the app where a bare letter is a shortcut. A drawing has the keyboard the way a
@@ -24,32 +25,18 @@ import { useUi } from '@/state/ui';
  * text is being typed or a dialog is up.
  */
 const TOOL_KEYS: Record<string, DrawingTool> = {
-    v: 'select',
+    ...Object.fromEntries(Object.entries(DRAWING_TOOL_KEYS).map(([tool, key]) => [key.toLowerCase(), tool as DrawingTool])),
     '1': 'select',
-    h: 'hand',
-    r: 'rect',
     '2': 'rect',
-    d: 'diamond',
     '3': 'diamond',
-    o: 'ellipse',
     '4': 'ellipse',
-    a: 'arrow',
     '5': 'arrow',
-    l: 'line',
     '6': 'line',
-    p: 'freehand',
     '7': 'freehand',
-    t: 'text',
     '8': 'text',
-    n: 'note',
     '9': 'note',
-    e: 'eraser',
     '0': 'eraser'
 };
-
-function isTypingTarget(el: EventTarget | null): boolean {
-    return el instanceof HTMLElement && (el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA');
-}
 
 function somethingElseHasIt(target: EventTarget | null): boolean {
     const ui = useUi.getState();

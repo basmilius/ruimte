@@ -2,11 +2,6 @@ import type { CloudflareFetch } from './cloudflare-api.ts';
 import type { CloudflareTokenStore } from './cloudflare-token-store.ts';
 import type { CloudflaredProcess, CloudflaredRunner } from './cloudflared-runner.ts';
 
-export interface FakeAnswer {
-    code?: number;
-    lines?: string[];
-}
-
 /*
  * A `cloudflared` that runs nothing. `run` stays alive until it is stopped, like the real child; it keeps the
  * environment each start got, so a test can check what reached the process and what did not.
@@ -14,13 +9,10 @@ export interface FakeAnswer {
 export class FakeCloudflared implements CloudflaredRunner {
     readonly calls: string[][] = [];
     readonly environments: Array<Readonly<Record<string, string>>> = [];
-    readonly answers = new Map<string, FakeAnswer>();
+    /* What the next child prints as it starts. */
+    lines: readonly string[] = [];
     running = 0;
     private readonly ends: Array<(code: number) => void> = [];
-
-    answer(key: string, answer: FakeAnswer): void {
-        this.answers.set(key, answer);
-    }
 
     crash(code = 1): void {
         this.ends.splice(0).forEach((end) => end(code));
@@ -29,11 +21,8 @@ export class FakeCloudflared implements CloudflaredRunner {
     start(_binary: string, args: readonly string[], onLine: (line: string) => void, env: Readonly<Record<string, string>> = {}): CloudflaredProcess {
         this.calls.push([...args]);
         this.environments.push({ ...env });
-
-        const answer = this.answers.get(args.includes('run') ? 'run' : args.join(' ')) ?? {};
-
         this.running += 1;
-        answer.lines?.forEach(onLine);
+        this.lines.forEach(onLine);
 
         let end: (code: number) => void = () => undefined;
         const exited = new Promise<number>((resolve) => {
@@ -46,18 +35,10 @@ export class FakeCloudflared implements CloudflaredRunner {
 
         return { exited, stop: () => end(0) };
     }
-
-    called(...words: string[]): string[][] {
-        return this.calls.filter((call) => words.every((word) => call.includes(word)));
-    }
 }
 
 export class MemoryTokenStore implements CloudflareTokenStore {
-    private token: string | null;
-
-    constructor(token: string | null = null) {
-        this.token = token;
-    }
+    private token: string | null = null;
 
     read(): string | null {
         return this.token;

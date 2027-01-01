@@ -11,7 +11,7 @@ function isDomain(value: unknown): value is ActionDomain {
  * page's type (`OpenAiLivePreferences` in `@ruimte/desktop-bridge`) and this one are held to each other
  * by a test where both are visible.
  */
-export const LiveSessionPreferencesSchema = z.object({
+const LiveSessionPreferencesSchema = z.object({
     language: VoiceLanguageSchema,
     voice: LiveVoiceSchema,
     speechEagerness: SpeechEagernessSchema.optional(),

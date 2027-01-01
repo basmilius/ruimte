@@ -388,38 +388,35 @@ private struct Changed: Decodable, Equatable {
         #expect(LiveWatch.area(.projectWatch, gated: true).needs == .projectWatch)
     }
 
-    @Test func holdsStartOnTheFirstAndEndOnlyAfterTheGraceOfTheLast() {
+    @Test func holdsEndOnlyAfterTheGraceOfTheLast() {
         let scheduler = FakeScheduler()
-        var log: [String] = []
-        let holds = LiveHolds(
-            graceMilliseconds: 2_000, scheduler: scheduler, began: { log.append("began") },
-            ended: { log.append("ended") })
+        var ends = 0
+        let holds = LiveHolds(graceMilliseconds: 2_000, scheduler: scheduler, ended: { ends += 1 })
         holds.retain()
         holds.retain()
         holds.release()
-        #expect(log == ["began"])
+        #expect(holds.isHeld)
+        #expect(scheduler.delays.isEmpty)
         holds.release()
         #expect(scheduler.delays == [2_000])
-        #expect(log == ["began"])
+        #expect(ends == 0)
         scheduler.advance()
-        #expect(log == ["began", "ended"])
+        #expect(ends == 1)
         #expect(!holds.isHeld)
     }
 
     @Test func aHoldThatComesBackWithinTheGraceKeepsEverythingRunning() {
         let scheduler = FakeScheduler()
-        var log: [String] = []
-        let holds = LiveHolds(
-            graceMilliseconds: 2_000, scheduler: scheduler, began: { log.append("began") },
-            ended: { log.append("ended") })
+        var ends = 0
+        let holds = LiveHolds(graceMilliseconds: 2_000, scheduler: scheduler, ended: { ends += 1 })
         holds.retain()
         holds.release()
         holds.retain()
-        scheduler.advance()
-        #expect(log == ["began"])
+        #expect(scheduler.pending.isEmpty)
+        #expect(ends == 0)
         #expect(holds.isHeld)
         holds.release()
         scheduler.advance()
-        #expect(log == ["began", "ended"])
+        #expect(ends == 1)
     }
 }

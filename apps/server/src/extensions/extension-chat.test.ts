@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { ManualClock } from '@adecore/agents/testing';
@@ -8,10 +7,8 @@ import { EXTENSION_API_VERSION, type ProjectContent } from '@ruimte/contracts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import { markDrawnChat } from '../projects/drawn-chat.ts';
-import { projectOverlays } from '../projects/overlays.ts';
-import { projectLinks } from '../projects/project-file-test-helpers.ts';
-import { ProjectStore } from '../projects/project-store.ts';
-import { bootTestDaemon, type TestDaemon } from '../testing/test-daemon.ts';
+import type { ProjectStore } from '../projects/project-store.ts';
+import { bootTestDaemon, releasedProject, stopAll, type TestDaemon } from '../testing/test-daemon.ts';
 import { extensionChatStarter } from './extension-chat.ts';
 import { ExtensionHost } from './extension-host.ts';
 import { machineWith } from './project-calls-test-helpers.ts';
@@ -38,37 +35,23 @@ function packOf(permissions: Record<string, string>): string {
 }
 
 let root: string;
+let home: string;
 let store: ProjectStore;
 let projectId: string;
 let daemon: TestDaemon;
 
 beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'ruimte-extension-chat-'));
-
-    const folder = join(root, 'shop');
-
-    await mkdir(folder, { recursive: true });
-    store = new ProjectStore(join(root, 'home'), projectLinks(), projectOverlays(join(root, 'home')));
-
-    const opened = await store.openProject({ folder });
-
-    await store.save(opened.summary.projectId, opened.document.rev, CONTENT);
-    store.release(opened.summary.projectId);
-    projectId = opened.summary.projectId;
-    daemon = await bootTestDaemon({ home: join(root, 'home'), store, clock: new ManualClock() });
+    ({ root, home, store, projectId } = await releasedProject('ruimte-extension-chat-', CONTENT));
+    daemon = await bootTestDaemon({ home, store, clock: new ManualClock() });
 
     // These tests inspect queued starts. A first turn could otherwise write activity after teardown.
     daemon.worker.stop();
 });
 
-afterEach(async () => {
-    await daemon.stop();
-    store.closeAll();
-    await rm(root, { recursive: true, force: true });
-});
+afterEach(() => stopAll([daemon], store, root));
 
 async function extensionOn(host: AgentHost): Promise<ExtensionHost> {
-    const extensions = new ExtensionStore(join(root, 'home'));
+    const extensions = new ExtensionStore(home);
     const starter = extensionChatStarter({
         host,
         actions: serverActions,
@@ -141,10 +124,8 @@ describe('an extension starts a chat', () => {
     test('makes nothing once it is turned off while the start waits in the action', async () => {
         const starts = daemon.host.starts;
         let asked = 0;
-        let reached = (): void => undefined;
-        let release = (): void => undefined;
-        const waiting = new Promise<void>((resolve) => (reached = resolve));
-        const held = new Promise<void>((resolve) => (release = resolve));
+        const reached = Promise.withResolvers<void>();
+        const gate = Promise.withResolvers<void>();
         // The daemon's callback asks first; the second ask is the action's own, after the callback checked.
         const gated = new Proxy(starts, {
             get: (target, property, receiver) =>
@@ -153,8 +134,8 @@ describe('an extension starts a chat', () => {
                           asked += 1;
 
                           if (asked === 2) {
-                              reached();
-                              await held;
+                              reached.resolve();
+                              await gate.promise;
                           }
 
                           return target.installedAgents();
@@ -167,9 +148,9 @@ describe('an extension starts a chat', () => {
         const extensions = await extensionOn(host);
         const starting = extensions.calls.startAgent(ID, { projectId, viewId: 'main', prompt: 'Hello' });
 
-        await waiting;
+        await reached.promise;
         await extensions.setEnabled(ID, false);
-        release();
+        gate.resolve();
 
         await expect(starting).rejects.toMatchObject({ code: 'unavailable' });
         expect(await nodesOnCanvas()).toEqual([]);
@@ -179,16 +160,14 @@ describe('an extension starts a chat', () => {
     test.each(['the project write', 'the prompt hold'] as const)(
         'takes its node away again once it is turned off during %s, with no lineage, no held prompt and no start',
         async (step) => {
-            let reached = (): void => undefined;
-            let release = (): void => undefined;
-            const waiting = new Promise<void>((resolve) => (reached = resolve));
-            const held = new Promise<void>((resolve) => (release = resolve));
+            const reached = Promise.withResolvers<void>();
+            const gate = Promise.withResolvers<void>();
             let nodeId = '';
             // The step is under way, or for the project write done, when the extension is turned off.
             const during = async (node: string, work: Promise<void>): Promise<void> => {
                 nodeId = node;
-                reached();
-                await held;
+                reached.resolve();
+                await gate.promise;
                 await work;
             };
             const { projects, starts } = daemon.host;
@@ -212,9 +191,9 @@ describe('an extension starts a chat', () => {
             const extensions = await extensionOn(gated);
             const starting = extensions.calls.startAgent(ID, { projectId, viewId: 'main', prompt: 'Hello' });
 
-            await waiting;
+            await reached.promise;
             await extensions.setEnabled(ID, false);
-            release();
+            gate.resolve();
 
             await expect(starting).rejects.toMatchObject({ code: 'unavailable' });
             expect(nodeId).not.toBe('');
@@ -228,14 +207,12 @@ describe('an extension starts a chat', () => {
     test.each([
         [
             'its removal fails',
-            'chat',
             async (): Promise<void> => {
                 throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
             }
         ],
         [
             'a person gave it a color first',
-            'chat',
             async (nodeId: string): Promise<void> => {
                 await daemon.host.projects.mutate(projectId, (content) => ({
                     content: {
@@ -250,11 +227,9 @@ describe('an extension starts a chat', () => {
                 }));
             }
         ]
-    ] as const)('fails naming the node it leaves once it is turned off after the write and %s', async (_, kind, beforeRollback) => {
-        let reached = (): void => undefined;
-        let release = (): void => undefined;
-        const waiting = new Promise<void>((resolve) => (reached = resolve));
-        const held = new Promise<void>((resolve) => (release = resolve));
+    ] as const)('fails naming the node it leaves once it is turned off after the write and %s', async (_, beforeRollback) => {
+        const reached = Promise.withResolvers<void>();
+        const gate = Promise.withResolvers<void>();
         let nodeId = '';
         const { projects, lineage } = daemon.host;
         const gated: AgentHost = {
@@ -269,17 +244,17 @@ describe('an extension starts a chat', () => {
             }),
             lineage: withMethod(lineage, 'put', async (record: Parameters<AgentHost['lineage']['put']>[0]) => {
                 nodeId = record.nodeId;
-                reached();
-                await held;
+                reached.resolve();
+                await gate.promise;
                 await lineage.put(record);
             })
         };
         const extensions = await extensionOn(gated);
         const starting = extensions.calls.startAgent(ID, { projectId, viewId: 'main', prompt: 'Hello' });
 
-        await waiting;
+        await reached.promise;
         await extensions.setEnabled(ID, false);
-        release();
+        gate.resolve();
 
         const failure = await starting.then(
             () => null,
@@ -288,7 +263,7 @@ describe('an extension starts a chat', () => {
         const canvas = (await store.read(projectId)).views.find((view) => view.id === 'main');
 
         expect(failure).toMatchObject({ code: 'failed', message: expect.stringContaining(nodeId) });
-        expect(canvas?.kind === 'canvas' ? canvas.nodes.map((node) => [node.id, node.kind]) : []).toEqual([[nodeId, kind]]);
+        expect(canvas?.kind === 'canvas' ? canvas.nodes.map((node) => [node.id, node.kind]) : []).toEqual([[nodeId, 'chat']]);
         expect(daemon.enqueued.filter((work) => work.kind === 'start-agent')).toEqual([]);
     });
 });

@@ -8,19 +8,19 @@ import { useEndpointId } from '@/state/current-endpoint';
 import { isConnectionError } from '@/transport-api/transport';
 import { readFile, readFileContent } from '@/transport/file-content';
 import { TransportError } from '@/transport/index';
-import { readLargeText } from '@/transport/large-text';
+import { readLargeText, TEXT_MAX_BYTES } from '@/transport/large-text';
 import { useTransport } from '@/workspace/context';
 
-type FileRead = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; read: FsReadContent };
+export type FileRead = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; read: FsReadContent };
 
 /*
  * One file's contents for as long as anything draws it. A change the daemon reports under the
  * file's own folder re-reads it in place: the state stays `ready` while the new read is on its way,
  * so nothing unmounts and the scroll position lives through a save. Text past `fs.read`'s cap is
  * fetched as bytes behind it. A re-read names the version it holds, so a file that did not change
- * is not sent again.
+ * is not sent again. Text past `wholeUpTo` stays `too-large`, for a viewer that reads it in parts.
  */
-export function useFileRead(path: string): { state: FileRead; retry(): void } {
+export function useFileRead(path: string, wholeUpTo = TEXT_MAX_BYTES): { state: FileRead; retry(): void } {
     const [state, setState] = useState<FileRead>({ status: 'loading' });
     const [attempt, setAttempt] = useState(0);
     const transport = useTransport();
@@ -88,6 +88,7 @@ export function useFileRead(path: string): { state: FileRead; retry(): void } {
                     return read;
                 }
                 const fetched = await readLargeText(endpointId, path, read, large.current?.path === path ? large.current.read : null, {
+                    limit: wholeUpTo,
                     signal: released.signal
                 });
                 if (fetched.kind === 'text') {
@@ -123,7 +124,7 @@ export function useFileRead(path: string): { state: FileRead; retry(): void } {
             cancelled = true;
             released.abort();
         };
-    }, [transport, endpointId, path, attempt]);
+    }, [transport, endpointId, path, attempt, wholeUpTo]);
 
     useEffect(() => {
         return transport.on('fs.changed', (payload) => {

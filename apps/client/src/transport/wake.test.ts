@@ -1,53 +1,64 @@
 import { describe, expect, test } from 'bun:test';
-import type { ConnectionState } from '../transport-api/transport';
-import { reconnectStale, startWakeReconnect, type WakePool } from './wake';
+import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
+import type { ConnectionState, TransportStatus } from '../transport-api/transport';
+import { startWakeReconnect, type WakePage, type WakePool } from './wake';
 
-function fakePool(states: Record<string, ConnectionState>): WakePool & { reconnected: string[] } {
-    const reconnected: string[] = [];
-    return {
-        reconnected,
-        ids: () => Object.keys(states),
-        statusOf: (endpointId) => states[endpointId] ?? { status: 'closed', attempts: 0, retryAt: null },
-        reconnect: (endpointId) => {
-            reconnected.push(endpointId);
-        }
+function setup(statuses: Record<string, TransportStatus>) {
+    const calls: string[] = [];
+    const page = Object.assign(new EventTarget(), { visibilityState: 'hidden' as DocumentVisibilityState });
+    const frame = new EventTarget();
+
+    const pool: WakePool = {
+        ids: () => Object.keys(statuses),
+        statusOf: (endpointId): ConnectionState => ({ status: statuses[endpointId] ?? 'closed', attempts: 0, retryAt: null }),
+        reconnect: (endpointId) => calls.push(`reconnect ${endpointId}`),
+        retry: (endpointId, reason) => calls.push(`${reason} ${endpointId}`)
     };
-}
 
-const STATES: Record<string, ConnectionState> = {
-    open: { status: 'open', attempts: 0, retryAt: null },
-    trying: { status: 'connecting', attempts: 1, retryAt: null },
-    waiting: { status: 'connecting', attempts: 3, retryAt: 1_000 },
-    closed: { status: 'closed', attempts: 0, retryAt: null }
-};
-
-describe('waking up', () => {
-    test('a machine that is closed or waiting out a backoff tries again, one that is open or trying is left alone', () => {
-        const pool = fakePool(STATES);
-        expect(reconnectStale(pool)).toEqual(['waiting', 'closed']);
-        expect(pool.reconnected).toEqual(['waiting', 'closed']);
+    const stop = startWakeReconnect(pool, {
+        page: { document: page, window: frame } as unknown as WakePage,
+        networkChanged: () => calls.push('forget')
     });
 
-    test('only a page that turns visible reconnects', () => {
-        const pool = fakePool(STATES);
-        const listeners = new Set<() => void>();
-        const doc = {
-            visibilityState: 'hidden' as DocumentVisibilityState,
-            addEventListener: (_type: string, listener: () => void) => listeners.add(listener),
-            removeEventListener: (_type: string, listener: () => void) => listeners.delete(listener)
-        } as unknown as Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'>;
-        const stop = startWakeReconnect(pool, doc);
-        const fire = (): void => {
-            for (const listener of listeners) {
-                listener();
-            }
-        };
-        fire();
-        expect(pool.reconnected).toEqual([]);
-        (doc as { visibilityState: DocumentVisibilityState }).visibilityState = 'visible';
-        fire();
-        expect(pool.reconnected).toEqual(['waiting', 'closed']);
+    return { calls, page, frame, stop };
+}
+
+describe('waking up', () => {
+    test('a page that turns visible tries every machine, and starts over with the one on this computer', () => {
+        const { calls, page } = setup({ [LOCAL_ENDPOINT_ID]: 'closed', studio: 'closed' });
+        page.dispatchEvent(new Event('visibilitychange'));
+        expect(calls).toEqual([]);
+
+        page.visibilityState = 'visible';
+        page.dispatchEvent(new Event('visibilitychange'));
+        expect(calls).toEqual([`reconnect ${LOCAL_ENDPOINT_ID}`, 'person studio']);
+    });
+
+    test('the machine on this computer keeps its link, or the try that is running', () => {
+        for (const status of ['open', 'connecting'] as const) {
+            const { calls, page } = setup({ [LOCAL_ENDPOINT_ID]: status });
+            page.visibilityState = 'visible';
+            page.dispatchEvent(new Event('visibilitychange'));
+            expect(calls).toEqual([]);
+        }
+    });
+
+    test('a window that gets the focus and a network that comes back try the other machines', () => {
+        const { calls, frame } = setup({ [LOCAL_ENDPOINT_ID]: 'closed', studio: 'closed', attic: 'closed' });
+        frame.dispatchEvent(new Event('focus'));
+        expect(calls.splice(0)).toEqual(['person studio', 'person attic']);
+
+        frame.dispatchEvent(new Event('online'));
+        expect(calls).toEqual(['forget', 'network studio', 'network attic']);
+    });
+
+    test('nothing is tried once it stopped', () => {
+        const { calls, page, frame, stop } = setup({ studio: 'closed' });
         stop();
-        expect(listeners.size).toBe(0);
+        page.visibilityState = 'visible';
+        page.dispatchEvent(new Event('visibilitychange'));
+        frame.dispatchEvent(new Event('focus'));
+        frame.dispatchEvent(new Event('online'));
+        expect(calls).toEqual([]);
     });
 });

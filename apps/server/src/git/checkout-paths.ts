@@ -1,13 +1,8 @@
 import { relative, sep } from 'node:path';
 import { isWithin } from '@adecore/utils/path';
 import type { GitStatus } from '@ruimte/contracts';
+import type { GitDirs } from './run.ts';
 import { baseSearchRefs } from './status.ts';
-
-/* Where one checkout keeps its own state, and where the repository keeps what its checkouts share; one folder for its main checkout. */
-export interface GitLayout {
-    gitDir: string;
-    commonDir: string;
-}
 
 // What git writes that no status reads: reflogs, a fetch's result, the HEAD before a reset, a commit's message.
 const UNREAD = new Set(['logs', 'FETCH_HEAD', 'ORIG_HEAD', 'COMMIT_EDITMSG']);
@@ -48,26 +43,27 @@ function followsRef(name: string, refs: ReadonlySet<string>): boolean {
  * this checkout's own state, the refs its status names (`refs`, every ref while that is not known yet) and
  * what every checkout reads count. Loose objects and lock files move on every git command and never count.
  */
-export function movesStatus(path: string, layout: GitLayout | null, refs: ReadonlySet<string> | null): boolean {
+export function movesStatus(path: string, gitDirs: GitDirs | null, refs: ReadonlySet<string> | null): boolean {
     if (path.includes(`${sep}objects${sep}`) || path.endsWith('.lock') || path.endsWith('~')) {
         return false;
     }
 
-    if (layout === null) {
+    if (gitDirs === null) {
         return true;
     }
 
-    const linked = layout.gitDir !== layout.commonDir;
+    const { own, common } = gitDirs;
+    const linked = own !== common;
 
-    if (linked && isWithin(layout.gitDir, path)) {
-        return !UNREAD.has(relative(layout.gitDir, path).split(sep)[0] ?? '');
+    if (linked && isWithin(own, path)) {
+        return !UNREAD.has(relative(own, path).split(sep)[0] ?? '');
     }
 
-    if (!isWithin(layout.commonDir, path)) {
+    if (!isWithin(common, path)) {
         return true;
     }
 
-    const names = relative(layout.commonDir, path).split(sep);
+    const names = relative(common, path).split(sep);
     const first = names[0] ?? '';
 
     if (first === '') {
@@ -80,7 +76,7 @@ export function movesStatus(path: string, layout: GitLayout | null, refs: Readon
 
     // Another worktree's own state, unless the path is a folder above this checkout's.
     if (first === 'worktrees') {
-        return isWithin(path, layout.gitDir);
+        return isWithin(path, own);
     }
 
     if (first === 'refs') {

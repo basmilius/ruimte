@@ -1,6 +1,6 @@
 {
     "projectStart": {
-        "description": "Choose what you want to start with. You can add more later.",
+        "description": "Pick a start. You can add more later.",
         "failed": "The project start screen could not be shown",
         "open": "Open"
     },
@@ -8,7 +8,6 @@
         "hide": "Hide sidebar",
         "show": "Show sidebar",
         "needsYou": "Needs you",
-        "processWarning": "Process warning, see Processes",
         "unsentDraft": "Unsent draft",
         "needsNewerRuimte": "Needs a newer Ruimte",
         "noViews": "No views yet.",
@@ -27,14 +26,18 @@
             "ready": "Up to date",
             "loading": "Loading…",
             "offline": "Not connected",
-            "error": "Could not load project overview"
+            "error": "Could not load project overview",
+            "failed": "Could not load",
+            "outdated": "Needs an update"
         },
         "unsavedFile": "Unsaved changes",
         "moveUp": "Move up",
         "moveDown": "Move down",
         "newView": "New view",
         "separator": "Separator",
-        "separatorLabel": "Label (optional)"
+        "separatorLabel": "Label (optional)",
+        "routineRun": "Routine",
+        "subagent": "Sub-agent"
     },
     "snooze": {
         "action": "Snooze",
@@ -44,7 +47,9 @@
             "ten-minutes": "10 minutes",
             "hour": "1 hour",
             "tomorrow": "Tomorrow"
-        }
+        },
+        "failed": "Could not snooze",
+        "unsnoozeFailed": "Could not unsnooze"
     },
     "panel": {
         "fallback": "Panel",
@@ -74,7 +79,12 @@
         "retrying": "Trying to reach {{machine}} again…",
         "silent": "{{machine}} is not answering. It may be asleep.",
         "openAnother": "Open another project",
-        "restart": "Restart machine"
+        "restart": "Restart machine",
+        "leaveUnsaved": {
+            "title": "Leave without saving?",
+            "description": "Could not save your last changes to this project. You lose them if you leave.",
+            "confirm": "Leave without saving"
+        }
     },
     "signIn": {
         "signInWith": "Sign in with {{provider}}",
@@ -110,8 +120,8 @@
     },
     "machineCrash": {
         "title": "Machine stopped unexpectedly",
-        "restarting": "Ruimte starts it again. What was running on it has ended.",
-        "gaveUp": "It stopped several times in a row. Quit Ruimte and open it again."
+        "restarting": "Ruimte is starting it again. What was running has stopped.",
+        "gaveUp": "It keeps stopping. Quit Ruimte and open it again."
     },
     "machineUpdate": {
         "title": "Ruimte was updated",
@@ -119,9 +129,10 @@
         "endsUnknown": "This ends the terminals and agents running on it.",
         "ends_one": "This ends {{count}} running terminal or agent.",
         "ends_other": "This ends {{count}} running terminals and agents.",
-        "pendingLine": "Ruimte was updated. This machine still runs the old version and restarts once idle.",
+        "pendingLine": "Ruimte is updated. This machine restarts once nothing is running.",
         "restartNow": "Restart now",
-        "whenIdle": "When idle"
+        "whenIdle": "When idle",
+        "restartFailed": "Could not restart this machine"
     },
     "breakReminder": {
         "title": "Time for a break?",
@@ -145,7 +156,8 @@
             "question": "Asks: {{detail}}",
             "questionBare": "Asks a question",
             "more": "{{line}} (+{{count}} more)"
-        }
+        },
+        "overload": "Stopped, the model is overloaded"
     },
     "browse": {
         "machineSilent": "That machine is not answering",
@@ -166,14 +178,16 @@
         "working": "Agents working",
         "workingCount_one": "{{count}} agent working",
         "workingCount_other": "{{count}} agents working",
-        "nextFinished": "Next agent that finished while you were away"
+        "nextFinished": "Next agent that finished while you were away",
+        "nextFailed": "Next agent that failed while you were away"
     },
     "measure": {
         "built": "Measurement scene ready",
         "recording": "Recording until the next copy",
         "copied": "Measurements copied as JSON",
         "failed": "Could not build the measurement scene",
-        "noMachine": "This window has no machine to build it on"
+        "noMachine": "This window has no machine to build it on",
+        "copyFailed": "Could not copy the measurements. They are in the developer console."
     },
     "toasts": {
         "deletedView": "Deleted view \"{{name}}\"",
@@ -202,7 +216,7 @@
         "title": "View settings",
         "name": "Name",
         "nameLabel": "View name",
-        "nameHint": "Everyone with the folder sees this name. Leave empty to use the view's own name."
+        "nameHint": "Everyone on the project sees this name. Leave it empty for the view's own name."
     },
     "projectBanner": {
         "goThere": "Go there",
@@ -210,14 +224,14 @@
         "takeTheirs": "Take the file",
         "keepMine": "Keep mine",
         "conflict": {
-            "project": "The project changed on disk while you had unsaved edits.",
-            "drawing": "The drawing changed on disk while you had unsaved edits.",
-            "diagram": "The diagram changed on disk while you had unsaved edits."
+            "project": "The project changed on disk while you had unsaved changes.",
+            "drawing": "The drawing changed on disk while you had unsaved changes.",
+            "diagram": "The diagram changed on disk while you had unsaved changes."
         }
     },
     "leaveConflict": {
-        "title": "Leave with unsaved edits?",
-        "description": "The project changed on disk, so your edits are not saved. Resolve the conflict to keep them.",
+        "title": "Leave with unsaved changes?",
+        "description": "The project changed on disk, so your changes are not saved. Resolve the conflict to keep them.",
         "confirm": "Leave anyway"
     },
     "viewDialogs": {
@@ -228,7 +242,7 @@
         },
         "promote": {
             "title": "Open {{name}} as a view?",
-            "description": "The session keeps running. The lines to this node are lost.",
+            "description": "It keeps running, but its lines on the canvas are lost.",
             "confirm": "Open as view"
         }
     },
@@ -262,7 +276,7 @@
     },
     "worktreeDialog": {
         "title": "Bind to worktree",
-        "description": "Creates a checkout of this branch. Every terminal and chat you add to the group starts in it.",
+        "description": "Terminals and chats you add to the group work in a copy of this branch.",
         "branchLabel": "Branch name",
         "branchPlaceholder": "branch name",
         "noFolder": "Open a project to create a worktree.",
@@ -272,21 +286,24 @@
     },
     "newWorktreeChat": {
         "title": "New chat in worktree",
-        "description": "Makes a checkout on a new branch and starts the chat in it.",
+        "description": "The chat works on a new branch, in its own copy of your files.",
         "branchLabel": "Branch name",
         "baseLabel": "Start from",
         "baseCommit": "Base: {{commit}} {{subject}}",
-        "baseMissing": "That is not a branch, tag or commit of this repository.",
+        "baseMissing": "This repository has no such branch, tag or commit.",
         "reusesWorktree": "This branch already has a worktree. The chat opens in it.",
         "baseLooking": "Looking up the base…",
         "baseEmpty": "Type a branch, tag or commit to start from.",
-        "noProvider": "Install an agent such as Claude Code or Codex on this machine to start a chat.",
+        "noProvider": "Install an agent such as Claude Code or Codex on this machine first.",
         "model": "Model",
         "start": "Start",
         "starting": "Starting…",
         "failed": "Could not start the chat",
         "noCanvas": "Open a canvas to put the chat on.",
-        "severalRepos": "This folder holds several repositories. To work in a worktree of each, ask a chat to start an agent in a worktree. Every repository then branches from the branch it is on."
+        "severalRepos": "This folder holds several repositories. Ask a chat to start an agent in a worktree, and it gets one of each.",
+        "account": "Account",
+        "accountOf": "{{provider}} account",
+        "defaultAccount": "Default"
     },
     "cellToolbar": {
         "view": "View",
@@ -310,32 +327,34 @@
             "wrote": "Wrote {{name}}",
             "done_one": "Done · {{count}} page",
             "done_other": "Done · {{count}} pages",
-            "firstPage": "The design shows here once its first page is written.",
+            "firstPage": "The design appears here once its first page is ready.",
             "stoppedEmpty": "The agent stopped before it wrote a page.",
             "open": "Open design",
             "pages": "Pages of the design",
             "inProgress": "In progress",
             "preview": "Preview of {{name}}",
             "gone": "The design's folder is gone.",
-            "close": "Close"
+            "close": "Close",
+            "keep": "Keep as design",
+            "kept": "Go to view"
         },
         "pageChanged": "Changed {{ago}}",
         "loading": "Reading the design…",
         "empty": "No pages yet. Ask the chat for a first design.",
         "emptyTitle": "No pages yet",
-        "emptyHint": "The chat writes each design as a page here. You comment on the page itself.",
-        "noFolder": "A design needs the project's folder on this machine.",
+        "emptyHint": "Ask the chat for a design, then comment on the page itself.",
+        "noFolder": "Open this project on the machine that has its folder.",
         "failed": "The design could not be shown.",
         "failedAction": "The design could not do that",
         "listFailed": "The pages could not be read. {{reason}}",
-        "pageTooLarge": "It is {{size}}, and a page holds at most {{limit}}.",
+        "pageTooLarge": "This page is {{size}}. The limit is {{limit}}.",
         "pageNotText": "{{name}} is not a text file.",
         "pageMissing": "{{name}} is not in the design.",
         "readAgain": "Read again",
         "deletePage": {
             "action": "Delete {{name}}",
             "title": "Move {{name}} to trash?",
-            "description": "The page goes to the trash on this project's machine, where you can restore it.",
+            "description": "It goes to the trash on this project's machine.",
             "confirm": "Move to trash"
         },
         "comment": {
@@ -346,13 +365,13 @@
             "sendAll_other": "Send {{count}} comments"
         },
         "edit": {
-            "hint": "Click an element to style it. Double-click text to change it.",
+            "hint": "Click an element to style it. Double-click text to edit it.",
             "save": "Save",
             "discard": "Discard",
             "bake": "Send to chat"
         },
         "tweaks": {
-            "none": "This page has no tweaks yet. Ask the chat for some.",
+            "none": "No tweaks yet. Ask the chat to add some.",
             "save": "Save values"
         },
         "draw": {
@@ -361,8 +380,15 @@
             "send": "Send"
         },
         "chats": {
-            "label": "Chat",
-            "new": "New chat"
+            "new": "New chat",
+            "title": "Chats",
+            "all": "All chats",
+            "elsewhere": {
+                "needs-you": "Another chat needs you",
+                "error": "Another chat has an error",
+                "working": "Another chat is working",
+                "finished": "Another chat is done"
+            }
         },
         "node": {
             "closePage": "Close page"
@@ -384,7 +410,8 @@
             "exportHint": "Save this page as one HTML file",
             "implement": "Implement",
             "implementHint": "Start a chat that builds this page into the project"
-        }
+        },
+        "addFailed": "Could not add the design"
     },
     "viewKinds": {
         "canvas": "Canvas",
@@ -430,7 +457,7 @@
         "stop": "Make private",
         "shared": "Shared {{name}}",
         "private": "Made {{name}} private",
-        "privateConnection": "This table uses a private connection. Share it first so teammates can open the view."
+        "privateConnection": "Teammates cannot open this view until you share its connection."
     },
     "planPanel": {
         "failed": "This plan could not be shown",
@@ -511,7 +538,7 @@
                 "description": "The name, color and icon of this project."
             }
         },
-        "accountsNone": "Nothing to choose here. Every CLI on this machine has one account.",
+        "accountsNone": "Every agent on this machine has one account, so there is nothing to choose.",
         "soundsPackNote": "So you hear which project calls.",
         "title": "Project settings",
         "name": "Name",
@@ -524,10 +551,10 @@
         "color": "Color",
         "defaultColor": "Default",
         "accounts": "Accounts",
-        "accountsNote": "Only on this machine, for you. Colleagues choose their own.",
+        "accountsNote": "Only for you, on this machine.",
         "accountsFailed": "Could not change the accounts of this project",
         "sounds": "Sounds",
-        "soundsNote": "Only for you, in this app. Choose which events notify you in Settings.",
+        "soundsNote": "Only for you, in this app. Choose what notifies you in Settings.",
         "soundsPack": "Sound pack of this project",
         "soundsAsInSettings": "As in Settings ({{pack}})",
         "defaultAccount": "Default account for {{provider}} in this project",
@@ -535,31 +562,48 @@
         "offerAccount": "Offer {{account}} in this project",
         "repositories": {
             "label": "Repositories",
-            "description": "Repositories outside this folder that its agents may work in.",
+            "description": "Repositories outside this folder that agents may read and change.",
             "added": "Added repositories",
-            "addedNote": "Agents in this project may read and change these. An agent in a worktree gets a worktree of each instead.",
+            "addedNote": "An agent in a worktree gets its own worktree of each.",
             "add": "Add folder…",
             "addOne": "Add",
             "none": "No repositories added.",
-            "onlyOnMachine": "Only the app on the machine itself can change this list.",
+            "onlyOnMachine": "You can change this only in the app on that machine.",
             "suggested": "Suggested",
             "suggestedNote": "Folders a workspace file of this project names.",
             "failed": "Could not change the repositories of this project",
-            "unsupported": "Update Ruimte on this machine to add repositories."
+            "unsupported": "Update Ruimte on this machine to add repositories.",
+            "unread": "Could not read the repositories of this project"
+        },
+        "worktrees": {
+            "label": "Worktrees",
+            "description": "What a new worktree of this project gets on this machine.",
+            "files": "Ignored files to copy",
+            "choose": "Choose…",
+            "chosen_one": "{{count}} file: {{files}}",
+            "chosen_other": "{{count}} files: {{files}}",
+            "port": "Own port for each worktree",
+            "portNote": "Launches can run side by side.",
+            "portVariable": "Variable for the port",
+            "portVariableNote": "Launches read their port from this variable.",
+            "portVariableInvalid": "Use letters, digits and underscores. Do not start with a digit.",
+            "peers": "Copy for agents of other machines",
+            "peersNote": "When off, your keys stay out of their worktrees.",
+            "unsupported": "Update Ruimte on this machine to copy ignored files to worktrees."
         }
     },
     "linkMachine": {
         "title": "Link machine with code",
-        "description": "On a machine without the app, run `ruimte login` and enter the code it prints here.",
-        "unavailable": "Approving a machine works in the desktop app and at station.ruimte.app.",
+        "description": "Run `ruimte login` on a machine without the app and enter its code here.",
+        "unavailable": "You can approve a machine in the desktop app and at station.ruimte.app.",
         "signingIn": "Signing in…",
         "signIn": "Sign in to the account the machine should join.",
         "codeLabel": "Code from the terminal",
         "badCode": "A code is eight letters, like BCDF-GHJK.",
         "joinsAccount": "The machine joins the account of {{account}}.",
-        "checkFingerprint": "Check that the terminal printed this fingerprint. Once added, anyone signed in to this account can open the machine, and it sees who does.",
+        "checkFingerprint": "Check that the terminal shows this fingerprint too. Everyone signed in to this account can then open the machine, and the machine sees who does.",
         "theMachine": "The machine",
-        "approved": "Approved. {{machine}} joins your account in a few seconds.",
+        "approved": "Approved. {{machine}} is on your account in a few seconds.",
         "denied": "Denied. Nothing was added.",
         "continue": "Continue",
         "deny": "Deny",
@@ -603,7 +647,7 @@
         "setTitle": "Remove worktree {{branch}}?",
         "setClean_one": "Nothing is lost. This removes the worktree in {{count}} repository.",
         "setClean_other": "Nothing is lost. This removes the worktrees in all {{count}} repositories.",
-        "setHolding": "{{work}}. Removing it loses that work and its branches."
+        "setHolding": "{{work}}. You lose that work and its branches."
     },
     "fork": {
         "title": "Fork conversation",
@@ -612,12 +656,12 @@
         "turnGone": "This turn is no longer in the conversation.",
         "theOriginal": "the original",
         "itsCanvas": "its canvas",
-        "intoView": "A new chat view continues from there, right after {{after}} in the sidebar. Ruimte sends nothing until you write the first message.",
-        "intoNode": "A new chat node continues from there, beside the original and with a line from it. Ruimte sends nothing until you write the first message.",
+        "intoView": "Continues in a new chat, right after {{after}} in the sidebar. Nothing is sent until you write.",
+        "intoNode": "Continues in a new chat beside this one. Nothing is sent until you write.",
         "continueWith": "Continue with",
         "account": "Account",
         "accountOf": "{{provider}} account",
-        "handoffNote": "The new agent gets the last part of the conversation as text. It can read the rest in the original.",
+        "handoffNote": "The new agent gets the last part of the conversation and can read the rest.",
         "titleLabel": "Title",
         "into": "Fork into",
         "shapes": {
@@ -628,20 +672,21 @@
         "fork": "Fork",
         "failed": "Could not make the fork",
         "lookingAtFolder": "Looking at the folder…",
-        "sharedNote": "The files stay as they are now. The agent knows they changed after this turn.",
-        "noRepository": "This folder is not a git repository, so the fork works in the same folder.",
+        "sharedNote": "The files stay as they are now. Ruimte tells the agent that they changed after this turn.",
+        "noRepository": "Not a git repository, so the fork works in the same folder.",
         "useWorktree": "Work in a git worktree",
         "branch": "Branch",
         "takeFiles": "Take uncommitted files along",
         "undoAfterTurn": "Undo the work after this turn",
-        "filesGone": "The files of this turn are no longer in the repository, so the worktree starts from HEAD.",
-        "fromTurnFiles": "The worktree starts from the files as they were after this turn. The original keeps its own.",
-        "fromHead": "The worktree starts from HEAD, without uncommitted work.",
+        "filesGone": "The files of this turn are gone, so the worktree starts from the last commit.",
+        "fromTurnFiles": "The worktree starts from the files as they were after this turn.",
+        "fromHead": "The worktree starts from the last commit, without uncommitted changes.",
         "machine": "Machine",
         "thisMachine": "This machine",
-        "onMachine": "A new chat on {{machine}} starts from a transcript of this one. You choose its checkout next.",
-        "handoffHere": "A new chat node here starts from a transcript of this one, in this project's folder. Ruimte sends nothing until you write the first message.",
-        "chooseCheckout": "Choose a checkout…"
+        "onMachine": "A new chat on {{machine}} gets a transcript of this one. You choose its folder next.",
+        "handoffHere": "A new chat here gets a transcript of this one and works in this project's folder. Nothing is sent until you write.",
+        "chooseCheckout": "Choose a checkout…",
+        "folderUnread": "Could not read the folder, so the fork works in the same one. {{reason}}"
     },
     "merge": {
         "title": "Merge worktree",
@@ -654,8 +699,8 @@
         "endedByIt_other": ", and the {{count}} agents it opened",
         "endedByThem_one": ", and the agent they opened",
         "endedByThem_other": ", and the {{count}} agents they opened",
-        "live_one": "{{names}} is still open in it. Ruimte stops it before removing the worktree.",
-        "live_other": "{{names}} are still open in it. Ruimte stops them before removing the worktree.",
+        "live_one": "{{names}} is still open in it and stops when the worktree is removed.",
+        "live_other": "{{names}} are still open in it and stop when the worktree is removed.",
         "commitFirst": "Commit uncommitted files first",
         "commitFirstHint": "Otherwise the merge leaves that work behind.",
         "commitMessage": "Commit message",
@@ -673,19 +718,21 @@
         "resolveThese": "{{files}} conflicts.{{rest}}",
         "resolve": "It waits for you to resolve it.{{rest}}",
         "resolveAction": "Resolve",
-        "abort": "Abort",
-        "tookBack": "Merge aborted",
-        "abortFailed": "Could not abort",
         "stashAndRetry": "Stash and retry",
         "stashFailed": "Could not stash",
         "targetBranch": "Target branch",
         "notCheckedOut": "{{branch}} is not checked out anywhere.",
         "setTitle": "Merge {{branch}}",
         "setRepositories": "Repositories",
-        "setOrder": "Ruimte merges them one at a time, top to bottom. A conflict stops the ones after it.",
+        "setOrder": "Merges run from top to bottom. A conflict stops the rest.",
         "mergingIn": "Merging {{branch}} in {{repo}}",
         "mergingFailedIn": "Could not merge {{branch}} in {{repo}}",
-        "notMerged": "Not merged: {{repos}}."
+        "notMerged": "Not merged: {{repos}}.",
+        "madeBy": "{{name}} did this work.",
+        "stillWorking_one": "{{names}} is still working in it.",
+        "stillWorking_other": "{{names}} are still working in it.",
+        "mergeAnyway": "Merge anyway",
+        "stopAndMergeAnyway": "Stop and merge anyway"
     },
     "chats": {
         "name": "Chats",
@@ -694,11 +741,9 @@
         "openHint": "Earlier chats"
     },
     "start": {
-        "failed": "The start screen could not be shown",
         "start": "Start",
-        "recent": "Recent",
         "machines": "Machines",
-        "noMachines": "No machine is on your account yet. Sign in to the desktop app on a machine, and it joins your account on its own.",
+        "noMachines": "No machines on your account yet. Sign in to the desktop app on one, and it appears here.",
         "notConnected": "not connected",
         "closed": "closed",
         "anotherMachine": "Another machine",
@@ -708,16 +753,11 @@
         "signInForMachinesApp": "Sign in to open your machines from this app.",
         "reachMachines": "Reach your machines.",
         "lookingUpMachines": "Looking up your machines…",
-        "waitsForMachines": "Your machines show up here in a moment",
         "openFolderFirst": "The folder of something you work on",
-        "onAMachine": "On a machine",
-        "projectIsAFolder": "A project is any folder you work in. Ruimte adds a .ruimte folder to it the first time it opens.",
         "connectMachine": "Connect machine",
         "throughAccount": "Through your account",
         "devcontainer": "Open a folder in a dev container",
-        "devcontainerHint": "Docker runs it here, with a machine of its own",
-        "commandPalette": "Command palette",
-        "whatsNew": "What's new"
+        "devcontainerHint": "Docker runs it here, with a machine of its own"
     },
     "palette": {
         "newAgent": {
@@ -747,7 +787,7 @@
         "commands": {
             "openFolder": "Open folder as project",
             "findInFiles": "Find in files",
-            "searchChats": "Search chats",
+            "searchChats": "Search this project",
             "reveal": "Open project in {{app}}",
             "newCanvasView": "New canvas view",
             "newDrawingView": "New drawing view",
@@ -962,9 +1002,12 @@
             "chatTextLarger": "Larger Chat Text",
             "chatTextSmaller": "Smaller Chat Text",
             "chatTextReset": "Default Chat Text Size",
-            "captureRecord": "Record Ruimte",
+            "captureRecord": "Take a screenshot or recording of Ruimte",
             "captureScreenshot": "Take a screenshot of Ruimte",
-            "captureStop": "Stop recording"
+            "captureStop": "Stop recording",
+            "home": "Go to Home",
+            "agentTree": "Show sub-agents of this chat",
+            "launchesBeforeStartOff": "Run nothing before a worktree chat starts"
         },
         "sections": {
             "recent": "Recent",
@@ -990,9 +1033,9 @@
         "pickFile": "Pick a file from this folder",
         "searchMachines": "Search machines",
         "inputLabel": "Jump to a node, run a command, or open a folder",
-        "placeholder": "Jump to a node, run a command, or type a path like ~/projects",
+        "placeholder": "Find a node, run a command, or type a path like ~/projects",
         "pathPlaceholder": "Folder path, like ~/projects/my-app",
-        "placeholderWindows": "Jump to a node, run a command, or type a path like C:\\Projects",
+        "placeholderWindows": "Find a node, run a command, or type a path like C:\\Projects",
         "pathPlaceholderWindows": "Folder path, like C:\\Projects\\my-app",
         "matchCase": "Match case",
         "wholeWords": "Whole words",
@@ -1006,7 +1049,7 @@
         "noMachineMatch": "No machine matches",
         "connectingThroughAccount": "Connecting to {{machine}} through your account…",
         "notReachable": "{{machine}} is not reachable",
-        "createHint": "Enter creates the folder and opens it as a project",
+        "createHint": "Press Enter to create the folder and open it as a project",
         "relativePath": "Not a full path. Start with / or ~.",
         "nothingYet": "Nothing yet",
         "grepCount_one": "{{hits}} in {{count}} file",
@@ -1031,7 +1074,42 @@
         "messageGone": "The message is no longer in this chat",
         "resumeFailed": "Could not resume the session",
         "navigate": "Navigate",
-        "browseIn": "Browse in {{app}}"
+        "browseIn": "Browse in {{app}}",
+        "externalFailed": "Could not list sessions from outside Ruimte",
+        "project": {
+            "label": "Search this project",
+            "filter": "Kind of result",
+            "all": "All",
+            "kinds": {
+                "chats": "Chats",
+                "agents": "Agent work",
+                "plans": "Plans",
+                "output": "Output",
+                "commits": "Commits"
+            },
+            "showAll": "Show all {{total}}",
+            "typeToSearch": "Search chats, agent work, plans, Output and commits.",
+            "searching": "Searching: {{kinds}}",
+            "noMatch": "Nothing in this project matches",
+            "noMatchInKind": "Nothing under {{kind}} matches",
+            "offline": "The machine is not connected.",
+            "results_one": "{{total}} result",
+            "results_other": "{{total}} results",
+            "kindFailed": "Could not search: {{kinds}}",
+            "partFailed_one": "Could not read {{count}} item",
+            "partFailed_other": "Could not read {{count}} items",
+            "enterHint": "opens the result,",
+            "agentFor": "{{agent}}, for {{chat}}",
+            "stepOf": "Step of {{plan}}, {{chat}}",
+            "planDone": "Done, {{chat}}",
+            "planProgress": "{{finished}} of {{total}} steps, {{chat}}",
+            "version": "Version {{version}}",
+            "versionFrom": "Version {{version}}, from {{chat}}",
+            "gone": "This result is gone",
+            "forChatAt": "For {{chat}}, {{at}}",
+            "goToChat": "Go to chat",
+            "textFailed": "The text could not be shown"
+        }
     },
     "menu": {
         "file": "File",
@@ -1089,7 +1167,7 @@
         "paste": "Paste",
         "selectAll": "Select All",
         "findInFiles": "Find in Files",
-        "searchChats": "Search Chats",
+        "searchChats": "Search This Project",
         "searchSettings": "Search Settings",
         "toggleSidebar": "Sidebar",
         "toggleFiles": "Files",
@@ -1329,27 +1407,31 @@
         "chatTextLarger": "Larger Chat Text",
         "chatTextSmaller": "Smaller Chat Text",
         "chatTextReset": "Default Chat Text Size",
-        "captureRecord": "Record…",
+        "captureRecord": "Screenshot or Recording…",
         "captureScreenshot": "Take Screenshot…",
-        "captureStop": "Stop Recording"
+        "captureStop": "Stop Recording",
+        "launchesBeforeStart": "Before a Worktree Chat Starts",
+        "launchesBeforeStartOff": "Run Nothing",
+        "home": "Home",
+        "agentTree": "Show Sub-agents"
     },
     "addToMachine": {
         "title": "Add to another machine",
-        "intro": "The other machine clones this repository from its remote. Then you pick ignored files, such as .env, to copy over.",
+        "intro": "The other machine clones this repository. Then you pick ignored files, such as .env, to copy.",
         "failedToRender": "This dialog could not be shown",
         "machine": "Machine",
         "noMachines": "No other machine on your account",
         "unreachable": "{{machine}} is not answering.",
-        "updateThere": "{{machine}} runs an older Ruimte that cannot clone. Update it first.",
-        "updateHere": "This machine runs an older Ruimte that cannot list its ignored files. Update it first.",
+        "updateThere": "Update Ruimte on {{machine}} to clone there.",
+        "updateHere": "Update Ruimte on this machine to choose ignored files.",
         "folder": "Folder on {{machine}}",
         "noFolder": "No folder chosen",
         "chooseFolder": "Choose…",
         "name": "New folder name",
         "into": "Clones into {{path}}",
         "reading": "Reading this repository…",
-        "notARepository": "Ruimte could not read this repository. {{message}}",
-        "noRemote": "This repository has no remote to clone from. Push it to a remote first.",
+        "notARepository": "Could not read this repository. {{message}}",
+        "noRemote": "This repository has no remote to clone from. Push it to one first.",
         "remote": "Remote",
         "protocols": {
             "ssh": "SSH",
@@ -1361,7 +1443,7 @@
         "cloneFailed": "{{machine}} could not clone the repository.",
         "retry": "Try again",
         "files": {
-            "intro": "The clone on {{machine}} lacks these ignored files. Choose which to copy.",
+            "intro": "{{machine}} does not have these ignored files. Choose which to copy.",
             "label": "Ignored files",
             "none": "The clone is missing no ignored files.",
             "truncated": "More ignored files than shown.",
@@ -1374,7 +1456,6 @@
             "link": "Link, not copied",
             "too-large": "Over 1 MB, not copied",
             "binary": "Not text, not copied",
-            "private": "Private, not copied to an older machine",
             "failed": "Could not copy"
         },
         "done": "{{machine}} has the project in {{path}}.",
@@ -1386,11 +1467,11 @@
     "remoteNode": {
         "title": "New {{kind}} on {{machine}}",
         "relinkTitle": "Link {{machine}} again",
-        "intro": "A {{kind}} node goes on this canvas and works in a checkout on {{machine}}. Ruimte sends nothing until you write the first message.",
-        "introOther": "A {{kind}} node goes on this canvas and works in a checkout on {{machine}}.",
-        "relinkIntro": "This project is no longer linked on {{machine}}. Choose its checkout there again.",
-        "relinkStranded": "The nodes on {{machine}} work in {{folder}}. Choose that checkout, or add new nodes for this one.",
-        "sourceGone": "This window no longer knows the original chat's machine.",
+        "intro": "Adds a {{kind}} node here that works on {{machine}}. Nothing is sent until you write.",
+        "introOther": "Adds a {{kind}} node here that works on {{machine}}.",
+        "relinkIntro": "This project is no longer linked on {{machine}}. Choose its folder there again.",
+        "relinkStranded": "The nodes on {{machine}} work in {{folder}}. Choose that folder, or add new nodes for this one.",
+        "sourceGone": "Could not find the machine of the original chat.",
         "kind": "Kind",
         "checkout": "Checkout",
         "looking": "Looking for checkouts on {{machine}}…",
@@ -1429,14 +1510,16 @@
         "start": {
             "files_one": "Your files here ({{branch}}, {{count}} changed)",
             "files_other": "Your files here ({{branch}}, {{count}} changed)",
-            "head": "HEAD here ({{branch}})",
+            "head": "Last commit here ({{branch}})",
             "origin": "A branch on origin",
-            "filesHint": "Includes uncommitted work. Your checkout stays as is.",
+            "filesHint": "With uncommitted changes. Your own files stay as they are.",
             "headHint": "The last commit of {{branch}}, without your changes.",
-            "originHint": "Pushes {{branch}} to origin from here, then fetches it on {{machine}}."
+            "originHint": "Pushes {{branch}} to origin and fetches it on {{machine}}.",
+            "sends": "Sends {{folder}}.",
+            "leftBehind": "The files in {{folder}} cannot come along. The new chat starts from the files on {{machine}}."
         },
         "sending": "Sending {{size}}…",
-        "handoffIntro": "A new chat on {{machine}} starts from a transcript of {{title}} and works in a checkout there. Ruimte sends nothing until you write the next message."
+        "handoffIntro": "A new chat on {{machine}} gets a transcript of {{title}} and works there. Nothing is sent until you write."
     },
     "editorMenu": {
         "inlineEdit": "Inline edit",
@@ -1446,18 +1529,16 @@
     },
     "attention": {
         "title": "Attention queue",
-        "project": "Waiting and unseen turns in {{project}}",
+        "project": "Agents in {{project}}",
         "projectLeft": "{{project}}, {{count}} left",
         "answered": "Answer sent to {{title}}",
         "showMore": "Show more",
         "showLess": "Show less",
         "openQueue": "Open attention queue",
-        "empty": "Nothing is waiting, and you have seen everything that finished.",
-        "waiting": "Waiting on you",
-        "finishedUnseen": "Finished unseen",
+        "empty": "Nothing is waiting for you.",
+        "waiting": "Needs you",
         "finished": "Finished",
-        "error": "Error",
-        "terminalFinished": "Open the terminal to read its result.",
+        "terminalFinished": "Open the terminal to read its output.",
         "noExcerpt": "No agent message to preview.",
         "openSession": "Open session",
         "waitAge": "Waiting for {{age}}",
@@ -1478,13 +1559,26 @@
             "needsYou": "{{title}} needs you",
             "pausedUsage": "{{title}} paused on a usage limit",
             "pausedOverload": "{{title}} paused, the model is busy"
-        }
+        },
+        "all": "All open projects",
+        "allLeft": "All open projects, {{count}} left",
+        "scope": "Show",
+        "scopeProject": "This project",
+        "scopeAll": "All projects",
+        "showRest_one": "Show {{shown}} more",
+        "showRest_other": "Show {{shown}} more",
+        "openRoutine": "Open in Routines",
+        "failed": "Failed",
+        "silent": "Silent",
+        "paused": "Paused",
+        "working": "Working",
+        "failedTurn": "The last turn ended with an error"
     },
     "extensions": {
         "failed": "This extension could not be shown",
         "surfaceFailed": "{{name}} could not be shown",
         "storageFailed": "{{name}} could not save its data",
-        "renderUnsaved": "{{name}} exports {{file}} as it is saved, without the changes not saved yet",
+        "renderUnsaved": "{{name}} exports the saved version of {{file}}, without your unsaved changes",
         "saved": "Saved {{name}}",
         "showIn": "Show in {{app}}",
         "newView": "New {{name}}",
@@ -1507,7 +1601,10 @@
             "divider": "Remove this separator?",
             "body": "The extension \"{{extension}}\" asks to remove it. What runs in it stops."
         },
-        "stopRun": "Stop {{title}}"
+        "stopRun": "Stop {{title}}",
+        "addNode": "Add {{name}}",
+        "showSlots": "Show extension slots",
+        "hideSlots": "Hide extension slots"
     },
     "capture": {
         "rail": {
@@ -1523,15 +1620,15 @@
             "kind": "Screenshot or recording",
             "screenshot": "Screenshot",
             "video": "Recording",
-            "hint": "Point at the window, a view or a node. Click or press Enter to confirm, Escape to cancel.",
-            "hintPreset": "Press Enter or click to confirm, Escape to cancel.",
+            "hint": "Point at the window, a view or a node. Click or press Enter to choose, Escape to cancel.",
+            "hintPreset": "Click or press Enter to confirm, Escape to cancel.",
             "takeScreenshot": "Take screenshot",
             "startRecording": "Start recording",
             "pointElsewhere": "Point at something else",
             "window": "This window",
-            "zoomHint": "This node is drawn smaller than its own size, so a recording is softer. Zoom in or maximize it for a sharper video.",
-            "coveredHint": "Whatever lies over this node, such as another node or a menu, shows too.",
-            "videoUnavailable": "Recording needs a newer version of the desktop app."
+            "zoomHint": "Zoom in or maximize this node for a sharper video.",
+            "coveredHint": "Anything over this node, such as a menu, is in the picture too.",
+            "videoUnavailable": "Update the desktop app to record."
         },
         "notice": {
             "screenshotCopied": "Screenshot copied",
@@ -1539,44 +1636,104 @@
             "recordingCopied": "Recording copied",
             "recordingSaved": "Recording saved",
             "onlyCopied": "Screenshot copied, not saved",
-            "onlyCopiedHint": "Ruimte could not save the file. You can still paste it, or save it somewhere else.",
+            "onlyCopiedHint": "Could not save the file. You can still paste it, or save it somewhere else.",
             "showInFinder": "Show in Finder",
             "showInFolder": "Show in folder",
             "saveAs": "Save as…",
             "unsaved": "Recording not saved",
-            "unsavedHint": "Ruimte could not write the file. It keeps the recording until you try again or discard it.",
+            "unsavedHint": "Could not save the file. Ruimte keeps the recording until you try again or discard it.",
             "discard": "Discard",
             "screenshotFailed": "Could not take the screenshot",
             "recordFailed": "Could not start the recording",
-            "saveFailed": "Could not save the recording",
             "saveAsFailed": "Could not save a copy",
             "showFailed": "Could not show the file",
             "endedBecause": "Recording stopped: {{reason}}",
             "lost": "Recording lost",
             "closeHeld": "A recording is still running",
             "closeHeldUnsaved": "A recording is not saved yet",
-            "closeHeldHint": "Ruimte kept this window open so the recording is not lost.",
+            "closeHeldHint": "Save or discard the recording before you close this window.",
             "stopAndClose": "Stop and close",
             "discardAndClose": "Discard and close"
         },
         "problem": {
-            "busy": "Another recording of this window is running or waits to be saved.",
+            "busy": "Another recording of this window is running or not saved yet.",
             "noVideo": "What you chose showed nothing to record.",
-            "noFrames": "What you chose drew nothing, so there was nothing to record.",
-            "unsupported": "This version of the desktop app cannot do this. Update Ruimte and try again.",
+            "noFrames": "There was nothing to record there.",
+            "unsupported": "This desktop app is too old for this. Update Ruimte and try again.",
             "encoderFailed": "This computer could not make the video.",
             "timeLimit": "it reached the limit of 5 minutes",
             "memoryLimit": "it grew too large",
             "sourceEnded": "what it recorded showed nothing anymore",
             "sourceGone": "what it recorded was closed",
             "sourceHidden": "what it recorded is no longer on screen",
-            "saveFailed": "Ruimte could not save the file.",
-            "notOnScreen": "What you chose is not on screen. Bring it into view and try again.",
-            "refused": "The desktop app did not allow this recording. Try again.",
-            "notDrawn": "The window was not drawn. Bring it to the front and try again.",
+            "notOnScreen": "That is not on screen. Bring it into view and try again.",
+            "refused": "Could not record this. Try again.",
+            "notDrawn": "Bring the window to the front and try again.",
             "notKept": "Ruimte could not copy or save the screenshot.",
-            "notHeld": "Save as only works for the last screenshot or recording. You can copy this one from the folder it was saved in.",
+            "notHeld": "Save as works only for your last screenshot or recording. Copy this one from the folder it is in.",
             "fileGone": "The file is no longer where Ruimte saved it."
+        },
+        "controls": {
+            "nearLimit": "Stops soon",
+            "fallingBehind": "May stutter"
         }
+    },
+    "unsavedWork": {
+        "title": "Remove {{name}} with unsaved changes?",
+        "confirm": "Remove anyway",
+        "lost": "Not saved, and lost if you continue: {{names}}.",
+        "project": "changes in {{name}}",
+        "unlisted": "a project that is no longer in your list",
+        "more_one": "{{names}} and {{count}} more",
+        "more_other": "{{names}} and {{count}} more"
+    },
+    "agentTree": {
+        "title": "Sub-agents",
+        "untitled": "Sub-agent",
+        "branch": "Sub-agents of {{title}}",
+        "finished_one": "{{count}} finished",
+        "finished_other": "{{count}} finished",
+        "stopped_one": "{{count}} stopped",
+        "stopped_other": "{{count}} stopped",
+        "cost": "≈ {{amount}}",
+        "costFrom": "≈ {{amount}} and up",
+        "noPrice": "no price",
+        "costUnknown": "cost unknown",
+        "stop": "Stop {{title}}",
+        "stopFailed": "Could not stop {{title}}",
+        "failedToDraw": "The sub-agents could not be shown"
+    },
+    "worktreePort": {
+        "label": "Port",
+        "line": "Port {{port}}",
+        "free": "Free now",
+        "hint": "Free now. Launches in this worktree use it.",
+        "checking": "Checking the port…",
+        "change": "Change port",
+        "invalid": "Use a number from 1 to 65535.",
+        "takenByLaunch": "{{name}} already uses this port. {{free}} is free.",
+        "takenByWorktree": "Another worktree has this port. {{free}} is free.",
+        "takenByRuimte": "Ruimte uses this port itself. {{free}} is free.",
+        "takenByOther": "Another program uses this port. {{free}} is free.",
+        "failed": "Could not change the port of the worktrees"
+    },
+    "worktreeFiles": {
+        "label": "Copy ignored files",
+        "everyWorktree": "Every new worktree of {{project}} gets these, an agent's too.",
+        "copies_one": "Copies {{count}} ignored file",
+        "copies_other": "Copies {{count}} ignored files",
+        "copiesNone": "Copies no ignored files",
+        "change": "Change",
+        "none": "This project has no ignored files to copy.",
+        "gone": "Not there anymore",
+        "reused": "The files in it stay as they are.",
+        "unread": "Could not read the ignored files of this project",
+        "failed": "Could not change the ignored files of this project",
+        "missed_one": "Could not copy {{path}} to the worktree. The chat has not started.",
+        "missed_other": "Could not copy {{count}} files to the worktree. The chat has not started.",
+        "startWithout_one": "Start without it",
+        "startWithout_other": "Start without them",
+        "toast_one": "{{count}} ignored file is missing in the new worktree",
+        "toast_other": "{{count}} ignored files are missing in the new worktree"
     }
 }

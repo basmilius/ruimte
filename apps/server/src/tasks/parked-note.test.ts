@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
-import type { WakeParentEntry } from '../outbox/outbox.ts';
+import type { OutboxEntry } from '../outbox/outbox.ts';
 import { parkedNote } from './parked-note.ts';
 
-const entry: WakeParentEntry = {
+const entry: Extract<OutboxEntry, { kind: 'wake-parent' }> = {
     kind: 'wake-parent',
     payload: { taskId: 'a' },
     id: 'wake-parent-1',
@@ -28,8 +28,8 @@ test('a wake given up on leaves a note in that chat and raises attention; a star
     park({ ...entry, kind: 'start-agent', target: 'terminal-1', payload: { node: 'terminal', provider: 'claude', cwd: null } }, new Error('no shell'));
     park({ ...entry, kind: 'start-agent', target: 'terminal-2', payload: { node: 'terminal', provider: 'claude', cwd: null } }, new Error('no shell'));
     expect(notes).toEqual([
-        'chat-lead: The machine could not wake this chat with the results of its tasks: disk full',
-        'chat-lead: The machine could not start the agent in Lexer (terminal-1): no shell'
+        'chat-lead: Could not give this chat the results of its tasks: disk full',
+        'chat-lead: Could not start the agent in Lexer: no shell'
     ]);
     expect(alerts).toEqual(['chat-lead']);
 });
@@ -50,5 +50,5 @@ test('work for a chat an agent opened tells that agent, and a kind with no words
     park({ ...entry, kind: 'deliver-answer', target: 'chat-person', payload: { text: 't', label: 'l' } }, new Error('closed'));
     park({ ...child, kind: 'connect-peer', payload: { machineId: 'm', since: 1, interval: 1 } }, new Error('away'));
 
-    expect(notes).toEqual(['chat-lead: The machine could not hand Child (chat-child) the answer a person gave on its card: closed']);
+    expect(notes).toEqual(['chat-lead: Could not give Child the answer on its card: closed']);
 });

@@ -19,6 +19,7 @@ const HELD = [
     'worktree.remove',
     'launch.save',
     'secret.request',
+    'browserRun.control',
     'computer.answerApproval',
     'computer.apps',
     'computer.state',

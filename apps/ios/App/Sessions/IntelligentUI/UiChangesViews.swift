@@ -11,31 +11,10 @@ struct UiChangesView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .uiTile(flat: true, horizontal: 6, vertical: 6)
+        .padding(.vertical, 4)
+        .uiFlush()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(localized: "\(node.children(of: "Change").count) changed files"))
-    }
-}
-
-/// The share of added against removed lines, drawn only; the two numbers beside it say it in words.
-private struct UiChangeBar: View {
-    let added: Int
-    let removed: Int
-
-    private static let width: CGFloat = 40
-
-    var body: some View {
-        let total = added + removed
-        HStack(spacing: 0) {
-            if total > 0 {
-                MobileStyle.positive.frame(width: Self.width * CGFloat(added) / CGFloat(total))
-                MobileStyle.statusError.frame(width: Self.width * CGFloat(removed) / CGFloat(total))
-            }
-        }
-        .frame(width: Self.width, height: 6, alignment: .leading)
-        .background(MobileStyle.text.opacity(0.1))
-        .clipShape(Capsule())
-        .accessibilityHidden(true)
     }
 }
 
@@ -71,35 +50,32 @@ struct UiChangeView: View {
             .accessibilityLabel(Self.said(path: path, state: state, added: added, removed: removed))
             .accessibilityHint(openable ? String(localized: "Opens in the project") : link.reason ?? "")
             .accessibilityAddTraits(openable ? .isLink : [])
-            if !node.label.isEmpty {
+            if node.hasContent {
                 UiNodesView(nodes: node.children, parent: node.type, context: context)
                     .font(.caption).foregroundStyle(MobileStyle.muted)
-                    .padding(.leading, 30).padding(.trailing, 6).padding(.bottom, 6)
+                    .padding(.horizontal, UiCardMetrics.padding).padding(.bottom, 6)
             }
         }
-        .popover(isPresented: $reason.isPresent()) {
-            Text(reason ?? "").font(.footnote).padding(12).presentationCompactAdaptation(.popover)
-        }
+        .uiReason($reason)
     }
 
     private func row(path: String, state: String?, added: Int?, removed: Int?, plain: Bool) -> some View {
         HStack(spacing: 10) {
-            Image(lucide: "file", size: 14).foregroundStyle(MobileStyle.muted)
-            Text(path).font(.system(.footnote, design: .monospaced))
+            Text(path).font(.system(.caption, design: .monospaced))
                 .foregroundStyle(plain ? MobileStyle.muted : MobileStyle.text)
                 .lineLimit(1).truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let state { Text(state).foregroundStyle(MobileStyle.muted).fixedSize() }
+            // Only a file that is not simply changed says so.
+            if let state, node.string("state") != "modified" { UiPill(text: state, pill: .muted).fixedSize() }
             if added != nil || removed != nil {
                 Text(verbatim: "+" + UiFormat.number(Double(added ?? 0))).foregroundStyle(MobileStyle.positive)
                     .fixedSize()
                 Text(verbatim: "-" + UiFormat.number(Double(removed ?? 0))).foregroundStyle(MobileStyle.statusError)
                     .fixedSize()
-                UiChangeBar(added: added ?? 0, removed: removed ?? 0)
             }
         }
         .font(.caption).monospacedDigit()
-        .padding(.horizontal, 6).frame(minHeight: 44).contentShape(Rectangle())
+        .padding(.horizontal, UiCardMetrics.padding).frame(minHeight: 36).contentShape(Rectangle())
     }
 
     private static func said(path: String, state: String?, added: Int?, removed: Int?) -> String {

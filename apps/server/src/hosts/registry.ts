@@ -1,3 +1,4 @@
+import { basename } from 'node:path';
 import type { GitRepo, HostRepoStatus } from '@ruimte/contracts';
 import { HostError, type HostCheckout, type HostProvider } from './provider.ts';
 
@@ -23,7 +24,7 @@ export interface ResolvedRef {
 }
 
 /* Where a caller works: the repository of its checkout on a host, and the branch it is on. */
-export interface HostHere {
+interface HostHere {
     provider: HostProvider;
     checkout: HostCheckout;
     branch: string | null;
@@ -40,7 +41,7 @@ export class HostRegistry {
         this.deps = deps;
     }
 
-    provider(id: string): HostProvider | null {
+    private provider(id: string): HostProvider | null {
         return this.deps.providers.find((provider) => provider.id === id) ?? null;
     }
 
@@ -91,15 +92,9 @@ export class HostRegistry {
             return null;
         }
 
-        const label =
-            path
-                .split(/[\\/]/)
-                .filter((part) => part !== '')
-                .at(-1) ?? path;
-
         return {
             provider: found.provider,
-            checkout: { provider: found.provider.id, locator: found.locator, label, path },
+            checkout: { provider: found.provider.id, locator: found.locator, label: basename(path) || path, path },
             branch: await this.deps.branchOf(path)
         };
     }

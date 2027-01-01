@@ -2,12 +2,11 @@ import { isCanvasView } from '@ruimte/contracts';
 import { focusedCanvas, maximizedNodeOf } from '@/state/canvas';
 import { DEFAULT_CHAT_TEXT_SIZE, useChatTextSizes, type ChatTextSize } from '@/state/chat-text-size';
 import { currentEndpointId } from '@/state/current-endpoint';
-import { shownChatOfNode } from '@/state/design-chat';
 import { activeViewOf, useDocument } from '@/state/document';
 import { endpointKey, endpointOfNode } from '@/state/keys';
 import { useUi } from '@/state/ui';
 import { focusedEditor } from '@/surface/panels/focused-editor';
-import { focusedChatComposerKey, keyboardChatKey } from './focused-chat';
+import { chatOnScreenOf, focusedChatComposerKey, keyboardChatKey } from './focused-chat';
 
 /* Selection alone leaves +/- with the canvas; a maximized chat is the reading surface even on its frame. */
 function chatTextTarget(): string | null {
@@ -34,7 +33,7 @@ function chatTextTarget(): string | null {
     const canvas = focusedCanvas().getState();
     const maximized = maximizedNodeOf(canvas);
     const node = maximized === null || canvas.bodyFocusId !== null ? undefined : canvas.nodes[maximized];
-    const chat = node === undefined ? null : shownChatOfNode(node);
+    const chat = node === undefined ? null : chatOnScreenOf(node);
 
     return chat === null || node === undefined ? null : endpointKey(endpointOfNode(node, currentEndpointId()), chat);
 }

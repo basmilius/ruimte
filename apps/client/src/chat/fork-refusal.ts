@@ -8,7 +8,7 @@ interface HostProviders {
 }
 
 /* Whether the machine lists no provider of this chat any more, such as one a release removed. */
-export function chatProviderGone(info: ChatThreadInfo | null, providers: readonly ProviderInfo[]): boolean {
+function chatProviderGone(info: ChatThreadInfo | null, providers: readonly ProviderInfo[]): boolean {
     return info !== null && providers.length > 0 && !providers.some((entry) => entry.kind === info.provider);
 }
 

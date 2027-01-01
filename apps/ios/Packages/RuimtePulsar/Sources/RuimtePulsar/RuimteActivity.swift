@@ -8,6 +8,7 @@
             hasher.combine(startedAt)
             hasher.combine(runningCount)
             hasher.combine(attentionCount)
+            hasher.combine(failedCount)
             for agent in agents ?? [] {
                 hasher.combine(agent.nodeId)
                 hasher.combine(agent.target.rawValue)
@@ -21,13 +22,3 @@
         public typealias ContentState = PushActivityContent
     }
 #endif
-
-extension PushActivityContentPhase {
-    public static func chat(_ info: JSONValue) -> Self {
-        switch info["status"]?.stringValue {
-        case "needs-you": .needsYou
-        case "running": .running
-        default: .done
-        }
-    }
-}

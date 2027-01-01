@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDatabasePanel } from '@/clients/database/state';
 import { databaseClientFor } from '@/database/client';
-import { asViewConnections, connectionName, ensureDatabaseConnections, useDatabaseConnectionList } from '@/database/connections';
+import { asViewConnection, connectionName, ensureDatabaseConnections, useDatabaseConnectionList } from '@/database/connections';
 import { ensureSqlBindings, refreshSqlSchemas, snapshotOf, sqlBindings, useSqlBindings } from '@/database/sql-bindings';
 import { endpointKey } from '@/state/keys';
 import { shownFolderOf, useProject } from '@/state/project';
@@ -18,22 +18,21 @@ const DEFAULT = 'default:';
 const NONE = 'none:';
 const CONNECTION = 'connection:';
 
-/* The databases of a server connection, read when its submenu opens; empty for a SQLite file and while they are on their way. */
+/* The databases of a server connection, read when its submenu opens; empty while they are on their way. */
 function useDatabases(connection: DatabaseConnection, open: boolean): string[] {
     const { endpointId } = useConnection();
     const projectId = useProject((state) => state.current?.projectId ?? '');
     const [databases, setDatabases] = useState<string[]>([]);
 
     useEffect(() => {
-        if (!open || connection.config.engine !== 'mysql') {
+        if (!open) {
             return;
         }
         let live = true;
-        const [view] = asViewConnections([connection]);
         void fireAndForget(
             'databaseClientFor',
             databaseClientFor(endpointKey(endpointId, projectId))
-                .session(view!, 'sql-choice')
+                .session(asViewConnection(connection), 'sql-choice')
                 .schemas()
                 .then((schemas) => {
                     if (live) {

@@ -1,12 +1,13 @@
-import { PromptDialog, useColumnResize, Banner, Button, FormError, Icon, IconButton, PanelEmpty, Menu, messageOf, Separator } from '@adecore/ui';
+import { PromptDialog, useColumnResize, Banner, Button, FormError, Icon, IconButton, PanelEmpty, Menu, messageOf, Segmented, Separator } from '@adecore/ui';
+import { formatNumber } from '@adecore/ui/format';
 import {
     type GitActionKind,
     type GitCapabilitiesResult,
     type GitFile,
     type GitRef,
     type GitStash,
+    type GitWorkingAgent,
     type Worktree,
-    type WorktreeSet,
     absoluteOf
 } from '@ruimte/contracts';
 import i18next from 'i18next';
@@ -15,28 +16,45 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import { ignoreRefusal, perform } from '@/action-port/perform';
-import { assumeStaged, useGitCheckouts, useProjectRepos, visibleRepos, withoutNestedCheckouts, type GitCheckoutRef } from '@/controllers/git-repos';
+import { useChatsById } from '@/chat-offer/chat-chooser';
+import {
+    assumeStaged,
+    useGitCheckouts,
+    useProjectRepos,
+    visibleRepos,
+    withoutNestedCheckouts,
+    type GitCheckout,
+    type GitCheckoutRef
+} from '@/controllers/git-repos';
 import { useProjectNodes, useWorktrees, useWorktreeSets, worktreeLists } from '@/controllers/worktrees';
 import { repositoryPathOf } from '@/extensions/file-info';
 import { SlotRow } from '@/extensions/SlotSurfaces';
 import { fullRefName, showBranchCompare } from '@/files/branch-compare';
 import { BranchMenu, type CheckoutRefs } from '@/files/BranchMenu';
-import { activeDiff, allCollapseKeys } from '@/files/git-tree';
+import { activeDiff, allCollapseKeys, stateGroups, treeSources, type GitGroup } from '@/files/git-tree';
 import { stageFiles } from '@/files/stage-files';
+import { chatGroups, stagedNote, summaryOf } from '@/git/changed-chats';
+import { ChatsBar, StagedFrom } from '@/git/ChatMarks';
 import { CommitBox } from '@/git/CommitBox';
 import { CommitLog, type LogSource } from '@/git/CommitLog';
 import { startDiffDrag, type DraggedDiff } from '@/git/diff-drag';
-import { GitChoice, GitDiverged, type Choice } from '@/git/GitDialogs';
+import { GitChoice, GitDiverged, WorkingAgentsNote, type Choice } from '@/git/GitDialogs';
 import { GitFileList, type GitWork } from '@/git/GitFileList';
+import { PullRequestButton, PullRequestsUnreachable } from '@/git/PullRequest';
 import { PushMenu } from '@/git/PushMenu';
+import { useBranchChanges, type ShownCheckout } from '@/git/use-branch-changes';
+import { useChangedChats } from '@/git/use-changed-chats';
 import { useGitActions, type ActionOutcome, type ManyJob } from '@/git/use-git-actions';
+import { useWorktreeEntries, type WorktreeEntry } from '@/git/worktree-entries';
+import { WorktreeHead } from '@/git/WorktreeHead';
+import { WorktreeList, type WorktreeActions } from '@/git/WorktreeList';
 import { basenameOf } from '@/paths/file-path';
 import { revealNode } from '@/project/views';
 import { useCanvas } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { fileTabOf, useFiles } from '@/state/files';
-import { useGit } from '@/state/git';
+import { useGit, type GitListMode } from '@/state/git';
 import { boundGroupsOf, gitPlace, gitTarget, gitTargets, type BoundGroup, type GitPick, type GitTarget } from '@/state/git-target';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
@@ -44,13 +62,16 @@ import { useServers } from '@/state/server';
 import { useSettings } from '@/state/settings';
 import { useToasts } from '@/state/toasts';
 import { PanelHeaderActions, PanelHeaderLeadingSlot, PanelHeaderSlot, PanelHeaderTitleHidden } from '@/surface/PanelHeaderSlot';
+import { orNull } from '@/transport-api/transport';
+import { machineAnswers } from '@/transport/features';
+import { useTransportStatus } from '@/transport/status';
 import { useTransport } from '@/workspace/context';
 import { popStashStep, pushButton, pushable, pushEntries, type CommitCandidate } from '@/worktree-rules/git-actions';
-import { nodeNames, nodesInWorktree, worktreeBase, worktreeDiffTab } from '@/worktree-rules/worktree-rows';
-import { setAsWorktree, withoutSetMembers } from '@/worktree-rules/worktree-sets';
+import { worktreeBase, worktreeDiffTab } from '@/worktree-rules/worktree-rows';
+import { memberWorktree, withoutSetMembers } from '@/worktree-rules/worktree-sets';
 import { conflictsDialog, worktreeMergeDialog, worktreeRemovalDialog, worktreeSetMergeDialog, worktreeSetRemovalDialog } from '@/worktrees/dialogs';
 import { useWorktreeInspection } from '@/worktrees/use-worktree-inspection';
-import { WorktreeBar, WorktreeInspectDialog, type WorktreeActions, type WorktreeSetActions } from '@/worktrees/WorktreeMenu';
+import { WorktreeInspectDialog } from '@/worktrees/WorktreeMenu';
 
 // What the log may be squeezed to, and what has to be left for the list above it.
 const MIN_LOG_HEIGHT = 80;
@@ -64,13 +85,14 @@ type Dialog =
     | { kind: 'pick-branch'; cwd: string; action: 'merge' | 'rebase' | 'delete-branch' }
     | { kind: 'confirm-delete'; cwd: string; ref: string; force: boolean }
     | { kind: 'force-push'; cwd: string }
-    | { kind: 'confirm-rebase'; cwd: string; onto: string }
+    | { kind: 'confirm-rebase'; cwd: string; onto: string; agents: readonly GitWorkingAgent[] }
     | { kind: 'stash'; cwd: string }
     | { kind: 'pick-stash'; cwd: string }
-    | { kind: 'switch'; cwd: string; ref: GitRef }
+    | { kind: 'switch'; cwd: string; ref: GitRef; dirty: boolean; agents: readonly GitWorkingAgent[] }
+    | { kind: 'confirm-merge'; cwd: string; ref: string; agents: readonly GitWorkingAgent[] }
     | { kind: 'discard'; work: GitWork[] }
     | { kind: 'delete-file'; work: GitWork[] }
-    | { kind: 'diverged'; cwd: string; action: GitActionKind; branch: string };
+    | { kind: 'diverged'; cwd: string; action: GitActionKind; branch: string; agents: readonly GitWorkingAgent[] };
 
 /* The bound groups back from the flat list a shallow compare can hold still: a path, then its title. */
 function groupsOfKeys(keys: readonly string[]): BoundGroup[] {
@@ -83,6 +105,18 @@ function groupsOfKeys(keys: readonly string[]): BoundGroup[] {
 
 function filesOf(work: readonly GitWork[]): GitFile[] {
     return work.flatMap((step) => step.files);
+}
+
+function shownCheckout({ path, status }: GitCheckout): ShownCheckout {
+    return { cwd: path, branch: status?.branch ?? null };
+}
+
+/* Every checkout the worktrees hold, one for each repository of a set; a folder that is gone has none. */
+function checkoutsOf(entries: readonly WorktreeEntry[]): ShownCheckout[] {
+    return entries
+        .flatMap(({ worktree, set }) => (set === null ? [worktree] : set.members.map((member) => memberWorktree(set, member))))
+        .filter((one) => one.missing !== true)
+        .map((one) => ({ cwd: one.path, branch: one.branch }));
 }
 
 /*
@@ -102,6 +136,9 @@ export function GitPanel() {
     const transport = useTransport();
     const worktrees = useWorktrees(transport, endpointId, folder, true);
     const sets = useWorktreeSets(transport, endpointId, folder);
+    const entries = useWorktreeEntries(worktrees, sets);
+    const listMode = useGit((s) => s.listMode);
+    const connected = useTransportStatus() === 'open';
     // Every frame of a drag hands the canvas new nodes; the panel hears only what it points at and the groups that bind a worktree.
     const derived = useCanvas(useShallow((s) => gitTarget(s.nodes, s.selection, folder, worktrees, sets)));
     const groupKeys = useCanvas(useShallow((s) => boundGroupsOf(s.nodes).flatMap((group) => [group.path, group.title])));
@@ -119,7 +156,7 @@ export function GitPanel() {
     const projectNodes = useProjectNodes();
     const { repos, truncated: reposTruncated, reload: reloadRepos } = useProjectRepos(folder);
     const targets = useMemo(() => gitTargets(groupsOfKeys(groupKeys), worktrees, folder, repos, sets), [groupKeys, worktrees, folder, repos, sets]);
-    /* The worktree the panel is in, if it is in one: that is the whole list then, the way it always was. */
+    /* The worktree the panel is in, if it is in one: that is the whole list then. */
     const { worktree, following } = gitPlace(derived, picked, targets);
     const followedNode = following ? followed : null;
     /* A set the panel is in stands for its repositories, each its own section the way the folder's are. */
@@ -140,6 +177,30 @@ export function GitPanel() {
     /* A repository this panel draws is not also an untracked folder in the one above it. */
     const checkouts = useMemo(() => withoutNestedCheckouts(read.checkouts), [read.checkouts]);
     const refresh = read.refresh;
+    const chats = useChangedChats(checkouts);
+    const chatsById = useChatsById();
+    const changesOrder = useGit((s) => s.changesOrder);
+    const { groups, chatsSummary, staged } = useMemo(() => {
+        const items = treeSources(checkouts).flatMap(({ path, entries }) => entries.map((entry) => ({ cwd: path, entry })));
+        const summary = summaryOf(items, chats);
+        const stateLabel = (group: GitGroup): string => t(`git.group.${group}`);
+        const byChat = changesOrder === 'chats' && summary !== null && summary.chatIds.length > 1;
+
+        return {
+            chatsSummary: summary,
+            staged: stagedNote(items, chats),
+            groups: byChat
+                ? chatGroups(items, chats, {
+                      conflicts: stateLabel('conflicts'),
+                      shared: t('git.chats.shared'),
+                      possible: t('git.chats.possible'),
+                      unknown: t('git.chats.unknown'),
+                      unversioned: stateLabel('unversioned'),
+                      chat: (chatId) => chatsById.get(chatId)?.title || t('git.chats.gone')
+                  })
+                : stateGroups(stateLabel)
+        };
+    }, [checkouts, chats, chatsById, changesOrder, t]);
 
     /* A folder with one repository names none: in the list, in the log and in the commit box, and its
        chip still carries the branch. With more than one, no single branch is the panel's. */
@@ -246,16 +307,11 @@ export function GitPanel() {
     }, [transport, probe, textModel?.provider]);
 
     /* One action on one checkout: it runs, it says how it went, and that checkout is read again after. */
-    const actOn = async (
-        target: string,
-        kind: GitActionKind,
-        extra: Record<string, unknown> = {},
-        done?: Parameters<typeof run.run>[1]
-    ): Promise<ActionOutcome> => {
+    const actOn = async (target: string, kind: GitActionKind, extra: Record<string, unknown> = {}): Promise<ActionOutcome> => {
         setBusy(true);
         setDialog(null);
         try {
-            const outcome = await run.run({ cwd: target, kind, ...extra }, done);
+            const outcome = await run.run({ cwd: target, kind, ...extra });
             await refresh(target);
             // A merge, a pull or a rebase that ended in conflicts opens where they are resolved.
             if (outcome.ok && (outcome.result.conflicts?.length ?? 0) > 0) {
@@ -267,9 +323,30 @@ export function GitPanel() {
         }
     };
 
+    /*
+     * The agents in a turn on the files of a checkout, read at the click. A machine that cannot say
+     * counts as nobody, so the action goes on without a question about them.
+     */
+    const workingIn = async (path: string): Promise<readonly GitWorkingAgent[]> => {
+        setDialog(null);
+        if (!machineAnswers(transport.connection, 'git.workingAgents')) {
+            return [];
+        }
+        setBusy(true);
+        const answer = await orNull('git.workingAgents', transport.request('git.workingAgents', { paths: [path] }));
+        setBusy(false);
+        return answer?.agents ?? [];
+    };
+
+    /* A branch that moved on both sides: how it comes together is a person's pick. */
+    const askDiverged = async (path: string, action: GitActionKind): Promise<void> => {
+        const agents = await workingIn(path);
+        setDialog({ kind: 'diverged', cwd: path, action, branch: branchOf(path) ?? '', agents });
+    };
+
     /* An action on one repository, with the second question a failure can raise. */
-    const act = async (path: string, kind: GitActionKind, extra: Record<string, unknown> = {}, done?: Parameters<typeof run.run>[1]): Promise<boolean> => {
-        const outcome = await actOn(path, kind, extra, done);
+    const act = async (path: string, kind: GitActionKind, extra: Record<string, unknown> = {}): Promise<boolean> => {
+        const outcome = await actOn(path, kind, extra);
         if (outcome.ok) {
             return true;
         }
@@ -277,9 +354,20 @@ export function GitPanel() {
             setDialog({ kind: 'confirm-delete', cwd: path, ref: extra.ref, force: true });
         }
         if (outcome.code === 'diverged') {
-            setDialog({ kind: 'diverged', cwd: path, action: kind, branch: branchOf(path) ?? '' });
+            await askDiverged(path, kind);
         }
         return false;
+    };
+
+    /* A merge asks only while an agent is in a turn there. A pull and a sync never do: they only fast-forward,
+       and a question at every one of them would be clicked away unread. */
+    const mergeOrAsk = async (path: string, ref: string): Promise<void> => {
+        const agents = await workingIn(path);
+        if (agents.length > 0) {
+            setDialog({ kind: 'confirm-merge', cwd: path, ref, agents });
+            return;
+        }
+        await act(path, 'merge', { ref });
     };
 
     /* Every repository at once, in order under one toast. Fetch, pull and push are the actions a
@@ -290,7 +378,7 @@ export function GitPanel() {
             return;
         }
         // A branch that moved on both sides is asked about from the summary, the way one repository asks at once.
-        const choose = (job: ManyJob): void => setDialog({ kind: 'diverged', cwd: job.cwd, action: job.kind, branch: branchOf(job.cwd) ?? '' });
+        const choose = (job: ManyJob): void => void askDiverged(job.cwd, job.kind);
         setBusy(true);
         void run
             .runMany(jobs, { choose })
@@ -396,31 +484,44 @@ export function GitPanel() {
     /* A worktree takes the panel over whole and is remembered per session; picking anything else is
        leaving it, which pins the folder's repositories over a selection in a worktree. */
     const pickTarget = (next: GitTarget): void => {
+        useGit.getState().setListMode('changes');
         setPicked({ target: next.kind === 'worktree' ? next : null, from: derived.cwd });
     };
 
+    const enterWorktree = (entry: { path: string }): void => {
+        const next = targets.find((candidate) => candidate.cwd === entry.path);
+        if (next) {
+            pickTarget(next);
+        }
+    };
+
     const leaveWorktree = (): void => {
+        useGit.getState().setListMode('changes');
         setPicked({ target: null, from: derived.cwd });
     };
 
     /* Viewing a worktree points the panel at it, the way picking it from the chip does, and opens everything it holds in a tab. */
     const viewWorktree = (entry: Worktree): void => {
-        const next = targets.find((candidate) => candidate.cwd === entry.path);
-        if (next) {
-            setPicked({ target: next, from: derived.cwd });
-        }
+        enterWorktree(entry);
         const tab = worktreeDiffTab(entry);
         useFiles.getState().open(tab.path, tabLimit, tab.view);
     };
 
-    /* A switch that would lose the working tree asks first; a clean tree switches straight away. */
-    const checkout = (path: string, ref: GitRef): void => {
+    /* A switch that would lose the working tree or move it under an agent asks first; any other switches straight away. */
+    const checkout = async (path: string, ref: GitRef): Promise<void> => {
         const entry = checkouts.find((candidate) => candidate.path === path);
-        if ((entry?.status?.files.length ?? 0) > 0) {
-            setDialog({ kind: 'switch', cwd: path, ref });
+        const dirty = (entry?.status?.files.length ?? 0) > 0;
+        const agents = await workingIn(path);
+        if (dirty || agents.length > 0) {
+            setDialog({ kind: 'switch', cwd: path, ref, dirty, agents });
             return;
         }
-        void actOn(path, 'checkout', { ref: ref.name });
+        await actOn(path, 'checkout', { ref: ref.name });
+    };
+
+    const askRebase = async (path: string, onto: string): Promise<void> => {
+        const agents = await workingIn(path);
+        setDialog({ kind: 'confirm-rebase', cwd: path, onto, agents });
     };
 
     const commit = (
@@ -451,10 +552,10 @@ export function GitPanel() {
             .finally(() => setBusy(false));
     };
 
-    const entries = useMemo(() => pushEntries(checkouts), [checkouts]);
+    const pushes = useMemo(() => pushEntries(checkouts), [checkouts]);
 
     const pushAll = (): void => {
-        const jobs = pushable(entries).map((entry) => ({ cwd: entry.cwd, kind: entry.button.kind, label: entry.label }));
+        const jobs = pushable(pushes).map((entry) => ({ cwd: entry.cwd, kind: entry.button.kind, label: entry.label }));
         if (jobs.length === 0) {
             return;
         }
@@ -464,6 +565,12 @@ export function GitPanel() {
             .then(() => refresh())
             .finally(() => setBusy(false));
     };
+
+    const inside = worktree === null ? null : (entries.find((entry) => entry.worktree.path === worktree.cwd) ?? null);
+    /* A folder without a repository has nothing to make a worktree of. */
+    const offersWorktrees = repos.length + entries.length > 0;
+    const showsWorktrees = offersWorktrees && listMode === 'worktrees';
+    const pullRequests = useBranchChanges(showsWorktrees ? checkoutsOf(entries) : inside !== null ? checkoutsOf([inside]) : checkouts.map(shownCheckout));
 
     if (folder === null) {
         return <PanelEmpty icon={Folder}>{t('git.panel.noFolder')}</PanelEmpty>;
@@ -476,41 +583,25 @@ export function GitPanel() {
     const several = targets.filter((entry) => entry.kind !== 'worktree').length > 1;
     /* The repository the worktrees were made from: the one the project folder itself is. */
     const folderRepo = repos.find((repo) => repo.path === folder)?.label ?? basenameOf(folder);
-    const inside = insideSet !== null ? setAsWorktree(insideSet) : worktree === null ? null : (worktrees.find((entry) => entry.path === worktree.cwd) ?? null);
-    const insideNames = inside === null ? '' : nodeNames(nodesInWorktree(projectNodes, inside));
+    const mergeable = several ? [] : withoutSetMembers(worktrees, sets).filter((entry) => entry.missing !== true);
 
     const refreshAll = (): void => {
         void refresh();
         reloadRepos();
         worktreeLists.reload(endpointId, folder);
-    };
-
-    const enterWorktree = (entry: Worktree): void => {
-        const next = targets.find((candidate) => candidate.cwd === entry.path);
-        if (next) {
-            pickTarget(next);
-        }
-    };
-
-    const enterSet = (set: WorktreeSet): void => {
-        const next = targets.find((candidate) => candidate.cwd === set.path);
-        if (next) {
-            pickTarget(next);
-        }
+        pullRequests.ask(false);
     };
 
     const worktreeActions: WorktreeActions = {
-        onView: viewWorktree,
-        onMerge: (entry) => worktreeMergeDialog.set({ folder, paths: [entry.path] }),
-        onRemove: (entry) => worktreeRemovalDialog.set({ folder, paths: [entry.path] }),
+        onEnter: ({ worktree: { path } }) => enterWorktree({ path }),
+        // One tab holds one repository, so a set opens in the panel alone.
+        onView: ({ worktree: entry, set }) => (set === null ? viewWorktree(entry) : enterWorktree(entry)),
+        onMerge: ({ worktree: { path }, set }) =>
+            set === null ? worktreeMergeDialog.set({ folder, paths: [path] }) : worktreeSetMergeDialog.set({ folder, path }),
+        onRemove: ({ worktree: { path }, set }) =>
+            set === null ? worktreeRemovalDialog.set({ folder, paths: [path] }) : worktreeSetRemovalDialog.set({ folder, path }),
         onReveal: revealNode,
         onInspect: inspection.inspect
-    };
-
-    const setActions: WorktreeSetActions = {
-        onMerge: (set) => worktreeSetMergeDialog.set({ folder, path: set.path }),
-        onRemove: (set) => worktreeSetRemovalDialog.set({ folder, path: set.path }),
-        onReveal: revealNode
     };
 
     const filesDialogText = (kind: 'discard' | 'delete-file', key: 'discard' | 'deleteFile'): { title: string; description: string } => {
@@ -543,8 +634,13 @@ export function GitPanel() {
         <div
             className="flex min-h-0 min-w-0 grow flex-col"
             onFocus={(event) => {
+                // An inspection counts the whole list once it has its answer, and its dialog takes focus before that.
+                if (inspection.inspected?.verdict === null) {
+                    return;
+                }
+
                 // Focus moving between controls inside the panel is not the panel gaining it.
-                if (folder !== null && !event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
                     worktreeLists.refreshCounts(endpointId, folder);
                 }
             }}
@@ -572,30 +668,19 @@ export function GitPanel() {
                     projectChanges={worktree === null ? changes : null}
                     worktreeRepo={several ? folderRepo : null}
                     hidden={hiddenRepos.length}
-                    busy={busy}
-                    worktreeActions={worktreeActions}
-                    setActions={setActions}
                     branches={{
                         refsOf,
                         renderActions: repoActions,
                         onOpen: loadRefs,
-                        onCheckout: checkout,
+                        onCheckout: (path, ref) => void checkout(path, ref),
                         onCompare: (path, ref) => showBranchCompare({ cwd: path, ...(ref === undefined ? {} : { to: fullRefName(ref) }) }),
                         onCreate: (path) => setDialog({ kind: 'create-branch', cwd: path })
                     }}
                     onOpenMenu={openBranchMenu}
                     onEnterWorktree={enterWorktree}
-                    onEnterSet={enterSet}
+                    onEnterSet={enterWorktree}
                     onLeaveWorktree={leaveWorktree}
                     onShowRepos={() => useGit.getState().setHiddenRepos([])}
-                    onMergeWorktrees={() =>
-                        worktreeMergeDialog.set({
-                            folder,
-                            paths: withoutSetMembers(worktrees, sets)
-                                .filter((entry) => entry.missing !== true)
-                                .map((entry) => entry.path)
-                        })
-                    }
                 />
             </PanelHeaderLeadingSlot>
             <PanelHeaderSlot>
@@ -604,7 +689,7 @@ export function GitPanel() {
                         key="push"
                         button={push}
                         active={cwd}
-                        entries={entries}
+                        entries={pushes}
                         busy={busy}
                         onPush={(path, kind) => void actOn(path, kind)}
                         onPushAll={pushAll}
@@ -617,12 +702,8 @@ export function GitPanel() {
                         onAll={actAll}
                         onRefresh={refreshAll}
                         onExpandAll={() => useGit.getState().setCollapsedDirs([])}
-                        onCollapseAll={() =>
-                            useGit.getState().setCollapsedDirs(checkouts.flatMap((checkout) => allCollapseKeys(checkout.status?.files ?? [], checkout.path)))
-                        }
+                        onCollapseAll={() => useGit.getState().setCollapsedDirs(allCollapseKeys(treeSources(checkouts), groups))}
                     >
-                        {/* One repository keeps the menu it always had; over several, what acts on one
-                        of them sits on its row in the list and in its own level of the branch menu. */}
                         {!named && cwd !== null ? repoActions(cwd) : undefined}
                     </ActionsMenu>
                 </PanelHeaderActions>
@@ -640,116 +721,160 @@ export function GitPanel() {
                     />
                 )}
             </PanelHeaderSlot>
-            {worktree !== null && (
-                /* While the selection put the panel here, the row says so; the chip's project row leaves. */
-                <WorktreeBar
-                    label={several && insideSet === null ? folderRepo : t('git.worktree.label')}
-                    names={insideNames}
-                    tooltip={
-                        followedNode === null ? (worktree.cwd ?? worktree.label) : t('git.follow.label', { node: followedNode.title || followedNode.kind })
-                    }
-                    following={followedNode !== null}
-                >
-                    {inside !== null && (
-                        <Button
-                            size="xs"
-                            variant="secondary"
-                            disabled={busy}
-                            onClick={() =>
-                                insideSet !== null
-                                    ? worktreeSetMergeDialog.set({ folder, path: insideSet.path })
-                                    : worktreeMergeDialog.set({ folder, paths: [inside.path] })
+            {offersWorktrees && (
+                <div className="flex shrink-0 px-3 py-2">
+                    <Segmented<GitListMode>
+                        size="sm"
+                        label={t('worktree.list.mode.label')}
+                        value={listMode}
+                        options={[
+                            { id: 'changes', label: t('worktree.list.mode.changes') },
+                            {
+                                id: 'worktrees',
+                                label:
+                                    entries.length === 0
+                                        ? t('worktree.list.mode.worktrees')
+                                        : t('worktree.list.mode.counted', { formatted: formatNumber(entries.length) })
                             }
-                        >
-                            <Icon icon={GitMerge} size={12} />
-                            {t('git.worktree.merge')}
-                        </Button>
-                    )}
-                </WorktreeBar>
-            )}
-            {failures.map((checkout) => (
-                <FormError key={checkout.path} className="border-b border-border px-3 py-2">
-                    {named ? `${checkout.label}: ${checkout.failure}` : checkout.failure}
-                </FormError>
-            ))}
-            {/* A checkout that stopped halfway says so until it is finished or taken back, however
-                the panel is left and come back to. */}
-            {checkouts.map((checkout) => {
-                const conflicted = checkout.status?.files.filter((file) => file.state === 'conflicted').length ?? 0;
-                const operation = checkout.status?.operation;
-                if (operation === undefined && conflicted === 0) {
-                    return null;
-                }
-                return (
-                    <div key={checkout.path} className="flex items-center gap-2 border-b border-border bg-surface-sunken px-3 py-2">
-                        <Icon icon={GitMerge} size={14} className="shrink-0 text-status-needs-you" />
-                        <span className="min-w-0 grow truncate text-xs text-text">
-                            {operation === undefined ? t('git.conflict.plain') : t(`git.conflict.${operation}`)}
-                            {named ? ` (${checkout.label})` : ''}
-                        </span>
-                        {conflicted > 0 && <span className="shrink-0 text-xs text-text-faint">{t('git.conflict.files', { count: conflicted })}</span>}
-                        <Button size="sm" variant="secondary" onClick={() => conflictsDialog.set({ cwd: checkout.path })}>
-                            {t('git.conflict.resolve')}
-                        </Button>
-                    </div>
-                );
-            })}
-            {/* One notice per repository behind its upstream, each with the sync that brings it level. */}
-            {behind.length > 0 && (
-                <div className="flex shrink-0 flex-col gap-2 px-2 pt-2">
-                    {behind.map((checkout) => {
-                        const count = checkout.status?.behind ?? 0;
-                        const upstream = checkout.status?.upstream ?? '';
-                        return (
-                            <Banner
-                                key={checkout.path}
-                                placement="inline"
-                                tone="attention"
-                                icon={GitMerge}
-                                message={
-                                    named
-                                        ? t('git.behind.repo', { repo: checkout.label, count, remote: upstream.split('/')[0] })
-                                        : t('git.behind.one', { upstream, count })
-                                }
-                            >
-                                <Button size="xs" variant="secondary" disabled={busy} onClick={() => void act(checkout.path, 'sync')}>
-                                    {t('git.actions.sync')}
-                                </Button>
-                            </Banner>
-                        );
-                    })}
+                        ]}
+                        onValueChange={(mode) => useGit.getState().setListMode(mode)}
+                    />
                 </div>
             )}
-            <div ref={bodyRef} className="flex min-h-0 grow flex-col">
-                <GitFileList
-                    checkouts={checkouts}
-                    collapsed={collapsedDirs}
-                    reading={reading}
-                    reposTruncated={reposTruncated}
-                    busy={busy}
-                    onOpen={openDiff}
-                    onOpenFile={openFile}
-                    onDrag={(path, file, transfer) => startDiffDrag(transfer, diffOf(path, file))}
-                    onStage={stage}
-                    onDiscard={(work) => setDialog({ kind: 'discard', work })}
-                    onDelete={(work) => setDialog({ kind: 'delete-file', work })}
-                    {...(named ? { renderRepoActions: repoActions, onRepoMenu: loadRefs } : {})}
+            <PullRequestsUnreachable reason={pullRequests.unreachable} onRetry={() => pullRequests.ask(true)} />
+            {showsWorktrees ? (
+                <WorktreeList
+                    entries={entries}
+                    repo={several ? folderRepo : null}
+                    disabled={busy || !connected}
+                    pullRequests={pullRequests}
+                    actions={worktreeActions}
+                    {...(mergeable.length > 1 ? { onMergeAll: () => worktreeMergeDialog.set({ folder, paths: mergeable.map((entry) => entry.path) }) } : {})}
                 />
-                {checkouts.length > 0 && (
-                    <CommitBox messageKey={messageKey} checkouts={checkouts} named={named} capabilities={capabilities} busy={busy} onCommit={commit} />
-                )}
-                {checkouts.length > 0 && (
-                    <>
-                        <div
-                            className="-mb-px h-[5px] shrink-0 cursor-row-resize border-b border-border hover:border-border-strong"
-                            onPointerDown={startLogResize}
+            ) : (
+                <>
+                    {inside !== null && (
+                        <WorktreeHead
+                            entry={inside}
+                            repo={several && insideSet === null ? folderRepo : null}
+                            tooltip={followedNode === null ? inside.worktree.path : t('git.follow.label', { node: followedNode.title || followedNode.kind })}
+                            following={followedNode !== null}
+                            disabled={busy || !connected}
+                            pullRequests={pullRequests}
+                            actions={worktreeActions}
                         />
-                        <div ref={logRef} className="flex shrink-0 flex-col" style={{ height: logHeight }}>
-                            <CommitLog sources={sources} filterKey={messageKey} reading={readingCommit} onOpen={openCommit} />
+                    )}
+                    {/* The head of a worktree has it already. */}
+                    {inside === null &&
+                        checkouts.map((checkout) => {
+                            const change = pullRequests.of(shownCheckout(checkout));
+
+                            return change === null ? null : (
+                                <div key={checkout.path} className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1.5 text-xs">
+                                    {named && <span className="shrink-0 text-text-muted">{checkout.label}</span>}
+                                    <div className="flex min-w-0 grow">
+                                        <PullRequestButton change={change} cwd={checkout.path} detailed />
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    {failures.map((checkout) => (
+                        <FormError key={checkout.path} className="border-b border-border px-3 py-2">
+                            {named ? `${checkout.label}: ${checkout.failure}` : checkout.failure}
+                        </FormError>
+                    ))}
+                    {/* A checkout that stopped halfway says so until it is finished or taken back, however
+                the panel is left and come back to. */}
+                    {checkouts.map((checkout) => {
+                        const conflicted = checkout.status?.files.filter((file) => file.state === 'conflicted').length ?? 0;
+                        const operation = checkout.status?.operation;
+                        if (operation === undefined && conflicted === 0) {
+                            return null;
+                        }
+                        return (
+                            <div key={checkout.path} className="flex items-center gap-2 border-b border-border bg-surface-sunken px-3 py-2">
+                                <Icon icon={GitMerge} size={14} className="shrink-0 text-status-needs-you" />
+                                <span className="min-w-0 grow truncate text-xs text-text">
+                                    {operation === undefined ? t('git.conflict.plain') : t(`git.conflict.${operation}`)}
+                                    {named ? ` (${checkout.label})` : ''}
+                                </span>
+                                {conflicted > 0 && <span className="shrink-0 text-xs text-text-faint">{t('git.conflict.files', { count: conflicted })}</span>}
+                                <Button size="sm" variant="secondary" onClick={() => conflictsDialog.set({ cwd: checkout.path })}>
+                                    {t('git.conflict.resolve')}
+                                </Button>
+                            </div>
+                        );
+                    })}
+                    {/* One notice per repository behind its upstream, each with the sync that brings it level. */}
+                    {behind.length > 0 && (
+                        <div className="flex shrink-0 flex-col gap-2 px-2 pt-2">
+                            {behind.map((checkout) => {
+                                const count = checkout.status?.behind ?? 0;
+                                const upstream = checkout.status?.upstream ?? '';
+                                return (
+                                    <Banner
+                                        key={checkout.path}
+                                        placement="inline"
+                                        tone="attention"
+                                        icon={GitMerge}
+                                        message={
+                                            named
+                                                ? t('git.behind.repo', { repo: checkout.label, count, remote: upstream.split('/')[0] })
+                                                : t('git.behind.one', { upstream, count })
+                                        }
+                                    >
+                                        <Button size="xs" variant="secondary" disabled={busy} onClick={() => void act(checkout.path, 'sync')}>
+                                            {t('git.actions.sync')}
+                                        </Button>
+                                    </Banner>
+                                );
+                            })}
                         </div>
-                    </>
-                )}
-            </div>
+                    )}
+                    {chatsSummary !== null && <ChatsBar summary={chatsSummary} byId={chatsById} />}
+                    <div ref={bodyRef} className="flex min-h-0 grow flex-col">
+                        <GitFileList
+                            checkouts={checkouts}
+                            groups={groups}
+                            chats={chats}
+                            chatsById={chatsById}
+                            collapsed={collapsedDirs}
+                            reading={reading}
+                            reposTruncated={reposTruncated}
+                            busy={busy || !connected}
+                            onOpen={openDiff}
+                            onOpenFile={openFile}
+                            onDrag={(path, file, transfer) => startDiffDrag(transfer, diffOf(path, file))}
+                            onStage={stage}
+                            onDiscard={(work) => setDialog({ kind: 'discard', work })}
+                            onDelete={(work) => setDialog({ kind: 'delete-file', work })}
+                            {...(named ? { renderRepoActions: repoActions, onRepoMenu: loadRefs } : {})}
+                        />
+                        {checkouts.length > 0 && (
+                            <CommitBox
+                                messageKey={messageKey}
+                                checkouts={checkouts}
+                                named={named}
+                                capabilities={capabilities}
+                                busy={busy || !connected}
+                                note={staged === null ? null : <StagedFrom note={staged} byId={chatsById} />}
+                                onCommit={commit}
+                            />
+                        )}
+                        {checkouts.length > 0 && (
+                            <>
+                                <div
+                                    className="-mb-px h-[5px] shrink-0 cursor-row-resize border-b border-border hover:border-border-strong"
+                                    onPointerDown={startLogResize}
+                                />
+                                <div ref={logRef} className="flex shrink-0 flex-col" style={{ height: logHeight }}>
+                                    <CommitLog sources={sources} filterKey={messageKey} reading={readingCommit} onOpen={openCommit} />
+                                </div>
+                            </>
+                        )}
+                    </div>
+                </>
+            )}
 
             <PromptDialog
                 open={dialog?.kind === 'create-branch'}
@@ -810,7 +935,12 @@ export function GitPanel() {
             <PromptDialog
                 open={dialog?.kind === 'confirm-rebase'}
                 title={dialog?.kind === 'confirm-rebase' ? t('git.dialog.rebase.title', { onto: dialog.onto }) : t('git.dialog.rebase.fallback')}
-                description={t('git.dialog.rebase.description')}
+                description={
+                    <>
+                        {t('git.dialog.rebase.description')}
+                        <WorkingAgentsNote agents={dialog?.kind === 'confirm-rebase' ? dialog.agents : []} />
+                    </>
+                }
                 confirmLabel={t('git.dialog.rebase.confirm')}
                 busy={busy}
                 onConfirm={() => {
@@ -823,12 +953,30 @@ export function GitPanel() {
             <PromptDialog
                 open={dialog?.kind === 'switch'}
                 title={dialog?.kind === 'switch' ? t('git.dialog.switch.title', { branch: dialog.ref.name }) : t('git.dialog.switch.fallback')}
-                description={t('git.dialog.switch.description')}
-                confirmLabel={t('git.dialog.switch.confirm')}
+                description={
+                    <>
+                        {(dialog?.kind !== 'switch' || dialog.dirty) && t('git.dialog.switch.description')}
+                        <WorkingAgentsNote agents={dialog?.kind === 'switch' ? dialog.agents : []} />
+                    </>
+                }
+                confirmLabel={dialog?.kind === 'switch' && !dialog.dirty ? t('git.dialog.switch.confirmClean') : t('git.dialog.switch.confirm')}
                 busy={busy}
                 onConfirm={() => {
                     if (dialog?.kind === 'switch') {
-                        void actOn(dialog.cwd, 'checkout', { ref: dialog.ref.name, stash: true });
+                        void actOn(dialog.cwd, 'checkout', { ref: dialog.ref.name, ...(dialog.dirty ? { stash: true } : {}) });
+                    }
+                }}
+                onOpenChange={() => setDialog(null)}
+            />
+            <PromptDialog
+                open={dialog?.kind === 'confirm-merge'}
+                title={dialog?.kind === 'confirm-merge' ? t('git.dialog.merge.title', { branch: dialog.ref }) : t('git.dialog.merge.fallback')}
+                description={<WorkingAgentsNote agents={dialog?.kind === 'confirm-merge' ? dialog.agents : []} />}
+                confirmLabel={t('git.dialog.merge.confirm')}
+                busy={busy}
+                onConfirm={() => {
+                    if (dialog?.kind === 'confirm-merge') {
+                        void act(dialog.cwd, 'merge', { ref: dialog.ref });
                     }
                 }}
                 onOpenChange={() => setDialog(null)}
@@ -878,6 +1026,7 @@ export function GitPanel() {
             <GitDiverged
                 open={dialog?.kind === 'diverged'}
                 branch={dialog?.kind === 'diverged' ? dialog.branch : ''}
+                agents={dialog?.kind === 'diverged' ? dialog.agents : []}
                 busy={busy}
                 onPick={(strategy) => {
                     if (dialog?.kind === 'diverged') {
@@ -911,10 +1060,10 @@ export function GitPanel() {
                         return;
                     }
                     if (dialog.action === 'rebase') {
-                        setDialog({ kind: 'confirm-rebase', cwd: dialog.cwd, onto: name });
+                        void askRebase(dialog.cwd, name);
                         return;
                     }
-                    void act(dialog.cwd, dialog.action, { ref: name });
+                    void mergeOrAsk(dialog.cwd, name);
                 }}
                 onClose={() => setDialog(null)}
             />
@@ -974,9 +1123,9 @@ interface ActionsMenuProps {
 }
 
 /*
- * Everything that is not the push button next to it. A folder with a single repository has the menu it
- * always had; over several, the three that make sense for the whole folder stay here and everything
- * that names one repository sits on that repository's row and in its own level of the branch menu.
+ * Everything that is not the push button next to it. A folder with a single repository has that
+ * repository's actions here. Over several, only pull, sync and fetch for all of them are here, and what
+ * names one repository sits on that repository's row and in its own level of the branch menu.
  */
 function ActionsMenu({ busy, foldable, onOpen, onAll, onRefresh, onExpandAll, onCollapseAll, children }: ActionsMenuProps) {
     const { t } = useTranslation('panels');

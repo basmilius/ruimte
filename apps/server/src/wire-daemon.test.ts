@@ -10,6 +10,11 @@ import { wireDaemon } from './wire-daemon.ts';
 
 const homeOf = tempHomes('ruimte-wire-daemon-');
 
+async function wiredDaemon(clock = new ManualClock()) {
+    const home = join(await homeOf(), 'home');
+    return wireDaemon({ runtime: testRuntime(home), launcher: 'standalone', seams: testSeams({ home, clock }), shutdown: async () => undefined });
+}
+
 describe('wireDaemon', () => {
     test('wires every bundle over the seams it is given, and the seams are what the services run on', async () => {
         const home = join(await homeOf(), 'home');
@@ -37,14 +42,23 @@ describe('wireDaemon', () => {
         }
     });
 
+    test('an agent browser opens no port of the external listener, also one the system picked', async () => {
+        const { bundles, stop } = await wiredDaemon();
+
+        try {
+            bundles.tunnels.listener.start();
+            const { port } = bundles.tunnels.listener;
+            const answer = await bundles.browserRuns.run('chat-1', { url: `http://localhost:${port}/`, session: null, browsers: null, steps: [] });
+
+            expect(answer.pages[0]).toMatchObject({ state: 'failed', code: 'ruimte-port' });
+        } finally {
+            bundles.tunnels.listener.stop();
+            await stop();
+        }
+    });
+
     test('fills every field of the host of the agent tools, the optional ones too, so no tool answers that its service is missing', async () => {
-        const home = join(await homeOf(), 'home');
-        const wired = await wireDaemon({
-            runtime: testRuntime(home),
-            launcher: 'standalone',
-            seams: testSeams({ home, clock: new ManualClock() }),
-            shutdown: async () => undefined
-        });
+        const wired = await wiredDaemon();
 
         try {
             const host = Object.entries(wired.bundles.agentHost);
@@ -54,7 +68,9 @@ describe('wireDaemon', () => {
                 'agentImages',
                 'agents',
                 'artifacts',
+                'browserRuns',
                 'browsers',
+                'chatFinder',
                 'chatPrompts',
                 'chatThreads',
                 'checkouts',
@@ -69,6 +85,7 @@ describe('wireDaemon', () => {
                 'extensions',
                 'forks',
                 'hiddenAgents',
+                'home',
                 'hosts',
                 'language',
                 'launches',
@@ -104,10 +121,8 @@ describe('wireDaemon', () => {
     });
 
     test('is wired from the clock of the seams, never the system clock', async () => {
-        const home = join(await homeOf(), 'home');
         const clock = new ManualClock();
-        const seams = testSeams({ home, clock });
-        const wired = await wireDaemon({ runtime: testRuntime(home), launcher: 'standalone', seams, shutdown: async () => undefined });
+        const wired = await wiredDaemon(clock);
 
         try {
             clock.advance(60_000);
@@ -154,13 +169,7 @@ describe('wireDaemon', () => {
     });
 
     test('writes the chats before the first await of a stop', async () => {
-        const home = join(await homeOf(), 'home');
-        const wired = await wireDaemon({
-            runtime: testRuntime(home),
-            launcher: 'standalone',
-            seams: testSeams({ home, clock: new ManualClock() }),
-            shutdown: async () => undefined
-        });
+        const wired = await wiredDaemon();
         const persist = spyOn(wired.bundles.agents.chats, 'persistAllSync');
 
         try {
@@ -207,18 +216,12 @@ describe('wireDaemon', () => {
     });
 
     test('reads an extension node to an agent from the extension that draws it', async () => {
-        const home = join(await homeOf(), 'home');
-        const wired = await wireDaemon({
-            runtime: testRuntime(home),
-            launcher: 'standalone',
-            seams: testSeams({ home, clock: new ManualClock() }),
-            shutdown: async () => undefined
-        });
+        const wired = await wiredDaemon();
         const nodeContext = spyOn(wired.bundles.extensions.host, 'nodeContext').mockResolvedValue([{ text: 'Lap 3 of 10' }, { text: 'Leader: Ada' }]);
 
         try {
             const { store } = wired.bundles.projects;
-            const folder = join(home, '..', 'project');
+            const folder = join(await homeOf(), 'project');
 
             await mkdir(folder, { recursive: true });
 
@@ -248,13 +251,7 @@ describe('wireDaemon', () => {
     });
 
     test('starts in the order the app needs: interrupted moves and old hidden chats before the socket, the open work before the outbox, the lid last', async () => {
-        const home = join(await homeOf(), 'home');
-        const wired = await wireDaemon({
-            runtime: testRuntime(home),
-            launcher: 'standalone',
-            seams: testSeams({ home, clock: new ManualClock() }),
-            shutdown: async () => undefined
-        });
+        const wired = await wiredDaemon();
         const { chatMover, projects, work, routines, processes, power } = wired.bundles;
         const started: string[] = [];
         const told = (name: string) => () => void started.push(name);
@@ -296,13 +293,7 @@ describe('wireDaemon', () => {
     });
 
     test('stops in main order: the database connections, then the templates, then the database agents; the usage counts, then the plan limits, then the error reports', async () => {
-        const home = join(await homeOf(), 'home');
-        const wired = await wireDaemon({
-            runtime: testRuntime(home),
-            launcher: 'standalone',
-            seams: testSeams({ home, clock: new ManualClock() }),
-            shutdown: async () => undefined
-        });
+        const wired = await wiredDaemon();
         const ran: string[] = [];
         const recorded = wired.areas.map((area) => ({ ...area, stop: area.stop?.map((step) => ({ ...step, run: () => void ran.push(step.label) })) }));
 

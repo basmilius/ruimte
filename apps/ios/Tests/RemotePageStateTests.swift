@@ -110,7 +110,7 @@ import XCTest
 @MainActor final class RemotePageLifecycleTests: XCTestCase {
     /// An event right behind a reconnect used to take the reconnect's place, and the page's watch was never set again.
     func testAReconnectFollowedByAnEventStillStartsThePageAgain() async {
-        let machine = LifecycleMachine()
+        let machine = ScriptedMachine()
         let gate = Gate()
         let counts = LifecycleCounts()
         let page = Task {
@@ -123,7 +123,7 @@ import XCTest
                 })
         }
         await counts.arrivals.wait()
-        machine.connection(true)
+        machine.setConnected(true)
         machine.emit(.fsChanged)
         gate.open()
         await counts.arrivals.wait(for: 2)
@@ -137,25 +137,6 @@ import XCTest
     var starts = 0
     var loads = 0
     let arrivals = NativeArrival()
-}
-
-@MainActor private final class LifecycleMachine: MachineRequesting {
-    private var observers: [@MainActor @Sendable (Bool) -> Void] = []
-    private var handlers: [WireEvent: [@MainActor @Sendable (JSONValue) -> Void]] = [:]
-
-    func connection(_ connected: Bool) { for observer in observers { observer(connected) } }
-    func emit(_ event: WireEvent) { for handler in handlers[event] ?? [] { handler(.object([:])) } }
-
-    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue { .object([:]) }
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void {
-        handlers[event, default: []].append(handler)
-        return {}
-    }
-    func observeConnection(_ handler: @escaping @MainActor @Sendable (Bool) -> Void) -> () -> Void {
-        observers.append(handler)
-        handler(true)
-        return {}
-    }
 }
 
 /// Holds one operation until the test lets it through, so two of them overlap without a clock.

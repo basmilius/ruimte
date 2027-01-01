@@ -29,7 +29,7 @@ describe('a built extension', () => {
         const { manifest } = await buildExtension(copy);
 
         // Linked as `extension dev` builds it, since it uses a proposed slot.
-        registerExtension({ manifest, base: '/', disposers: [], settings: null, dev: true });
+        registerExtension({ manifest, base: '/', disposers: [], dev: true });
         await import(join(output, 'client/index.js'));
 
         const panel = useContributions.getState().panels.find((entry) => entry.kind === 'extension:poc.surfaces/panel');

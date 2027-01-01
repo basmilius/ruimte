@@ -11,8 +11,7 @@ export function terminalLinkTarget(uri: string, endpointId: string, localDesktop
     if (!/^https?:\/\//i.test(uri) || Array.from(uri).some((character) => character.charCodeAt(0) <= 32 || character.charCodeAt(0) === 127)) {
         return 'invalid';
     }
-    const url = URL.parse(uri);
-    if (!url || !['http:', 'https:'].includes(url.protocol)) {
+    if (URL.parse(uri) === null) {
         return 'invalid';
     }
     return isLoopbackBrowserUrl(uri) && !(localDesktop && endpointId === LOCAL_ENDPOINT_ID) ? 'remote-loopback' : 'web';
@@ -24,6 +23,7 @@ export function openTerminalLink(
     {
         unavailable,
         openInRuimte,
+        openOnMachine,
         bridge = desktop(),
         openTab = (url) => {
             window.open(url, '_blank', 'noopener,noreferrer');
@@ -31,13 +31,19 @@ export function openTerminalLink(
     }: {
         unavailable: () => void;
         openInRuimte?: (uri: string) => boolean;
+
+        /* Opens a loopback address of the terminal's own machine over the link to it; false when no page here reaches it. */
+        openOnMachine?: (uri: string) => boolean;
+
         bridge?: Pick<DesktopBridge, 'openExternal'> | null;
         openTab?: (uri: string) => void;
     }
 ): void {
     const target = terminalLinkTarget(uri, endpointId, bridge !== null);
     if (target === 'remote-loopback') {
-        unavailable();
+        if (!openOnMachine?.(uri)) {
+            unavailable();
+        }
     } else if (target === 'web' && !openInRuimte?.(uri)) {
         if (bridge) {
             void bridge.openExternal(uri);

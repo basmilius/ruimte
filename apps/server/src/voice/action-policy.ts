@@ -19,6 +19,9 @@ export const VOICE_FIELD_RULES: Readonly<Record<string, FieldRule>> = {
     'target.resolve': { fields: ['target', 'names', 'nodeKind', 'scope'] },
     'chat.read': { fields: ['chatId', 'limit'] },
     'chat.inspect': { fields: null },
+    'chat.answer': { fields: ['chatId', 'requestId', 'answers'] },
+    // The handler refuses `allow-always`: a lasting rule is a person's to set on a screen.
+    'chat.approve': { fields: ['chatId', 'requestId', 'decision', 'message'] },
     'agents.inspect': { fields: null },
     'chat.send': { fields: ['chatId', 'prompt', 'delivery'] },
     // Not `force`: a person's composer asks on a busy chat, and Voice's question already said the turn stops.
@@ -34,7 +37,6 @@ interface VoiceRefusal {
 
 /* What Voice of one session may run through the daemon's registry, checked before every call and again before a confirmation. */
 export interface VoicePolicy {
-    readonly actions: ReadonlySet<ActionName>;
     check(name: string, input: Readonly<Record<string, unknown>>): VoiceRefusal | null;
 }
 
@@ -50,7 +52,6 @@ function given(value: unknown): boolean {
 export function voicePolicy(): VoicePolicy {
     const actions: ReadonlySet<ActionName> = new Set(DAEMON_VOICE_ACTIONS.map((action) => action.name));
     return {
-        actions,
         check(name, input) {
             const rule = VOICE_FIELD_RULES[name];
             if (!actions.has(name as ActionName) || rule === undefined) {

@@ -2,6 +2,7 @@ import { isRecentProject, type ProjectSummary } from '@ruimte/contracts';
 import { z } from 'zod';
 import { useEndpoints, type Endpoint } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
+import { forgetProjectPanels } from '@/state/panel-memory';
 import { useProjectList, type ProjectRow } from '@/state/project-list';
 import { browserStorage, storedJson, type KeyValueStorage, type StoredValue } from '@/state/stored-json';
 import { orNull } from '@/transport-api/transport';
@@ -67,6 +68,7 @@ export function forgetListedProjectLocally(endpointId: string, projectId: string
 
 export function closeListedProjectLocally(endpointId: string, summary: ProjectSummary): void {
     rememberClosedProject(endpointId, summary.projectId);
+    forgetProjectPanels(endpointId, summary.projectId);
     foldSummary(endpointId, { ...summary, closedAt: Date.now() });
     const last = readLastProject(browserStorage());
     if (last?.endpointId === endpointId && last.projectId === summary.projectId) {
@@ -88,7 +90,7 @@ export async function listProjects(endpointId: string): Promise<ProjectRow[]> {
 /* Re-asks every machine whose socket is up and folds the answers in. A machine that is not there keeps its remembered list. */
 async function refreshAllLists(): Promise<void> {
     const open = openEndpointIds();
-    await Promise.all(open.map((endpointId) => listProjects(endpointId).catch(() => [])));
+    await Promise.all(open.map((endpointId) => orNull('listProjects', listProjects(endpointId))));
 }
 
 export function primeCachedLists(storage?: KeyValueStorage | null): void {
@@ -104,8 +106,8 @@ export function primeCachedLists(storage?: KeyValueStorage | null): void {
     }
 }
 
-function openEndpointIds(): string[] {
-    return pool.ids().filter((endpointId) => pool.statusOf(endpointId).status === 'open');
+function openEndpointIds(source: Pick<OpenListSource, 'ids' | 'statusOf'> = pool): string[] {
+    return source.ids().filter((endpointId) => source.statusOf(endpointId).status === 'open');
 }
 
 export interface ProjectMenuRow {
@@ -186,11 +188,7 @@ export interface OpenListSource {
  * link keeps the list it last answered, and gets asked the moment its link opens for any other reason.
  */
 export function watchOpenLists(source: OpenListSource, refresh: () => void): () => void {
-    const openOf = (): string =>
-        source
-            .ids()
-            .filter((endpointId) => source.statusOf(endpointId).status === 'open')
-            .join(',');
+    const openOf = (): string => openEndpointIds(source).join(',');
     let open = openOf();
     refresh();
     return source.subscribe(() => {

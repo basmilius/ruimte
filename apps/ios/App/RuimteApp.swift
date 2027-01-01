@@ -20,14 +20,18 @@ struct RuimteApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
-            AppHome(runtime: runtime)
-                .environment(\.viewArtworkSessions, ViewArtworkSessions(runtime: runtime))
-                .foregroundStyle(MobileStyle.text)
-                .modifier(MobilePageSurface())
-                .toggleStyle(SystemToggleStyle())
-        }
-        .backgroundTask(.appRefresh(UsageWidgetRefresh.identifier)) { await UsageWidgetRefresh.run() }
+        WindowGroup { home() }
+            .commands { if MobileDevice.isPad { PadCommands() } }
+            .backgroundTask(.appRefresh(UsageWidgetRefresh.identifier)) { await UsageWidgetRefresh.run() }
+        WindowGroup(for: NewWindow.self) { window in home(opening: window.wrappedValue?.place) }
+    }
+
+    private func home(opening: ScenePlace? = nil) -> some View {
+        AppHome(runtime: runtime, opening: opening)
+            .environment(\.viewArtworkSessions, ViewArtworkSessions(runtime: runtime))
+            .foregroundStyle(MobileStyle.text)
+            .modifier(MobilePageSurface())
+            .toggleStyle(SystemToggleStyle())
     }
 }
 

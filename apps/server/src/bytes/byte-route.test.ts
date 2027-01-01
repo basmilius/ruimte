@@ -1,16 +1,14 @@
 import { describe, expect, test } from 'bun:test';
+import { asLocal, OPTIONS } from '../testing/local-requests.ts';
 import { bytesResponse, guardBytesRequest, parseByteRange } from './byte-route.ts';
 
-// What the desktop app on this machine presents; a loopback address alone gets nothing.
-const LOCAL_SECRET = 'the-local-secret';
-const OPTIONS = { localSecret: LOCAL_SECRET, tickets: { ticketAccess: async () => null } };
 const URL_OF_A_FILE = 'http://127.0.0.1:4210/fs/file?path=%2Ftmp%2Ficon.png';
 
 const PNG = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])]);
 const SVG = new Blob(['<svg xmlns="http://www.w3.org/2000/svg"></svg>']);
 
 function local(init?: RequestInit): Request {
-    return new Request(URL_OF_A_FILE, { ...init, headers: { authorization: `Bearer ${LOCAL_SECRET}`, ...(init?.headers as Record<string, string>) } });
+    return new Request(URL_OF_A_FILE, asLocal(init));
 }
 
 describe('guardBytesRequest', () => {

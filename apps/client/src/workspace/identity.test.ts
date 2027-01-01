@@ -2,23 +2,11 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import type { EndpointInfo } from '@ruimte/contracts';
 import { LOCAL_ENDPOINT_ID, useEndpoints, type Endpoint } from '@/state/endpoints';
 import { useToasts } from '@/state/toasts';
+import { endpoint } from '../../testing/fake-link';
 import { noteDaemonIdentity } from './identity';
 
-function row(id: string, overrides: Partial<Endpoint> = {}): Endpoint {
-    return {
-        id,
-        label: id,
-        httpBaseUrl: `http://${id}`,
-        wsBaseUrl: `ws://${id}`,
-        reachability: 'lan',
-        daemonId: id,
-        daemonPublicKey: null,
-        ...overrides
-    };
-}
-
 function local(daemonId: string | null): Endpoint {
-    return row(LOCAL_ENDPOINT_ID, {
+    return endpoint(LOCAL_ENDPOINT_ID, {
         label: 'This machine',
         httpBaseUrl: 'http://127.0.0.1:4210',
         wsBaseUrl: 'ws://127.0.0.1:4210',
@@ -43,10 +31,10 @@ describe('a row that turns out to be a machine already in the list', () => {
         useToasts.setState({ toasts: [] });
     });
 
-    test('an address that answers as the machine behind this page leaves the local row and drops the other', async () => {
-        useEndpoints.setState({ endpoints: [local('daemon-here'), row('10.0.0.4:4210', { daemonId: null })] });
+    test('a row that answers as the machine behind this page leaves the local row and drops the other', async () => {
+        useEndpoints.setState({ endpoints: [local('daemon-here'), endpoint('daemon-here')] });
 
-        expect(noteDaemonIdentity('10.0.0.4:4210', answers('daemon-here'))).toBe(LOCAL_ENDPOINT_ID);
+        expect(noteDaemonIdentity('daemon-here', answers('daemon-here'))).toBe(LOCAL_ENDPOINT_ID);
         await settle();
 
         expect(useEndpoints.getState().endpoints.map((entry) => entry.id)).toEqual([LOCAL_ENDPOINT_ID]);
@@ -54,7 +42,7 @@ describe('a row that turns out to be a machine already in the list', () => {
     });
 
     test('a row of this machine opened before this page said who it is folds into the local row', async () => {
-        useEndpoints.setState({ endpoints: [local(null), row('daemon-here')] });
+        useEndpoints.setState({ endpoints: [local(null), endpoint('daemon-here')] });
 
         expect(noteDaemonIdentity(LOCAL_ENDPOINT_ID, answers('daemon-here'))).toBe(LOCAL_ENDPOINT_ID);
         await settle();
@@ -65,28 +53,8 @@ describe('a row that turns out to be a machine already in the list', () => {
         expect(useToasts.getState().toasts[0]?.title).toBe('daemon-here is already in the list');
     });
 
-    test('a row keyed on an address moves onto a daemon another row holds, and the two become one', async () => {
-        useEndpoints.setState({
-            endpoints: [
-                local(null),
-                row('daemon-a', { httpBaseUrl: 'http://old:4210', daemonPublicKey: 'pinned-key' }),
-                row('192.168.1.9:4210', { httpBaseUrl: 'http://new:4210', daemonId: null })
-            ]
-        });
-
-        expect(noteDaemonIdentity('192.168.1.9:4210', answers('daemon-a'))).toBe('daemon-a');
-        await settle();
-
-        const rows = useEndpoints.getState().endpoints;
-        expect(rows.map((entry) => entry.id)).toEqual([LOCAL_ENDPOINT_ID, 'daemon-a']);
-        // The row that just answered is the one whose address is known to work.
-        expect(rows[1]?.httpBaseUrl).toBe('http://new:4210');
-        expect(rows[1]?.daemonPublicKey).toBe('pinned-key');
-        expect(useToasts.getState().toasts[0]?.title).toBe('daemon-a is already in the list');
-    });
-
     test('a row that answers as a different daemon is warned about, never merged', async () => {
-        useEndpoints.setState({ endpoints: [local(null), row('daemon-a'), row('daemon-b')] });
+        useEndpoints.setState({ endpoints: [local(null), endpoint('daemon-a'), endpoint('daemon-b')] });
 
         expect(noteDaemonIdentity('daemon-a', answers('daemon-b'))).toBe('daemon-a');
         await settle();

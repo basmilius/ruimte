@@ -60,7 +60,7 @@ export function MarkdownTextView({ text, folder, read }: MarkdownTextProps) {
  * elsewhere, `shown` says it to the person in their language.
  */
 export function Failed({ failure, staged = true, shown }: { failure: Failure; staged?: boolean; shown?: string }) {
-    const omitted = useMemberOmits(failure);
+    const omitted = useMemberOmits(failure.code);
 
     if (omitted) {
         return null;

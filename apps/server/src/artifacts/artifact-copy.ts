@@ -1,9 +1,10 @@
 import { createReadStream } from 'node:fs';
 import { lstat, mkdir, open, rm, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { isNotFound } from '@adecore/utils/errors';
+import { hasErrorCode, isNotFound } from '@adecore/utils/errors';
 import type { ArtifactFile } from '@ruimte/contracts';
 import { bestEffort } from '../best-effort.ts';
+import { writeWhole } from '../disk/write-whole.ts';
 import { isDiskFull } from './artifact-fs.ts';
 import { ArtifactError, relativeSegments } from './artifact-names.ts';
 
@@ -13,11 +14,7 @@ interface CopySource {
     path: string;
 }
 
-function isExists(e: unknown): boolean {
-    return typeof e === 'object' && e !== null && 'code' in e && e.code === 'EEXIST';
-}
-
-const EXISTS = 'That name exists in the project already. Ruimte never overwrites a file.';
+const EXISTS = 'The project already has a file with that name. Choose another name.';
 
 /* Each folder below the project folder on the way to a file, made when it is missing and refused when it is a link. */
 async function ensureFolders(folder: string, segments: readonly string[], made: string[]): Promise<void> {
@@ -28,7 +25,7 @@ async function ensureFolders(folder: string, segments: readonly string[], made: 
         if (info === null) {
             const created = await mkdir(current).then(
                 () => true,
-                (e: unknown) => (isExists(e) ? false : Promise.reject(e))
+                (e: unknown) => (hasErrorCode(e, 'EEXIST') ? false : Promise.reject(e))
             );
             if (created) {
                 made.push(current);
@@ -36,16 +33,16 @@ async function ensureFolders(folder: string, segments: readonly string[], made: 
             info = await lstat(current);
         }
         if (info.isSymbolicLink()) {
-            throw new ArtifactError('symlink', 'A folder on the way is a link; a copy only goes into real folders of the project');
+            throw new ArtifactError('symlink', 'A folder in this path is a link. Choose a folder in the project');
         }
         if (!info.isDirectory()) {
-            throw new ArtifactError('bad-path', 'A part of the path is a file, not a folder');
+            throw new ArtifactError('bad-path', 'Part of this path is a file, not a folder');
         }
     }
 }
 
 /* Writes a file that must not be there yet: `wx` refuses an existing name and a link in the same call that makes it. */
-async function writeNew(target: string, from: string): Promise<void> {
+async function writeNew(target: string, from: string, made: string[]): Promise<void> {
     // On Windows `wx` writes through a link whose target is not there.
     if (
         await lstat(target).then(
@@ -56,11 +53,13 @@ async function writeNew(target: string, from: string): Promise<void> {
         throw new ArtifactError('exists', EXISTS);
     }
     const handle = await open(target, 'wx', 0o644).catch((e: unknown) => {
-        throw isExists(e) ? new ArtifactError('exists', EXISTS) : e;
+        throw hasErrorCode(e, 'EEXIST') ? new ArtifactError('exists', EXISTS) : e;
     });
+    // Before its bytes are in, so a copy that fails halfway takes this file back too.
+    made.push(target);
     try {
         for await (const chunk of createReadStream(from)) {
-            await handle.write(chunk as Uint8Array);
+            await writeWhole(handle, chunk as Uint8Array);
         }
         await handle.sync();
     } finally {
@@ -85,15 +84,13 @@ export async function copyVersionInto(folder: string, path: string, sources: rea
             await ensureFolders(folder, segments.slice(0, -1), made);
             const target = join(folder, ...segments);
             await mkdir(target).catch((e: unknown) => {
-                throw isExists(e) ? new ArtifactError('exists', EXISTS) : e;
+                throw hasErrorCode(e, 'EEXIST') ? new ArtifactError('exists', EXISTS) : e;
             });
             made.push(target);
         }
         for (const target of targets) {
             await ensureFolders(folder, target.segments.slice(0, -1), made);
-            const file = join(folder, ...target.segments);
-            await writeNew(file, target.from);
-            made.push(file);
+            await writeNew(join(folder, ...target.segments), target.from, made);
         }
     } catch (e) {
         // Newest first, so a folder this made is empty by the time it goes; one that is not stays.
@@ -101,7 +98,7 @@ export async function copyVersionInto(folder: string, path: string, sources: rea
             await rm(written, { force: true }).catch(() => bestEffort('rmdir', rmdir(written)));
         }
         if (isDiskFull(e)) {
-            throw new ArtifactError('disk-full', 'The disk is full; nothing was copied');
+            throw new ArtifactError('disk-full', 'The disk is full. Nothing was copied');
         }
         throw e;
     }

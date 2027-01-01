@@ -36,7 +36,7 @@ struct ChatComposerPillLook: Equatable {
     /// The wire's label, which a copy of the pill reads.
     var token: String { ChatAttachmentText.token(image: image, n: n) }
 
-    var word: String { image ? String(localized: "Image \(n)") : String(localized: "File \(n)") }
+    var word: String { ChatAttachmentText.word(image: image, n: n) }
 }
 
 /// The removal a person can still take back: the files with their place in the strip, and where their pills stood.
@@ -66,6 +66,11 @@ enum ChatAttachmentText {
     private static let label = try! NSRegularExpression(pattern: #"\[(Image|File) #([1-9][0-9]{0,2})\]"#)
 
     static func token(image: Bool, n: Int) -> String { image ? "[Image #\(n)]" : "[File #\(n)]" }
+
+    /// What a pill reads in place of its label, in the field and in the sent message.
+    static func word(image: Bool, n: Int) -> String {
+        image ? String(localized: "Image \(n)") : String(localized: "File \(n)")
+    }
 
     static func isImage(_ upload: ChatUploadDescriptor) -> Bool { ChatAttachmentLabels.isPicture(upload.mime) }
 
@@ -101,6 +106,11 @@ enum ChatAttachmentText {
         if point <= edit.range.location { return point }
         if point >= NSMaxRange(edit.range) { return point + edit.length - edit.range.length }
         return edit.range.location
+    }
+
+    /// Where the end of a range stands after `edit`: text typed at it belongs to the range.
+    static func movedEnd(_ point: Int, by edit: ChatTextEdit) -> Int {
+        point == edit.range.location && edit.range.length == 0 ? point + edit.length : moved(point, by: edit)
     }
 
     /// The pills after `edit`; one whose character the edit replaced is gone.
@@ -149,7 +159,8 @@ enum ChatAttachmentText {
 
     struct Wire: Equatable {
         /// Every pill as its label, every label a person typed with a backslash before it, no object character.
-        let text: String
+        var text: String { rewrite.text }
+        let rewrite: ChatTextRewrite
         /// The uploads in the order the labels count them: by first mention, then the ones the text never names.
         let order: [UUID]
         /// The number of each upload among those of its kind in that order.
@@ -264,27 +275,26 @@ enum ChatAttachmentText {
             }
         }
 
-        var out = ""
-        var cursor = 0
-        for (location, length, piece) in pieces {
-            out += source.substring(with: NSRange(location: cursor, length: location - cursor))
-            cursor = location + length
+        let spans = pieces.map { location, length, piece in
+            let range = NSRange(location: location, length: length)
             switch piece {
             case .object(_, let upload):
-                if let upload, let image = kinds[upload], let n = numbers[upload] { out += token(image: image, n: n) }
+                guard let upload, let image = kinds[upload], let n = numbers[upload] else { return (range, "") }
+                return (range, token(image: image, n: n))
             case .label(let index):
                 let typed = source.substring(with: labels[index].range)
-                out += drawn.labels[index] == true ? "\\" + typed : typed
+                return (range, drawn.labels[index] == true ? "\\" + typed : typed)
             }
         }
-        out += source.substring(from: cursor)
         let named = slots.indices.map { drawn.objects[$0] == true }
-        return Wire(text: out, order: order, numbers: numbers, named: named)
+        return Wire(rewrite: ChatTextRewrite(text, replacing: spans), order: order, numbers: numbers, named: named)
     }
 
     /// A message that comes back to the composer with its own files: every label the reader draws as a pill becomes a
     /// pill of the file it counts to. A label that names nothing stays text.
-    static func fromWire(_ text: String, uploads: [ChatUploadDescriptor]) -> (text: String, pills: [ChatDraftPill]) {
+    static func fromWire(_ text: String, uploads: [ChatUploadDescriptor]) -> (
+        text: String, pills: [ChatDraftPill], rewrite: ChatTextRewrite
+    ) {
         let source = text as NSString
         let images = uploads.filter(isImage)
         let files = uploads.filter { !isImage($0) }
@@ -293,24 +303,21 @@ enum ChatAttachmentText {
             let label = labels[index]
             return !label.escaped && label.n <= (label.image ? images.count : files.count)
         }
-        guard labels.indices.contains(where: candidate) else { return (text, []) }
+        guard labels.indices.contains(where: candidate) else { return (text, [], ChatTextRewrite(text)) }
         let pieces = pieces(source, slots: [], labels: labels)
         let drawn = read(source, pieces: pieces, uploads: [], candidate: candidate)
 
-        var out = ""
-        var cursor = 0
-        var pills: [ChatDraftPill] = []
-        for (location, length, piece) in pieces {
-            guard case .label(let index) = piece, drawn.labels[index] == true else { continue }
-            out += source.substring(with: NSRange(location: cursor, length: location - cursor))
-            cursor = location + length
-            let label = labels[index]
-            let upload = (label.image ? images : files)[label.n - 1]
-            pills.append(ChatDraftPill(location: (out as NSString).length, upload: upload.id))
-            out += object
+        let named = pieces.compactMap { _, _, piece -> TypedLabel? in
+            guard case .label(let index) = piece, drawn.labels[index] == true else { return nil }
+            return labels[index]
         }
-        out += source.substring(from: cursor)
-        return (out, pills)
+        let rewrite = ChatTextRewrite(text, replacing: named.map { ($0.range, object) })
+        let pills = named.map { label in
+            ChatDraftPill(
+                location: rewrite.place(label.range.location),
+                upload: (label.image ? images : files)[label.n - 1].id)
+        }
+        return (rewrite.text, pills, rewrite)
     }
 
     /// The labels of `markdown` this app's reader draws as pills, by number, the way `MarkdownMessage` reads a sent
@@ -335,10 +342,8 @@ enum ChatAttachmentText {
                 case .table: block.rows.joined().forEach(read)
                 case .heading: read(block.text)
                 case .paragraph:
-                    // A paragraph that is only a picture draws the picture, not its text.
-                    let trimmed = block.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if trimmed.hasPrefix("!["), trimmed.hasSuffix(")"), trimmed.contains("](") { continue }
-                    read(block.text)
+                    // A picture is drawn, not its text. Which folder it is read from does not matter here.
+                    for case .text(let text) in MarkdownPiece.split(block.text, cwd: "/") { read(text) }
                 }
             }
         }
@@ -349,10 +354,8 @@ enum ChatAttachmentText {
     // MARK: Stored drafts
 
     struct Converted {
-        let text: String
+        let rewrite: ChatTextRewrite
         let refs: [ChatDraftImageRef]
-        /// Where an offset of the text before stands in the text after.
-        let offset: (Int) -> Int
     }
 
     /// A draft as the desktop stores one: each pill the placeholder of its kind, the range over it. An object
@@ -391,34 +394,14 @@ enum ChatAttachmentText {
 
     private static func replacing(_ source: NSString, _ spans: [(range: NSRange, with: String, at: Int?)]) -> Converted
     {
-        guard !spans.isEmpty else { return Converted(text: source as String, refs: [], offset: { $0 }) }
-        var out = ""
-        var refs: [ChatDraftImageRef] = []
-        var cursor = 0
-        for span in spans {
-            out += source.substring(with: NSRange(location: cursor, length: span.range.location - cursor))
-            let from = (out as NSString).length
-            out += span.with
-            if let at = span.at {
-                refs.append(ChatDraftImageRef(from: from, to: from + (span.with as NSString).length, at: at))
+        let rewrite = ChatTextRewrite(source as String, replacing: spans.map { ($0.range, $0.with) })
+        let refs = spans.compactMap { span in
+            span.at.map { at in
+                let from = rewrite.place(span.range.location)
+                return ChatDraftImageRef(from: from, to: from + (span.with as NSString).length, at: at)
             }
-            cursor = NSMaxRange(span.range)
         }
-        out += source.substring(from: cursor)
-        let shifts = spans.map { (range: $0.range, delta: ($0.with as NSString).length - $0.range.length) }
-        return Converted(
-            text: out, refs: refs,
-            offset: { offset in
-                var shift = 0
-                for span in shifts {
-                    if NSMaxRange(span.range) <= offset {
-                        shift += span.delta
-                    } else {
-                        return min(offset, span.range.location) + shift
-                    }
-                }
-                return offset + shift
-            })
+        return Converted(rewrite: rewrite, refs: refs)
     }
 }
 
@@ -428,6 +411,12 @@ extension ChatDraftRecord {
         (imageRefs ?? []).compactMap { ref in
             uploads.indices.contains(ref.at) ? ChatDraftPill(location: ref.from, upload: uploads[ref.at].id) : nil
         }
+    }
+
+    /// What it holds with every question in the text, also one kept apart from it.
+    var body: ChatDraftBody {
+        guard let quote, !quote.isEmpty else { return ChatDraftBody(text: text, pills: pills, quotes: quotes ?? []) }
+        return ChatDraftBody(quote: quote, source: quoteSource, text: text, pills: pills)
     }
 
     /// The record as its file keeps it, in the shape of the desktop's stored draft.
@@ -442,15 +431,17 @@ extension ChatDraftRecord {
         var record = self
         if text.contains(ChatAttachmentText.object) || imageRefs?.isEmpty == false {
             let result = convert(text, imageRefs ?? [], uploads)
-            let start = result.offset(caret)
-            record.text = result.text
+            let start = result.rewrite.place(caret)
+            record.text = result.rewrite.text
+            record.quotes = quotes.map(result.rewrite.place)
             record.imageRefs = result.refs.isEmpty ? nil : result.refs
             record.caret = start
-            record.selectedLength = max(0, result.offset(caret + selectedLength) - start)
+            record.selectedLength = max(0, result.rewrite.place(caret + selectedLength) - start)
         }
         if let editing {
             record.editing = ChatQueueEditing(messageID: editing.messageID, before: editing.before.converted(convert))
         }
+        record.leaving = leaving?.map { $0.converted(convert) }
         return record
     }
 }

@@ -5,7 +5,6 @@ import {
     PUSH_NOTIFY_DEFAULT,
     chatWaitAsk,
     clipText,
-    pushWaitText,
     quietState,
     scheduledWakeupAt,
     terminalWaitAsk,
@@ -28,12 +27,14 @@ import {
     PUSH_MAX_AGE_MS,
     pushMessage,
     pushCollapseIdMessage,
+    PushAlertContentSchema,
     type PushActivityContent,
     type PushAlertContent,
     type PushEnvelope,
     type PushRouting
 } from '@ruimte/pulsar';
 import type { AuthStore } from '../auth/auth-store.ts';
+import { MAX_WAIT_MS } from '../timers.ts';
 import type { SessionEvent } from '../wire.ts';
 import { PushAttention } from './attention.ts';
 import { encryptPush } from './encrypt.ts';
@@ -41,6 +42,7 @@ import { limitBody, limitKey, limitWindow, type LimitContext } from './limit-ale
 import { processAlertBody } from './process-alert.ts';
 import { QuietHold, type QuietRelease, type WithheldAlert } from './quiet-hold.ts';
 import type { SnoozeChange } from './snoozes.ts';
+import { waitText, type WaitCard } from './wait-text.ts';
 
 interface PushServiceOptions {
     auth: AuthStore;
@@ -62,6 +64,9 @@ interface PushServiceOptions {
     /* Hears each alert as it goes out to the phones, once, for the notification channels of extensions. */
     channels?: (notification: ChannelAlert) => void;
 
+    /* The cards of Ruimte's own that hold a chat, which its requests do not name. */
+    cardsOf?: (chatId: string) => readonly WaitCard[];
+
     clock?: Clock;
 }
 
@@ -77,11 +82,27 @@ interface ChannelAlert {
 interface Delivery {
     /* Someone asked for this alert (`alert` tool), so quiet hours do not hold it. */
     asked?: boolean;
+
+    /* The limit this alert raises, which counts as raised only once a phone got it. */
     limit?: LimitReservation;
+
+    /* A wait's alert, whose body says what the node asks when it goes out rather than when it was raised. */
     wait?: boolean;
 
-    /* Only this session hears it: the one whose quiet hours ended. */
-    session?: string;
+    /* Only these sessions hear it: the one whose quiet hours ended, or those an earlier try did not reach. */
+    sessions?: readonly string[];
+
+    /* How often this alert was tried again before. */
+    retries?: number;
+}
+
+/* `failed` may work a moment later; `refused` never will for this push. */
+type SendOutcome = 'sent' | 'failed' | 'refused';
+
+interface MachineActivityState {
+    /* What the device was last told, null when a change did not arrive. */
+    key: string | null;
+    refreshAt: number;
 }
 
 /* The provider and account of a chat as it stopped, which `limitContext` names when it can. */
@@ -97,18 +118,12 @@ interface Snoozes {
     observe(listener: (change: SnoozeChange) => void): () => void;
 }
 
-interface HeldAlert {
+interface HeldAlert extends Delivery {
     content: PushAlertContent;
     issuedAt: number;
     preference: PushNotifyKind;
     ledger: boolean;
     dueAt: number;
-
-    /* A wait's alert, whose body says what the node asks when it goes out rather than when it was raised. */
-    wait?: boolean;
-
-    /* The limit this alert raises, which counts as raised only once a phone got it. */
-    limit?: LimitReservation;
 }
 
 interface LimitReservation {
@@ -123,13 +138,34 @@ interface NodeState {
     startedAt: number;
     ask: WaitAsk | null;
 
+    /* When the oldest request was raised, which orders it among the cards; 0 for a terminal, which has none. */
+    askedAt: number;
+
     /* The limit the chat's latest state reports, so a chat that waits on a limit alert can be checked against it. */
     limit: ChatLimit | null;
+
+    /* What cut the last turn off, which an idle chat says beside its status. A usage limit has an alert of its own. */
+    cutOff: CutOff | null;
+}
+
+type CutOff = 'error' | 'overload';
+
+const TURN_BODIES = {
+    error: 'The agent stopped with an error.',
+    overload: 'The agent stopped because the model is overloaded.'
+} as const satisfies Record<CutOff, string>;
+
+function cutOffOf({ failure, limit }: Pick<ChatInfo, 'failure' | 'limit'>): CutOff | null {
+    if (failure?.kind === 'overload' || limit?.kind === 'overload') {
+        return 'overload';
+    }
+
+    return failure?.kind === 'error' ? 'error' : null;
 }
 
 const TITLE_MAX = 160;
-const NEEDS_YOU_BODY = 'The agent needs your attention.';
 const BODY_MAX = 500;
+const REASON_MAX = 250;
 /* How long a client's report of a person at it holds; the client renews it well within that. */
 const PRESENCE_LEASE_MS = 60_000;
 const HOLD_MS = 60_000;
@@ -139,6 +175,28 @@ const APPROVAL_HOLD_MS = 10_000;
 const LIMIT_QUIET_MS = 3_600_000;
 // The CLI opens its final turn for a Monitor once the stream ended, so a line's turn that ends after the Monitor waits for it.
 const MONITOR_GRACE_MS = 5_000;
+// Together past the minute the address book counts its rate limit in, and within the life of an alert.
+const ALERT_RETRY_DELAYS_MS = [5_000, 15_000, 45_000];
+// The address book has an activity go stale 15 minutes after its last update, and Apple may hold a low-priority one back a while.
+const ACTIVITY_REFRESH_MS = 10 * 60_000;
+const ACTIVITY_RETRY_MS = 2 * 60_000;
+
+/* A person may allow from the lock screen, so it names the tool, what it is for and why it asks; a long description leaves the reason its room. */
+function approvalBody({ toolName, description, reason }: Extract<ChatItem, { kind: 'approval' }>): string {
+    const what = description === null || description === toolName ? toolName : `${toolName}: ${description}`;
+
+    if (!reason) {
+        return clipText(what, BODY_MAX);
+    }
+
+    const why = clipText(reason, REASON_MAX);
+
+    return `${clipText(what, BODY_MAX - why.length - 1)}\n${why}`;
+}
+
+function holdMs(content: PushAlertContent): number {
+    return content.kind === 'approval' ? APPROVAL_HOLD_MS : HOLD_MS;
+}
 
 /* A Monitor still running in the chat's background work; a scheduled wakeup is listed as a monitor too, but is none. */
 function holdsMonitor(info: Pick<ChatInfo, 'background'>): boolean {
@@ -175,7 +233,6 @@ export class PushService {
     private readonly nodes = new Map<string, NodeState>();
     /* The approvals each chat still waits on, by request id, so the end of a snooze raises the card again. */
     private readonly approvals = new Map<string, Map<string, PushAlertContent>>();
-    private readonly activityTimes = new Map<string, { phase: string; at: number }>();
     /* The process warnings already pushed, so a warning that stays raised pushes once. */
     private readonly processAlertIds = new Set<string>();
     /* The usage limits already pushed, by `limitKey`, with the time each lifts; a restart forgets them and costs one push more at most. */
@@ -201,18 +258,25 @@ export class PushService {
     private readonly clock: Clock;
     private machineActivityQueue = Promise.resolve();
     private machineStartedAt = 0;
-    private readonly machineActivityStates = new Map<string, string>();
+    /* The nodes that worked or waited since the machine's activity started, so an older failure does not count in it. */
+    private readonly activityRound = new Set<string>();
+    private readonly machineActivityStates = new Map<string, MachineActivityState>();
+    private cancelActivityRefresh: (() => void) | null = null;
+    /* When the newest alert each device was due for a node was issued, so an older one tried again does not replace it on the phone. */
+    private readonly newestAlerts = new Map<string, number>();
     private readonly pending = new Set<Promise<void>>();
     private readonly presentClients = new Map<string, number>();
     private held: HeldAlert[] = [];
     private cancelRelease: (() => void) | null = null;
     private readonly now: () => number;
+    private readonly schedule: (delayMs: number, run: () => void) => () => void;
     private readonly quietHold: QuietHold;
 
     constructor(options: PushServiceOptions) {
         this.options = options;
         this.now = options.now ?? Date.now;
         this.clock = options.clock ?? systemClock;
+        this.schedule = options.schedule ?? unrefTimeout;
         this.attention = new PushAttention(options.attentionPath, this.now);
         options.snoozes?.observe((change) => this.snoozeChanged(change));
         this.quietHold = new QuietHold({
@@ -340,9 +404,14 @@ export class PushService {
             if (chat.type === 'info') {
                 const { info } = chat;
                 const limit = info.limit ? { limit: info.limit, provider: info.provider, account: info.account ?? info.provider } : null;
-                this.status('chat', chatId, info.status, info.suggestedTitle ?? 'Agent', chatWaitAsk(info.requests), limit, holdsMonitor(info));
+                this.status('chat', chatId, info.status, info.suggestedTitle ?? 'Agent', chatWaitAsk(info.requests), {
+                    askedAt: info.requests?.[0]?.createdAt ?? 0,
+                    limit,
+                    cutOff: cutOffOf(info),
+                    monitor: holdsMonitor(info)
+                });
             } else if (chat.type === 'item' && chat.item.kind === 'turn' && chat.item.state === 'running') {
-                // Only a wake opens its turn with `deliveryPending`, and the CLI acknowledging the prompt clears it.
+                // Every turn opens with `deliveryPending` until the CLI acknowledges its prompt; of the agent's own, only a wake does.
                 if (chat.item.deliveryPending === true) {
                     this.wakeTurns.set(chatId, chat.item.id);
                 }
@@ -352,11 +421,6 @@ export class PushService {
                     this.agentTurns.add(chatId);
                 } else {
                     this.agentTurns.delete(chatId);
-                }
-            } else if (chat.type === 'item' && chat.item.kind === 'tool' && chat.item.state === 'running') {
-                const node = this.nodes.get(chatId);
-                if (node) {
-                    this.track(this.deliverActivity(chatId, { title: clipText(node.title, TITLE_MAX), phase: 'tool', startedAt: node.startedAt }));
                 }
             } else if (chat.type === 'item' && chat.item.kind === 'approval') {
                 this.approval(chatId, chat.item);
@@ -384,8 +448,8 @@ export class PushService {
             kind: 'approval',
             target: 'chat',
             nodeId: chatId,
-            title: this.titleOf(chatId, this.nodes.get(chatId)?.title ?? 'Agent needs permission'),
-            body: clipText(item.description ?? item.toolName, BODY_MAX),
+            title: clipText(this.titleOf(chatId, this.nodes.get(chatId)?.title ?? 'Agent needs permission'), TITLE_MAX),
+            body: approvalBody(item),
             requestId: item.requestId,
             choices: [
                 { id: 'allow', kind: 'allow', label: 'Allow' },
@@ -394,7 +458,14 @@ export class PushService {
             ],
             expiresAt: this.now() + PUSH_APPROVAL_MAX_AGE_MS
         };
+
+        // A card that cannot be sent must not hold back the wait, which still says that the chat needs a person.
+        if (!PushAlertContentSchema.safeParse(card).success) {
+            return;
+        }
+
         waiting.set(item.requestId, card);
+
         if (!this.snoozed(chatId)) {
             this.enqueue(card);
         }
@@ -406,15 +477,19 @@ export class PushService {
         status: AgentStatus,
         title: string,
         ask: WaitAsk | null,
-        limit: ChatLimit | null = null,
-        monitor = false
+        { askedAt, limit, cutOff, monitor }: { askedAt: number; limit: ChatLimit | null; cutOff: CutOff | null; monitor: boolean } = {
+            askedAt: 0,
+            limit: null,
+            cutOff: null,
+            monitor: false
+        }
     ): void {
         title = this.titleOf(nodeId, title);
         this.options.snoozes?.noteStatus(nodeId, status === 'needs-you');
         const previous = this.nodes.get(nodeId);
         const turnStarts = status === 'running' && previous?.status !== 'running' && previous?.status !== 'needs-you';
         const startedAt = turnStarts ? this.now() : (previous?.startedAt ?? this.now());
-        this.nodes.set(nodeId, { target, status, title, startedAt, ask, limit });
+        this.nodes.set(nodeId, { target, status, title, startedAt, ask, askedAt, limit, cutOff });
         this.noteMonitor(nodeId, status, turnStarts, monitor);
         this.synchronizeActivities();
         if (status === previous?.status) {
@@ -441,25 +516,22 @@ export class PushService {
                 this.awaitMonitorEnd(target, nodeId);
             }
         } else if (stopped) {
-            this.turnEnded(this.finishedTurn(target, nodeId, title, status));
-        } else if (ended && !stopped) {
+            this.turnEnded(this.finishedTurn(target, nodeId, title, cutOff ?? (status === 'error' ? 'error' : null)));
+        } else if (ended) {
             this.stampFinished(nodeId);
-        }
-        if (status === 'running' || status === 'needs-you' || status === 'idle' || status === 'error' || status === 'exited') {
-            // A snoozed wait is as quiet on the node's own activity as in the machine counts.
-            const phase = status === 'running' ? 'running' : status === 'needs-you' && !this.snoozed(nodeId) ? 'needs-you' : 'done';
-            this.track(this.deliverActivity(nodeId, { title: clipText(title, TITLE_MAX), phase, startedAt }));
         }
     }
 
-    private finishedTurn(target: PushAlertContent['target'], nodeId: string, title: string, status: AgentStatus): PushAlertContent {
+    private finishedTurn(target: PushAlertContent['target'], nodeId: string, title: string, cutOff: CutOff | null): PushAlertContent {
         return {
             kind: 'turn',
             target,
             nodeId,
             title: clipText(title, TITLE_MAX),
-            body: status === 'idle' ? 'The agent finished its turn.' : 'The agent stopped with an error.',
-            expiresAt: this.now() + PUSH_MAX_AGE_MS
+            body: cutOff === null ? 'The agent finished its turn.' : TURN_BODIES[cutOff],
+            expiresAt: this.now() + PUSH_MAX_AGE_MS,
+            // An overload passes by itself, so it says why the turn stopped without sounding as an error.
+            event: cutOff === 'error' ? 'error' : 'finished'
         };
     }
 
@@ -492,7 +564,7 @@ export class PushService {
                 const node = this.nodes.get(nodeId);
 
                 if (node?.status === 'idle' && !this.snoozed(nodeId)) {
-                    this.turnEnded(this.finishedTurn(target, nodeId, node.title, 'idle'));
+                    this.turnEnded(this.finishedTurn(target, nodeId, node.title, node.cutOff));
                 }
             }, MONITOR_GRACE_MS)
         );
@@ -564,12 +636,11 @@ export class PushService {
             // The pulsar worker refuses an envelope older than `PUSH_MAX_AGE_MS`, so a release goes out as issued now.
             const issuedAt = this.reissue(alert);
             const fresh = {
-                ...content,
-                ...(alert.wait ? { body: clipText(this.waitBody(content.nodeId), BODY_MAX) } : {}),
+                ...this.worded(content, alert.wait),
                 expiresAt: issuedAt + (content.kind === 'approval' ? PUSH_APPROVAL_MAX_AGE_MS : PUSH_MAX_AGE_MS)
             };
 
-            this.queueAlert(() => this.deliverAlert(fresh, issuedAt, alert.preference, alert.ledger, { session: sessionId }));
+            this.queueAlert(() => this.deliverAlert(fresh, issuedAt, 'needs-you', alert.ledger, { sessions: [sessionId], wait: alert.wait }));
         }
 
         if (activities) {
@@ -628,11 +699,6 @@ export class PushService {
                 this.waitAlert(node.target, nodeId, this.titleOf(nodeId, node.title));
             }
         }
-        if (node?.status === 'needs-you') {
-            const title = clipText(this.titleOf(nodeId, node.title), TITLE_MAX);
-            const phase = kind === 'snoozed' ? 'done' : 'needs-you';
-            this.track(this.deliverActivity(nodeId, { title, phase, startedAt: this.nodes.get(nodeId)?.startedAt ?? this.now() }));
-        }
         this.synchronizeActivities();
     }
 
@@ -681,6 +747,7 @@ export class PushService {
         this.enqueue(
             {
                 ...this.attentionContent(target, nodeId, title, body),
+                event: 'limit',
                 ...(context?.resumes ? {} : { timeSensitive: true }),
                 ...(limit.resetsAt === undefined ? {} : { resetsAt: Math.round(limit.resetsAt) })
             },
@@ -738,13 +805,18 @@ export class PushService {
     }
 
     private waitAlert(target: PushAlertContent['target'], nodeId: string, title: string): void {
-        this.enqueue(this.attentionContent(target, nodeId, title, this.waitBody(nodeId)), false, true);
+        this.enqueue({ ...this.attentionContent(target, nodeId, title, this.waitBody(nodeId)), event: 'question' }, false, true);
     }
 
     private waitBody(nodeId: string): string {
-        const ask = this.nodes.get(nodeId)?.ask;
+        const node = this.nodes.get(nodeId);
 
-        return ask ? pushWaitText(ask) : NEEDS_YOU_BODY;
+        return waitText(node?.ask ?? null, node?.askedAt ?? 0, this.options.cardsOf?.(nodeId) ?? []);
+    }
+
+    /* What an alert says as it goes out: a card holds its chat before it stands, and what waits may have changed since. */
+    private worded(content: PushAlertContent, wait: boolean | undefined): PushAlertContent {
+        return wait ? { ...content, body: clipText(this.waitBody(content.nodeId), BODY_MAX) } : content;
     }
 
     private attentionContent(target: PushAlertContent['target'], nodeId: string, title: string, body: string): PushAlertContent {
@@ -778,12 +850,13 @@ export class PushService {
             const nodeId = alert.nodeId;
             this.broadcast(
                 {
-                    kind: 'attention',
-                    target: this.nodes.get(nodeId)?.target ?? this.options.targetOf?.(nodeId) ?? 'terminal',
-                    nodeId,
-                    title: clipText(this.titleOf(nodeId, this.nodes.get(nodeId)?.title || 'Agent'), TITLE_MAX),
-                    body: processAlertBody(alert),
-                    expiresAt: this.now() + PUSH_MAX_AGE_MS
+                    ...this.attentionContent(
+                        this.nodes.get(nodeId)?.target ?? this.options.targetOf?.(nodeId) ?? 'terminal',
+                        nodeId,
+                        this.titleOf(nodeId, this.nodes.get(nodeId)?.title || 'Agent'),
+                        processAlertBody(alert)
+                    ),
+                    event: 'error'
                 },
                 'process'
             );
@@ -810,13 +883,21 @@ export class PushService {
         const active = runningCount + attentionCount > 0;
         if (active && !this.machineStartedAt) {
             this.machineStartedAt = this.now();
+            this.activityRound.clear();
         }
+        for (const node of nodes) {
+            if (node.status === 'running' || node.status === 'needs-you') {
+                this.activityRound.add(node.nodeId);
+            }
+        }
+        const failedCount = active ? 0 : [...this.activityRound].filter((nodeId) => this.stoppedWithError(nodeId)).length;
         const activity: PushActivityContent = {
             title: clipText(this.options.machineName?.() ?? 'Ruimte', TITLE_MAX),
             phase: attentionCount ? 'needs-you' : runningCount ? 'running' : 'done',
             startedAt: this.machineStartedAt || this.now(),
             runningCount,
             attentionCount,
+            ...(failedCount ? { failedCount } : {}),
             agents
         };
         if (!active) {
@@ -829,7 +910,14 @@ export class PushService {
         this.track(this.machineActivityQueue);
     }
 
+    private stoppedWithError(nodeId: string): boolean {
+        const node = this.nodes.get(nodeId);
+        return node?.cutOff === 'error' || (node?.status === 'error' && node.cutOff === null);
+    }
+
     private async deliverMachineActivity(activity: PushActivityContent): Promise<void> {
+        const active = activity.phase !== 'done';
+        let refreshAt = Infinity;
         const state = JSON.stringify(activity.phase === 'done' ? { ...activity, startedAt: 0 } : activity);
         for (const { sessionId, subscription } of await this.options.auth.pushSubscriptions()) {
             if (!subscription.activities || subscription.activityScope !== 'machine') {
@@ -843,14 +931,44 @@ export class PushService {
                 continue;
             }
             const cacheKey = JSON.stringify([subscription.handle, state]);
-            if (this.machineActivityStates.get(sessionId) === cacheKey) {
+            const last = this.machineActivityStates.get(sessionId);
+            const refresh = last?.key === cacheKey;
+            if (refresh && this.now() < last.refreshAt) {
+                refreshAt = Math.min(refreshAt, last.refreshAt);
                 continue;
             }
-            const push = this.signedActivity(this.routing(subscription, MACHINE_ACTIVITY_NODE, this.now() + PUSH_MAX_AGE_MS), activity);
-            if (await this.sendCurrent(sessionId, subscription, push)) {
-                this.machineActivityStates.set(sessionId, cacheKey);
+            const push = this.signedActivity(this.routing(subscription, MACHINE_ACTIVITY_NODE, this.now() + PUSH_MAX_AGE_MS), activity, refresh);
+            const outcome = await this.sendCurrent(sessionId, subscription, push);
+            if (outcome === 'sent') {
+                this.machineActivityStates.set(sessionId, { key: cacheKey, refreshAt: active ? this.now() + ACTIVITY_REFRESH_MS : Infinity });
+            } else if (outcome === 'failed') {
+                this.machineActivityStates.set(sessionId, { key: refresh ? cacheKey : null, refreshAt: this.now() + ACTIVITY_RETRY_MS });
+            } else if (refresh) {
+                // Forgotten, the same content would go out as a change, which starts an activity.
+                this.machineActivityStates.set(sessionId, { key: cacheKey, refreshAt: this.now() + ACTIVITY_REFRESH_MS });
+            } else {
+                this.machineActivityStates.delete(sessionId);
             }
+            refreshAt = Math.min(refreshAt, this.machineActivityStates.get(sessionId)?.refreshAt ?? Infinity);
         }
+        this.refreshActivitiesAt(refreshAt);
+    }
+
+    private refreshActivitiesAt(at: number): void {
+        this.cancelActivityRefresh?.();
+        this.cancelActivityRefresh = null;
+
+        if (at === Infinity) {
+            return;
+        }
+
+        // Looked at every minute, since a timer that slept along with the machine runs late by as long.
+        const delay = Math.min(Math.max(0, at - this.now()), MAX_WAIT_MS);
+
+        this.cancelActivityRefresh = this.schedule(delay, () => {
+            this.cancelActivityRefresh = null;
+            this.synchronizeActivities();
+        });
     }
 
     private enqueue(content: PushAlertContent, immediate = false, wait = false, limit?: LimitReservation): void {
@@ -901,11 +1019,10 @@ export class PushService {
 
     private dispatch(alert: Omit<HeldAlert, 'dueAt'>): void {
         if (!this.present()) {
-            this.queueAlert(() => this.deliverAlert(alert.content, alert.issuedAt, alert.preference, alert.ledger, { limit: alert.limit, wait: alert.wait }));
+            this.queueAlert(() => this.deliverAlert(this.worded(alert.content, alert.wait), alert.issuedAt, alert.preference, alert.ledger, alert));
             return;
         }
-        const dueAt = this.now() + (alert.content.kind === 'approval' ? APPROVAL_HOLD_MS : HOLD_MS);
-        this.held.push({ ...alert, dueAt });
+        this.held.push({ ...alert, dueAt: this.now() + holdMs(alert.content) });
         this.releaseHeld();
     }
 
@@ -932,10 +1049,11 @@ export class PushService {
         const due = present ? this.held.filter((alert) => alert.dueAt <= now) : this.held;
         this.held = present ? this.held.filter((alert) => alert.dueAt > now) : [];
         for (const alert of due) {
-            const content = alert.wait ? { ...alert.content, body: clipText(this.waitBody(alert.content.nodeId), BODY_MAX) } : alert.content;
+            const content = this.worded(alert.content, alert.wait);
             if (
                 (present && !alert.ledger) ||
-                this.snoozed(content.nodeId) ||
+                (this.snoozed(content.nodeId) && !alert.asked) ||
+                (alert.retries && alert.wait && !this.waiting(content.nodeId)) ||
                 (content.kind === 'approval' && !this.approvals.get(content.nodeId)?.has(content.requestId ?? ''))
             ) {
                 if (alert.limit) {
@@ -944,13 +1062,13 @@ export class PushService {
 
                 continue;
             }
-            this.queueAlert(() => this.deliverAlert(content, alert.issuedAt, alert.preference, alert.ledger, { limit: alert.limit, wait: alert.wait }));
+            this.queueAlert(() => this.deliverAlert(content, alert.issuedAt, alert.preference, alert.ledger, alert));
         }
         if (this.held.length === 0) {
             return;
         }
         const next = Math.min(...this.held.map((alert) => alert.dueAt), ...this.presentClients.values());
-        this.cancelRelease = (this.options.schedule ?? unrefTimeout)(Math.max(0, next - now), () => {
+        this.cancelRelease = this.schedule(Math.max(0, next - now), () => {
             this.cancelRelease = null;
             this.releaseHeld();
         });
@@ -988,23 +1106,52 @@ export class PushService {
         ledger: boolean,
         delivery: Delivery = {}
     ): Promise<void> {
-        const { limit, session } = delivery;
+        const { limit, sessions } = delivery;
+        const failed: string[] = [];
         let sent = false;
         let withheld = false;
+        let retrying = false;
+
+        for (const [key, newest] of this.newestAlerts) {
+            // An alert older than this has expired, so no retry is left to compare with.
+            if (newest < this.now() - PUSH_MAX_AGE_MS) {
+                this.newestAlerts.delete(key);
+            }
+        }
 
         try {
             const projectId = this.options.projectOf?.(content.nodeId) ?? null;
             this.tellChannels(content, issuedAt, preference, ledger, delivery, projectId);
             for (const { sessionId, subscription } of await this.options.auth.pushSubscriptions()) {
                 if (
-                    (session !== undefined && sessionId !== session) ||
+                    (sessions !== undefined && !sessions.includes(sessionId)) ||
                     (ledger && this.attention.isRead(content.nodeId, issuedAt)) ||
-                    this.connectedSessions.has(sessionId) ||
                     (content.kind === 'approval' ? !subscription.approvals : !subscription.followAll && !subscription.follow.includes(content.nodeId)) ||
+                    // The card shares its collapse id with the wait it causes, which would take its place on the phone, buttons and all.
+                    (delivery.wait && subscription.approvals && this.approvals.get(content.nodeId)?.size) ||
                     !notifyKinds(subscription, projectId).includes(preference)
                 ) {
                     continue;
                 }
+
+                if (ledger) {
+                    const key = `${sessionId}:${content.nodeId}`;
+                    const newest = Math.max(this.newestAlerts.get(key) ?? 0, issuedAt);
+
+                    if (delivery.retries && newest > issuedAt) {
+                        continue;
+                    }
+
+                    this.newestAlerts.set(key, newest);
+                }
+
+                // A phone that answered from its lock screen holds a socket for seconds with nobody looking, so what it missed is tried again.
+                if (this.connectedSessions.has(sessionId)) {
+                    failed.push(sessionId);
+
+                    continue;
+                }
+
                 const quiet = delivery.asked ? null : this.quietHoursOf(subscription);
 
                 if (quiet) {
@@ -1013,7 +1160,6 @@ export class PushService {
                         this.quietHold.withhold(sessionId, quiet, {
                             content,
                             issuedAt,
-                            preference,
                             ledger,
                             ...(delivery.wait ? { wait: true } : {}),
                             ...(limit ? { limit: limit.key } : {})
@@ -1029,13 +1175,31 @@ export class PushService {
                 if (routing.expiresAt <= this.now()) {
                     continue;
                 }
-                if (await this.sendCurrent(sessionId, subscription, this.encrypt(routing, subscription, { ...content, expiresAt: routing.expiresAt }))) {
+                const outcome = await this.sendCurrent(
+                    sessionId,
+                    subscription,
+                    this.encrypt(routing, subscription, { ...content, expiresAt: routing.expiresAt })
+                );
+
+                if (outcome === 'sent') {
                     sent = true;
+                } else if (outcome === 'failed') {
+                    failed.push(sessionId);
                 }
             }
+
+            // A finished turn or a process warning is over by the time a push gets through.
+            if (failed.length > 0 && preference === 'needs-you') {
+                const { asked, wait, retries = 0 } = delivery;
+
+                retrying = this.retryAlert(
+                    { content, issuedAt, preference, ledger, asked, wait, sessions: failed, ...(sent || withheld ? {} : { limit }) },
+                    retries
+                );
+            }
         } finally {
-            if (limit) {
-                // An alert held for the morning counts as raised, or every chat on the limit would hold its own.
+            // An alert held for the morning counts as raised, or every chat on the limit would hold its own.
+            if (limit && (sent || withheld || !retrying)) {
                 this.settleLimit(limit, sent || withheld);
             }
         }
@@ -1060,7 +1224,7 @@ export class PushService {
             this.options.channels === undefined ||
             reason === null ||
             projectId === null ||
-            delivery.session !== undefined ||
+            delivery.sessions !== undefined ||
             (ledger && this.attention.isRead(content.nodeId, issuedAt))
         ) {
             return;
@@ -1078,57 +1242,66 @@ export class PushService {
         this.options.channels({ title: content.title, body: content.body, project: { id: projectId }, node: { id: content.nodeId }, reason });
     }
 
-    private async deliverActivity(nodeId: string, activity: PushActivityContent): Promise<void> {
-        for (const { sessionId, subscription } of await this.options.auth.pushSubscriptions()) {
-            if (
-                subscription.activityScope === 'machine' ||
-                !subscription.activities ||
-                !subscription.follow.includes(nodeId) ||
-                (subscription.activityNodeId !== undefined && subscription.activityNodeId !== nodeId)
-            ) {
-                continue;
-            }
-            const quiet = this.quietHoursOf(subscription);
-            if (quiet) {
-                this.quietHold.withholdActivity(sessionId, quiet);
-                continue;
-            }
-            const cacheKey = `${sessionId}:${nodeId}`;
-            const last = this.activityTimes.get(cacheKey);
-            if (last?.phase === activity.phase || (last && this.now() - last.at < 5_000 && activity.phase === 'running')) {
-                continue;
-            }
-            const push = this.signedActivity(this.routing(subscription, nodeId, this.now() + PUSH_MAX_AGE_MS), activity);
-            if (await this.sendCurrent(sessionId, subscription, push)) {
-                this.activityTimes.set(cacheKey, { phase: activity.phase, at: this.now() });
-            }
+    /*
+     * Tries an alert again for the devices it did not reach, through the held alerts, so it goes out only if it
+     * still holds and a person who came to a desktop meanwhile sees it there first. False when it is given up.
+     */
+    private retryAlert(alert: Omit<HeldAlert, 'dueAt' | 'retries'>, retries: number): boolean {
+        const delay = ALERT_RETRY_DELAYS_MS[retries];
+
+        if (delay === undefined || this.now() + delay >= alert.content.expiresAt) {
+            return false;
         }
+
+        this.schedule(delay, () => {
+            this.held.push({ ...alert, retries: retries + 1, dueAt: alert.issuedAt + (alert.asked ? 0 : holdMs(alert.content)) });
+            this.releaseHeld();
+        });
+
+        return true;
     }
 
     private encrypt(routing: PushRouting, subscription: PushSubscribePayload, content: Parameters<typeof encryptPush>[2]): PushEnvelope {
         return encryptPush(routing, subscription.publicKey, content, (message) => this.options.identity.sign(message));
     }
 
-    private signedActivity(routing: PushRouting, activity: PushActivityContent): PushEnvelope {
-        const push: PushEnvelope = { ...routing, pushType: 'liveactivity', activity, signature: '' };
+    private signedActivity(routing: PushRouting, activity: PushActivityContent, updateOnly = false): PushEnvelope {
+        const push: PushEnvelope = { ...routing, pushType: 'liveactivity', activity, ...(updateOnly ? { updateOnly } : {}), signature: '' };
         push.signature = this.options.identity.sign(pushMessage(push));
         return push;
     }
 
-    private async sendCurrent(sessionId: string, subscription: PushSubscribePayload, push: PushEnvelope): Promise<boolean> {
+    private async sendCurrent(sessionId: string, subscription: PushSubscribePayload, push: PushEnvelope): Promise<SendOutcome> {
         const current = (await this.options.auth.pushSubscriptions()).find((entry) => entry.sessionId === sessionId);
-        // A revoke, changed destination, or resumed foreground connection wins over queued delivery.
-        if (
-            !current ||
-            JSON.stringify(current.subscription) !== JSON.stringify(subscription) ||
-            (push.pushType === 'alert' && this.connectedSessions.has(sessionId))
-        ) {
-            return false;
+        // A revoke or changed destination wins over queued delivery.
+        if (!current || JSON.stringify(current.subscription) !== JSON.stringify(subscription)) {
+            return 'refused';
         }
-        const status = await (this.options.send ?? sendToAddressBook)(push);
+
+        // As for one that was connected before this alert.
+        if (push.pushType === 'alert' && this.connectedSessions.has(sessionId)) {
+            return 'failed';
+        }
+
+        let status: number;
+
+        try {
+            status = await (this.options.send ?? sendToAddressBook)(push);
+        } catch (e) {
+            // One device that cannot be reached must not keep the next one from its push.
+            this.options.onError?.(e);
+
+            return 'failed';
+        }
+
         if (status === 401 || status === 410) {
             await this.options.auth.removePush(sessionId, subscription.handle);
         }
-        return status >= 200 && status < 300;
+
+        if (status >= 200 && status < 300) {
+            return 'sent';
+        }
+
+        return status === 429 || status >= 500 ? 'failed' : 'refused';
     }
 }

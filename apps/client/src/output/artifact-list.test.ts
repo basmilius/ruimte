@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ArtifactSummary } from '@ruimte/contracts';
-import { dateGroupOf, defaultFilters, drawnKind, filtersChanged, groupByDate, matchesFilters, rangeBetween } from './artifact-list.ts';
+import { defaultFilters, drawnKind, filtersChanged, groupByDate, matchesFilters, rangeBetween } from './artifact-list.ts';
 
 const NOW = new Date(2026, 9, 25, 12, 0).getTime();
 const DAY = 24 * 60 * 60 * 1000;
@@ -75,8 +75,11 @@ describe('the Output groups', () => {
 
     test('start today at the local midnight', () => {
         const midnight = new Date(2026, 9, 25, 0, 0).getTime();
-        expect(dateGroupOf(midnight, NOW)).toBe('today');
-        expect(dateGroupOf(midnight - 1, NOW)).toBe('week');
+        const groups = groupByDate([summary('at', { at: midnight }), summary('before', { at: midnight - 1 })], NOW);
+        expect(groups.map((entry) => [entry.group, entry.artifacts.map((artifact) => artifact.artifactId)])).toEqual([
+            ['today', ['at']],
+            ['week', ['before']]
+        ]);
     });
 });
 

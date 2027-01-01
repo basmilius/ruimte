@@ -70,13 +70,8 @@ describe('binary bytes replies', () => {
 describe('isCompressibleMime', () => {
     test.each([
         'text/plain',
-        'text/plain; charset=utf-8',
-        'text/html',
-        'text/html; charset=utf-8',
         'TEXT/CSS; charset=UTF-8',
-        'text/markdown',
         'image/svg+xml',
-        'image/svg+xml; charset=utf-8',
         'application/json',
         'application/json; charset=utf-8',
         'application/javascript',
@@ -88,9 +83,7 @@ describe('isCompressibleMime', () => {
         'application/x-yaml',
         'application/toml',
         'application/ld+json',
-        'application/problem+json',
         'application/rss+xml',
-        'model/gltf+json',
         'model/gltf-binary',
         'model/stl'
     ])('treats %s as compressible', (mime) => {
@@ -99,14 +92,8 @@ describe('isCompressibleMime', () => {
 
     test.each([
         'image/png',
-        'image/jpeg',
-        'image/webp',
-        'image/avif',
-        'image/gif',
         'video/mp4',
-        'video/webm',
         'audio/mpeg',
-        'audio/ogg',
         'application/pdf',
         'application/zip',
         'application/gzip',

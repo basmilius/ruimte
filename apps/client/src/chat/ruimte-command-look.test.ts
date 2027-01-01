@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { lookRunOf, matchCommandLook, summarizeGroup } from '@adecore/agents-react/chat';
 import type { ChatToolItem } from '@ruimte/contracts';
-import { RUIMTE_COMMAND_LOOKS, RUIMTE_TOOL_LOOKS, sentByNotify, sentByNotifyTool } from '@/chat/ruimte-command-look';
+import { RUIMTE_COMMAND_LOOKS, RUIMTE_TOOL_LOOKS, sentByNotify, sentByNotifyTool, tasksOpenedBy } from '@/chat/ruimte-command-look';
 
 /* A call as its line reads: the label after "Ruimte", the detail, and what else the line ran. */
 function line(command: string): [string, string, readonly string[], number] | null {
@@ -132,6 +132,9 @@ describe('a tool of the MCP server', () => {
         expect(summarizeGroup([mcp('1', 'mcp__ruimte__node_new', {}), mcp('2', 'mcp__ruimte__device_list', {})], RUIMTE_COMMAND_LOOKS, RUIMTE_TOOL_LOOKS)).toBe(
             'Used Ruimte 2 times'
         );
+        expect(summarizeGroup([mcp('1', 'mcp__ruimte__tool_list', {}), mcp('2', 'mcp__ruimte__tool_run', {})], RUIMTE_COMMAND_LOOKS, RUIMTE_TOOL_LOOKS)).toBe(
+            'Used Ruimte Extension tools 2 times'
+        );
     });
 });
 
@@ -157,5 +160,51 @@ describe('a notify tool call as the message it sent', () => {
         expect(sent('', 'running', { text: 'hi' })).toBeNull();
         expect(sent('', 'running', { id: 'chat-b', text: '' })).toBeNull();
         expect(sentByNotifyTool({ tool: 'alert', input: { id: 'chat-b', text: 'hi' }, state: 'running', output: null })).toBeNull();
+    });
+});
+
+describe('the tasks a call opened', () => {
+    const opened = (tool: string, lines: string[], input: Record<string, unknown> = {}) =>
+        tasksOpenedBy({ tool, input, state: 'done', output: lines.join('\n') });
+
+    test('are read from the answers of the tools that give one', () => {
+        expect(opened('agent_start', ['chat-a\tchat\tmain\tclaude\tedge-1\ttask-1', 'reads\tedge-2\tnote-1\tchat-a', 'next\tEnd your turn'])).toEqual([
+            'task-1'
+        ]);
+        expect(
+            opened('agent_team', [
+                'group-1\tgroup\tReviews\tmain\t-\t-',
+                'chat-a\tchat\tParser\tmain\tclaude\tedge-1\ttask-1',
+                'terminal-b\tterminal\tRouter\tmain\tcodex\t-\ttask-2',
+                'next\tEnd your turn'
+            ])
+        ).toEqual(['task-1', 'task-2']);
+        expect(opened('task_new', ['task\ttask-3\tchat-a\tnow', 'next\tEnd your turn'])).toEqual(['task-3']);
+    });
+
+    test('are none for an agent without a task, a preview, a refusal and any other tool', () => {
+        expect(opened('agent_start', ['chat-a\tchat\tmain\tclaude\tedge-1'])).toBeNull();
+        expect(opened('agent_team', ['chat-a\tchat\tParser\tmain\tclaude\tedge-1'])).toBeNull();
+        expect(opened('agent_start', ['dry-run\tchat\tmain\tclaude\tchat-lead -> chat-a\t<new task>'], { dry_run: true })).toBeNull();
+        expect(opened('agent_start', ['refused too-many-open: close one first'])).toBeNull();
+        expect(opened('task_list', ['task-1\topen\tchat-a'])).toBeNull();
+        expect(tasksOpenedBy({ tool: 'agent_start', input: {}, state: 'running', output: null })).toBeNull();
+    });
+
+    test('leave the call its line when its answer says what the row of the task does not', () => {
+        expect(opened('task_new', ['task\ttask-3\tchat-a\twaiting', 'next\tEnd your turn'])).toBeNull();
+        const start = 'chat-a\tchat\tmain\tclaude\tedge-1\ttask-1';
+        expect(opened('agent_start', [start, 'design\t/work/atlas/.ruimte/designs/shop\tthe folder its pages go in'])).toBeNull();
+        expect(opened('agent_start', [start, 'later\ta line this version does not know'])).toBeNull();
+    });
+
+    test('leave the call its line when a file did not arrive in a worktree', () => {
+        expect(opened('agent_start', ['chat-a\tchat\tmain\tclaude\tedge-1\ttask-1', 'not-copied\t.env\tpermission denied'])).toBeNull();
+    });
+
+    test.each(['chat', 'terminal', 'group'])('leave the call its line when the file that did not arrive is named %s', (path) => {
+        const warning = `not-copied\t${path}\tpermission denied`;
+        expect(opened('agent_start', ['chat-a\tchat\tmain\tclaude\tedge-1\ttask-1', warning])).toBeNull();
+        expect(opened('agent_team', ['chat-a\tchat\tParser\tmain\tclaude\tedge-1\ttask-1', `${warning}\tParser`])).toBeNull();
     });
 });

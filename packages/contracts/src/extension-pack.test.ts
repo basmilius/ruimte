@@ -4,10 +4,6 @@ import { EXTENSION_API_VERSION } from './extension-api.ts';
 import { extensionManifestProblem, readExtensionPack } from './extension-pack.ts';
 import { EXTENSION_PROPOSED_PARTS } from './extension-providers.ts';
 
-function gunzip(bytes: Uint8Array): Uint8Array {
-    return gunzipSync(bytes);
-}
-
 function base64Of(text: string): string {
     return Buffer.from(text).toString('base64');
 }
@@ -23,22 +19,22 @@ function manifestOf(extra: Record<string, unknown> = {}): string {
 describe('a pack read whole', () => {
     test('gives the manifest and the files as the pack holds them', async () => {
         const icon = base64Of('<svg/>');
-        const reading = await readExtensionPack(packOf({ 'manifest.json': manifestOf(), 'assets/icon.svg': icon }), gunzip);
+        const reading = await readExtensionPack(packOf({ 'manifest.json': manifestOf(), 'assets/icon.svg': icon }), gunzipSync);
 
         expect(reading).toMatchObject({ ok: true, manifest: { id: 'acme.pack' }, files: { 'assets/icon.svg': icon } });
     });
 
     test('refuses bytes that are no pack', async () => {
-        expect(await readExtensionPack(new TextEncoder().encode('nonsense'), gunzip)).toEqual({
+        expect(await readExtensionPack(new TextEncoder().encode('nonsense'), gunzipSync)).toEqual({
             ok: false,
             code: 'pack-unreadable',
             message: 'This is not an extension pack'
         });
-        expect(await readExtensionPack(gzipSync('{"nothing":1}'), gunzip)).toMatchObject({ ok: false, code: 'pack-unreadable' });
+        expect(await readExtensionPack(gzipSync('{"nothing":1}'), gunzipSync)).toMatchObject({ ok: false, code: 'pack-unreadable' });
     });
 
     test('refuses a path that leaves its folder', async () => {
-        expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf(), '../escape.js': 'eA==' }), gunzip)).toMatchObject({
+        expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf(), '../escape.js': 'eA==' }), gunzipSync)).toMatchObject({
             ok: false,
             code: 'pack-path',
             message: expect.stringContaining('../escape.js')
@@ -47,7 +43,7 @@ describe('a pack read whole', () => {
 
     // On a file system that ignores case the later file would land on the manifest that was checked.
     test('refuses a pack that names one file twice in another case', async () => {
-        expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf(), 'MANIFEST.json': 'eA==' }), gunzip)).toMatchObject({
+        expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf(), 'MANIFEST.json': 'eA==' }), gunzipSync)).toMatchObject({
             ok: false,
             code: 'pack-path',
             message: expect.stringContaining('MANIFEST.json twice')
@@ -55,19 +51,22 @@ describe('a pack read whole', () => {
     });
 
     test('refuses a pack without a valid manifest', async () => {
-        expect(await readExtensionPack(packOf({ 'client/index.js': 'eA==' }), gunzip)).toMatchObject({ ok: false, code: 'pack-manifest' });
-        expect(await readExtensionPack(packOf({ 'manifest.json': base64Of('{"id":') }), gunzip)).toMatchObject({ ok: false, code: 'pack-manifest' });
-        expect(await readExtensionPack(packOf({ 'manifest.json': base64Of('{"id":"acme.pack"}') }), gunzip)).toMatchObject({
+        expect(await readExtensionPack(packOf({ 'client/index.js': 'eA==' }), gunzipSync)).toMatchObject({ ok: false, code: 'pack-manifest' });
+        expect(await readExtensionPack(packOf({ 'manifest.json': base64Of('{"id":') }), gunzipSync)).toMatchObject({ ok: false, code: 'pack-manifest' });
+        expect(await readExtensionPack(packOf({ 'manifest.json': base64Of('{"id":"acme.pack"}') }), gunzipSync)).toMatchObject({
             ok: false,
             code: 'pack-manifest'
         });
     });
 
     test('refuses another API version and permissions this Ruimte does not know', async () => {
-        expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf({ api: 2 }) }), gunzip)).toMatchObject({ ok: false, code: 'pack-api' });
-        expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf({ api: '1.9999' }) }), gunzip)).toMatchObject({ ok: false, code: 'pack-api' });
-        expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf({ api: '1.2.0' }) }), gunzip)).toMatchObject({ ok: false, code: 'pack-manifest' });
-        expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf({ permissions: { 'chat.send': 'Sends' } }) }), gunzip)).toMatchObject({
+        expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf({ api: 2 }) }), gunzipSync)).toMatchObject({ ok: false, code: 'pack-api' });
+        expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf({ api: '1.9999' }) }), gunzipSync)).toMatchObject({ ok: false, code: 'pack-api' });
+        expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf({ api: '1.2.0' }) }), gunzipSync)).toMatchObject({
+            ok: false,
+            code: 'pack-manifest'
+        });
+        expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf({ permissions: { 'chat.send': 'Sends' } }) }), gunzipSync)).toMatchObject({
             ok: false,
             code: 'pack-manifest',
             message: expect.stringContaining('chat.send is not a permission')
@@ -81,7 +80,7 @@ describe('a pack read whole', () => {
             proposed: ['uiSources']
         };
 
-        expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf(proposed) }), gunzip)).toEqual({
+        expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf(proposed) }), gunzipSync)).toEqual({
             ok: false,
             code: 'pack-manifest',
             message:
@@ -92,12 +91,12 @@ describe('a pack read whole', () => {
     });
 
     test('refuses a manifest whose provides and proposed do not hold together, wherever it comes in', async () => {
-        expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf({ provides: { uiSources: ['issues'] } }) }), gunzip)).toEqual({
+        expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf({ provides: { uiSources: ['issues'] } }) }), gunzipSync)).toEqual({
             ok: false,
             code: 'pack-manifest',
             message: 'acme.pack: provides.uiSources needs the permission uiSources.provide; provides.uiSources is still proposed; name uiSources under proposed'
         });
-        expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf({ proposed: ['teleport'] }) }), gunzip)).toMatchObject({
+        expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf({ proposed: ['teleport'] }) }), gunzipSync)).toMatchObject({
             ok: false,
             message: `acme.pack: teleport is not a proposed part this Ruimte knows (${EXTENSION_PROPOSED_PARTS.join(', ')})`
         });

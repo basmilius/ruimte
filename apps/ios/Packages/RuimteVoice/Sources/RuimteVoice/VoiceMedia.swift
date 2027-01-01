@@ -2,8 +2,6 @@ import Foundation
 
 public enum VoiceMediaEvent: Sendable, Equatable {
     case caption(LiveCaption)
-    /// The service said the session started, so the model hears the microphone.
-    case started
     /// The peer, its channel or the service ended without `close()`, as after a dropped network.
     case lost
 }
@@ -54,7 +52,8 @@ public enum VoiceAudioFailure: Error, Sendable, Equatable {
 @MainActor public protocol VoiceAudio: AnyObject {
     var permission: MicrophonePermission { get }
     var onChange: (@MainActor (VoiceAudioChange) -> Void)? { get set }
-    var owner: String? { get }
+    /// The current output, as iOS names it.
+    var route: String? { get }
     func requestPermission() async -> Bool
     /// Puts the session in voice chat and starts the microphone and the speaker for `owner`.
     func activate(owner: String) throws(VoiceAudioFailure)

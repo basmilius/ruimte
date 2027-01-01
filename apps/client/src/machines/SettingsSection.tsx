@@ -7,7 +7,8 @@ import { desktop } from '@/desktop/bridge';
 import { useListedMachines } from '@/machines/machine-list';
 import { usePickedMachine, usePickedMachineState } from '@/machines/picked-machine';
 import { useEndpointId } from '@/state/current-endpoint';
-import { useEndpoints } from '@/state/endpoints';
+import { useEndpointLabel } from '@/state/endpoints';
+import { useMachineHold } from '@/transport/status';
 
 /*
  * Where a setting applies when it is not this device, which goes without a tag: the computer this
@@ -35,7 +36,7 @@ function Tag({ icon, children }: { icon: LucideIcon; children: ReactNode }) {
 }
 
 function MachineName({ id }: { id: string }) {
-    const label = useEndpoints((s) => s.endpoints.find((endpoint) => endpoint.id === id)?.label ?? null);
+    const label = useEndpointLabel(id);
 
     return label === null ? null : <Tag icon={Server}>{label}</Tag>;
 }
@@ -45,6 +46,7 @@ function MachinePicker() {
     const listed = useListedMachines();
     const picked = usePickedMachine();
     const pick = usePickedMachineState((s) => s.pick);
+    useMachineHold(picked);
 
     if (picked === null) {
         return null;

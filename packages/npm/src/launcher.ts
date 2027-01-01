@@ -4,7 +4,7 @@ import { binaryNameOf, packageNameOf, TARGETS } from './targets';
 /*
  * What the `ruimte` launcher decides before it runs anything: which platform package holds the
  * binary for this machine, and where npm put it. Pure over the platform and a resolver, so every
- * refusal is a test rather than something found out on a machine that has no Windows build.
+ * refusal is a test rather than something found out on a machine Ruimte has no build for.
  */
 
 export interface Host {
@@ -32,7 +32,9 @@ export function platformPackageOf(host: Host): string {
     }
     const target = TARGETS.find((candidate) => candidate.os === host.platform && candidate.cpu === host.arch);
     if (!target) {
-        throw new LauncherError(`Ruimte has no build for ${host.platform} on ${host.arch}. It runs on Macs with Apple silicon and on Linux, on arm64 and x64.`);
+        throw new LauncherError(
+            `Ruimte has no build for ${host.platform} on ${host.arch}. It runs on Macs with Apple silicon, on Linux (x64 and arm64) and on Windows (x64).`
+        );
     }
     return packageNameOf(target);
 }

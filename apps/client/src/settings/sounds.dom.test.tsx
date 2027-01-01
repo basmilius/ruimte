@@ -3,14 +3,16 @@ import { act } from 'react';
 import { setCustomSoundFiles, setSoundFileSeconds } from '@/attention/custom-sounds';
 import { setSoundPorts } from '@/attention/sounds';
 import { projectSettingsAsk } from '@/project/dialogs';
+import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useSettings } from '@/state/settings';
-import { projectSoundKey } from '@/state/sounds';
 import { useUi } from '@/state/ui';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
-import { buttonWithText, everything, typeInto } from '../../testing/dom-helpers';
+import { buttonWithText, everything, switchNamed, tabNamed, typeInto } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
+import { fakeNotifications } from '../../testing/fake-notification';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { recordPlayed } from '../../testing/sounds';
 
 let workspace: FakeWorkspace;
 let page: Mounted;
@@ -19,16 +21,8 @@ let kept: Map<string, Blob>;
 let restoreSound: () => void;
 let before: ReturnType<typeof useSettings.getState>;
 
-function switchOf(label: string): HTMLElement | null {
-    return document.querySelector<HTMLElement>(`[role="switch"][aria-label="${label}"]`);
-}
-
 function labelled<T extends HTMLElement>(label: string): T | null {
     return document.querySelector<T>(`[aria-label="${label}"]`);
-}
-
-function tab(name: string): HTMLElement | null {
-    return [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((candidate) => candidate.textContent?.trim() === name) ?? null;
 }
 
 async function pick(option: string): Promise<void> {
@@ -45,7 +39,7 @@ beforeEach(async () => {
     before = useSettings.getState();
     played = [];
     kept = new Map();
-    restoreSound = setSoundPorts({ play: async (url) => void played.push(url.slice(url.lastIndexOf('/sounds/') + 8)), now: () => 0 });
+    restoreSound = setSoundPorts({ play: recordPlayed(played), now: () => 0 });
     setSoundFileSeconds(async () => 0.4);
     setCustomSoundFiles({
         read: async (pack, event) => kept.get(`${pack}/${event}`) ?? null,
@@ -79,36 +73,25 @@ afterEach(async () => {
 describe('Settings > General > Notifications', () => {
     test('a question and an alert notify from the start, and a pack and an event stay chosen after the settings are read again', async () => {
         await openNotifications();
-        expect(switchOf('Questions and approvals')?.getAttribute('aria-checked')).toBe('true');
-        expect(switchOf('Alerts from agents')?.getAttribute('aria-checked')).toBe('true');
-        expect(switchOf('Finished turns')?.getAttribute('aria-checked')).toBe('false');
+        expect(switchNamed('Questions and approvals')?.getAttribute('aria-checked')).toBe('true');
+        expect(switchNamed('Alerts from agents')?.getAttribute('aria-checked')).toBe('true');
+        expect(switchNamed('Finished turns')?.getAttribute('aria-checked')).toBe('false');
 
         await clickOn(buttonWithText('Marimba Low'));
         await pick('Log');
-        await clickOn(switchOf('Finished turns'));
+        await clickOn(switchNamed('Finished turns'));
         await act(async () => useSettings.getState().reload());
 
         expect(useSettings.getState()).toMatchObject({ soundPack: 'log', notifyEvents: { finished: true, question: true } });
         expect(buttonWithText('Log')).not.toBeNull();
-        expect(switchOf('Finished turns')?.getAttribute('aria-checked')).toBe('true');
+        expect(switchNamed('Finished turns')?.getAttribute('aria-checked')).toBe('true');
     });
 
     test('the preview of an event shows its notification, with its sound only while a pack plays one', async () => {
-        const raised: { title: string; body: string | undefined }[] = [];
+        const { Notification, raised } = fakeNotifications();
         const original = Object.getOwnPropertyDescriptor(globalThis, 'Notification');
 
-        class FakeNotification {
-            static permission = 'granted';
-            onclick: (() => void) | null = null;
-
-            constructor(title: string, options: NotificationOptions) {
-                raised.push({ title, body: options.body });
-            }
-
-            close(): void {}
-        }
-
-        Object.defineProperty(globalThis, 'Notification', { configurable: true, value: FakeNotification });
+        Object.defineProperty(globalThis, 'Notification', { configurable: true, value: Notification });
 
         try {
             await openNotifications();
@@ -121,7 +104,7 @@ describe('Settings > General > Notifications', () => {
             await pick('No sound');
             await clickOn(labelled('Preview: Finished turns'));
 
-            expect(raised).toEqual([
+            expect(raised.map(({ title, options }) => ({ title, body: options.body }))).toEqual([
                 { title: 'Example chat', body: 'Stopped on a usage limit' },
                 { title: 'Example chat', body: 'Finished' }
             ]);
@@ -189,11 +172,11 @@ describe('Settings > General > Notifications', () => {
 describe('Project settings > Sounds', () => {
     test('a project follows the settings until it takes a pack of its own or no sound, and the settings keep their pack', async () => {
         const { current, currentEndpointId } = useProject.getState();
-        const key = projectSoundKey(currentEndpointId!, current!.projectId);
+        const key = endpointKey(currentEndpointId!, current!.projectId);
 
         await act(async () => projectSettingsAsk.set(true));
-        await until(() => tab('Sounds') !== null);
-        await clickOn(tab('Sounds'));
+        await until(() => tabNamed('Sounds') !== null);
+        await clickOn(tabNamed('Sounds'));
         await until(() => buttonWithText('As in Settings (Marimba Low)') !== null);
         await clickOn(buttonWithText('As in Settings (Marimba Low)'));
         await pick('Tine');
@@ -207,11 +190,11 @@ describe('Project settings > Sounds', () => {
 
     test('a project takes a new pack of its own, the settings keep their pack, and deleting it follows the settings again', async () => {
         const { current, currentEndpointId } = useProject.getState();
-        const key = projectSoundKey(currentEndpointId!, current!.projectId);
+        const key = endpointKey(currentEndpointId!, current!.projectId);
 
         await act(async () => projectSettingsAsk.set(true));
-        await until(() => tab('Sounds') !== null);
-        await clickOn(tab('Sounds'));
+        await until(() => tabNamed('Sounds') !== null);
+        await clickOn(tabNamed('Sounds'));
         await until(() => buttonWithText('As in Settings (Marimba Low)') !== null);
         await clickOn(buttonWithText('As in Settings (Marimba Low)'));
         await pick('New pack');
@@ -223,7 +206,7 @@ describe('Project settings > Sounds', () => {
         expect(pack.name).toBe('Atlas calls');
         expect(useSettings.getState().projectSounds).toEqual({ [key]: { pack: pack.id } });
         expect(useSettings.getState().soundPack).toBe('marimba-low');
-        expect(switchOf('Finished turns')).toBeNull();
+        expect(switchNamed('Finished turns')).toBeNull();
 
         await clickOn(labelled('Delete pack'));
         await until(() => buttonWithText('As in Settings (Marimba Low)') !== null);

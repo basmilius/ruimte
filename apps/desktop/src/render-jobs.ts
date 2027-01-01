@@ -1,3 +1,4 @@
+import { isRecord } from '@adecore/utils/record';
 import {
     EXTENSION_IMAGE_MAX_PIXELS,
     RENDER_PAPER_SIZES,
@@ -27,9 +28,9 @@ import {
  * spends in the dialog off the deadline and under a bound of its own. `main/render.ts` only wires these to the window.
  */
 
-export const RENDER_DEADLINE_MS = 30_000;
+const RENDER_DEADLINE_MS = 30_000;
 /* A dialog that never answers, which no platform promises against, would hold the window's dialog forever. */
-export const PRINT_DIALOG_MS = 15 * 60_000;
+const PRINT_DIALOG_MS = 15 * 60_000;
 
 /* What `run` throws to end its job with a code of its own; anything else it throws is `failed`. */
 export class RenderFailure extends Error {
@@ -41,16 +42,16 @@ export class RenderFailure extends Error {
     }
 }
 
-/* What a job prints: a document to PDF bytes, or to the system's print dialog. */
+/* What a job prints: a document to PDF or PNG bytes, or to the system's print dialog. */
 export type RenderJobRequest = RenderDocumentRequest | ({ format: 'print' } & PrintDocumentRequest);
 
 /* How a job ended. A print hands back no bytes, so its success carries an empty array. */
-export type RenderJobResult = { ok: true; bytes: Uint8Array } | { ok: false; code: PrintErrorCode; message: string };
+type RenderJobResult = { ok: true; bytes: Uint8Array } | { ok: false; code: PrintErrorCode; message: string };
 
 export interface RenderJob {
     readonly token: string;
     readonly request: RenderJobRequest;
-    /* Aborted when the job ended without `run`, so it closes its window and stops. */
+    /* Aborted once the job ended, however it ended, so `run` closes its window and stops. */
     readonly signal: AbortSignal;
     /*
      * Trades the deadline for the dialog's bound (`PRINT_DIALOG_MS`), once the job waits on a person rather than on the
@@ -68,13 +69,10 @@ export interface RenderJobsOptions {
     byteLength(text: string): number;
     /* Called once no job runs in any window, so the render session can forget what it held. */
     idle?(): void;
-    deadlineMs?: number;
-    dialogMs?: number;
-    maxWaiting?: number;
     maxBytes?: number;
 }
 
-export interface RenderJobs {
+interface RenderJobs {
     /* `owner` is the asking window, `project` what it shows; the answer is never a throw. */
     submit(owner: number, project: string | null, request: RenderJobRequest): Promise<RenderJobResult>;
     /* The html under a token, the first time and only while its job runs. */
@@ -83,7 +81,6 @@ export interface RenderJobs {
     cancelOwner(owner: number, message: string): void;
     /* Ends the jobs a window asked for under another project than the one it now shows, but a print whose dialog is up. */
     projectIs(owner: number, project: string | null): void;
-    counts(owner: number): { active: number; waiting: number };
 }
 
 interface Entry {
@@ -126,10 +123,6 @@ export function jobStopped(signal: AbortSignal, gone: (stop: (message: string) =
 
 function failure(code: PrintErrorCode, message: string): RenderJobResult {
     return { ok: false, code, message };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function isFiniteBetween(value: unknown, min: number, max: number): value is number {
@@ -213,14 +206,6 @@ export function dialogPrint(print: (answer: (success: boolean, failureReason: st
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 5;
 
-export interface PngLimits {
-    maxPixels: number;
-    maxEdge: number;
-}
-
-/* A capture's side past `RENDER_PNG_MAX_EDGE` device pixels is refused, never cut. */
-const PNG_LIMITS: PngLimits = { maxPixels: EXTENSION_IMAGE_MAX_PIXELS, maxEdge: RENDER_PNG_MAX_EDGE };
-
 export interface PngLayout {
     /* The size of the image that comes back. */
     width: number;
@@ -235,38 +220,38 @@ export interface PngLayout {
     windowHeight: number;
 }
 
-export type Sized<T> = { ok: true; value: T } | { ok: false; code: RenderErrorCode; message: string };
+type Sized<T> = { ok: true; value: T } | { ok: false; code: RenderErrorCode; message: string };
 
 /*
  * How to capture a document `width` CSS pixels wide and `height` high at `scale`, on a screen of
  * `deviceScale` device pixels per point. Checked before the window grows, so a document too large never
- * takes the memory of its capture.
+ * takes the memory of its capture. A side past `RENDER_PNG_MAX_EDGE` device pixels is refused, never cut.
  */
-export function pngLayout(width: number, height: number, scale: number, deviceScale: number, limits: PngLimits = PNG_LIMITS): Sized<PngLayout> {
+export function pngLayout(width: number, height: number, scale: number, deviceScale: number): Sized<PngLayout> {
     const outWidth = Math.max(1, Math.round(width * scale));
     const outHeight = Math.max(1, Math.round(height * scale));
-    if (outWidth * outHeight > limits.maxPixels) {
+    if (outWidth * outHeight > EXTENSION_IMAGE_MAX_PIXELS) {
         return {
             ok: false,
             code: 'limit',
-            message: `the image would be ${outWidth} by ${outHeight} pixels, more than ${limits.maxPixels / 1_000_000} megapixels`
+            message: `the image would be ${outWidth} by ${outHeight} pixels, more than ${EXTENSION_IMAGE_MAX_PIXELS / 1_000_000} megapixels`
         };
     }
     const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, scale / deviceScale));
     const windowWidth = Math.max(1, Math.ceil(width * zoom));
     const windowHeight = Math.max(1, Math.ceil(height * zoom));
-    if (windowWidth * deviceScale > limits.maxEdge) {
+    if (windowWidth * deviceScale > RENDER_PNG_MAX_EDGE) {
         return {
             ok: false,
             code: 'limit',
-            message: `a width of ${width} pixels at scale ${scale} is wider than one capture of ${limits.maxEdge} device pixels`
+            message: `a width of ${width} pixels at scale ${scale} is wider than one capture of ${RENDER_PNG_MAX_EDGE} device pixels`
         };
     }
-    if (windowHeight * deviceScale > limits.maxEdge) {
+    if (windowHeight * deviceScale > RENDER_PNG_MAX_EDGE) {
         return {
             ok: false,
             code: 'limit',
-            message: `the document is ${Math.ceil(height)} pixels high, higher than one capture of ${limits.maxEdge} device pixels holds at scale ${scale}`
+            message: `the document is ${Math.ceil(height)} pixels high, higher than one capture of ${RENDER_PNG_MAX_EDGE} device pixels holds at scale ${scale}`
         };
     }
     return { ok: true, value: { width: outWidth, height: outHeight, zoom, windowWidth, windowHeight } };
@@ -277,11 +262,11 @@ export function pngLayout(width: number, height: number, scale: number, deviceSc
  * so its proportions are the window's) and within the limit. A capture at another density than the
  * screen said is scaled to the asked size; one with other proportions was cut and is refused.
  */
-export function pngCapture(captured: { width: number; height: number }, layout: PngLayout, limits: PngLimits = PNG_LIMITS): Sized<{ resize: boolean }> {
+export function pngCapture(captured: { width: number; height: number }, layout: PngLayout): Sized<{ resize: boolean }> {
     if (captured.width <= 0 || captured.height <= 0) {
         return { ok: false, code: 'failed', message: 'the capture is empty' };
     }
-    if (captured.width * captured.height > limits.maxPixels * 4 || Math.max(captured.width, captured.height) > limits.maxEdge) {
+    if (captured.width * captured.height > EXTENSION_IMAGE_MAX_PIXELS * 4 || Math.max(captured.width, captured.height) > RENDER_PNG_MAX_EDGE) {
         return { ok: false, code: 'limit', message: `the capture is ${captured.width} by ${captured.height} pixels, larger than the limit` };
     }
     const density = captured.width / layout.windowWidth;
@@ -296,9 +281,6 @@ export function pngCapture(captured: { width: number; height: number }, layout: 
 }
 
 export function createRenderJobs(options: RenderJobsOptions): RenderJobs {
-    const deadlineMs = options.deadlineMs ?? RENDER_DEADLINE_MS;
-    const dialogMs = options.dialogMs ?? PRINT_DIALOG_MS;
-    const maxWaiting = options.maxWaiting ?? RENDER_WAITING_MAX;
     const maxBytes = options.maxBytes ?? RENDER_DOCUMENT_MAX_BYTES;
     const queues = new Map<number, Queue>();
     const tokens = new Map<string, Entry>();
@@ -362,7 +344,7 @@ export function createRenderJobs(options: RenderJobsOptions): RenderJobs {
         const token = options.newToken();
         entry.token = token;
         tokens.set(token, entry);
-        entry.stopTimer = options.setTimer(() => finish(entry, failure('timeout', `not printed within ${deadlineMs / 1000} s`)), deadlineMs);
+        entry.stopTimer = options.setTimer(() => finish(entry, failure('timeout', `not printed within ${RENDER_DEADLINE_MS / 1000} s`)), RENDER_DEADLINE_MS);
         const waitForPerson = (): void => {
             entry.stopTimer?.();
             entry.stopTimer = null;
@@ -373,8 +355,8 @@ export function createRenderJobs(options: RenderJobsOptions): RenderJobs {
             queue.asking = entry;
             // Its end closes the window, and with it the dialog, so `run` gets to its cleanup however the dialog behaves.
             entry.stopTimer = options.setTimer(
-                () => finish(entry, failure('failed', `the print dialog got no answer within ${dialogMs / 60_000} minutes, so it was closed`)),
-                dialogMs
+                () => finish(entry, failure('failed', `the print dialog got no answer within ${PRINT_DIALOG_MS / 60_000} minutes, so it was closed`)),
+                PRINT_DIALOG_MS
             );
             startNext(queue);
         };
@@ -408,8 +390,8 @@ export function createRenderJobs(options: RenderJobsOptions): RenderJobs {
             }
             const queue = queueOf(owner);
             const startsNow = mayStart(queue, request);
-            if (!startsNow && queue.waiting.length >= maxWaiting) {
-                return Promise.resolve(failure('limit', `this window already prints ${1 + maxWaiting} documents`));
+            if (!startsNow && queue.waiting.length >= RENDER_WAITING_MAX) {
+                return Promise.resolve(failure('limit', `this window already prints ${1 + RENDER_WAITING_MAX} documents`));
             }
             return new Promise<RenderJobResult>((resolve) => {
                 const entry: Entry = {
@@ -450,10 +432,6 @@ export function createRenderJobs(options: RenderJobsOptions): RenderJobs {
                     finish(entry, failure('failed', 'the window turned to another project'));
                 }
             }
-        },
-        counts: (owner) => {
-            const queue = queues.get(owner);
-            return { active: queue?.active ? 1 : 0, waiting: queue?.waiting.length ?? 0 };
         }
     };
 }

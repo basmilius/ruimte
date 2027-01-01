@@ -4,24 +4,33 @@ import { join } from 'node:path';
 import { CodedError } from '@adecore/agents';
 import {
     BROWSER_FAVICON_MAX_BYTES,
-    BROWSER_FAVICON_MAX_DATA_URL_LENGTH,
+    BrowserInfoSchema,
     PAGE_TEXT_EXPRESSION,
+    PageErrorLog,
     agentAddressProblem,
     normalizeUrl,
     type BrowserDriveAction,
     type BrowserInfo,
     type BrowserInput,
     type LiveFrameHeader,
-    type LiveStreamFrame
+    type LiveStreamFrame,
+    type PageErrors
 } from '@ruimte/contracts';
 import { bestEffort } from '../best-effort.ts';
 import { LiveSinks, type LiveEvent, type LiveSink } from '../client-sinks.ts';
 import { FrameFanout, streamKeyOf } from '../streams/frame-fanout.ts';
-import { LiveStreamHub, type LiveFrameSource } from '../streams/live-stream.ts';
+import type { LiveFrameSource, LiveStreamHub } from '../streams/live-stream.ts';
+import { keyEventOf } from './key-event.ts';
+import { browserLine, consoleLine, thrownLine, type BrowserLogEntry, type ThrownException } from './page-console.ts';
+
+interface HistoryEntry {
+    id: number;
+    url: string;
+}
 
 interface NavigationHistory {
     currentIndex: number;
-    entries: unknown[];
+    entries: HistoryEntry[];
 }
 
 interface ScreencastFrame {
@@ -42,11 +51,9 @@ export interface BrowserPage {
     readonly loading: boolean;
     onNavigated: ((url: string, title?: string) => void) | null;
     onNavigationFailed: ((error: Error) => void) | null;
-    addEventListener(type: string, listener: (event: MessageEvent<ScreencastFrame>) => void): void;
+    addEventListener<T>(type: string, listener: (event: MessageEvent<T>) => void): void;
     navigate(url: string): Promise<void>;
     resize(width: number, height: number): Promise<void>;
-    back(): Promise<void>;
-    forward(): Promise<void>;
     reload(): Promise<void>;
     type(text: string): Promise<void>;
     evaluate<T = unknown>(expression: string): Promise<T>;
@@ -54,7 +61,10 @@ export interface BrowserPage {
     close(): void;
 }
 
-type BrowserPageFactory = (width: number, height: number) => BrowserPage;
+/* Bun keeps the console calls of a page to itself and hands them to a callback the page is made with. */
+type PageConsole = (type: string, ...args: unknown[]) => void;
+
+type BrowserPageFactory = (width: number, height: number, console: PageConsole) => BrowserPage;
 
 type BrowserErrorCode = 'bad-address' | 'browser-not-found' | 'browser-unavailable';
 
@@ -72,14 +82,22 @@ function addressOf(input: string): string {
     return value;
 }
 
+/* The page Chrome puts up for a load that failed, after it reported the failure. */
+const FAILURE_PAGE = 'chrome-error:';
+const PAGE_ERRORS_PAUSE_MS = 250;
 const JPEG_QUALITY = 78;
-const FAVICON_DATA_URL = /^data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/]+=*$/i;
 const LOCATION_EXPRESSION = 'location.href';
+const TITLE_EXPRESSION = 'document.title';
 const USER_AGENT_EXPRESSION = 'navigator.userAgent';
+const FAVICON_ADDRESS_EXPRESSION = `
+(() => {
+    const declared = [...document.querySelectorAll('link[rel~="icon"]')].at(-1)?.href;
+    return declared && declared !== 'data:,' ? declared : new URL('/favicon.ico', location.href).href;
+})()
+`;
 const FAVICON_EXPRESSION = `
 (async () => {
-    const declared = [...document.querySelectorAll('link[rel~="icon"]')].at(-1)?.href;
-    const href = declared && declared !== 'data:,' ? declared : new URL('/favicon.ico', location.href).href;
+    const href = ${FAVICON_ADDRESS_EXPRESSION.trim()};
     const response = await fetch(href, { credentials: 'include' });
     if (!response.ok) return null;
     let type = (response.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();
@@ -96,12 +114,22 @@ const FAVICON_EXPRESSION = `
 })()
 `;
 
+/* The page one step back or forward; null at the end, and for the blank page every session starts on, which nobody opened. */
+function historyEntry(history: NavigationHistory, step: -1 | 1): HistoryEntry | null {
+    const index = history.currentIndex + step;
+    const isStart = history.entries.slice(0, index + 1).every((entry) => entry.url === 'about:blank');
+
+    return isStart ? null : (history.entries[index] ?? null);
+}
+
+/* The page answers this itself, and a client refuses a whole status over a favicon the wire does not take. */
 function validFavicon(value: unknown): string | null {
-    return typeof value === 'string' && value.length <= BROWSER_FAVICON_MAX_DATA_URL_LENGTH && FAVICON_DATA_URL.test(value) ? value : null;
+    return BrowserInfoSchema.shape.favicon.safeParse(value).data ?? null;
 }
 
 class BrowserSession implements LiveFrameSource {
-    readonly clients = new Set<string>();
+    // Whether its client still hears its status; a detached page stays open.
+    attached = true;
     readonly id: string;
     readonly clientId: string;
     readonly streamId: string;
@@ -116,8 +144,13 @@ class BrowserSession implements LiveFrameSource {
     private publish: PublishFrame | null = null;
     private sequence = 0;
     private streaming = false;
+    // Whether the hub wants frames, which stays so while a resize pauses them.
+    private watched = false;
     private bootstrapping = false;
     private capturingHighDensityFrame = false;
+    private faviconAddress: string | null = null;
+    private readonly errors = new PageErrorLog(Date.now());
+    private errorsTimer: ReturnType<typeof setTimeout> | null = null;
 
     constructor(id: string, clientId: string, streamId: string, page: BrowserPage, width: number, height: number, changed: (state: BrowserInfo) => void) {
         this.id = id;
@@ -142,6 +175,10 @@ class BrowserSession implements LiveFrameSource {
             if (this.bootstrapping) {
                 return;
             }
+            if (url.startsWith(FAILURE_PAGE)) {
+                void this.readFailure();
+                return;
+            }
             const reportedUrl = url === 'about:blank' && this.state.loading && this.state.url !== 'about:blank' ? this.state.url : url;
             this.update({ url: reportedUrl, title: title ?? page.title ?? '', loading: false, error: null });
             queueMicrotask(() => {
@@ -153,7 +190,19 @@ class BrowserSession implements LiveFrameSource {
                 this.update({ loading: false, error: error.message });
             }
         };
-        page.addEventListener('Page.screencastFrame', (event) => {
+        page.addEventListener<ThrownException>('Runtime.exceptionThrown', (event) => this.logged(thrownLine(event.data)));
+        page.addEventListener<BrowserLogEntry>('Log.entryAdded', (event) => {
+            // The page may refuse the fetch of its own icon, which is Ruimte's request and not a fault of the page.
+            if (this.faviconAddress === null || !event.data.entry?.text?.includes(`'${this.faviconAddress}'`)) {
+                this.logged(browserLine(event.data));
+            }
+        });
+        // The document is gone the moment its contexts are, before the next one runs a script. A step within one document clears nothing.
+        page.addEventListener('Runtime.executionContextsCleared', () => {
+            this.errors.clear(Date.now());
+            this.errorsChanged();
+        });
+        page.addEventListener<ScreencastFrame>('Page.screencastFrame', (event) => {
             const frame = event.data;
             const publish = this.publish;
             if (publish && this.deviceScaleFactor > 1) {
@@ -191,19 +240,44 @@ class BrowserSession implements LiveFrameSource {
                     })
                 );
             }
+            await bestEffort('listen to the console of a page', this.enqueueCdp('Runtime.enable'));
+            await bestEffort('listen to the console of a page', this.enqueueCdp('Log.enable'));
         } finally {
             this.bootstrapping = false;
         }
     }
 
     info(): BrowserInfo {
-        return { ...this.state };
+        return { ...this.state, pageErrors: this.errors.counts() };
     }
 
-    /* The text of the page as it stands. It only reads: nothing here navigates, reloads or clicks. */
-    async text(): Promise<string> {
+    pageErrors(): PageErrors {
+        return this.errors.read();
+    }
+
+    console(type: string, args: readonly unknown[]): void {
+        this.logged(consoleLine(type, args));
+    }
+
+    private logged(line: ReturnType<typeof consoleLine>): void {
+        if (line !== null) {
+            this.errors.add(line.level, line.text, line.source, Date.now());
+            this.errorsChanged();
+        }
+    }
+
+    /* One status for all that a page logs in a moment, since a page may log in a loop. */
+    private errorsChanged(): void {
+        this.errorsTimer ??= setTimeout(() => {
+            this.errorsTimer = null;
+            this.changed(this.info());
+        }, PAGE_ERRORS_PAUSE_MS);
+    }
+
+    /* The text of the page as it stands, null when it could not be read. Nothing here navigates, reloads or clicks. */
+    async text(): Promise<string | null> {
         const value = await this.enqueuePage(() => this.page.evaluate<unknown>(PAGE_TEXT_EXPRESSION)).catch(() => null);
-        return typeof value === 'string' ? value.trim() : '';
+        return typeof value === 'string' ? value.trim() : null;
     }
 
     /* A png of the page as it stands, for an agent that asked for a picture of what it is working on. */
@@ -226,7 +300,7 @@ class BrowserSession implements LiveFrameSource {
         }
     }
 
-    resize(width: number, height: number, deviceScaleFactor = 1): Promise<void> {
+    resize(width: number, height: number, deviceScaleFactor: number): Promise<void> {
         const next = this.resizeTail.then(() => this.performResize(width, height, deviceScaleFactor));
         this.resizeTail = next.catch(() => undefined);
         return next;
@@ -238,7 +312,7 @@ class BrowserSession implements LiveFrameSource {
         }
         const publish = this.publish;
         if (this.streaming) {
-            await this.stop();
+            await this.stopScreencast();
         }
         this.width = width;
         this.height = height;
@@ -250,25 +324,51 @@ class BrowserSession implements LiveFrameSource {
             deviceScaleFactor,
             mobile: false
         });
-        if (publish) {
+        // The last viewer may have left while the page was resized.
+        if (publish && this.watched) {
             await this.start(publish);
         }
     }
 
     async command(command: 'back' | 'forward' | 'reload' | 'stop', ignoreCache = false): Promise<void> {
         this.update({ loading: command !== 'stop', error: null });
-        if (command === 'back') {
-            await this.enqueuePage(() => this.page.back());
-        } else if (command === 'forward') {
-            await this.enqueuePage(() => this.page.forward());
-        } else if (command === 'reload' && !ignoreCache) {
-            await this.enqueuePage(() => this.page.reload());
-        } else if (command === 'reload') {
-            await this.enqueueCdp('Page.reload', { ignoreCache: true });
-        } else {
-            await this.enqueueCdp('Page.stopLoading');
+        try {
+            if (command === 'back') {
+                await this.travel(-1);
+            } else if (command === 'forward') {
+                await this.travel(1);
+            } else if (command === 'reload' && !ignoreCache) {
+                await this.enqueuePage(() => this.page.reload());
+            } else if (command === 'reload') {
+                await this.enqueueCdp('Page.reload', { ignoreCache: true });
+            } else {
+                await this.enqueueCdp('Page.stopLoading');
+                this.update({ loading: false });
+            }
+        } catch (error) {
             this.update({ loading: false });
+
+            throw error;
         }
+    }
+
+    /*
+     * Over CDP, since `goBack` and `goForward` of Bun 1.5.0 never settle for a page Chrome restores from
+     * its back/forward cache, and every later call on the page waits behind them.
+     */
+    private async travel(step: -1 | 1): Promise<void> {
+        const entry = historyEntry(await this.enqueueCdp<NavigationHistory>('Page.getNavigationHistory'), step);
+
+        if (entry === null) {
+            this.update({ loading: false });
+
+            return;
+        }
+
+        await this.enqueueCdp('Page.navigateToHistoryEntry', { entryId: entry.id });
+        // A step within one document, such as a route of a single page app, reports no navigation.
+        await this.refreshPage(entry.url);
+        await this.refreshHistory();
     }
 
     async input(input: BrowserInput): Promise<void> {
@@ -294,21 +394,16 @@ class BrowserSession implements LiveFrameSource {
                 y: input.y,
                 button: input.button ?? 'none',
                 buttons: input.buttons ?? 0,
-                clickCount: input.phase === 'move' ? 0 : 1,
+                clickCount: input.phase === 'move' ? 0 : (input.clickCount ?? 1),
                 modifiers: input.modifiers ?? 0
             });
             return;
         }
-        await this.enqueueCdp('Input.dispatchKeyEvent', {
-            type: input.phase === 'down' ? 'keyDown' : 'keyUp',
-            key: input.key,
-            code: input.code,
-            text: input.phase === 'down' ? input.text : undefined,
-            modifiers: input.modifiers ?? 0
-        });
+        await this.enqueueCdp('Input.dispatchKeyEvent', keyEventOf(input));
     }
 
     async start(publish: PublishFrame): Promise<void> {
+        this.watched = true;
         this.publish = publish;
         if (this.streaming) {
             return;
@@ -322,9 +417,18 @@ class BrowserSession implements LiveFrameSource {
             everyNthFrame: 1
         });
         this.streaming = true;
+        // A stop that came in before this line found nothing streaming yet.
+        if (!this.watched) {
+            await this.stopScreencast();
+        }
     }
 
     async stop(): Promise<void> {
+        this.watched = false;
+        await this.stopScreencast();
+    }
+
+    private async stopScreencast(): Promise<void> {
         this.publish = null;
         if (!this.streaming) {
             return;
@@ -334,6 +438,7 @@ class BrowserSession implements LiveFrameSource {
     }
 
     close(): void {
+        clearTimeout(this.errorsTimer ?? undefined);
         this.publish = null;
         this.page.close();
     }
@@ -385,7 +490,7 @@ class BrowserSession implements LiveFrameSource {
     private async refreshHistory(): Promise<void> {
         try {
             const history = await this.enqueueCdp<NavigationHistory>('Page.getNavigationHistory');
-            this.update({ canGoBack: history.currentIndex > 0, canGoForward: history.currentIndex < history.entries.length - 1 });
+            this.update({ canGoBack: historyEntry(history, -1) !== null, canGoForward: historyEntry(history, 1) !== null });
         } catch {
             this.state = { ...this.state, canGoBack: false, canGoForward: false };
         }
@@ -408,14 +513,34 @@ class BrowserSession implements LiveFrameSource {
         }
     }
 
+    /* Asked of the page: `title` of Bun's WebView keeps the one of the page before it when Chrome restores a page from its back/forward cache. */
+    private async currentTitle(): Promise<string> {
+        const value = await this.enqueuePage(() => this.page.evaluate<unknown>(TITLE_EXPRESSION)).catch(() => null);
+
+        return typeof value === 'string' ? value : (this.page.title ?? '');
+    }
+
+    /* Keeps the address that failed and why, which a reload reports only on Chrome's own page. */
+    private async readFailure(): Promise<void> {
+        const text = this.state.error === null ? await this.enqueuePage(() => this.page.evaluate<unknown>(PAGE_TEXT_EXPRESSION)).catch(() => null) : null;
+
+        if (this.state.error === null) {
+            const name = typeof text === 'string' ? /\bERR_[A-Z_]+/.exec(text)?.[0] : undefined;
+            this.update({ loading: false, error: `net::${name ?? 'ERR_FAILED'}` });
+        }
+    }
+
     private async refreshPage(fallbackUrl: string): Promise<void> {
-        this.update({ url: await this.currentUrl(fallbackUrl), title: this.page.title ?? '', loading: this.page.loading });
+        const [url, title] = await Promise.all([this.currentUrl(fallbackUrl), this.currentTitle()]);
+        this.update({ url, title, loading: this.page.loading });
         void this.refreshHistory();
         void this.refreshFavicon();
     }
 
     private async refreshFavicon(): Promise<void> {
         const url = this.state.url;
+        const address = await this.enqueuePage(() => this.page.evaluate<unknown>(FAVICON_ADDRESS_EXPRESSION)).catch(() => null);
+        this.faviconAddress = typeof address === 'string' ? address : null;
         const favicon = validFavicon(await this.enqueuePage(() => this.page.evaluate(FAVICON_EXPRESSION)).catch(() => null));
         if (this.state.url !== url || this.state.favicon === favicon) {
             return;
@@ -438,18 +563,19 @@ export class BrowserManager {
         this.frames = new FrameFanout(streams, this.sinks);
     }
 
-    static withBun(home: string, streams = new LiveStreamHub()): BrowserManager {
+    static withBun(home: string, streams: LiveStreamHub): BrowserManager {
         const profile = join(home, 'browser');
         return new BrowserManager(
             streams,
-            (width, height) =>
+            (width, height, console) =>
                 new Bun.WebView({
                     backend: { type: 'chrome', url: false },
                     headless: true,
                     width,
                     height,
+                    console,
                     dataStore: { directory: profile }
-                }) as unknown as BrowserPage
+                }) as BrowserPage
         );
     }
 
@@ -472,18 +598,17 @@ export class BrowserManager {
         if (!session) {
             let page: BrowserPage;
             try {
-                page = this.createPage(width, height);
+                page = this.createPage(width, height, (type, ...args) => this.sessions.get(key)?.console(type, args));
             } catch (error) {
                 throw new BrowserError('browser-unavailable', error instanceof Error ? error.message : 'Headless Chrome is not available');
             }
             session = new BrowserSession(browserId, clientId, `browser:${randomUUID()}`, page, width, height, (info) => this.broadcast(session!, info));
             this.sessions.set(key, session);
             this.unregisterStreams.set(key, this.streams.register(session.streamId, session));
-            session.clients.add(clientId);
             await session.prepare();
             await session.navigate(url);
         } else {
-            session.clients.add(clientId);
+            session.attached = true;
             if (session.info().url === 'about:blank' && addressOf(url) !== 'about:blank') {
                 await session.navigate(url);
             }
@@ -503,7 +628,8 @@ export class BrowserManager {
 
     /*
      * The text of a page this machine has open under that node, for an agent a line into it lets read.
-     * Null when no client opened one here, which on a desktop is the usual answer: that shell draws the page itself.
+     * Null when it could not be read and when no client opened one here, which on a desktop is the usual answer:
+     * that shell draws the page itself.
      */
     async text(browserId: string): Promise<string | null> {
         return (await this.sessionOf(browserId)?.text()) ?? null;
@@ -529,12 +655,22 @@ export class BrowserManager {
         return session.info();
     }
 
+    /* What the page of this client put on its console since it loaded; null when it has none here. */
+    errorsFor(browserId: string, clientId: string): PageErrors | null {
+        return this.sessions.get(sessionKey(browserId, clientId))?.pageErrors() ?? null;
+    }
+
+    /* The same for an agent, which reads the page `text` reads. */
+    pageErrors(browserId: string): PageErrors | null {
+        return this.sessionOf(browserId)?.pageErrors() ?? null;
+    }
+
     /* A png of the page this machine runs under that node; null when it runs none. */
     async capture(browserId: string): Promise<Uint8Array | null> {
         return (await this.sessionOf(browserId)?.capture()) ?? null;
     }
 
-    /* Whichever client opened it, the page under one node is one page, so the first session answers. */
+    /* Every client has a page of its own under a node; an agent reads and drives the one that was opened first. */
     private sessionOf(browserId: string): BrowserSession | undefined {
         return [...this.sessions.values()].find((candidate) => candidate.id === browserId);
     }
@@ -545,7 +681,12 @@ export class BrowserManager {
     }
 
     detach(browserId: string, clientId: string): void {
-        this.sessions.get(sessionKey(browserId, clientId))?.clients.delete(clientId);
+        const session = this.sessions.get(sessionKey(browserId, clientId));
+
+        if (session) {
+            session.attached = false;
+        }
+
         this.frames.stop(browserId, clientId);
     }
 
@@ -600,8 +741,8 @@ export class BrowserManager {
     }
 
     private broadcast(session: BrowserSession, info: BrowserInfo): void {
-        for (const clientId of session.clients) {
-            this.sinks.to(clientId, { event: 'browser.status', payload: info });
+        if (session.attached) {
+            this.sinks.to(session.clientId, { event: 'browser.status', payload: info });
         }
     }
 

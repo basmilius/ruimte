@@ -8,7 +8,7 @@ import { machinePageAllowedFor } from '../machine-ports/policy';
 import { PROXY_REALM, PROXY_USER } from '../machine-ports/proxy-connection';
 import { startProxyListener, type ProxyListener } from '../machine-ports/proxy-listener';
 import { markMachineSession } from '../machine-ports/sessions';
-import { allowGuestPermission, MACHINE_PARTITION_PREFIX } from '../web-guards';
+import { allowGuestPermission, browserUserAgent, MACHINE_PARTITION_PREFIX } from '../web-guards';
 import type { DesktopIpc } from './ipc';
 
 const { app, session } = electron;
@@ -52,6 +52,32 @@ export function installMachinePorts(ipc: DesktopIpc, guestPreload: string): Mach
         void machine.session.closeAllConnections().catch(() => undefined);
         void machine.session.clearStorageData().catch(() => undefined);
         void machine.session.clearCache().catch(() => undefined);
+    };
+
+    const watched = new WeakSet<Electron.WebContents>();
+
+    /* Once per window, however many sessions it opens and closes. */
+    const watch = (host: Electron.WebContents): void => {
+        if (watched.has(host)) {
+            return;
+        }
+
+        watched.add(host);
+
+        const closeAll = (reason: string): void => {
+            for (const machine of [...sessions.values()].filter((entry) => entry.host === host)) {
+                close(machine, reason);
+            }
+        };
+
+        host.once('destroyed', () => closeAll('The window closed'));
+        host.on('render-process-gone', () => closeAll('The window stopped'));
+        // A reload of the app's page forgets the streams it held, so the sessions it made go with it.
+        host.on('did-start-navigation', (details) => {
+            if (details.isMainFrame && !details.isSameDocument) {
+                closeAll('The window reloaded');
+            }
+        });
     };
 
     const blocked = (host: Electron.WebContents, message: BrowserRouteBlocked): void => {
@@ -118,6 +144,7 @@ export function installMachinePorts(ipc: DesktopIpc, guestPreload: string): Mach
         bySession.set(ses, machine);
         sessions.set(id, machine);
 
+        ses.setUserAgent(browserUserAgent(ses.getUserAgent()));
         ses.registerPreloadScript({ type: 'frame', id: 'ruimte-guest', filePath: guestPreload });
         ses.setPermissionRequestHandler((_contents, permission, callback) => callback(allowGuestPermission(permission)));
         ses.setPermissionCheckHandler((_contents, permission) => allowGuestPermission(permission));
@@ -144,14 +171,7 @@ export function installMachinePorts(ipc: DesktopIpc, guestPreload: string): Mach
             return null;
         }
 
-        host.once('destroyed', () => close(machine, 'The window closed'));
-        host.on('render-process-gone', () => close(machine, 'The window stopped'));
-        // A reload of the app's page forgets the streams it held, so the sessions it made go with it.
-        host.on('did-start-navigation', (details) => {
-            if (details.isMainFrame && !details.isSameDocument) {
-                close(machine, 'The window reloaded');
-            }
-        });
+        watch(host);
 
         return { id, partition };
     };

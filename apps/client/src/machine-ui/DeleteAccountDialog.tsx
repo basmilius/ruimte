@@ -58,7 +58,7 @@ export function DeleteAccountDialog({ account, open, onOpenChange }: DeleteAccou
                 </ul>
                 <Field
                     label={
-                        (account.displayName ?? account.login ?? null) === null
+                        name === ACCOUNT_DELETE_WORD
                             ? t('machines.account.delete.fieldWord', { word: ACCOUNT_DELETE_WORD })
                             : t('machines.account.delete.field', { name })
                     }

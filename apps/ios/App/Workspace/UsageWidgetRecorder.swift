@@ -144,7 +144,9 @@ final class UsageWidgetRecorder {
         }
         let now = Date.now
         var snapshot = UsageWidgetStore.snapshot(machineID: machineID) ?? UsageWidgetSnapshot()
-        snapshot.providers = Self.providers(limits).filter { AgentDirectory.shared.offers($0.kind) }
+        // A CLI that is not installed has nothing for a widget to show or to be set to.
+        let installed = UsageLimits(providers: limits.providers.filter { $0.unavailable?.reason != .notInstalled })
+        snapshot.providers = Self.providers(installed).filter { AgentDirectory.shared.offers($0.kind) }
         snapshot.updatedAt = now
         providers = snapshot.providers
         if known == nil || snapshot.cost.map({ now.timeIntervalSince($0.fetchedAt) > Self.costLifetime }) ?? true {

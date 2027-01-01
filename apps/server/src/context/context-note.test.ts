@@ -5,7 +5,7 @@ import { EXTENSION_UI_SOURCE } from '@ruimte/contracts/extension-providers';
 import { NODE_NEW_KINDS } from '../canvas/node-kinds.ts';
 import { ruimteUiSources, type UiSourceHosts } from '../chat/ui-sources.ts';
 import { tableKinds } from '../providers/table.ts';
-import { chatPrompt, contextChangeNote, contextHint, contextPrompt, hookContext, toolsNote, VISUAL_RESUME_NOTE } from './context-note.ts';
+import { chatPrompt, contextChangeNote, contextHint, contextPrompt, HOME_BLOCKS_NOTE, hookContext, toolsNote, VISUAL_RESUME_NOTE } from './context-note.ts';
 import { RUIMTE_UI_FENCE } from './ui-fence.ts';
 
 const TOOLS_NOTE = toolsNote({ depth: 0 });
@@ -21,6 +21,7 @@ const SOURCE_HOSTS: UiSourceHosts = {
     place: unused,
     node: unused,
     worktreePaths: unused,
+    worktreeAt: unused,
     gitStatus: unused,
     gitLog: unused,
     gitDiff: unused,
@@ -58,6 +59,13 @@ describe('toolsNote', () => {
         }
 
         expect(toolsNote({ depth: 2 })).not.toContain('task_new');
+    });
+
+    test('every agent shows its results in the conversation, and saves to Output only on request', () => {
+        for (const note of [TOOLS_NOTE, TERMINAL_NOTE, VISUAL_NOTE, toolsNote({ depth: 2 })]) {
+            expect(note).toContain('Show a result in this conversation.');
+            expect(note).toContain("only when the person, your task or a routine's brief asks to save, export or keep it");
+        }
     });
 
     test('the complete agent note contains a closed and compilable UI example', () => {
@@ -126,14 +134,14 @@ describe('toolsNote', () => {
 
     test('the UI and visual notes together stay within their size budget, listing names and required props instead of every prop', () => {
         const added = toolsNote({ depth: 0, visuals: true, uiFence: RUIMTE_UI_FENCE }).length - toolsNote({ depth: 0 }).length;
-        expect(added).toBeLessThanOrEqual(4300);
+        expect(added).toBeLessThanOrEqual(4455);
         expect(VISUAL_NOTE).not.toContain('Props:');
     });
 
     test('the note without UI blocks stays within its budget, since it rides along with every agent Ruimte starts', () => {
         const everything = { computer: true, device: true, databases: true, reach: true };
-        expect(toolsNote({ depth: 0, ...everything }).length).toBeLessThanOrEqual(2650);
-        expect(toolsNote({ depth: 0, standalone: true, ...everything }).length).toBeLessThanOrEqual(2775);
+        expect(toolsNote({ depth: 0, ...everything }).length).toBeLessThanOrEqual(2925);
+        expect(toolsNote({ depth: 0, standalone: true, ...everything }).length).toBeLessThanOrEqual(3050);
     });
 
     test('sends a question the turn waits on to the question tool, never to Choices, and names no tool', () => {
@@ -143,6 +151,23 @@ describe('toolsNote', () => {
         expect(VISUAL_NOTE).not.toMatch(/AskUserQuestion|request_user_input|ask_user/i);
     });
 
+    test('sends design work to a designer only from a chat that shows visuals, can open an agent and is no designer itself', () => {
+        const handsOff = '`agent_start` with `design` and `task`';
+        const chat = { sources: [], standalone: true, visuals: true, uiFence: RUIMTE_UI_FENCE };
+
+        expect(chatPrompt({ ...chat, depth: 0 })).toContain(handsOff);
+        expect(chatPrompt({ ...chat, depth: 1, standalone: false })).toContain(handsOff);
+        expect(chatPrompt({ ...chat, depth: 2, standalone: false })).not.toContain(handsOff);
+        expect(chatPrompt({ ...chat, depth: 0, visuals: false })).not.toContain(handsOff);
+        expect(chatPrompt({ ...chat, depth: 0, design: { folder: '/repo/designs/onboarding', onCanvas: false } })).not.toContain(handsOff);
+    });
+
+    test('sends recurring work to a routine, in a chat and a terminal alike', () => {
+        for (const note of [TOOLS_NOTE, TERMINAL_NOTE, toolsNote({ depth: 2, standalone: true })]) {
+            expect(note).toContain('`routine_new`');
+        }
+    });
+
     test('names computer use only while it is on for this machine', () => {
         for (const standalone of [false, true]) {
             expect(toolsNote({ depth: 0, standalone })).not.toContain('computer');
@@ -150,6 +175,30 @@ describe('toolsNote', () => {
         }
         expect(hookContext('SessionStart', [], { computer: true })).toContain('`computer_*`');
         expect(chatPrompt({ sources: [], depth: 0, computer: true })).toContain('`computer_*`');
+    });
+
+    test('tells the Home chat and a routine of Chats how to write Home, with the blocks once, and every other chat only where to read it', () => {
+        const chat = { sources: [], depth: 0, standalone: true, visuals: true, uiFence: RUIMTE_UI_FENCE };
+        const blocks = 'XML-like component tags';
+        const home = chatPrompt({ ...chat, home: 'chat' });
+
+        expect(chatPrompt(chat)).not.toContain('home_');
+        expect(chatPrompt(chat)).toContain('`guide` topic `home`');
+        expect(home).not.toContain('`guide` topic `home`');
+        expect(home.split(blocks)).toHaveLength(2);
+        // Without the first a question rewrites the page, and without the second an overview is answered in the chat.
+        expect(home).toContain('Answer it in your reply and leave the page as it is');
+        expect(home).toContain('also when they do not name Home. Put that on the page');
+        expect(home).toContain('is `home_layout`, also for a single one, in your first call and before you look anything up');
+        expect(home).toContain('What no source gives you look up now');
+        expect(home).toContain('A title is a label of one to three words');
+        expect(home).toContain(HOME_BLOCKS_NOTE);
+        expect(chatPrompt(chat)).not.toContain(HOME_BLOCKS_NOTE);
+        expect(home).toContain('Agents may reach all open projects');
+        expect(chatPrompt({ ...chat, reach: true, home: 'chat' })).not.toContain('Agents may reach all open projects');
+
+        // A routine's chat works out of sight, so it hears of no blocks but for Home.
+        expect(chatPrompt({ ...chat, visuals: false, home: 'routine' }).split(blocks)).toHaveLength(2);
     });
 
     test('tells a chat that works on a design where its files go, and every other chat nothing about designs', () => {
@@ -169,7 +218,7 @@ describe('toolsNote', () => {
         expect(prompt).toContain('`<script type="application/json" id="ruimte-tweaks">`');
         expect(prompt).toContain('`<style id="ruimte-edits">`');
         expect(prompt).toContain('`var(--tweak-accent)`');
-        expect(chatPrompt({ sources: [], depth: 0, standalone: true, visuals: true, uiFence: RUIMTE_UI_FENCE })).not.toContain('design');
+        expect(chatPrompt({ sources: [], depth: 0, standalone: true, visuals: true, uiFence: RUIMTE_UI_FENCE })).not.toContain('You are a designer');
     });
 
     test('tells a chat of a design on a canvas to make every option a page of its own, and never a board', () => {
@@ -340,7 +389,7 @@ describe('contextChangeNote', () => {
         expect(contextChangeNote([text], [{ ...text, title: 'Renamed' }])).toBeNull();
     });
 
-    test('names what was added and points at the CLI', () => {
+    test('names what was added and the tools that read it', () => {
         expect(contextChangeNote([text], [text, terminal])).toBe(
             'Ruimte: the linked context changed since your last turn. Added: "dev server" (terminal). `context_list` lists it and `context_read` reads one item.'
         );

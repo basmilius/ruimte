@@ -1,8 +1,9 @@
 import { EVENT_SCHEMAS, PROTOCOL_VERSION, PROJECT_VERSION, REQUEST_SCHEMAS, type EndpointInfo, type ChatHistoryResult } from '@ruimte/contracts';
+import { assertMedianWithin } from '../../../../scripts/performance/budget';
 import { Dispatcher } from '../../../server/src/dispatcher';
 import { LinkTransport, type LinkEvents } from '../../src/transport/link-transport';
 import { socketLink } from '../../src/transport/websocket-transport';
-import { median } from './bench';
+import { untilOpen } from './bench';
 
 const runs = Number(process.env.BENCH_RUNS ?? 7);
 const count = Number(process.env.BENCH_EVENTS ?? 1000);
@@ -31,21 +32,6 @@ const history: ChatHistoryResult = {
 };
 REQUEST_SCHEMAS['chat.history'].result.parse(history);
 
-async function ready(transport: LinkTransport): Promise<void> {
-    if (transport.status === 'open') {
-        return;
-    }
-    await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('Transport did not open')), 5000);
-        const stop = transport.subscribeStatus((status) => {
-            if (status === 'open') {
-                clearTimeout(timer);
-                stop();
-                resolve();
-            }
-        });
-    });
-}
 const endpoint: EndpointInfo = {
     id: 'benchmark',
     label: 'Benchmark',
@@ -74,7 +60,7 @@ const local = new LinkTransport(
     },
     options
 );
-await ready(local);
+await untilOpen(local, 5000);
 const events = [];
 try {
     for (const [event, payload, repetitions] of [
@@ -128,7 +114,7 @@ const server = Bun.serve({
 const network = new LinkTransport(`ws://127.0.0.1:${server.port}`, socketLink, options);
 const requests = [];
 try {
-    await ready(network);
+    await untilOpen(network, 5000);
     for (const type of ['server.ping', 'chat.history'] as const) {
         const samples = [];
         for (let run = 0; run < 300; run++) {
@@ -150,6 +136,4 @@ try {
 }
 console.log(JSON.stringify({ benchmark: 'client-daemon-transport', runs, events, requests }, null, 2));
 const unused = events.find((row) => row.event === 'project.changed' && !row.observed)!;
-if (median(unused.samples) > Number(process.env.BENCH_MAX_UNUSED_MS ?? Infinity)) {
-    throw new Error('Unused event processing exceeded its timing budget');
-}
+assertMedianWithin(unused.samples, 'BENCH_MAX_UNUSED_MS', 'Unused event processing exceeded its timing budget');

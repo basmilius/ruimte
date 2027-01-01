@@ -127,7 +127,7 @@ async function apply(path: string, pending: PendingWrite, io: ProjectWriteIO): P
     await io.remove(pendingWritePathOf(path));
 }
 
-export async function recoverProjectWrite(path: string, io: ProjectWriteIO = PROJECT_WRITE_IO): Promise<PendingWrite['after'] | null> {
+export async function recoverProjectWrite(path: string, io: ProjectWriteIO): Promise<PendingWrite['after'] | null> {
     const text = await textAt(pendingWritePathOf(path));
     if (text === null) {
         return null;
@@ -141,9 +141,9 @@ export async function recoverProjectWrite(path: string, io: ProjectWriteIO = PRO
 export async function writeProjectFiles(
     path: string,
     after: PendingWrite['after'],
-    moved: readonly string[] = [],
-    shared: readonly string[] = [],
-    io: ProjectWriteIO = PROJECT_WRITE_IO
+    moved: readonly string[],
+    shared: readonly string[],
+    io: ProjectWriteIO
 ): Promise<void> {
     await recoverProjectWrite(path, io);
     const before = { text: await textAt(path), private: await textAt(privatePathOf(path)) };
@@ -157,7 +157,7 @@ export async function writeProjectFiles(
                 continue;
             }
             if (await bytesAt(to)) {
-                throw new Error(`The file of ${viewId} already exists on both sides of the project; keep both files and resolve them before sharing`);
+                throw new Error(`The project already has a file of ${viewId} in the folder it moves to. Keep one of the two, then try again`);
             }
             moves.push({ ...move, bytes: source.toString('base64') });
         }
@@ -166,6 +166,13 @@ export async function writeProjectFiles(
         return;
     }
     await mkdir(privateDirOf(path), { recursive: true });
+    // One file lands whole or not at all by itself, so only a write of two files or of a view's file needs an intent to finish from.
+    if (moves.length === 0 && (before.text === after.text || before.private === after.private)) {
+        // Only the file this save changed: the other one may have been edited outside Ruimte since it was read.
+        const changed = filesOf(path, { version: 1, before, after, moves }).filter((file) => file.before !== file.after);
+        await writeChangedFiles(changed, io);
+        return;
+    }
     // The intent is durable before the first project file changes, including every view file's bytes.
     const pending: PendingWrite = { version: 1, before, after, moves };
     await io.write(pendingWritePathOf(path), JSON.stringify(pending), 0o600, { durable: true });
@@ -177,7 +184,7 @@ export async function writeProjectFiles(
         }
         // A pull or a checkout between reading the files and writing the intent.
         await io.remove(pendingWritePathOf(path));
-        throw new ProjectWriteRaced('The project files changed on disk while they were saved; nothing was written');
+        throw new ProjectWriteRaced('The project changed while you saved. Nothing was saved');
     }
     await apply(path, pending, io);
 }

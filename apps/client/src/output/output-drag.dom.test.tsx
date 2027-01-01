@@ -5,7 +5,7 @@ import { useDocument } from '@/state/document';
 import { artifactTabKey, useFiles } from '@/state/files';
 import { useUi } from '@/state/ui';
 import { windowWorkspace } from '@/workspace/window';
-import { mount, until, type Mounted } from '../../testing/dom';
+import { drag, mount, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas } from '../../testing/project-fixtures';
@@ -28,21 +28,6 @@ const RESULT: ArtifactGetResult = { artifact: ARTIFACT, versions: [VERSION], cha
 let machine: FakeMachine;
 let workspace: FakeWorkspace;
 let page: Mounted;
-
-async function drag(from: Element, to: Element): Promise<void> {
-    const dataTransfer = new DataTransfer();
-    const fire = (target: Element, type: string): void => {
-        const event = new Event(type, { bubbles: true, cancelable: true });
-        Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
-        target.dispatchEvent(event);
-    };
-    await act(async () => {
-        fire(from, 'dragstart');
-        fire(to, 'dragover');
-        fire(to, 'drop');
-        fire(from, 'dragend');
-    });
-}
 
 function outputRow(): HTMLElement {
     return ([...page.host.querySelectorAll('section button')] as HTMLElement[]).find((button) => button.textContent?.startsWith('Dependency report'))!;

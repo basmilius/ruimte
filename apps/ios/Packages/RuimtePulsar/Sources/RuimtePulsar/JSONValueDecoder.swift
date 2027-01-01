@@ -103,14 +103,14 @@ private struct KeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
     func decode(_ type: Float.Type, forKey key: Key) throws -> Float { try take(type, key) }
     func decode(_ type: Int.Type, forKey key: Key) throws -> Int { try take(type, key) }
     func decode(_ type: Int64.Type, forKey key: Key) throws -> Int64 { try take(type, key) }
-    func decode(_ type: Int8.Type, forKey key: Key) throws -> Int8 { try integer(type, key) }
-    func decode(_ type: Int16.Type, forKey key: Key) throws -> Int16 { try integer(type, key) }
-    func decode(_ type: Int32.Type, forKey key: Key) throws -> Int32 { try integer(type, key) }
-    func decode(_ type: UInt.Type, forKey key: Key) throws -> UInt { try integer(type, key) }
-    func decode(_ type: UInt8.Type, forKey key: Key) throws -> UInt8 { try integer(type, key) }
-    func decode(_ type: UInt16.Type, forKey key: Key) throws -> UInt16 { try integer(type, key) }
-    func decode(_ type: UInt32.Type, forKey key: Key) throws -> UInt32 { try integer(type, key) }
-    func decode(_ type: UInt64.Type, forKey key: Key) throws -> UInt64 { try integer(type, key) }
+    func decode(_ type: Int8.Type, forKey key: Key) throws -> Int8 { try take(type, key) }
+    func decode(_ type: Int16.Type, forKey key: Key) throws -> Int16 { try take(type, key) }
+    func decode(_ type: Int32.Type, forKey key: Key) throws -> Int32 { try take(type, key) }
+    func decode(_ type: UInt.Type, forKey key: Key) throws -> UInt { try take(type, key) }
+    func decode(_ type: UInt8.Type, forKey key: Key) throws -> UInt8 { try take(type, key) }
+    func decode(_ type: UInt16.Type, forKey key: Key) throws -> UInt16 { try take(type, key) }
+    func decode(_ type: UInt32.Type, forKey key: Key) throws -> UInt32 { try take(type, key) }
+    func decode(_ type: UInt64.Type, forKey key: Key) throws -> UInt64 { try take(type, key) }
 
     func nestedContainer<NestedKey: CodingKey>(keyedBy type: NestedKey.Type, forKey key: Key) throws
         -> KeyedDecodingContainer<NestedKey>
@@ -137,14 +137,6 @@ private struct KeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
 
     private func take<Value: Decodable>(_ type: Value.Type, _ key: Key) throws -> Value {
         try JSONValueDecoding.unbox(value(for: key), as: type, path: codingPath + [key])
-    }
-
-    private func integer<Value: FixedWidthInteger>(_ type: Value.Type, _ key: Key) throws -> Value {
-        let number = try take(Double.self, key)
-        guard let exact = Value(exactly: number) else {
-            throw JSONValueDecoding.mismatch(type, .number(number), codingPath + [key])
-        }
-        return exact
     }
 }
 

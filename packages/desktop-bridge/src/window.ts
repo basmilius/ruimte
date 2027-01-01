@@ -36,3 +36,6 @@ export function splitAuxWindowKey(key: string): { project: string; id: string } 
 
 /* A window the shell brought back from the last session, which opens its project only once it has the focus. */
 export const WINDOW_DORMANT_PARAM = 'dormant';
+
+/* The page starts without extensions and themes when its address has this. A person may type it, so the name is fixed. */
+export const SAFE_MODE_PARAM = 'safe-mode';

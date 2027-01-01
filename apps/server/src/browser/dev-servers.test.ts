@@ -46,9 +46,61 @@ describe('probeDevServers', () => {
     });
 
     it.each([
-        [undefined, 'http://127.0.0.1:4321/'],
-        ['::1' as const, 'http://[::1]:4321/']
-    ])('asks the literal loopback address %p names, never localhost', async (host, url) => {
+        ['<title>Shell</title><body>', 'stays open', { port: 3000, title: 'Shell' }],
+        ['<html><body>', 'breaks off', { port: 3000 }]
+    ])('keeps a server whose page starts with %p and %s', async (start, how, server) => {
+        const servers = await probeDevServers([3000], async () => {
+            const sent = [new TextEncoder().encode(start)];
+            const body = new ReadableStream<Uint8Array>({
+                pull: (controller) => {
+                    const next = sent.shift();
+
+                    if (next !== undefined) {
+                        controller.enqueue(next);
+
+                        return;
+                    }
+
+                    if (how === 'breaks off') {
+                        throw new Error('The probe ran out of time');
+                    }
+
+                    return new Promise(() => undefined);
+                }
+            });
+
+            return new Response(body, { headers: { 'content-type': 'text/html' } });
+        });
+        expect(servers).toEqual([server]);
+    });
+
+    it('finds a server that listens on ::1 alone, and says so', async () => {
+        const servers = await probeDevServers([5173, 3000], async (input) => {
+            if (input === 'http://[::1]:5173/') {
+                return page('<title>Vite App</title>');
+            }
+
+            throw new Error('connection refused');
+        });
+        expect(servers).toEqual([{ port: 5173, title: 'Vite App', host: '::1' }]);
+    });
+
+    it('leaves ::1 alone once 127.0.0.1 answered', async () => {
+        const asked: string[] = [];
+        const servers = await probeDevServers([5173], async (input) => {
+            asked.push(input);
+
+            return page('<title>ruimte</title>');
+        });
+        expect(asked).toEqual(['http://127.0.0.1:5173/']);
+        expect(servers).toEqual([{ port: 5173, title: 'ruimte' }]);
+    });
+
+    it.each([
+        [undefined, ['http://127.0.0.1:4321/', 'http://[::1]:4321/']],
+        ['127.0.0.1' as const, ['http://127.0.0.1:4321/']],
+        ['::1' as const, ['http://[::1]:4321/']]
+    ])('asks the literal loopback addresses for %p, never localhost', async (host, urls) => {
         const asked: string[] = [];
         await probeDevServers(
             [4321],
@@ -58,6 +110,6 @@ describe('probeDevServers', () => {
             },
             host
         );
-        expect(asked).toEqual([url]);
+        expect(asked).toEqual(urls);
     });
 });

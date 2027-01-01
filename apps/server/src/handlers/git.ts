@@ -1,7 +1,8 @@
 import { dirname, resolve } from 'node:path';
 import { CodedError } from '@adecore/agents';
-import type { AgentKind, GitActionKind, GitActionPhase } from '@ruimte/contracts';
+import { ANSWER_TIMEOUT_MS, type AgentKind, type GitActionKind, type GitActionPhase, type GitActionResult, type GitWorkingAgent } from '@ruimte/contracts';
 import type { Area } from '../area.ts';
+import { bestEffort } from '../best-effort.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
 import { type Dispatcher, type UsageCount } from '../dispatcher.ts';
 import { refuseOutside } from '../fs/within.ts';
@@ -13,37 +14,50 @@ import { readCapabilities } from '../git/capabilities.ts';
 import type { CheckpointService } from '../git/checkpoints.ts';
 import { cloneRepository } from '../git/clone.ts';
 import { compareBranches, compareCommits, readSnapshot } from '../git/compare.ts';
-import { readConflict, readConflicts, resolveConflict, runOperation } from '../git/conflict.ts';
+import { abortOperation, readConflict, readConflicts, resolveConflict, runOperation } from '../git/conflict.ts';
 import { diffCheckout, diffCommit, diffFile } from '../git/diff.ts';
+import { findCommits } from '../git/find-commits.ts';
 import { IdentityReader } from '../git/identity.ts';
+import type { IgnoredCopies } from '../git/ignored-copies.ts';
 import { listIgnoredFiles } from '../git/ignored.ts';
 import { readLog } from '../git/log.ts';
 import { suggestMessage } from '../git/message.ts';
-import type { TextWriter } from '../git/one-shot.ts';
+import type { OneShotOptions } from '../git/one-shot.ts';
 import { listRefs, readRefCommit } from '../git/refs.ts';
 import { cachedRepos } from '../git/repo-cache.ts';
 import { resolveWithAgent } from '../git/resolve-ai.ts';
-import { toplevel, type LeftOut } from '../git/run.ts';
+import { GitError, toplevel, type LeftOut } from '../git/run.ts';
 import { discardPaths, stagePaths, unstagePaths } from '../git/stage.ts';
 import type { GitStatusWatcher } from '../git/status-watcher.ts';
 import { mergeBaseWith } from '../git/status.ts';
 import type { WorktreeMerge } from '../git/worktree-merge.ts';
+import type { WorktreePorts } from '../git/worktree-ports.ts';
 import type { WorktreeSets } from '../git/worktree-sets.ts';
+import type { WorktreeTestStore } from '../git/worktree-tests.ts';
 import type { Worktrees } from '../git/worktrees.ts';
 import type { OneShotPlace } from '../peer/worker/one-shot-place.ts';
+import type { CommitOrigins } from '../provenance/commit-origins.ts';
 import type { ProviderRegistry } from '../providers/registry.ts';
 import type { ShortTextModels } from '../short-text/model.ts';
+import { withinLimit } from '../timers.ts';
 import { sendEvent, type ClientConnection } from '../wire.ts';
 
 export interface GitDeps {
     worktrees: Worktrees;
     sets: WorktreeSets;
+    tests: Pick<WorktreeTestStore, 'describeAll'>;
     merges: WorktreeMerge;
+    /* Notes which chat a commit came from. */
+    origins: Pick<CommitOrigins, 'draft' | 'committed' | 'resumed'>;
     statuses: GitStatusWatcher;
     providers: ProviderRegistry;
     machineHome: Pick<MachineHome, 'refuse' | 'refuseHolding' | 'stateWithin'>;
     bundles: BundleStore;
     checkpoints: Pick<CheckpointService, 'take' | 'head'>;
+    /* The agents in a turn on the files of these checkouts. */
+    workingAgents(checkouts: readonly string[]): Promise<GitWorkingAgent[]>;
+    ignoredCopies: Pick<IgnoredCopies, 'read' | 'save'>;
+    ports: Pick<WorktreePorts, 'offer' | 'requireFree' | 'save' | 'describeAll'>;
     folderOf(projectId: string): Promise<string | null>;
     /* Whether a checkout lies in a folder made from another machine's work. */
     untrusted(path: string): boolean;
@@ -54,12 +68,8 @@ export interface GitDeps {
     textModels: Pick<ShortTextModels, 'choice' | 'prepare'>;
 }
 
-interface AgentRunOptions {
-    provider?: AgentKind;
-    writer?: TextWriter;
-    onSpawn(kill: () => void): void;
-    cwdFor(folder: string): Promise<string>;
-}
+// Without `cwdFor` the CLI runs in the checkout itself, also in one made from another machine's work.
+type AgentRunOptions = OneShotOptions & Required<Pick<OneShotOptions, 'onSpawn' | 'cwdFor'>>;
 
 const GIT_ACTION_COUNTERS: Readonly<Partial<Record<GitActionKind, readonly UsageCount[]>>> = {
     commit: ['git.commits'],
@@ -77,6 +87,18 @@ function progressTo(client: ClientConnection, cwd: string, actionId: string) {
     };
 }
 
+/*
+ * A status answers before the client gives up on it, so a person reads what is slow instead of a dropped request.
+ * The run itself goes on, and reaches whoever watches the checkout once it is done.
+ */
+function inTime<T>(work: Promise<T>): Promise<T> {
+    return withinLimit(
+        work,
+        ANSWER_TIMEOUT_MS,
+        () => new GitError('git-failed', `Git takes longer than ${ANSWER_TIMEOUT_MS / 1000} seconds to read this folder.`)
+    );
+}
+
 export function gitArea(deps: GitDeps): Area {
     const { statuses, worktrees } = deps;
 
@@ -84,13 +106,32 @@ export function gitArea(deps: GitDeps): Area {
         name: 'git',
         sources: [statuses, worktrees],
         holders: [statuses],
+        // A transfer that broke off starts over on a new bundle, so nobody reads the old one again.
+        closed: (clientId) => bestEffort('Removing the bundles of a client that went', deps.bundles.letGo(clientId)),
         handlers: (dispatcher) => registerRequests(dispatcher, deps)
     };
 }
 
 function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
-    const { worktrees, sets, merges, statuses, providers, machineHome, bundles, checkpoints, folderOf, untrusted, untrustFolder, oneShotPlace, textModels } =
-        deps;
+    const {
+        worktrees,
+        sets,
+        tests,
+        merges,
+        origins,
+        statuses,
+        providers,
+        machineHome,
+        bundles,
+        checkpoints,
+        ignoredCopies,
+        ports,
+        folderOf,
+        untrusted,
+        untrustFolder,
+        oneShotPlace,
+        textModels
+    } = deps;
     // A checkout may hold the home, so what runs over all of it leaves the machine's state out and keeps the open folders.
     const leftOut: LeftOut = (top) => machineHome.stateWithin(top);
     const actions = new GitActions(leftOut);
@@ -109,29 +150,36 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
     };
 
     dispatcher.register('git.worktree-add', async (payload) => {
-        await refuse(payload.repo);
+        const { repo, branch, projectId, base, port } = payload;
+        await refuse(repo);
+
+        if (projectId !== undefined && port !== undefined) {
+            await ports.requireFree(projectId, port);
+        }
 
         return await worktrees.add(
-            payload.repo,
-            payload.branch,
-            { madeBy: 'client', ...(payload.projectId === undefined ? {} : { projectId: payload.projectId }) },
-            payload.base === undefined ? {} : { base: payload.base }
+            repo,
+            branch,
+            { madeBy: 'client', ...(projectId === undefined ? {} : { projectId }) },
+            { ...(base === undefined ? {} : { base }), ...(port === undefined ? {} : { port }) }
         );
     });
 
     dispatcher.register('git.worktree-list', async (payload) => {
         await refuse(payload.repo);
-        return { worktrees: await worktrees.list(payload.repo, { inspect: payload.inspect === true }) };
+
+        const listed = await worktrees.list(payload.repo, {
+            inspect: payload.inspect === true,
+            ...(payload.paths === undefined ? {} : { paths: payload.paths })
+        });
+
+        return { worktrees: ports.describeAll(payload.inspect === true ? await tests.describeAll(listed) : listed) };
     });
 
     dispatcher.register('git.worktree-remove', async (payload) => {
         await refuse(payload.repo, payload.path);
 
-        return await worktrees.remove(payload.repo, payload.path, {
-            ...(payload.force === undefined ? {} : { force: payload.force }),
-            ...(payload.keepBranch === undefined ? {} : { keepBranch: payload.keepBranch }),
-            ...(payload.stopAgent === undefined ? {} : { stopAgent: payload.stopAgent })
-        });
+        return await worktrees.remove(payload.repo, payload.path, { force: payload.force, keepBranch: payload.keepBranch, stopAgent: payload.stopAgent });
     });
 
     dispatcher.register('git.worktree-merge', async (payload, client) => {
@@ -141,7 +189,7 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
 
     dispatcher.register('git.worktree-abort', async (payload) => {
         await refuse(payload.cwd);
-        await merges.abort(payload.cwd);
+        await abortOperation(payload.cwd);
 
         return {};
     });
@@ -149,15 +197,14 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
     dispatcher.register('git.worktreeSets', async (payload) => {
         await refuse(payload.folder);
 
-        return { sets: await sets.list(payload.folder, true) };
+        const listed = await sets.list(payload.folder, { loose: payload.loose });
+
+        return { sets: await Promise.all(listed.map(async (set) => ({ ...set, members: await tests.describeAll(set.members) }))) };
     });
 
     dispatcher.register('git.worktreeSetRemove', async (payload) => {
         await refuse(payload.folder, payload.path);
-        await sets.remove(payload.folder, payload.path, {
-            ...(payload.force === undefined ? {} : { force: payload.force }),
-            ...(payload.stopAgent === undefined ? {} : { stopAgent: payload.stopAgent })
-        });
+        await sets.remove(payload.folder, payload.path, { force: payload.force, stopAgent: payload.stopAgent });
 
         return {};
     });
@@ -165,17 +212,28 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
     dispatcher.register('git.status', async (payload) => {
         await refuse(payload.cwd);
         await refuseOutside(payload.cwd, payload.within);
-        return await statuses.status(payload.cwd);
+
+        return await inTime(statuses.status(payload.cwd));
+    });
+
+    dispatcher.register('git.workingAgents', async (payload) => {
+        await refuse(...payload.paths);
+
+        return { agents: await deps.workingAgents(payload.paths) };
     });
 
     dispatcher.register('git.watch', async (payload, client) => {
-        await statuses.watch(client.id, payload.cwd, refuse(payload.cwd));
-        if (client.closed) {
-            statuses.detachAll(client.id);
-            return {};
-        }
-        // Read after the watch is up, so a write in between is in this status or reported after it.
-        return payload.status === true ? { status: await statuses.status(payload.cwd) } : {};
+        const watching = async () => {
+            await statuses.watch(client.id, payload.cwd, refuse(payload.cwd));
+            if (client.closed) {
+                statuses.detachAll(client.id);
+                return {};
+            }
+            // Read after the watch is up, so a write in between is in this status or reported after it.
+            return payload.status === true ? { status: await statuses.status(payload.cwd) } : {};
+        };
+
+        return await inTime(watching());
     });
 
     dispatcher.register('git.unwatch', (payload, client) => {
@@ -243,6 +301,9 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
             throw error;
         });
         await bundles.keep(made.bundleId, client.id);
+        if (client.closed) {
+            await bundles.letGo(client.id);
+        }
         return untrusted(payload.path) ? { ...made, untrusted: true } : made;
     });
 
@@ -288,7 +349,12 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
     dispatcher.register('git.log', async (payload) => {
         await refuse(payload.cwd);
         await refuseOutside(payload.cwd, payload.within);
-        return await readLog(payload.cwd, payload.limit, payload.cursor);
+        return await readLog(payload.cwd, payload.limit, payload.cursor, payload.withBody);
+    });
+
+    dispatcher.register('git.findCommits', async ({ cwd, folder, hashes }) => {
+        await refuse(cwd, ...(folder === undefined ? [] : [folder]));
+        return { commits: await findCommits(cwd, folder, hashes) };
     });
 
     dispatcher.register('git.authors', async (payload) => {
@@ -302,7 +368,19 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
         'git.action',
         async (payload, client) => {
             await refuse(payload.cwd);
-            return await actions.run(payload, progressTo(client, payload.cwd, payload.actionId));
+            const run = (): Promise<GitActionResult> => actions.run(payload, progressTo(client, payload.cwd, payload.actionId));
+
+            if (payload.kind !== 'commit' && payload.kind !== 'commit-push') {
+                return await run();
+            }
+
+            const draft = await origins.draft(payload.cwd, payload.stageAll === true);
+
+            try {
+                return await run();
+            } finally {
+                await origins.committed(draft, payload.amend === true);
+            }
         },
         { count: (payload) => GIT_ACTION_COUNTERS[payload.kind] ?? [] }
     );
@@ -341,6 +419,28 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
         return listIgnoredFiles(payload.cwd);
     });
 
+    dispatcher.register('git.worktreeFiles', (payload) => ignoredCopies.read(payload.projectId));
+
+    dispatcher.register('git.worktreeFilesSave', ({ projectId, ...choice }) => {
+        ignoredCopies.save(projectId, choice);
+
+        return {};
+    });
+
+    dispatcher.register('git.worktreeFilesCopy', async (payload) => {
+        await refuse(payload.path);
+
+        return { uncopied: await worktrees.copyFilesAgain(payload.path, payload.projectId) };
+    });
+
+    dispatcher.register('git.worktreePort', ({ projectId, port }) => ports.offer(projectId, port));
+
+    dispatcher.register('git.worktreePortSave', ({ projectId, ...settings }) => {
+        ports.save(projectId, settings);
+
+        return {};
+    });
+
     dispatcher.register('git.cancel', (payload) => {
         actions.cancel(payload.actionId);
         merges.cancel(payload.actionId);
@@ -368,7 +468,13 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
 
     dispatcher.register('git.operation', async (payload, client) => {
         await refuse(payload.cwd);
-        return await runOperation(payload.cwd, payload.action, payload.actionId, progressTo(client, payload.cwd, payload.actionId));
+        const result = await runOperation(payload.cwd, payload.action, payload.actionId, progressTo(client, payload.cwd, payload.actionId));
+
+        if (payload.action === 'continue') {
+            await origins.resumed(payload.cwd);
+        }
+
+        return result;
     });
 
     /* An agent CLI behind a cancellable action: `git.cancel` with its id kills what it spawned. */

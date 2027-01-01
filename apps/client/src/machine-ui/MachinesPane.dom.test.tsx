@@ -13,10 +13,6 @@ let release: (() => void) | null;
 let chosen: string[];
 let choose: (mode: 'local' | 'none') => Promise<void>;
 
-function text(): string {
-    return page.host.textContent ?? document.body.textContent ?? '';
-}
-
 function row(label: string): HTMLElement | null {
     return [...document.querySelectorAll<HTMLElement>('[role="tab"], [role="option"], button')].find((element) => element.textContent?.includes(label)) ?? null;
 }
@@ -76,7 +72,7 @@ describe('Settings > Machines of an app that runs no machine', () => {
 
     test('a failure of the shell itself is told in our own words', async () => {
         await setUpRefused(new Error("Error invoking remote method 'machine:choose': Error: EACCES"));
-        await until(() => everything().includes('Ruimte could not restart to run a machine here. Try again.'));
+        await until(() => everything().includes('Could not restart Ruimte. Try again.'));
         expect(everything()).not.toContain('Error invoking');
     });
 
@@ -86,6 +82,6 @@ describe('Settings > Machines of an app that runs no machine', () => {
         await open(undefined);
         await until(() => everything().includes('This machine'));
         expect(row('Only containers and your machines')).toBeNull();
-        expect(text()).not.toContain('Run a machine on this computer');
+        expect(everything()).not.toContain('Run a machine on this computer');
     });
 });

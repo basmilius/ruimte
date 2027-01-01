@@ -10,7 +10,6 @@ import { errorText } from '../error-text.ts';
 import { ChatError } from './errors.ts';
 
 interface MovedOwnFiles {
-    moved: string[];
     /* Puts every name back, last first; a second call does nothing. */
     undo(): Promise<void>;
 }
@@ -36,11 +35,11 @@ const copyTree: CopyTree = (from, to) => cp(from, to, { recursive: true, errorOn
  * Copies into a sibling of the target and moves that into place without replacing, so a name that
  * appears while the copy runs is never written into or over, and a failed copy leaves nothing at `to`.
  */
-export async function copyWithoutReplacing(from: string, to: string, copy: CopyTree = copyTree, rename = renameNoReplace): Promise<void> {
+export async function copyWithoutReplacing(from: string, to: string, copy: CopyTree = copyTree): Promise<void> {
     const temporary = join(dirname(to), `.${basename(to)}.ruimte-copy-${randomBytes(4).toString('hex')}`);
     try {
         await copy(from, temporary);
-        await rename(temporary, to);
+        await renameNoReplace(temporary, to);
     } catch (e) {
         await bestEffort('removeTree', removeTree(temporary));
         throw e;
@@ -180,5 +179,5 @@ export async function moveOwnFiles(from: string, to: string, io: OwnFilesIO = SY
         () => true,
         () => false
     );
-    return { moved: names, undo };
+    return { undo };
 }

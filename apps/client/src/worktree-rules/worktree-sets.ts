@@ -1,6 +1,6 @@
 import type { Worktree, WorktreeSet, WorktreeSetMember, WorktreeWork } from '@ruimte/contracts';
 import i18next from 'i18next';
-import { isUnderFolder } from '@/paths/file-path';
+import { isInFolder } from '@/paths/file-path';
 import { hasWork, workSentence } from '@/worktree-rules/worktree-rows';
 
 /* One repository of a set as a worktree of its own, so what reads a worktree reads a member too. */
@@ -9,7 +9,9 @@ export function memberWorktree(set: WorktreeSet, member: WorktreeSetMember): Wor
         path: member.path,
         branch: set.branch,
         ...(member.missing === true ? { missing: true } : {}),
-        ...(member.work === undefined ? {} : { work: member.work })
+        ...(member.work === undefined ? {} : { work: member.work }),
+        ...(member.tests === undefined ? {} : { tests: member.tests }),
+        ...(member.size === undefined ? {} : { size: member.size })
     };
 }
 
@@ -61,15 +63,29 @@ export function setOfPath(sets: readonly WorktreeSet[], path: string | null | un
         return null;
     }
 
-    const trimmed = path.replace(/[/\\]+$/, '');
-
-    return sets.find((set) => trimmed === set.path || isUnderFolder(trimmed, set.path)) ?? null;
+    return sets.find((set) => isInFolder(path, set.path)) ?? null;
 }
 
-/* "api: 2 uncommitted files; web: 1 commit that main lacks", for the members that hold work; empty when none does. */
+/*
+ * What removing a set would lose, as "api holds 2 uncommitted files; 3 files outside every repository": the members
+ * that hold work, the files beside them and what the machine could not read. Empty when nothing would be lost.
+ */
 export function setWorkSentence(set: WorktreeSet): string {
-    return set.members
-        .filter((member) => hasWork(member.work))
-        .map((member) => i18next.t('panels:worktree.set.memberWork', { repo: member.label, work: workSentence(memberWorktree(set, member), member.work!) }))
-        .join('; ');
+    const members = set.members.flatMap((member) => {
+        if (member.work === undefined) {
+            return member.missing === true ? [] : [i18next.t('panels:worktree.set.unreadable', { name: member.label })];
+        }
+
+        return hasWork(member.work)
+            ? [i18next.t('panels:worktree.set.memberWork', { repo: member.label, work: workSentence(memberWorktree(set, member), member.work) })]
+            : [];
+    });
+    const files = set.loose?.files ?? 0;
+    const unreadable = set.loose?.unreadable ?? [];
+
+    return [
+        ...members,
+        ...(files > 0 ? [i18next.t('panels:worktree.set.looseFiles', { count: files })] : []),
+        ...unreadable.map((name) => i18next.t('panels:worktree.set.unreadable', { name }))
+    ].join('; ');
 }

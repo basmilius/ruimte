@@ -8,8 +8,10 @@ import type { LimitContext } from '../push/limit-alert.ts';
 import { pushNodeTitle } from '../push/node-title.ts';
 import { PushService } from '../push/service.ts';
 import type { SnoozeStore } from '../push/snoozes.ts';
+import { limitsOfAccount } from '../usage/account-limits.ts';
 import type { AgentsBundle } from './agents.ts';
 import type { UsageBundle } from './usage.ts';
+import { waitCardsOf, type WaitCardLists } from './wait-cards.ts';
 
 /* The notifications and live activities that tell a person's phone an agent needs them. */
 export function wirePush(
@@ -20,6 +22,7 @@ export function wirePush(
     projects: ProjectStore,
     snoozes: SnoozeStore,
     usage: UsageBundle,
+    cards: Omit<WaitCardLists, 'projects'>,
     channels: NotificationChannels
 ): PushService {
     const { sessions, chats } = agents;
@@ -30,8 +33,7 @@ export function wirePush(
             return null;
         }
 
-        const account = info.account ?? info.provider;
-        const plan = usage.limits.snapshot().providers.find((entry) => (entry.account?.id ?? entry.kind) === account);
+        const plan = limitsOfAccount(usage.limits.snapshot(), info.provider, info.account);
 
         return {
             providerName: chats.accountLabel(info.provider, undefined),
@@ -77,6 +79,7 @@ export function wirePush(
         onError: (error) => console.error('Push delivery failed:', errorText(error)),
         snoozes,
         limitContext,
+        cardsOf: (chatId) => waitCardsOf({ ...cards, projects: agents.proposals }, chatId),
         channels: (notification) => channels.notify(notification)
     });
 }

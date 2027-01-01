@@ -6,16 +6,16 @@ import './globals.css';
 
 const geist = Geist({ subsets: ['latin'], variable: '--font-geist', display: 'swap' });
 const jetbrains = JetBrains_Mono({ subsets: ['latin'], variable: '--font-jetbrains', display: 'swap' });
-const kalam = Kalam({ subsets: ['latin'], weight: ['400', '700'], variable: '--font-kalam', display: 'swap' });
+const kalam = Kalam({ subsets: ['latin'], weight: '400', variable: '--font-kalam', display: 'swap', preload: false });
 
 export const metadata: Metadata = {
     metadataBase: new URL('https://ruimte.app'),
     title: 'Ruimte: Space for AI Engineering',
     description:
-        'Terminals, coding agents and browsers on one canvas. Ruimte shows which agent is waiting on you, keeps sessions running when you close the window, and opens your projects on any machine.',
+        'One workspace for your agents, terminals, browsers and code. Ruimte shows which agent is waiting on you, keeps sessions running when you close the window, and opens your projects on any machine.',
     openGraph: {
         title: 'Ruimte',
-        description: 'Space for AI Engineering. Terminals, coding agents and browsers on one canvas.',
+        description: 'Space for AI Engineering. One workspace for your agents, terminals, browsers and code.',
         url: 'https://ruimte.app',
         siteName: 'Ruimte',
         type: 'website'

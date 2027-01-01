@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { DrawingDocument, DrawingElement } from '@ruimte/contracts';
-import { boundsOf, createDrawingStore, focusedDrawing, withStyle } from './drawing';
+import { createDrawingStore, focusedDrawing, withStyle } from './drawing';
 
 /* Every test here is about one editor, and with no workspace open that is the module's own. */
 function drawing() {
@@ -58,10 +58,16 @@ describe('bounds', () => {
         ]
     });
 
-    test('an arrow drawn to the left is bounded where it is drawn, the way the export reads it', () => {
-        expect(boundsOf([line('l', -200, -100)])).toEqual({ x: 100, y: 100, w: 200, h: 100 });
-        expect(boundsOf([rect('a'), line('l', -200, -100)])).toEqual({ x: 0, y: 0, w: 300, h: 200 });
-        expect(boundsOf([])).toBeNull();
+    test('the camera fits an arrow drawn to the left where it is drawn, alone and beside another element', () => {
+        drawing().replaceElements([rect('a'), line('l', -200, -100)]);
+
+        drawing().select(['l']);
+        drawing().zoomToSelection();
+        // Its box runs from (100, 100) to (300, 200).
+        expect(drawing().camera).toEqual({ x: 100, y: 75, zoom: 1.5 });
+
+        drawing().fitAll();
+        expect(drawing().camera).toEqual({ x: 250, y: 200, zoom: 1 });
     });
 });
 
@@ -175,12 +181,58 @@ describe('the selection', () => {
         drawing().selectInRect({ x: -10, y: -10, w: 400, h: 100 });
         expect(drawing().selection).toEqual(['b']);
     });
+
+    test('box selection takes an arrow drawn leftward and upward, and a turned shape where it is drawn', () => {
+        const arrow: DrawingElement = {
+            kind: 'line',
+            id: 'arrow',
+            x: 300,
+            y: 400,
+            w: -100,
+            h: -100,
+            stroke: 'ink',
+            strokeWidth: 2,
+            seed: 3,
+            points: [
+                [0, 0],
+                [-100, -100]
+            ]
+        };
+        // A quarter turn stands this 200 by 20 bar upright, from (90, -90) to (110, 110).
+        drawing().replaceElements([{ ...rect('bar'), w: 200, h: 20, angle: Math.PI / 2 }, arrow]);
+
+        drawing().selectInRect({ x: 190, y: 290, w: 60, h: 60 });
+        expect(drawing().selection).toEqual(['arrow']);
+
+        drawing().selectInRect({ x: 95, y: -80, w: 10, h: 10 });
+        expect(drawing().selection).toEqual(['bar']);
+
+        drawing().selectInRect({ x: 0, y: 0, w: 20, h: 20 });
+        expect(drawing().selection).toEqual([]);
+    });
 });
 
 describe('text', () => {
     test('an empty text takes itself off the drawing', () => {
         drawing().addElement(text('t1'));
         drawing().updateText('t1', '');
+        expect(ids()).toEqual(['a', 'b']);
+    });
+
+    test('a text left as empty as it was placed goes too, and leaves no step to undo', () => {
+        drawing().addElement(text('t1', ''));
+        drawing().updateText('t1', '');
+        expect(ids()).toEqual(['a', 'b']);
+        expect(drawing().past).toEqual([]);
+    });
+
+    test('placing a text and writing it is one step, and writing it again is another', () => {
+        drawing().addElement(text('t1', ''));
+        drawing().updateText('t1', 'hello');
+        drawing().updateText('t1', 'goodbye');
+        drawing().undo();
+        expect(drawing().elements.at(-1)).toMatchObject({ id: 't1', text: 'hello' });
+        drawing().undo();
         expect(ids()).toEqual(['a', 'b']);
     });
 
@@ -216,6 +268,22 @@ describe('a document that comes in from disk', () => {
         expect(drawing().camera).toEqual(camera);
         expect(drawing().rev).toBe(9);
         expect(drawing().dirty).toBe(false);
+    });
+
+    test('the first elements of an empty drawing are fitted, and never those a person drew beside', () => {
+        const store = createDrawingStore();
+        store.getState().setViewport({ w: 800, h: 600 });
+        store.getState().load('view-1', document([]), null);
+        store.getState().applyDocument(document([rect('far', 5000, 5000)], 4));
+        expect(store.getState().camera).toEqual({ x: -4650, y: -4730, zoom: 1 });
+
+        const drawn = createDrawingStore();
+        drawn.getState().setViewport({ w: 800, h: 600 });
+        drawn.getState().load('view-1', document([]), null);
+        drawn.getState().addElement(rect('mine'));
+        drawn.getState().applyDocument(document([rect('mine'), rect('far', 5000, 5000)], 4));
+        expect(drawn.getState().camera).toEqual({ x: 0, y: 0, zoom: 1 });
+        expect(drawn.getState().viewCamera()).toEqual({ center: { x: 400, y: 300 }, zoom: 1 });
     });
 
     test('it is one step that undo takes back, saved like an edit, and the steps before it stay', () => {

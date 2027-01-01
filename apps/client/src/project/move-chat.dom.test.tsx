@@ -1,29 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { ChatMoveInfoResult, ChatMovePayload, ProjectSummary, ProjectView } from '@ruimte/contracts';
+import type { ChatMoveInfoResult, ChatMovePayload, ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
 import { moveChatDialog } from '@/project/dialogs';
 import { useDocument } from '@/state/document';
 import { useProject } from '@/state/project';
 import { TransportError } from '@/transport-api/transport';
 import { chatInfoOf } from '../../testing/chat-info';
-import { clickOn, mount, until, type Mounted } from '../../testing/dom';
-import { installDesktop, removeDesktop } from '../../testing/dom-helpers';
+import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { dialog, installDesktop, removeDesktop, typeInto } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
-import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { openChatsWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { projectSummary } from '../../testing/project-fixtures';
 
 const CHAT: ProjectView = { kind: 'chat', id: 'written', name: 'Vinyl notes', node: {} };
 
-const VINYL: ProjectSummary = {
-    projectId: 'project-vinyl',
-    name: 'vinyl-shelf',
-    color: '#000',
-    folder: '/work/vinyl-shelf',
-    lastOpenedAt: 0,
-    closedAt: null,
-    available: true,
-    icon: { kind: 'initial', value: 'V' },
-    nameSource: 'chosen'
-};
+const VINYL = projectSummary('project-vinyl', 'vinyl-shelf', '/work/vinyl-shelf');
 
 const INFO: ChatMoveInfoResult = {
     folders: [
@@ -45,25 +36,7 @@ async function open(answer: (payload: { to?: unknown }) => ChatMoveInfoResult = 
     machine = new FakeMachine();
     machine.answer('chat.moveInfo', answer);
     machine.answer('chat.move', (payload) => ({ summary: VINYL, viewId: payload.chatId, ownFilesLeftAt: null }));
-    workspace = await openFakeWorkspace(
-        machine,
-        { views: [CHAT] },
-        { activeViewId: CHAT.id, views: {} },
-        { scratch: true, projectId: 'project-chats', name: 'Chats' }
-    );
-    machine.answer('project.open', (payload) =>
-        payload.projectId === VINYL.projectId
-            ? {
-                  summary: VINYL,
-                  document: { version: 3, rev: 1, name: VINYL.name, color: '#000', views: [CHAT], shared: [] } as never,
-                  local: { activeViewId: null, views: {} } as never
-              }
-            : {
-                  summary: { ...VINYL, projectId: 'project-chats', name: 'Chats', scratch: true },
-                  document: { version: 3, rev: 1, name: 'Chats', color: '#000', views: [CHAT], shared: [] } as never,
-                  local: { activeViewId: CHAT.id, views: {} } as never
-              }
-    );
+    workspace = await openChatsWorkspace(machine, CHAT, VINYL);
     page = mount();
     await page.renderApp();
 }
@@ -71,10 +44,6 @@ async function open(answer: (payload: { to?: unknown }) => ChatMoveInfoResult = 
 async function ask(mode: 'make' | 'pick', projectId: string | null = null): Promise<void> {
     await act(async () => moveChatDialog.set({ chatId: CHAT.id, mode, projectId }));
     await until(() => dialog() !== null);
-}
-
-function dialog(): HTMLElement | null {
-    return document.querySelector<HTMLElement>('[role="dialog"]');
 }
 
 function buttons(): HTMLButtonElement[] {
@@ -88,13 +57,6 @@ function footerButtons(): string[] {
 
 function button(label: string): HTMLButtonElement | undefined {
     return buttons().find((entry) => entry.textContent?.trim() === label);
-}
-
-async function type(input: HTMLInputElement, text: string): Promise<void> {
-    await act(async () => {
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text);
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
 }
 
 function nameField(): HTMLInputElement {
@@ -132,16 +94,62 @@ describe('making a project of a chat, or moving it into one', () => {
         expect(machine.requests('chat.moveInfo')[0]).toEqual({ chatId: CHAT.id });
     });
 
+    test('Escape in the name field closes it', async () => {
+        await open();
+        await ask('make');
+        await pressKey(nameField(), 'Escape');
+        await until(() => moveChatDialog.get() === null);
+    });
+
     test('says why a chat cannot move, turns the fields off and keeps the window in Chats', async () => {
         await open(() => ({ ...INFO, refusal: { reason: 'agents' } }));
         await ask('make');
-        await until(() => dialog()!.textContent!.includes('A chat with agents cannot move'));
+        await until(() => dialog()!.textContent!.includes('This chat cannot move to a project yet'));
         expect(nameField().disabled).toBe(true);
         expect(footerButtons()).toEqual(['Close']);
         await clickOn(button('Close') ?? null);
         await until(() => dialog() === null);
         expect(machine.requests('chat.move')).toHaveLength(0);
         expect(useProject.getState().current?.name).toBe('Chats');
+    });
+
+    test('asks again when an agent of the chat is done', async () => {
+        let working = true;
+        await open(() => ({ ...INFO, refusal: working ? { reason: 'tasks' } : null }));
+        await ask('make');
+        await until(() => dialog()!.textContent!.includes('Agents of this chat are still working'));
+
+        working = false;
+        await act(async () =>
+            machine.emit('task.changed', {
+                task: {
+                    id: 'task-1',
+                    projectId: 'chats',
+                    parentId: CHAT.id,
+                    childId: 'chat-agent',
+                    title: 'Count',
+                    prompt: 'count sleeves',
+                    status: 'done',
+                    result: null,
+                    createdAt: 1,
+                    settledAt: 2,
+                    wake: 'sent'
+                }
+            })
+        );
+        await until(() => footerButtons().includes('Make project'));
+        expect(nameField().disabled).toBe(false);
+    });
+
+    test('unlocks once an agent of the chat is done with a message a person sent it', async () => {
+        let working = true;
+        await open(() => ({ ...INFO, refusal: working ? { reason: 'tasks' } : null }));
+        await ask('make');
+        await until(() => dialog()!.textContent!.includes('Agents of this chat are still working'));
+
+        working = false;
+        await act(async () => machine.emit('chat.status', { chatId: 'chat-agent', info: chatInfoOf('chat-agent') }));
+        await until(() => footerButtons().includes('Make project'));
     });
 
     test('follows the chat while the dialog is open: a chat that finishes its turn makes the dialog usable again', async () => {
@@ -173,7 +181,7 @@ describe('making a project of a chat, or moving it into one', () => {
         await open();
         await ask('make');
         await until(() => dialog()!.textContent!.includes('/work/vinyl-shelf'));
-        await type(nameField(), 'Vinyl shelf');
+        await typeInto(nameField(), 'Vinyl shelf');
         await until(() => dialog()!.textContent!.includes('/work/vinyl-shelf'));
         await clickOn(button('Make project') ?? null);
         await until(() => useProject.getState().current?.projectId === VINYL.projectId);
@@ -186,6 +194,29 @@ describe('making a project of a chat, or moving it into one', () => {
         ]);
         expect(useDocument.getState().activeViewId).toBe(CHAT.id);
         await until(() => dialog() === null);
+    });
+
+    test('moving the only chat follows it instead of starting a new one in the empty Chats', async () => {
+        await open();
+        const answered = Promise.withResolvers<void>();
+        machine.answer('chat.move', async (payload) => {
+            await answered.promise;
+            return { summary: VINYL, viewId: payload.chatId, ownFilesLeftAt: null };
+        });
+        await ask('make');
+        await until(() => button('Make project')?.disabled === false);
+        await clickOn(button('Make project') ?? null);
+        await act(async () =>
+            machine.emit('project.changed', {
+                projectId: 'project-chats',
+                document: { version: 3, rev: 2, name: 'Chats', color: '#000', views: [], shared: [] }
+            })
+        );
+        await until(() => useDocument.getState().layout === null);
+        await act(async () => answered.resolve());
+        await until(() => useProject.getState().current?.projectId === VINYL.projectId);
+        await until(() => dialog() === null);
+        expect(machine.requests('project.newChat')).toEqual([]);
     });
 
     test('a folder where the chat worked that is a project moves the chat into it, by id', async () => {
@@ -230,6 +261,19 @@ describe('making a project of a chat, or moving it into one', () => {
         expect(move.hasAttribute('disabled')).toBe(true);
         expect(leave.getAttribute('aria-checked')).toBe('true');
         expect(button('Move')!.disabled).toBe(false);
+    });
+
+    test('a target the machine could not check says so, though an earlier one was answered', async () => {
+        await open((payload) => {
+            if (payload.to !== undefined) {
+                throw new TransportError('timeout', 'The machine did not answer in time');
+            }
+
+            return INFO;
+        });
+        await ask('make');
+        await until(() => dialog()!.textContent!.includes('/work/vinyl-shelf'));
+        await until(() => dialog()!.textContent!.includes('The machine did not answer in time'));
     });
 
     test('shows the line about @ references only when a chat would lose one', async () => {

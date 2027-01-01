@@ -20,6 +20,7 @@ type Told = Exclude<keyof NodeLifecycleEvents, 'leaving' | 'placed'>;
  */
 export class NodeLifecycle {
     private readonly listeners = new Map<keyof NodeLifecycleEvents, Array<Listener<keyof NodeLifecycleEvents>>>();
+    private readonly working = new Set<Promise<void>>();
 
     on<Event extends keyof NodeLifecycleEvents>(event: Event, listener: Listener<Event>): void {
         const heard = this.listeners.get(event) ?? [];
@@ -40,7 +41,19 @@ export class NodeLifecycle {
         const leaving = this.tell('leaving', projectId, ids);
         const placed = this.tell('placed', projectId, ids);
 
+        const work = Promise.allSettled([leaving, placed]).then(() => {
+            this.working.delete(work);
+        });
+        this.working.add(work);
+
         return Promise.all([leaving, placed]).then(() => undefined);
+    }
+
+    /* Resolves once nothing cleans up after a node that left any more. */
+    async settled(): Promise<void> {
+        while (this.working.size > 0) {
+            await Promise.allSettled(this.working);
+        }
     }
 
     private tell<Event extends keyof NodeLifecycleEvents>(event: Event, ...args: NodeLifecycleEvents[Event]): Promise<void> {

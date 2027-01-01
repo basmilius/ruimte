@@ -112,7 +112,7 @@ export class ConnectPeer {
             } else if (e instanceof RemoteLinkError && e.code === 'closed') {
                 connections.idle(machineId);
             } else {
-                await this.retry(entry, machineId, since, interval);
+                await this.retry(machineId, since, interval);
             }
         } finally {
             this.running.delete(machineId);
@@ -129,19 +129,19 @@ export class ConnectPeer {
         return kept;
     }
 
-    private async retry(entry: ConnectPeerEntry, machineId: string, since: number, interval: number): Promise<void> {
+    private async retry(machineId: string, since: number, interval: number): Promise<void> {
         if (this.owedTo(machineId) === 0) {
             this.deps.connections.idle(machineId);
             return;
         }
         const now = this.deps.now();
         const at = now + Math.round(interval * (0.9 + 0.2 * this.deps.random()));
-        await this.write(machineId, since, Math.min(interval * 2, RECONNECT_MAX_MS), at, entry.projectId);
+        await this.write(machineId, since, Math.min(interval * 2, RECONNECT_MAX_MS), at);
         this.deps.connections.waiting(machineId, at);
     }
 
-    private write(machineId: string, since: number, interval: number, notBefore: number, projectId = PEERS_PROJECT): Promise<void> {
-        return this.deps.enqueue(projectId, peerLane(machineId), { kind: 'connect-peer', payload: { machineId, since, interval } }, notBefore);
+    private write(machineId: string, since: number, interval: number, notBefore: number): Promise<void> {
+        return this.deps.enqueue(PEERS_PROJECT, peerLane(machineId), { kind: 'connect-peer', payload: { machineId, since, interval } }, notBefore);
     }
 
     private entriesOf(machineId: string): ConnectPeerEntry[] {

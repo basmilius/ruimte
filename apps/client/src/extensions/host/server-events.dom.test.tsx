@@ -47,7 +47,7 @@ function appWithQuietMachine(): void {
 }
 
 function loaded(): ReturnType<typeof clientApiFor> {
-    const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null };
+    const extension: LoadedExtension = { manifest, base: '/', disposers: [] };
 
     registerExtension(extension);
 

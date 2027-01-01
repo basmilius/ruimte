@@ -39,6 +39,44 @@ describe('FollowedTurn', () => {
         expect(turn.observe(waiting)).toMatchObject({ kind: 'waits', count: 2 });
     });
 
+    function asking(...ids: string[]): VoiceChatState {
+        return {
+            items: [running, approval],
+            info: {
+                status: 'needs-you',
+                activeTurnId: 'turn-1',
+                requests: ids.map((requestId) => ({ requestId, itemId: requestId, kind: 'approval' as const, createdAt: 1 }))
+            }
+        };
+    }
+
+    test('tells a request of the turn it stands queued behind, and each further one beside it, once', () => {
+        const turn = new FollowedTurn('turn-2');
+
+        expect(turn.observe(asking('r1'))).toEqual({ kind: 'waits', count: 1, waits: ['approval for Bash: Run the tests'] });
+        expect(turn.observe(asking('r1', 'r2'))).toMatchObject({ kind: 'waits', count: 2 });
+        expect(turn.observe(asking('r1', 'r2'))).toEqual({ kind: 'quiet' });
+        expect(turn.observe(asking('r2'))).toEqual({ kind: 'quiet' });
+    });
+
+    test('tells what the chat asked before only when the followed turn itself waits on it', () => {
+        const open = [{ requestId: 'r1' }];
+
+        expect(new FollowedTurn('turn-2', open).observe(asking('r1'))).toEqual({ kind: 'quiet' });
+        expect(new FollowedTurn('turn-1', open).observe(asking('r1'))).toMatchObject({ kind: 'waits', count: 1 });
+    });
+
+    test('goes on with the running turn once a steer that waited in the queue joins it', () => {
+        const turn = new FollowedTurn('turn-2');
+        const queued = { id: 'queued-1', text: 'Also lint', createdAt: 2, turnId: 'turn-2' };
+        const steered: ChatItem = { id: 'user-queued-1', kind: 'user', createdAt: 2, turnId: 'turn-1', text: 'Also lint' };
+
+        expect(turn.observe({ items: [running], info: { status: 'running', activeTurnId: 'turn-1', queue: [queued] } })).toEqual({ kind: 'quiet' });
+        expect(turn.observe(chat([running, steered], 'running', 'turn-1'))).toEqual({ kind: 'quiet' });
+        expect(turn.turnId).toBe('turn-1');
+        expect(turn.observe(chat([done, steered, answer], 'idle', null))).toEqual({ kind: 'settled', completion: { state: 'done', answer: 'All set.' } });
+    });
+
     test('ends at the settled turn', () => {
         const turn = new FollowedTurn('turn-1');
 

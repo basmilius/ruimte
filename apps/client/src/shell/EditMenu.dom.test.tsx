@@ -1,11 +1,10 @@
 import { afterEach, expect, test } from 'bun:test';
-import type { DesktopBridge, EditMenuAction, EditMenuParams } from '@ruimte/desktop-bridge';
+import type { EditMenuAction, EditMenuParams } from '@ruimte/desktop-bridge';
 import { act } from 'react';
 import { menuItem } from '../../testing/canvas-page';
 import { clickOn, mount, until } from '../../testing/dom';
+import { installDesktop, removeDesktop } from '../../testing/dom-helpers';
 import { EditMenu } from './EditMenu';
-
-const original = window.ruimteDesktop;
 
 const PARAMS: EditMenuParams = {
     x: 20,
@@ -25,19 +24,18 @@ function installShell(): Shell {
     const actions: EditMenuAction[] = [];
     let listener: ((params: EditMenuParams) => void) | null = null;
 
-    window.ruimteDesktop = {
-        platform: 'darwin',
-        onEditMenu: (next: (params: EditMenuParams) => void) => {
+    installDesktop({
+        onEditMenu: (next) => {
             listener = next;
 
             return () => {
                 listener = null;
             };
         },
-        editAction: (action: EditMenuAction) => {
+        editAction: (action) => {
             actions.push(action);
         }
-    } as unknown as DesktopBridge;
+    });
 
     return {
         actions,
@@ -66,9 +64,7 @@ async function fieldWithMenu(): Promise<{ field: HTMLInputElement; blurs: number
     return { field, blurs };
 }
 
-afterEach(() => {
-    window.ruimteDesktop = original;
-});
+afterEach(removeDesktop);
 
 test('a right-click on a field offers the spelling, the editing rows and a look up, as far as the field can', async () => {
     const shell = installShell();

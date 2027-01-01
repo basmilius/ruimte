@@ -4,13 +4,18 @@ import SafariServices
 import SwiftUI
 import UIKit
 
-/// How a File, Diff, Commit or Node reads: a chip the daemon found in the project, or mono text with the reason it
+/// How a File, Diff, Commit, Node or Ref reads: a chip the daemon found in the project, or mono text with the reason it
 /// is not one. Until the daemon checked it, a link is text without a reason.
 enum UiLinkState: Equatable {
     case chip(label: String?)
     case plain(reason: String?)
 
     @MainActor static func of(_ node: UiNode, context: UiRenderContext) -> Self {
+        // An address is all there is to know of a Ref, and nothing is asked anywhere.
+        if node.type == "Ref" {
+            return node.string("url").flatMap(UiLinkDestination.externalURL) == nil
+                ? .plain(reason: nil) : .chip(label: nil)
+        }
         guard context.model.complete, let reading = context.model.resolvedLinks[node.id] else {
             return .plain(reason: nil)
         }
@@ -64,11 +69,13 @@ struct UiLinkFace {
     let suffix: String?
     let full: String
     let mono: Bool
+    /// What the menu of a chip copies, under the name it gives it.
+    let copy: (title: String, text: String)
 
     init(_ node: UiNode, label: String?) {
         switch node.type {
-        // A CodeBlock links as a File by its `file` and `start`, and a Leaf by its `path`.
-        case "File", "CodeBlock", "Leaf":
+        // A CodeBlock links as a File by its `file` and `start`, and a Leaf and a Finding by their `path`.
+        case "File", "CodeBlock", "Leaf", "Finding":
             let path = node.string(node.type == "CodeBlock" ? "file" : "path") ?? ""
             let line = node.number(node.type == "CodeBlock" ? "start" : "line").map { ":\(Int($0))" }
             icon = "file"
@@ -76,6 +83,7 @@ struct UiLinkFace {
             suffix = line
             full = path + (line ?? "")
             mono = false
+            copy = (String(localized: "Copy path"), full)
         case "Diff", "Change":
             let path = node.string("path") ?? ""
             icon = "file-diff"
@@ -83,6 +91,7 @@ struct UiLinkFace {
             suffix = nil
             full = path
             mono = false
+            copy = (String(localized: "Copy path"), full)
         case "Commit":
             let sha = node.string("sha") ?? ""
             icon = "git-commit-horizontal"
@@ -90,6 +99,16 @@ struct UiLinkFace {
             suffix = nil
             full = label ?? sha
             mono = true
+            copy = (String(localized: "Copy hash"), sha)
+        case "Ref":
+            let url = node.string("url") ?? ""
+            let repo = ChatRepoLink(url)
+            icon = repo?.icon ?? "link"
+            name = repo?.label ?? UiFormat.domain(url)
+            suffix = nil
+            full = url
+            mono = false
+            copy = (String(localized: "Copy link"), url)
         default:
             let id = node.string("id") ?? ""
             icon = "square-dashed"
@@ -97,6 +116,7 @@ struct UiLinkFace {
             suffix = nil
             full = label ?? id
             mono = false
+            copy = (String(localized: "Copy name"), full)
         }
     }
 
@@ -109,10 +129,15 @@ struct UiLinkFace {
 @MainActor enum UiLinkOpening {
     static func open(_ node: UiNode, context: UiRenderContext) async -> String? {
         do {
-            let reading = try await context.model.link(nodeID: node.id)
-            if let destination = UiLinkDestination.parse(reading, projectID: context.host.projectID) {
+            let reading = try await context.model.follow(nodeID: node.id)
+            if let destination = UiLinkDestination.parse(
+                reading, projectID: context.host.projectID, nodesAnywhere: context.host.nodesAnywhere)
+            {
                 context.host.open?(destination)
                 return nil
+            }
+            if reading["code"] == .string("stale-read") {
+                return String(localized: "This just changed. Look at it and try again.")
             }
             return UiReason.text(reading) ?? String(localized: "Outside the project, shown as text")
         } catch is CancellationError {
@@ -131,17 +156,28 @@ struct UiLinkFace {
     }
 }
 
+extension View {
+    /// Says in a popover why a link stayed text or did not open.
+    func uiReason(_ reason: Binding<String?>) -> some View {
+        popover(isPresented: reason.isPresent()) {
+            Text(reason.wrappedValue ?? "").font(.footnote).padding(12).presentationCompactAdaptation(.popover)
+        }
+    }
+}
+
 /// A run of prose with the tags and links that stand in it, as one text that wraps like a paragraph. Links the agent
-/// wrote open only HTTP(S), through the host; anything else stays text.
+/// wrote open only HTTP(S); anything else stays text.
 struct UiInlineRun: View {
     let nodes: [UiNode]
     let parent: String
     let context: UiRenderContext
+    /// Runs into the words as the first of them, such as the title of a Callout.
+    var lead: String?
     @State private var reason: String?
     @State private var browsing: URL?
 
     var body: some View {
-        if nodes.allSatisfy({ !$0.isText || $0.isBlankText }) {
+        if lead == nil && nodes.allSatisfy({ !$0.isText || $0.isBlankText }) {
             UiFlowLayout(spacing: 6) {
                 ForEach(nodes.filter { !$0.isText }) { node in
                     if node.type == "Tag" {
@@ -158,15 +194,17 @@ struct UiInlineRun: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .environment(\.openURL, OpenURLAction(handler: handle))
-                .popover(isPresented: $reason.isPresent()) {
-                    Text(reason ?? "").font(.footnote).padding(12).presentationCompactAdaptation(.popover)
-                }
+                .uiReason($reason)
                 .modifier(UiBrowserSheet(url: $browsing))
         }
     }
 
     private var attributed: AttributedString {
         var value = AttributedString()
+        if let lead {
+            value = AttributedString(lead + " ")
+            value.inlinePresentationIntent = .stronglyEmphasized
+        }
         for node in nodes {
             if node.isText {
                 let prose = context.written.contains(node.sourceID) && !UiCatalog.literalParents.contains(parent)
@@ -184,6 +222,8 @@ struct UiInlineRun: View {
                 value += link(node)
             }
         }
+        // The line break before the next part of a card would draw as an empty line.
+        while value.characters.last?.isNewline == true { value.characters.removeLast() }
         return value
     }
 
@@ -205,7 +245,7 @@ struct UiInlineRun: View {
         case .chip(let label):
             let face = UiLinkFace(node, label: label)
             var chip = AttributedString("\u{2009}\(face.name)")
-            chip.font = face.mono ? .system(.subheadline, design: .monospaced) : nil
+            chip.font = face.mono ? .system(.footnote, design: .monospaced) : nil
             if let suffix = face.suffix {
                 var line = AttributedString(suffix)
                 line.foregroundColor = MobileStyle.muted
@@ -219,11 +259,15 @@ struct UiInlineRun: View {
             }
             chip += AttributedString("\u{2009}")
             chip.backgroundColor = MobileStyle.inset
-            if context.host.open != nil { chip.link = UiLinkOpening.url("link", node: node) }
+            if node.type == "Ref" {
+                chip.link = UiLinkDestination.externalURL(face.full)
+            } else if context.host.open != nil {
+                chip.link = UiLinkOpening.url("link", node: node)
+            }
             return chip
         case .plain(let reason):
             var text = AttributedString(UiLinkFace(node, label: nil).plain)
-            text.font = .system(.subheadline, design: .monospaced)
+            text.font = .system(.footnote, design: .monospaced)
             text.foregroundColor = MobileStyle.muted
             if reason != nil { text.link = UiLinkOpening.url("reason", node: node) }
             return text
@@ -242,11 +286,7 @@ struct UiInlineRun: View {
             return .handled
         }
         guard let external = UiLinkDestination.externalURL(url.absoluteString) else { return .discarded }
-        if let open = context.host.openURL {
-            open(external)
-        } else {
-            browsing = external
-        }
+        browsing = external
         return .handled
     }
 }
@@ -278,6 +318,7 @@ struct UiLinkChip: View {
     /// Why the link stays text whatever the machine says of its target, such as an open Diff it would not read.
     var refused: String? = nil
     @State private var reason: String?
+    @State private var browsing: URL?
 
     var body: some View {
         let state = refused.map { UiLinkState.plain(reason: $0) } ?? UiLinkState.of(node, context: context)
@@ -286,8 +327,14 @@ struct UiLinkChip: View {
             case .chip(let label):
                 let face = UiLinkFace(node, label: label)
                 let status = UiNodeStatus.of(node, context: context)
+                let external = node.type == "Ref"
+                let closed = external ? false : context.host.open == nil
                 Button {
-                    Task { reason = await UiLinkOpening.open(node, context: context) }
+                    if external {
+                        browsing = UiLinkDestination.externalURL(face.full)
+                    } else {
+                        Task { reason = await UiLinkOpening.open(node, context: context) }
+                    }
                 } label: {
                     HStack(spacing: 5) {
                         Image(lucide: face.icon, size: 12).foregroundStyle(MobileStyle.muted)
@@ -299,19 +346,19 @@ struct UiLinkChip: View {
                         if let status { Circle().fill(status.color).frame(width: 6, height: 6) }
                     }
                     .foregroundStyle(MobileStyle.text)
-                    .padding(.horizontal, 9).frame(minHeight: 28)
+                    .padding(.horizontal, 8).frame(minHeight: 24)
                     .background(MobileStyle.inset, in: Capsule())
-                    .frame(minHeight: 44).contentShape(Rectangle())
+                    .frame(minHeight: 36).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(context.host.open == nil)
+                .disabled(closed)
                 .accessibilityLabel(face.full)
                 // The dot says the state by its color alone, so the chip says it in words too.
                 .accessibilityValue(status?.word ?? "")
-                .accessibilityHint(context.host.open == nil ? "" : String(localized: "Opens in the project"))
+                .accessibilityHint(closed || external ? "" : String(localized: "Opens in the project"))
                 .contextMenu {
-                    Button(String(localized: "Copy path"), lucideIcon: "copy") {
-                        UIPasteboard.general.string = face.full
+                    Button(face.copy.title, lucideIcon: "copy") {
+                        UIPasteboard.general.string = face.copy.text
                     }
                 }
                 .transition(.opacity.animation(.easeOut(duration: 0.12)))
@@ -322,7 +369,7 @@ struct UiLinkChip: View {
                     Button {
                         self.reason = reason
                     } label: {
-                        text.frame(minHeight: 44)
+                        text.frame(minHeight: 36)
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint(reason)
@@ -331,9 +378,8 @@ struct UiLinkChip: View {
                 }
             }
         }
-        .popover(isPresented: $reason.isPresent()) {
-            Text(reason ?? "").font(.footnote).padding(12).presentationCompactAdaptation(.popover)
-        }
+        .uiReason($reason)
+        .modifier(UiBrowserSheet(url: $browsing))
     }
 }
 
@@ -344,25 +390,34 @@ struct UiLinkRow: View {
     /// Set while the machine reads what the row is about to show, which puts a spinner behind the chip.
     var reading = false
     var refused: String? = nil
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         if node.children.isEmpty && !reading {
             UiLinkChip(node: node, context: context, refused: refused)
         } else {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                UiLinkChip(node: node, context: context, refused: refused).fixedSize()
+            let row =
+                typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+            row {
+                UiLinkChip(node: node, context: context, refused: refused)
+                    .fixedSize(horizontal: false, vertical: true).layoutPriority(1)
                 if reading {
                     Spinner(size: 12, label: String(localized: "Loading diff")).foregroundStyle(MobileStyle.faint)
                 }
-                UiNodesView(nodes: node.children, parent: node.type, context: context)
-                    .font(.subheadline).foregroundStyle(MobileStyle.muted)
+                if !node.children.isEmpty {
+                    UiNodesView(nodes: node.children, parent: node.type, context: context)
+                        .foregroundStyle(MobileStyle.muted)
+                        // A long name is cut before it takes the room of what is said about it.
+                        .frame(minWidth: 96, alignment: .leading)
+                }
             }
         }
     }
 }
 
-/// An address the agent wrote, in an in-app browser when the host has no way of its own to open it. Nothing loads
-/// before the tap.
+/// An address the agent wrote, in an in-app browser. Nothing loads before the tap.
 struct UiBrowserSheet: ViewModifier {
     @Binding var url: URL?
 

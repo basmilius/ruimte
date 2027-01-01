@@ -1,10 +1,8 @@
-import type { GitIdentity, GitIdentityMiss, GitIdentityResult } from '@ruimte/contracts';
+import { GIT_IDENTITY_MAX_COMMITS, type GitIdentity, type GitIdentityMiss, type GitIdentityResult } from '@ruimte/contracts';
 import { realOrSelf } from '../disk/real-path.ts';
+import { mapLimited } from '../map-limited.ts';
 import { nativePath } from './native-path.ts';
 import { READ_ONLY_GIT, runGit } from './run.ts';
-
-// The same cap the contract holds the lists to.
-const MAX_LISTED = 50;
 
 // A question about a folder that sits on a stuck volume must not hold up the others.
 const GIT_TIMEOUT_MS = 5_000;
@@ -17,7 +15,10 @@ const MAX_CACHED = 200;
 // A query parameter that carries a secret in a remote URL, as hosting services spell it.
 const SECRET_PARAMETER = /token|secret|password|passwd|auth|key|signature|^sig$/i;
 
-/* A remote URL goes to another machine, and neither `https://user:token@host/repo.git` nor `?access_token=` may take a secret along. */
+/*
+ * A remote URL goes to another machine, and neither `https://user:token@host/repo.git` nor `?access_token=` may take a secret along.
+ * The user of an SSH address is no secret, and a clone without it logs in as whoever runs the other machine.
+ */
 export function withoutCredentials(url: string): string {
     let parsed: URL;
     try {
@@ -27,10 +28,11 @@ export function withoutCredentials(url: string): string {
         return url;
     }
     const secrets = [...parsed.searchParams.keys()].filter((name) => SECRET_PARAMETER.test(name));
-    if (parsed.username === '' && parsed.password === '' && secrets.length === 0) {
+    const user = parsed.protocol === 'ssh:' ? parsed.username : '';
+    if (parsed.username === user && parsed.password === '' && secrets.length === 0) {
         return url;
     }
-    parsed.username = '';
+    parsed.username = user;
     parsed.password = '';
     for (const name of secrets) {
         parsed.searchParams.delete(name);
@@ -61,17 +63,7 @@ export class IdentityReader {
     private readonly roots = new Map<string, string[]>();
 
     async read(paths: readonly string[]): Promise<GitIdentityResult> {
-        const identities: GitIdentityResult['identities'] = new Array(paths.length);
-        let next = 0;
-        const worker = async (): Promise<void> => {
-            while (next < paths.length) {
-                const at = next++;
-                const path = paths[at]!;
-                identities[at] = await this.identityOf(path);
-            }
-        };
-        await Promise.all(Array.from({ length: Math.min(PARALLEL_PATHS, paths.length) }, worker));
-        return { identities };
+        return { identities: await mapLimited(paths, PARALLEL_PATHS, (path) => this.identityOf(path)) };
     }
 
     private async identityOf(path: string): Promise<GitIdentity | GitIdentityMiss> {
@@ -107,7 +99,7 @@ export class IdentityReader {
             rootCommits,
             ...(remoteUrl === '' ? {} : { remoteUrl: withoutCredentials(remoteUrl) }),
             ...(branchName === '' ? {} : { branch: branchName }),
-            heads: [...new Set([...(headSha === undefined ? [] : [headSha]), ...linesOf(branches)])].slice(0, MAX_LISTED)
+            heads: [...new Set([...(headSha === undefined ? [] : [headSha]), ...linesOf(branches)])].slice(0, GIT_IDENTITY_MAX_COMMITS)
         };
     }
 
@@ -117,7 +109,12 @@ export class IdentityReader {
         if (cached !== undefined) {
             return cached;
         }
-        const roots = linesOf(await read(['rev-list', '--max-parents=0', head], path)).slice(0, MAX_LISTED);
+        const listed = await read(['rev-list', '--max-parents=0', head], path);
+        // A commit always has a root, so no answer is a git that failed and may answer the next time.
+        if (listed === null) {
+            return [];
+        }
+        const roots = linesOf(listed).slice(0, GIT_IDENTITY_MAX_COMMITS);
         if (this.roots.size >= MAX_CACHED) {
             this.roots.delete(this.roots.keys().next().value!);
         }

@@ -25,6 +25,8 @@ import { usePulsarMachines } from '@/state/pulsar-machines';
 import { useUi } from '@/state/ui';
 import { forgetAccountMachines, refreshAccountMachines } from '@/workspace/account-machines';
 
+const OUTPUT_TARGET = 'machines.machine.storage.output';
+
 /* A place listed in the pane, with the machine that lists it and the project it was asked about there. */
 interface ListedCandidate {
     machine: CandidateMachine;
@@ -104,6 +106,12 @@ export function MachinesPane() {
     }
 
     const shown = currentCandidate === null ? current.kind : 'candidate';
+    // The row has the name without the machine, and a target no row takes would bring every next opening back here.
+    useEffect(() => {
+        if (target?.startsWith(`${OUTPUT_TARGET}:`)) {
+            useUi.getState().setSettings({ target: OUTPUT_TARGET });
+        }
+    }, [target]);
 
     const list = (
         <>

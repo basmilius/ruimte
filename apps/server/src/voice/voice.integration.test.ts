@@ -7,16 +7,15 @@ import type { ChatItem, ProjectContent, ProjectSummary } from '@ruimte/contracts
 import type { LiveEvent } from '@ruimte/voice';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
-import { connectionHostOf } from '../connection-test-helpers.ts';
-import { connectionOpener, socketChannel, type SocketChannel, type OpenConnection } from '../connection.ts';
+import { connectionHostOf, serveConnections } from '../connection-test-helpers.ts';
 import { Dispatcher } from '../dispatcher.ts';
 import { voiceArea } from '../handlers/voice.ts';
-import type { ClientAccess } from '../wire.ts';
+import { waitFor } from '../sessions/test-helpers.ts';
 import { SYSTEM_CLOCK } from './clock.ts';
 import { VoiceKeyStore } from './key-store.ts';
 import { openAiLive } from './openai-live.ts';
 import { VoicePreferencesStore } from './preferences-store.ts';
-import { FakeChats } from './voice-fakes.ts';
+import { FakeChats, functionCall } from './voice-fakes.ts';
 import { VoiceSessions } from './voice-sessions.ts';
 
 /*
@@ -77,13 +76,7 @@ function fakeOpenAi(): FakeOpenAi {
     return { ...fake, url: `http://127.0.0.1:${server.port}`, stop: () => void server.stop(true) };
 }
 
-interface Daemon {
-    url: string;
-    sessions: VoiceSessions;
-    stop(): void;
-}
-
-function daemon(home: string, openAiUrl: string, threads: Map<string, ChatItem[]>, holds: string[]): Daemon {
+function daemon(home: string, openAiUrl: string, threads: Map<string, ChatItem[]>, holds: string[]): ReturnType<typeof serveConnections> {
     const host = {
         projects: {
             locate: (id: string) => (id === 'chat-1' ? { projectId: 'project-1', folder: '/work/app', standing: 'node', canvasId: 'main' } : null),
@@ -125,36 +118,13 @@ function daemon(home: string, openAiUrl: string, threads: Map<string, ChatItem[]
     });
     const dispatcher = new Dispatcher();
     voiceArea({ keys: new VoiceKeyStore(home), preferences, sessions }).handlers?.(dispatcher);
-    const open = connectionOpener(
+
+    return serveConnections(
         connectionHostOf(dispatcher, [
             { name: 'voice', sources: [preferences], closed: (clientId, access) => (access.peer === undefined ? sessions.channelClosed(clientId) : undefined) }
-        ])
+        ]),
+        { reachability: 'loopback', sessionId: 'phone-session' }
     );
-    const sockets = new Map<ServerWebSocket<ClientAccess>, { channel: SocketChannel; connection: OpenConnection }>();
-    const server = Bun.serve<ClientAccess>({
-        hostname: '127.0.0.1',
-        port: 0,
-        fetch(request, upgrading) {
-            return upgrading.upgrade(request, { data: { reachability: 'loopback', sessionId: 'phone-session' } })
-                ? undefined
-                : new Response('no', { status: 400 });
-        },
-        websocket: {
-            open(ws) {
-                const channel = socketChannel(ws);
-                sockets.set(ws, { channel, connection: open(channel, ws.data) });
-            },
-            message(ws, message) {
-                sockets.get(ws)?.connection.receive(message);
-            },
-            close(ws) {
-                const state = sockets.get(ws);
-                sockets.delete(ws);
-                state?.channel.closed();
-            }
-        }
-    });
-    return { url: `ws://127.0.0.1:${server.port}/ws`, sessions, stop: () => void server.stop(true) };
 }
 
 /* A phone's link to the daemon: requests answered by id, and every event it heard. */
@@ -185,16 +155,9 @@ async function phone(url: string) {
     };
 }
 
-async function until(check: () => boolean): Promise<void> {
-    for (let i = 0; i < 200 && !check(); i++) {
-        await Bun.sleep(10);
-    }
-    expect(check()).toBe(true);
-}
-
 let root: string;
 let openAi: FakeOpenAi;
-let running: Daemon;
+let running: ReturnType<typeof serveConnections>;
 let threads: Map<string, ChatItem[]>;
 let holds: string[];
 
@@ -207,7 +170,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-    running.stop();
+    await running.stop();
     openAi.stop();
     await rm(root, { recursive: true, force: true });
 });
@@ -231,34 +194,20 @@ describe('Voice run by the daemon over real sockets', () => {
         expect(holds).toEqual([`hold voice:${sessionId} project-1`]);
 
         openAi.sockets[0]!.send(JSON.stringify({ type: 'session.input_audio.append', audio: 'QUJDRA==' }));
-        openAi.sockets[0]!.send(
-            JSON.stringify({
-                type: 'response.event',
-                delegation_id: 'delegation-1',
-                event: {
-                    type: 'response.output_item.done',
-                    item: {
-                        type: 'function_call',
-                        call_id: 'call-1',
-                        name: 'communicate',
-                        arguments: JSON.stringify({ action: 'chat.read', chatId: 'chat-1', limit: null })
-                    }
-                }
-            })
-        );
+        openAi.sockets[0]!.send(JSON.stringify(functionCall('call-1', { action: 'chat.read', chatId: 'chat-1', limit: null })));
         openAi.sockets[0]!.send(JSON.stringify({ type: 'response.event', delegation_id: 'delegation-1', event: { type: 'response.completed' } }));
-        await until(() => openAi.received.some((event) => event.type === 'response.create'));
+        await waitFor(() => openAi.received.some((event) => event.type === 'response.create'), 'the reply after the tool call');
         const output = openAi.received.find((event) => event.type === 'response.item.create')!;
         expect(JSON.parse(String((output.item as { output: string }).output))).toMatchObject({
             ok: true,
             chat: 'Builder',
             messages: [{ role: 'user', text: 'Build the login page' }]
         });
-        await until(() => client.events.filter((event) => event.event === 'voice.activity').length === 2);
+        await waitFor(() => client.events.filter((event) => event.event === 'voice.activity').length === 2, 'both lines of the timeline');
 
         expect(await client.ask('voice.stop', { sceneId: 'scene-1', sessionId })).toMatchObject({ ok: true, result: { stopped: true } });
         expect(openAi.received.filter((event) => event.type === 'session.close')).toHaveLength(1);
-        await until(() => client.events.some((event) => event.event === 'voice.status' && event.payload.phase === 'closed'));
+        await waitFor(() => client.events.some((event) => event.event === 'voice.status' && event.payload.phase === 'closed'), 'the closed status');
         expect(holds.at(-1)).toBe(`letGo voice:${sessionId} project-1`);
         // Nothing the phone heard carries the key or the echoed audio.
         expect(JSON.stringify(client.events)).not.toContain(KEY);
@@ -271,7 +220,7 @@ describe('Voice run by the daemon over real sockets', () => {
         const client = await phone(running.url);
         expect(await client.ask('voice.start', START)).toMatchObject({ ok: true });
         client.socket.close();
-        await until(() => openAi.received.some((event) => event.type === 'session.close'));
-        await until(() => running.sessions.size === 0);
+        await waitFor(() => openAi.received.some((event) => event.type === 'session.close'), 'the close at OpenAI');
+        await waitFor(() => holds.at(-1)?.startsWith('letGo ') === true, 'the project to be let go');
     });
 });

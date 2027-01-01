@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { isNotFound } from '@adecore/utils/errors';
 import { writeAtomic } from '@adecore/utils/fs';
 import { errorText } from '../error-text.ts';
+import { trackWork } from '../telemetry/work-board.ts';
 
 const SNAPSHOT_INTERVAL_MS = 10_000;
 
@@ -51,6 +52,7 @@ export interface SessionSnapshot {
 
 interface SnapshotSource {
     snapshotAll(final: boolean): Promise<SessionSnapshot[]>;
+    packAtRest(): Promise<void>;
 }
 
 export interface SnapshotSchedule {
@@ -63,8 +65,9 @@ export interface SnapshotSchedule {
  * A pass on the timer writes the screens that went quiet since the previous one, and a screen that
  * keeps changing only every so many passes (`Session.changedScreen`). One pass runs at a time: a flush
  * that finds a timer pass in flight runs after it, since that pass may have left a busy screen out.
+ * A timer pass ends by packing the terminals at rest (`Session.packAtRest`), which the final one has no use for.
  */
-export function scheduleSnapshots(source: SnapshotSource, store: SnapshotStore, intervalMs: number = SNAPSHOT_INTERVAL_MS): SnapshotSchedule {
+export function scheduleSnapshots(source: SnapshotSource, store: SnapshotStore): SnapshotSchedule {
     let inFlight: { final: boolean; done: Promise<void> } | null = null;
 
     const pass = async (final: boolean): Promise<void> => {
@@ -85,16 +88,21 @@ export function scheduleSnapshots(source: SnapshotSource, store: SnapshotStore, 
                 failure ??= e;
             }
         }
+        if (!final) {
+            await source.packAtRest();
+        }
         if (failure !== null) {
             throw failure;
         }
     };
 
+    const start = (final: boolean): Promise<void> => trackWork('task terminal-snapshots', () => pass(final));
+
     const run = (final: boolean): Promise<void> => {
         if (inFlight !== null && (inFlight.final || !final)) {
             return inFlight.done;
         }
-        const done = inFlight === null ? pass(final) : inFlight.done.catch(() => undefined).then(() => pass(final));
+        const done = inFlight === null ? start(final) : inFlight.done.catch(() => undefined).then(() => start(final));
         const current = { final, done };
         const settle = (): void => {
             if (inFlight === current) {
@@ -108,7 +116,7 @@ export function scheduleSnapshots(source: SnapshotSource, store: SnapshotStore, 
 
     const timer = setInterval(() => {
         run(false).catch((e) => console.error('Snapshot pass failed:', errorText(e)));
-    }, intervalMs);
+    }, SNAPSHOT_INTERVAL_MS);
 
     return {
         flush: () => run(true),

@@ -1,7 +1,7 @@
 import { auxWindowKey, splitAuxWindowKey } from '@ruimte/desktop-bridge';
 import { z } from 'zod';
-import { followOtherWindows, type StorageTarget } from '@/state/other-windows';
-import { storedJson, type KeyValueStorage } from '@/state/stored-json';
+import { followOtherWindows } from '@/state/other-windows';
+import { storedJson } from '@/state/stored-json';
 
 const AUX_VIEWS_KEY = 'ruimte.auxViews';
 
@@ -12,8 +12,8 @@ const AUX_VIEWS_KEY = 'ruimte.auxViews';
  */
 const stored = storedJson<Record<string, string[]>>(AUX_VIEWS_KEY, z.record(z.string(), z.array(z.string())));
 
-export function readAuxViews(storage?: KeyValueStorage | null): Record<string, string[]> {
-    return stored.read(storage) ?? {};
+export function readAuxViews(): Record<string, string[]> {
+    return stored.read() ?? {};
 }
 
 function sameIds(before: readonly string[] | undefined, ids: readonly string[] | null): boolean {
@@ -25,8 +25,8 @@ function sameIds(before: readonly string[] | undefined, ids: readonly string[] |
 }
 
 /* Null takes the window out of the list. */
-export function writeAuxViews(key: string, ids: readonly string[] | null, storage?: KeyValueStorage | null): void {
-    const all = readAuxViews(storage);
+export function writeAuxViews(key: string, ids: readonly string[] | null): void {
+    const all = readAuxViews();
 
     // Every write wakes the other windows, so one that changes nothing is skipped.
     if (sameIds(all[key], ids)) {
@@ -39,12 +39,12 @@ export function writeAuxViews(key: string, ids: readonly string[] | null, storag
         all[key] = [...ids];
     }
 
-    stored.write(all, storage);
+    stored.write(all);
 }
 
 /* The auxiliary window that has each view of a project, among the windows in `alive`. */
-export function awayViewsOf(project: string, alive: readonly string[], storage?: KeyValueStorage | null): Map<string, string> {
-    const all = readAuxViews(storage);
+export function awayViewsOf(project: string, alive: readonly string[]): Map<string, string> {
+    const all = readAuxViews();
     const away = new Map<string, string>();
 
     for (const aux of alive) {
@@ -57,8 +57,8 @@ export function awayViewsOf(project: string, alive: readonly string[], storage?:
 }
 
 /* Drops the entries of a project's auxiliary windows that are not in `alive`. */
-export function pruneAuxViews(project: string, alive: readonly string[], storage?: KeyValueStorage | null): void {
-    const all = readAuxViews(storage);
+export function pruneAuxViews(project: string, alive: readonly string[]): void {
+    const all = readAuxViews();
 
     const gone = Object.keys(all).filter((key) => {
         const aux = splitAuxWindowKey(key);
@@ -74,9 +74,9 @@ export function pruneAuxViews(project: string, alive: readonly string[], storage
         delete all[key];
     }
 
-    stored.write(all, storage);
+    stored.write(all);
 }
 
-export function followAuxViews(reread: () => void, target?: StorageTarget | null): () => void {
-    return followOtherWindows(AUX_VIEWS_KEY, reread, target);
+export function followAuxViews(reread: () => void): () => void {
+    return followOtherWindows(AUX_VIEWS_KEY, reread);
 }

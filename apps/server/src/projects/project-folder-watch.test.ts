@@ -8,10 +8,23 @@ function native(path: string): string {
     return join(path);
 }
 
-function setup() {
+/* A watch over folders that are all there, except the ones `missing` says are not. */
+function setup(missing: (path: string) => boolean = () => false) {
     const watch = new FakeWatch();
     const heard: string[] = [];
-    const folders = new ProjectFolderWatch(watch, (projectId, change) => void heard.push(change === 'files' ? projectId : `${projectId} icon`));
+    const folders = new ProjectFolderWatch(
+        {
+            schedule: watch.schedule,
+            watch: (path, options, listener) => {
+                if (missing(path)) {
+                    throw new Error('ENOENT');
+                }
+
+                return watch.watch(path, options, listener);
+            }
+        },
+        (projectId, change) => void heard.push(`${projectId} ${change}`)
+    );
 
     return { watch, heard, folders };
 }
@@ -33,12 +46,12 @@ describe('ProjectFolderWatch', () => {
         watch.on(native('/work/two/.ruimte/private')).emit('notes.txt');
         await watch.settle();
 
-        expect(heard).toEqual(['one']);
+        expect(heard).toEqual(['one files']);
 
         watch.on(native('/work/two/.ruimte/private')).emit('project.json');
         await watch.settle();
 
-        expect(heard).toEqual(['one', 'two']);
+        expect(heard).toEqual(['one files', 'two files']);
     });
 
     test('lets go of a project that left the list and keeps the others', () => {
@@ -66,22 +79,8 @@ describe('ProjectFolderWatch', () => {
     });
 
     test('watches .ruimte and its private folder again after .ruimte was removed and made anew', async () => {
-        const watch = new FakeWatch();
-        const heard: string[] = [];
         let ruimteExists = true;
-        const folders = new ProjectFolderWatch(
-            {
-                schedule: watch.schedule,
-                watch: (path, options, listener) => {
-                    if (path.includes(native('/.ruimte')) && !ruimteExists) {
-                        throw new Error('ENOENT');
-                    }
-
-                    return watch.watch(path, options, listener);
-                }
-            },
-            (projectId) => void heard.push(projectId)
-        );
+        const { watch, heard, folders } = setup((path) => path.includes(native('/.ruimte')) && !ruimteExists);
         folders.sync(new Map([['one', native('/work/one')]]));
         const [deadShared] = watch.openOn(native('/work/one/.ruimte'));
         const [deadPrivate] = watch.openOn(native('/work/one/.ruimte/private'));
@@ -92,7 +91,7 @@ describe('ProjectFolderWatch', () => {
 
         expect(watch.openOn(native('/work/one/.ruimte'))).toHaveLength(0);
         expect(watch.openOn(native('/work/one/.ruimte/private'))).toHaveLength(0);
-        expect(heard).toEqual(['one']);
+        expect(heard).toEqual(['one files']);
 
         ruimteExists = true;
         watch.on(native('/work/one')).emit('.ruimte', 'rename');
@@ -102,14 +101,14 @@ describe('ProjectFolderWatch', () => {
         expect(watch.openOn(native('/work/one/.ruimte'))[0]).not.toBe(deadShared);
         expect(watch.openOn(native('/work/one/.ruimte/private'))).toHaveLength(1);
         expect(watch.openOn(native('/work/one/.ruimte/private'))[0]).not.toBe(deadPrivate);
-        expect(heard).toEqual(['one', 'one']);
+        expect(heard).toEqual(['one files', 'one files']);
 
         watch.on(native('/work/one/.ruimte')).emit('project.json');
         await watch.settle();
         watch.on(native('/work/one/.ruimte/private')).emit('project.json');
         await watch.settle();
 
-        expect(heard).toEqual(['one', 'one', 'one', 'one']);
+        expect(heard).toEqual(['one files', 'one files', 'one files', 'one files']);
 
         folders.close();
 
@@ -129,23 +128,21 @@ describe('ProjectFolderWatch', () => {
         expect(watch.openOn(native('/work/one/.ruimte/private'))[0]).not.toBe(dead);
     });
 
-    test('watches a project folder that was missing when the watch began once the list is given again', async () => {
-        const watch = new FakeWatch();
-        const heard: string[] = [];
-        let folderThere = false;
-        const folders = new ProjectFolderWatch(
-            {
-                schedule: watch.schedule,
-                watch: (path, options, listener) => {
-                    if (!folderThere) {
-                        throw new Error('ENOENT');
-                    }
+    test('takes a project folder that was replaced in one go for one that came back', async () => {
+        const { watch, heard, folders } = setup();
+        folders.sync(new Map([['one', native('/work/one')]]));
+        const [dead] = watch.openOn(native('/work/one/assets'));
+        watch.on(native('/work')).emit('one', 'rename');
+        await watch.settle();
 
-                    return watch.watch(path, options, listener);
-                }
-            },
-            (projectId, change) => void heard.push(`${projectId} ${change}`)
-        );
+        expect(watch.openOn(native('/work/one/assets'))).toHaveLength(1);
+        expect(watch.openOn(native('/work/one/assets'))[0]).not.toBe(dead);
+        expect(heard).toEqual(['one files', 'one icon']);
+    });
+
+    test('watches a project folder that was missing when the watch began once the list is given again', async () => {
+        let folderThere = false;
+        const { watch, heard, folders } = setup(() => !folderThere);
         folders.sync(new Map([['one', native('/work/one')]]));
         folders.sync(new Map([['one', native('/work/one')]]));
 
@@ -171,22 +168,8 @@ describe('ProjectFolderWatch', () => {
     });
 
     test('lets go of a project folder that was removed and watches it again once its parent hears it come back', async () => {
-        const watch = new FakeWatch();
-        const heard: string[] = [];
         let folderThere = true;
-        const folders = new ProjectFolderWatch(
-            {
-                schedule: watch.schedule,
-                watch: (path, options, listener) => {
-                    if (path.startsWith(native('/work/one')) && !folderThere) {
-                        throw new Error('ENOENT');
-                    }
-
-                    return watch.watch(path, options, listener);
-                }
-            },
-            (projectId, change) => void heard.push(`${projectId} ${change}`)
-        );
+        const { watch, heard, folders } = setup((path) => path.startsWith(native('/work/one')) && !folderThere);
         folders.sync(new Map([['one', native('/work/one')]]));
         const [dead] = watch.openOn(native('/work/one'));
 
@@ -291,22 +274,8 @@ describe('ProjectFolderWatch', () => {
     });
 
     test('watches a folder an icon may live in that is made after the watch began', async () => {
-        const watch = new FakeWatch();
-        const heard: string[] = [];
         let assetsMade = false;
-        const folders = new ProjectFolderWatch(
-            {
-                schedule: watch.schedule,
-                watch: (path, options, listener) => {
-                    if (path.endsWith(native('/assets')) && !assetsMade) {
-                        throw new Error('ENOENT');
-                    }
-
-                    return watch.watch(path, options, listener);
-                }
-            },
-            (projectId, change) => void heard.push(`${projectId} ${change}`)
-        );
+        const { watch, heard, folders } = setup((path) => path.endsWith(native('/assets')) && !assetsMade);
         folders.sync(new Map([['one', native('/work/one')]]));
 
         expect(watch.openOn(native('/work/one/assets'))).toHaveLength(0);

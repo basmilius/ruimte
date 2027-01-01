@@ -35,7 +35,7 @@ function registerRequests(dispatcher: Dispatcher, { host, reported }: LanguageDe
 
     dispatcher.register('language.install', async (payload) => ({ status: await host.install(payload.server) }));
 
-    dispatcher.register('language.prefer', async (payload) => ({ status: await host.prefer(payload.server) }));
+    dispatcher.register('language.prefer', (payload) => host.prefer(payload.server));
 
     dispatcher.register('language.rollback', async (payload) => ({ status: await host.rollback(payload.server) }));
 

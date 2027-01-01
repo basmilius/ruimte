@@ -70,10 +70,6 @@ function fakeLink(relay: () => IpcRelay): (message: MachinePortsToPage) => void 
 
                 return;
             }
-            case 'closeWrite':
-                sockets.get(message.stream)?.socket.end();
-
-                return;
             case 'close':
                 sockets.get(message.stream)?.socket.destroy();
                 sockets.delete(message.stream);

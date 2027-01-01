@@ -4,13 +4,6 @@ import Testing
 
 @testable import RuimteTransport
 
-@MainActor private struct ImmediateClock: TransportScheduling {
-    func after(milliseconds: Double, _ action: @escaping @MainActor () -> Void) -> () -> Void {
-        action()
-        return {}
-    }
-}
-
 @MainActor struct MachineClientTests {
     @Test func queuedFramesKeepOrderAndDiscardPreviousConnections() async throws {
         let client = MachineClient(send: { _ in }, connected: true)
@@ -18,11 +11,11 @@ import Testing
         let stop = client.subscribe(.sessionOutput) { received.append($0["data"]!.stringValue!) }
         defer { stop() }
         func frame(_ data: String) throws -> String {
-            String(
-                decoding: try JSONValue.object([
+            try wireText(
+                .object([
                     "type": .string("event"), "event": .string(WireEvent.sessionOutput.rawValue),
                     "payload": .object(["sessionId": .string("s"), "data": .string(data)]),
-                ]).encoded(), as: UTF8.self)
+                ]))
         }
         let large = String(repeating: "history 🌍", count: 100_000)
         client.receiveInOrder(try frame(large))
@@ -64,6 +57,7 @@ import Testing
 
     @Test func historyPageIsAppliedBeforeTheFollowingDelta() async throws {
         var client: MachineClient!
+        var delta: Task<Void, Never>?
         var text = ""
         client = MachineClient(
             send: { frame in
@@ -72,7 +66,7 @@ import Testing
                     .object([
                         "items": .array([]), "history": .object(["start": .number(0), "cursor": .null]),
                     ]))
-                client.receive(
+                delta = client.receiveInOrder(
                     #"{"type":"event","event":"chat.event","payload":{"chatId":"c","event":{"type":"delta","itemId":"i","text":" delta"}}}"#
                 )
             }, connected: true)
@@ -82,14 +76,12 @@ import Testing
         _ = try await requesting.request(
             .chatHistory, payload: .object(["chatId": .string("c"), "cursor": .string("epoch:1")])
         ) { _ in text = "snapshot" }
+        await delta?.value
         #expect(text == "snapshot delta")
     }
 
     private func answer(_ client: MachineClient, _ frame: JSONValue, _ result: JSONValue) throws {
-        client.receive(
-            String(
-                decoding: try JSONValue.object(["id": frame["id"]!, "ok": .bool(true), "result": result]).encoded(),
-                as: UTF8.self))
+        client.receiveInOrder(try wireText(.object(["id": frame["id"]!, "ok": .bool(true), "result": result])))
     }
 
     @Test func routesConcurrentRequestsByIDAndRejectsBadResults() async throws {
@@ -192,14 +184,6 @@ import Testing
         await #expect(throws: MachineClientError.timeout("git.status")) { try await status.value }
     }
 
-    @Test func aTimerThatFiresAtOnceTimesOutAfterSomethingWasHeard() async {
-        var sends = 0
-        let client = MachineClient(send: { _ in sends += 1 }, scheduler: ImmediateClock(), connected: true)
-        client.heard()
-        await #expect(throws: MachineClientError.timeout("server.ping")) { try await client.request(.serverPing) }
-        #expect(sends == 0)
-    }
-
     @Test func aMutationWaitsForTheLinkInsteadOfATimer() async throws {
         let clock = FakeScheduler()
         var client: MachineClient!
@@ -218,22 +202,23 @@ import Testing
         #expect(MachineClient.timedRequests.contains(.chatList))
     }
 
-    @Test func anEventThatDoesNotValidateGoesToItsRejectedSubscribers() {
+    @Test func anEventThatDoesNotValidateGoesToItsRejectedSubscribers() async {
         let client = MachineClient(send: { _ in }, connected: true)
         var events: [JSONValue] = []
         var rejected: [JSONValue] = []
         let stop = client.subscribe(.chatEvent) { events.append($0) }
         let stopRejected = client.subscribeRejected(.chatEvent) { rejected.append($0) }
         // A newer event type is kept as unknown; one without a type has nothing to keep.
-        client.receive(#"{"type":"event","event":"chat.event","payload":{"chatId":"c1","event":{"x":1}}}"#)
-        client.receive(
+        let invalid = #"{"type":"event","event":"chat.event","payload":{"chatId":"c1","event":{"x":1}}}"#
+        client.receiveInOrder(invalid)
+        await client.receiveInOrder(
             #"{"type":"event","event":"chat.event","payload":{"chatId":"c1","event":{"type":"delta","itemId":"i","text":"x"}}}"#
-        )
+        ).value
         #expect(events.count == 1)
         #expect(rejected.map { $0["chatId"] } == [.string("c1")])
         stop()
         stopRejected()
-        client.receive(#"{"type":"event","event":"chat.event","payload":{"chatId":"c1","event":{"x":1}}}"#)
+        await client.receiveInOrder(invalid).value
         #expect(rejected.count == 1)
     }
 
@@ -247,13 +232,14 @@ import Testing
         var events: [JSONValue] = []
         let stop = client.subscribe(.sessionOutput) { events.append($0) }
         let valid = #"{"type":"event","event":"session.output","payload":{"sessionId":"s","data":"hello"}}"#
-        client.receive(valid)
-        client.receive(#"{"type":"event","event":"session.output","payload":{"sessionId":"s","data":1}}"#)
-        client.receive(
-            #"{"id":"unrelated","type":"event","event":"session.output","payload":{"sessionId":"s","data":"ignored"}}"#)
+        client.receiveInOrder(valid)
+        client.receiveInOrder(#"{"type":"event","event":"session.output","payload":{"sessionId":"s","data":1}}"#)
+        await client.receiveInOrder(
+            #"{"id":"unrelated","type":"event","event":"session.output","payload":{"sessionId":"s","data":"ignored"}}"#
+        ).value
         #expect(events.count == 1)
         stop()
-        client.receive(valid)
+        await client.receiveInOrder(valid).value
         #expect(events.count == 1)
         var states: [Bool] = []
         let stopStates = client.observeConnection { states.append($0) }
@@ -295,6 +281,7 @@ import Testing
 
     @Test func attachmentOwnersShareDetachAndSnapshotPrecedesEvents() async throws {
         var client: MachineClient!
+        var tail: Task<Void, Never>?
         var types: [String] = []
         var ordering: [String] = []
         client = MachineClient(
@@ -308,7 +295,7 @@ import Testing
                     ]) : .object([:])
                 try answer(client, frame, result)
                 if frame["type"] == .string(WireRequest.sessionAttach.rawValue) {
-                    client.receive(
+                    tail = client.receiveInOrder(
                         #"{"type":"event","event":"session.output","payload":{"sessionId":"s","data":"tail"}}"#)
                 }
             }, connected: true)
@@ -318,6 +305,7 @@ import Testing
         _ = try await first.snapshot(
             payload: .object(["sessionId": .string("s"), "follow": .bool(true)]),
             onSnapshot: { _ in ordering.append("snapshot") })
+        await tail?.value
         #expect(ordering == ["snapshot", "event"])
         await first.release()
         #expect(types == ["session.attach"])
@@ -345,12 +333,14 @@ import Testing
         #expect(result["home"] == .string("/Users/\u{FFFD}"))
     }
 
-    @Test func aLoneSurrogateHalfInAnEventReadsAsAReplacementCharacter() {
+    @Test func aLoneSurrogateHalfInAnEventReadsAsAReplacementCharacter() async {
         let client = MachineClient(send: { _ in }, connected: true)
         var received: [String] = []
         let stop = client.subscribe(.sessionOutput) { received.append($0["data"]?.stringValue ?? "") }
         defer { stop() }
-        client.receive(#"{"type":"event","event":"session.output","payload":{"sessionId":"s","data":"\udc00 \ud83d"}}"#)
+        await client.receiveInOrder(
+            #"{"type":"event","event":"session.output","payload":{"sessionId":"s","data":"\udc00 \ud83d"}}"#
+        ).value
         #expect(received == ["\u{FFFD} \u{FFFD}"])
     }
 
@@ -369,15 +359,6 @@ import Testing
         await #expect(throws: MachineClientError.invalid("The machine sent a reply this app cannot read.")) {
             try await client.request(.serverPing)
         }
-        client = MachineClient(
-            send: { text in
-                let id = try JSONValue.decode(Data(text.utf8))["id"]?.stringValue ?? ""
-                client.receive(#"{"id":"\#(id)","ok":true,"result":{"time":1"#)
-                clock.advance()
-            }, scheduler: clock, connected: true)
-        await #expect(throws: MachineClientError.invalid("The machine sent a reply this app cannot read.")) {
-            try await client.request(.serverPing)
-        }
         #expect(client.pendingRequestCount == 0)
     }
 
@@ -390,7 +371,7 @@ import Testing
                     "id": frame["id"]!, "ok": .bool(false),
                     "error": .object(["code": .string("conflict"), "message": .string("Reload the project")]),
                 ])
-                client.receive(String(decoding: try reply.encoded(), as: UTF8.self))
+                client.receiveInOrder(try wireText(reply))
             }, connected: true)
         await #expect(throws: MachineClientError.server(code: "conflict", message: "Reload the project")) {
             try await client.request(.serverPing)
@@ -409,6 +390,32 @@ import Testing
         offsets.append(payload["offset"]!.numberValue!)
         guard !replies.isEmpty else { throw MachineClientError.invalid("Unexpected request") }
         return replies.removeFirst()
+    }
+    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void { {} }
+}
+
+/// Answers the first piece, and the next only once its request is cancelled.
+@MainActor private final class StallingMachine: MachineRequesting {
+    @MainActor final class Signal {
+        private var arrived = false
+        private var waiter: CheckedContinuation<Void, Never>?
+        func wait() async { if !arrived { await withCheckedContinuation { waiter = $0 } } }
+        func arrive() {
+            arrived = true
+            waiter?.resume()
+            waiter = nil
+        }
+    }
+    let stalled = Signal()
+    private let first: JSONValue
+    init(first: JSONValue) { self.first = first }
+    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
+        if payload["offset"]?.numberValue == 0 { return first }
+        let (never, hold) = AsyncStream.makeStream(of: Void.self)
+        defer { hold.finish() }
+        stalled.arrive()
+        for await _ in never {}
+        throw CancellationError()
     }
     func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void { {} }
 }
@@ -445,6 +452,43 @@ import Testing
         }
         let empty = try await ResourceMachine([piece("", size: 0, offset: 0)]).readResource(resource)
         #expect(empty.data.isEmpty)
+    }
+    @Test func aDownloadWritesEveryPieceInOrderAndStopsAtWhatItWasPromised() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "download-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let machine = ResourceMachine([
+            piece("ab", size: 9, offset: 0), piece("cd", size: 9, offset: 2), piece("ef", size: 9, offset: 4),
+            piece("gh", size: 9, offset: 6), piece("i", size: 9, offset: 8),
+        ])
+        try await machine.downloadResource(resource, to: url, maxBytes: 9, chunkBytes: 2)
+        #expect(try String(contentsOf: url, encoding: .utf8) == "abcdefghi")
+        #expect(machine.offsets == [0, 2, 4, 6, 8])
+        await #expect(throws: MachineClientError.self) {
+            try await ResourceMachine([piece("ab", size: 9, offset: 0)])
+                .downloadResource(resource, to: url, maxBytes: 8, chunkBytes: 2)
+        }
+        try await ResourceMachine([piece("", size: 0, offset: 0)]).downloadResource(resource, to: url, maxBytes: 0)
+        #expect(try Data(contentsOf: url).isEmpty)
+    }
+    @Test func aDownloadOfAFileThatChangesFails() async {
+        let url = FileManager.default.temporaryDirectory.appending(path: "download-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let machine = ResourceMachine([piece("ab", size: 4, offset: 0), piece("cd", size: 4, offset: 2, version: "2")])
+        await #expect(throws: MachineClientError.self) {
+            try await machine.downloadResource(resource, to: url, maxBytes: 4, chunkBytes: 2)
+        }
+    }
+    @Test func aDownloadThatIsCancelledDoesNotWaitOutTheReadItIsIn() async {
+        let url = FileManager.default.temporaryDirectory.appending(path: "download-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let machine = StallingMachine(first: piece("ab", size: 4, offset: 0))
+        let resource = resource
+        let download = Task {
+            try await machine.downloadResource(resource, to: url, maxBytes: 4, chunkBytes: 2)
+        }
+        await machine.stalled.wait()
+        download.cancel()
+        await #expect(throws: CancellationError.self) { try await download.value }
     }
     @Test func repeatedVersionChangesStopAfterOneRestart() async throws {
         let machine = ResourceMachine([

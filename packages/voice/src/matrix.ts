@@ -37,27 +37,34 @@ export const DAEMON_VOICE_ACTIONS: readonly DaemonVoiceAction[] = [
         name: 'target.resolve',
         confirms: false,
         description:
-            'Turns spoken names of views, nodes on the canvas actions land on, AI Chats or agents anywhere in the project Voice works in now, or projects in use on this machine into ids. A name that fits more than one comes back under ambiguous with every candidate, never as the first of them. Without names only the canvas actions land on and the current project resolve: a phone has no selection, so a node, a chat or an agent is always named. nodeKind narrows nodes.'
+            'Turns spoken names of views, nodes on the canvas actions land on, AI Chats or agents anywhere in the project Voice works in now, or projects in use on this machine into ids. A name that fits more than one comes back under ambiguous with every candidate, never as the first of them. Without names only the canvas actions land on and the current project resolve: a phone has no selection, so a node, a chat or an agent is always named. nodeKind narrows nodes. A name also finds an AI Chat outside any project, which comes back with a projectId.'
     },
     { name: 'chat.read', confirms: false },
     {
         name: 'chat.inspect',
         confirms: false,
         description:
-            'Reads what an AI Chat of the current project runs on and what waits in it: CLI, model and options, permission mode, whether a turn runs, queued messages, questions and approvals waiting for the user (an approval by its tool and description only), sub-agents, background tasks by their description, the last finished turn and where a fork came from.'
+            'Reads what an AI Chat of the current project or outside any project runs on and what waits in it: CLI, model and options, permission mode, whether a turn runs, queued messages, questions and approvals waiting for the user with what each asks, sub-agents, background tasks by their description, the last finished turn and where a fork came from.'
     },
-    { name: 'agents.inspect', confirms: false, description: 'Reads what every AI Chat and terminal agent of the current project does now.' },
+    { name: 'chat.answer', confirms: true },
+    { name: 'chat.approve', confirms: true },
+    {
+        name: 'agents.inspect',
+        confirms: false,
+        description:
+            'Reads what every AI Chat and terminal agent of the current project does now, and the AI Chats outside any project that the machine has loaded, each with a projectId.'
+    },
     {
         name: 'chat.send',
         confirms: false,
         description:
-            'Sends a prompt to an AI Chat of the current project that runs on the machine, to steer its turn or queue behind it. The machine follows the turn the prompt opens and reports when it ends.'
+            'Sends a prompt to an AI Chat of the current project that runs on the machine, or to any AI Chat outside any project, to steer its turn or queue behind it. The machine follows the turn the prompt opens and reports when it ends.'
     },
     {
         name: 'chat.clear',
         confirms: true,
         description:
-            'Clears an AI Chat of the current project that runs on the machine, only when the user explicitly asks to clear or reset it: removes its history, attachments and plans and stops its current turn, and keeps its node or view. It asks the user first, and the phone shows the question too. Never send /clear as a prompt instead.'
+            'Clears an AI Chat of the current project that runs on the machine, or any AI Chat outside any project, only when the user explicitly asks to clear or reset it: removes its history, attachments and plans and stops its current turn, and keeps its node or view. It asks the user first, and the phone shows the question too. Never send /clear as a prompt instead.'
     },
     {
         name: 'agent.start',
@@ -71,8 +78,9 @@ export const DAEMON_VOICE_ACTIONS: readonly DaemonVoiceAction[] = [
 const DOMAIN_WORDS: Readonly<Partial<Record<ActionDomain, string>>> = {
     projects: 'List the projects in use on this machine, or move Voice to one of them.',
     workspace: 'Read the current project, its views and the canvas actions land on, or resolve spoken names to the ids every other tool takes.',
-    communicate: 'Read the recent messages of an AI Chat of the current project, send it a prompt, or clear it.',
-    sessions: 'Read what an AI Chat of the current project runs on and what waits in it. Approvals are the user’s to answer in the app.',
+    communicate: 'Read the recent messages of an AI Chat of the current project or outside any project, send it a prompt, or clear it.',
+    sessions:
+        'Read what an AI Chat of the current project or outside any project runs on and what waits in it, and answer its questions and approvals the way the user decides.',
     agents: 'Read what the agents of the current project do, or start a new AI Chat.'
 };
 

@@ -11,9 +11,6 @@ import { hostService, requireChatCaller, type ServerActionContext } from './cont
 /* What the store refuses a page with; its message already says what to change. */
 const STORE_REFUSALS: ReadonlySet<string> = new Set(['visual-invalid', 'visual-too-large']);
 
-/* What a render refuses a preview with, each with a message that names what to do instead. */
-const PREVIEW_REFUSALS: ReadonlySet<string> = new Set(['preview-unavailable', 'preview-timeout', 'preview-failed']);
-
 /* A page the store would refuse anyway is not worth starting a browser for. */
 function renderable(html: string): boolean {
     return html.trim() !== '' && Buffer.byteLength(html, 'utf8') <= VISUAL_LIMITS.bytes;
@@ -120,7 +117,7 @@ export async function showVisual(
     input: { title: string; html: string; maxHeight: number | null; layout?: VisualLayout }
 ): Promise<ChatVisual> {
     const { visuals, chatId } = await visualChat(context, caller);
-    const heights = renderable(input.html) ? await visuals.measure?.(input.html) : undefined;
+    const heights = renderable(input.html) ? await visuals.measure(input.html) : undefined;
     return storeRefusalsAsTool(() =>
         visuals.publish(chatId, {
             title: input.title,
@@ -135,11 +132,7 @@ export async function showVisual(
 export const visualActions: ActionHandlers<ServerActionContext> = {
     'visual.write': async ({ name, html }, { actor, context }) => {
         const { visuals, chatId } = await visualChat(context, actor.id);
-        const writeSource = visuals.writeSource?.bind(visuals);
-        if (!writeSource) {
-            throw new ToolRefusal('unavailable', 'This machine keeps no visual source files; pass the page directly to visual_preview and visual_show');
-        }
-        return { output: { path: await storeRefusalsAsTool(() => writeSource(chatId, name, html)) } };
+        return { output: { path: await storeRefusalsAsTool(() => visuals.writeSource(chatId, name, html)) } };
     },
     'visual.show': async ({ title, html, maxHeight, layout }, { actor, context }) => ({
         output: { visual: await showVisual(context, actor.id, { title, html, maxHeight, ...(layout === undefined ? {} : { layout }) }) }
@@ -159,17 +152,7 @@ export const visualActions: ActionHandlers<ServerActionContext> = {
                 `The page is larger than the ${VISUAL_LIMITS.bytes / 1024 / 1024} MiB a visual may be; load libraries from a public CDN URL and refer to large images by their http(s) URL`
             );
         }
-        if (!visuals.preview) {
-            throw new ToolRefusal('preview-unavailable', 'This machine renders no previews; show the page with visual_show without a preview');
-        }
-        try {
-            return { output: await visuals.preview(chatId, { html, width: width ?? PREVIEW_WIDTH.default, appearance: appearance ?? 'dark' }) };
-        } catch (e) {
-            if (e instanceof CodedError && PREVIEW_REFUSALS.has(e.code)) {
-                throw new ToolRefusal(e.code, e.message);
-            }
-            throw e;
-        }
+        return { output: await visuals.preview(chatId, { html, width: width ?? PREVIEW_WIDTH.default, appearance: appearance ?? 'dark' }) };
     },
     'visual.list': async (_input, { actor, context }) => ({
         output: { visuals: await visualsOf(context).list(await callerChat(context, actor.id)) }

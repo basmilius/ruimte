@@ -1,19 +1,14 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { LiveStreamFrame } from '@ruimte/contracts';
 import { LiveStreamHub } from '../streams/live-stream.ts';
+import { settle } from '../testing/settle.ts';
 import { capturePhysicalFrame, PhysicalScreenshotSource, type PhysicalCaptureState } from './physical-screenshot-source.ts';
 
 function frame(sequence: number, byte = 0xff): LiveStreamFrame {
     return { sequence, width: 1320, height: 2868, data: new Uint8Array([0xff, 0xd8, byte]) };
-}
-
-async function settle(): Promise<void> {
-    for (let i = 0; i < 5; i++) {
-        await Promise.resolve();
-    }
 }
 
 describe('PhysicalScreenshotSource', () => {
@@ -48,6 +43,45 @@ describe('PhysicalScreenshotSource', () => {
 
         expect(frames).toHaveLength(2);
         expect(calls).toEqual([0, 1]);
+    });
+
+    test('says once why the captures fail, for as long as they keep failing, and goes on with the next that works', async () => {
+        const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+        const outcomes: Array<LiveStreamFrame | string> = [frame(0), 'unplugged', 'unplugged', frame(1), 'locked'];
+        const finished = Promise.withResolvers<void>();
+        const source = new PhysicalScreenshotSource(
+            'physical-1',
+            async () => {
+                const outcome = outcomes.shift()!;
+
+                if (typeof outcome === 'string') {
+                    throw new Error(outcome);
+                }
+
+                return outcome;
+            },
+            (_ms, signal) => {
+                if (outcomes.length > 0) {
+                    return Promise.resolve();
+                }
+
+                finished.resolve();
+
+                return new Promise((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+            }
+        );
+        const frames: LiveStreamFrame[] = [];
+
+        try {
+            await source.start((next) => frames.push(next));
+            await finished.promise;
+            await source.stop();
+
+            expect(frames).toEqual([frame(0), frame(1)]);
+            expect(warn.mock.calls.map((call) => call[1])).toEqual([expect.stringContaining('unplugged'), expect.stringContaining('locked')]);
+        } finally {
+            warn.mockRestore();
+        }
     });
 
     test('skips JPEG conversion and frame emission when captured PNG bytes are unchanged, and delivers the cached frame to new subscribers', async () => {

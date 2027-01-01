@@ -1,5 +1,5 @@
 import { startingSelection, useChatPreferences } from '@adecore/agents-react/chat';
-import { AgentIcon, modelName } from '@adecore/agents-react/providers';
+import { modelName } from '@adecore/agents-react/providers';
 import { useProviders } from '@adecore/agents-react/state';
 import { Icon, IconButton } from '@adecore/ui';
 import type { AgentKind, ProviderInfo } from '@ruimte/contracts';
@@ -7,6 +7,7 @@ import clsx from 'clsx';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { createNodeAction } from '@/action-port/person-actions';
+import { AgentMark } from '@/agents/AgentMark';
 import { GHOST_AREA, GHOST_FADE_MS, GHOST_FRAMES, ghostScale, type GhostKind } from '@/canvas/empty-canvas';
 import { SlotRow } from '@/extensions/SlotSurfaces';
 import { availableAgents } from '@/state/agent-availability';
@@ -205,7 +206,7 @@ function ChatGhostBody({ onAdd }: { onAdd: AddNode }) {
                             onBlur={() => setPointed(null)}
                             onClick={() => onAdd('chat', provider.kind)}
                         >
-                            <AgentIcon kind={provider.kind} size={18} className={provider.kind === 'claude' ? 'text-chart-claude' : undefined} />
+                            <AgentMark kind={provider.kind} size={18} />
                         </IconButton>
                     ))}
                 </span>
@@ -236,7 +237,7 @@ function TerminalGhostBody({ onAdd }: { onAdd: AddNode }) {
                             className={clsx('rounded-md', AGENT_BUTTON)}
                             onClick={() => onAdd('terminal', provider.kind)}
                         >
-                            <AgentIcon kind={provider.kind} size={14} className={provider.kind === 'claude' ? 'text-chart-claude' : undefined} />
+                            <AgentMark kind={provider.kind} size={14} />
                         </IconButton>
                     ))}
                 </span>

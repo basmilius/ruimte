@@ -3,6 +3,12 @@ import Darwin
 import Foundation
 import Synchronization
 
+/// What a request gets back: one answer, or a film that goes on until its reader leaves.
+enum SocketAnswer: Sendable {
+    case data(Data)
+    case film(FilmFeed)
+}
+
 /// Accepts one request per connection: the client writes JSON and half-closes, the server answers and closes.
 final class SocketServer: Sendable {
     // Far above any request the daemon sends; the text of a `type` is the largest.
@@ -13,10 +19,10 @@ final class SocketServer: Sendable {
     static let answerDeadline: Duration = .seconds(10)
 
     private let path: String
-    private let handler: @Sendable (Data) async -> Data
+    private let handler: @Sendable (Data) async -> SocketAnswer
     private let slots = DispatchSemaphore(value: SocketServer.maxConnections)
 
-    init(path: String, handler: @escaping @Sendable (Data) async -> Data) {
+    init(path: String, handler: @escaping @Sendable (Data) async -> SocketAnswer) {
         self.path = path
         self.handler = handler
     }
@@ -62,7 +68,10 @@ final class SocketServer: Sendable {
                 if errno == EINTR {
                     continue
                 }
-                return
+                // It can fail in passing, such as with no descriptor free, and a loop that ended would leave clients waiting in the backlog.
+                NSLog("Ruimte Computer Use: \(UnixSocket.Failure.system("accept()"))")
+                Thread.sleep(forTimeInterval: 0.2)
+                continue
             }
             // Security boundary: the socket drives input on this Mac, so only this user's processes may use it.
             var uid: uid_t = 0
@@ -74,39 +83,58 @@ final class SocketServer: Sendable {
             UnixSocket.disableSigpipe(client)
             slots.wait()
             Thread.detachNewThread { [self] in
-                serve(client)
-                close(client)
+                let film = serve(client)
+                // A film lasts as long as somebody watches, so it keeps no other request out.
                 slots.signal()
+                film.map { play($0, to: client) }
+                close(client)
             }
         }
     }
 
     /// Runs on the connection's own thread, so a slow peer blocks that thread and never one of the cooperative pool.
-    private func serve(_ client: Int32) {
+    private func serve(_ client: Int32) -> FilmFeed? {
         let request: Data
         switch UnixSocket.readAll(client, maxBytes: Self.maxRequestBytes, until: .now + Self.requestDeadline) {
         case .complete(let data):
             request = data
         case .tooLarge:
             UnixSocket.writeAll(client, Data(#"{"ok":false,"error":"the request is larger than 4 MiB"}"#.utf8), until: .now + Self.answerDeadline)
-            return
+            return nil
         case .timedOut, .failed:
-            return
+            return nil
         }
-        let answer = Answer()
+        let answer = PendingAnswer()
         let handler = self.handler
         Task {
-            let data = await handler(request)
-            answer.data.withLock { $0 = data }
+            let given = await handler(request)
+            answer.given.withLock { $0 = given }
             answer.ready.signal()
         }
         answer.ready.wait()
-        UnixSocket.writeAll(client, answer.data.withLock { $0 }, until: .now + Self.answerDeadline)
+        switch answer.given.withLock({ $0 }) {
+        case .data(let data):
+            UnixSocket.writeAll(client, data, until: .now + Self.answerDeadline)
+            return nil
+        case .film(let feed):
+            return feed
+        }
+    }
+
+    /// The reader half-closed after its request, so only a failed write tells that it left. The feed therefore always
+    /// has something to write within `FilmFeed.heartbeat`.
+    private func play(_ feed: FilmFeed, to client: Int32) {
+        while let chunk = feed.next() {
+            guard UnixSocket.writeAll(client, chunk, until: .now + Self.answerDeadline) else {
+                break
+            }
+        }
+        feed.end()
     }
 }
 
 /// The handler's answer, handed from its task to the connection's thread once `ready` signals.
-private final class Answer: Sendable {
+private final class PendingAnswer: Sendable {
     let ready = DispatchSemaphore(value: 0)
-    let data = Mutex(Data())
+    let given = Mutex(SocketAnswer.data(Data()))
 }

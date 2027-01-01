@@ -1,6 +1,7 @@
 import type { ProjectText } from '@ruimte/contracts';
 import { Component, lazy, Suspense, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { accentColor, lineStroke } from '@/canvas-model/accents';
+import { textDecorationOf } from '@/canvas-model/text-decoration';
 import { DocumentImageContext, type DocumentImageProps } from '@/files/document-image';
 import { MarkdownDocument } from '@/files/MarkdownDocument';
 import { FOREIGN_SCOPE_ATTRIBUTE, foreignHtmlFragment } from '@/foreign-html';
@@ -141,12 +142,6 @@ function SceneNode({ part, scene, scope }: { part: SceneNodePart; scene: SceneTa
     );
 }
 
-function decorationOf(text: ProjectText): string | undefined {
-    const lines = [text.underline === true ? 'underline' : null, text.strikethrough === true ? 'line-through' : null].filter((line) => line !== null);
-
-    return lines.length === 0 ? undefined : lines.join(' ');
-}
-
 /* A free text as the canvas sets it (`TextElementView`), where it stands in the box. */
 function SceneText({ text, scene }: { text: ProjectText; scene: SceneTarget }) {
     return (
@@ -164,7 +159,7 @@ function SceneText({ text, scene }: { text: ProjectText; scene: SceneTarget }) {
                 whiteSpace: text.maxWidth === undefined ? 'pre' : 'pre-wrap',
                 overflowWrap: 'anywhere',
                 textAlign: text.align ?? 'left',
-                textDecorationLine: decorationOf(text)
+                textDecorationLine: textDecorationOf(text)
             }}
         >
             {text.text}

@@ -120,10 +120,12 @@ export function blockWords(block: AgendaBlock, timeZone: string): string {
 /* What a folded chip of a day says: `9 runs · 1 failed`, or `every hour until 17:00` or `5 more until 17:00` for the times still to come. */
 export function foldWords(item: Exclude<CellItem, { kind: 'block' }>, timeZone: string): string {
     if (item.kind === 'coming') {
+        const last = formatClock(item.blocks[item.blocks.length - 1]!.at, timeZone);
+
         if (item.every === null) {
-            return i18next.t('routines:chip.comingCount', { count: item.blocks.length, to: formatClock(item.blocks[item.blocks.length - 1]!.at, timeZone) });
+            return i18next.t('routines:chip.comingCount', { count: item.blocks.length, to: last });
         }
-        return i18next.t('routines:chip.coming', { every: everyWords(item.every), to: clockWords(item.to) });
+        return i18next.t('routines:chip.coming', { every: everyWords(item.every), to: item.to === null ? last : clockWords(item.to) });
     }
     const runs = i18next.t('routines:chip.runs', { count: item.blocks.length });
     return item.failed === 0 ? runs : i18next.t('routines:chip.runsFailed', { runs, count: item.failed });
@@ -144,13 +146,17 @@ export function dayClockWords(at: number, timeZone: string): string {
     return formatDateTime(at, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone });
 }
 
-export function rowStatus(entry: RoutineEntry, timeZone: string): { tone: 'needs' | 'muted'; text: string } {
+/* `failure` is the failed run this person has yet to look at. */
+export function rowStatus(entry: RoutineEntry, timeZone: string, failure: RoutineRun | null = null): { tone: 'needs' | 'failed' | 'muted'; text: string } {
     const waiting = entry.runs.find((run) => run.state === 'needs-you');
     if (waiting !== undefined) {
         return { tone: 'needs', text: i18next.t('routines:row.waits', { time: weekdayClock(waiting.at, timeZone) }) };
     }
     if (awaitsApproval(entry)) {
         return { tone: 'needs', text: i18next.t('routines:row.held') };
+    }
+    if (failure !== null) {
+        return { tone: 'failed', text: i18next.t('routines:row.failed', { time: weekdayClock(failure.at, timeZone) }) };
     }
     if (isDeclined(entry)) {
         return { tone: 'muted', text: i18next.t('routines:row.declined') };

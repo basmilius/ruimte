@@ -11,13 +11,11 @@ export function browserStorage(): KeyValueStorage | null {
     }
 }
 
-/* The name of everything the browser keeps for this origin, or none where it keeps nothing. */
-export function storedKeys(): string[] {
-    try {
-        return typeof localStorage === 'undefined' ? [] : Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index) ?? '');
-    } catch {
-        return [];
-    }
+export function storedKeys(prefix: string): string[] {
+    const storage = browserStorage() as (KeyValueStorage & Pick<Storage, 'key' | 'length'>) | null;
+    const names = Array.from({ length: storage?.length ?? 0 }, (_, index) => storage?.key(index) ?? '');
+
+    return names.filter((name) => name.startsWith(prefix));
 }
 
 export interface StoredValue<Value, Stored = Value> {
@@ -55,16 +53,11 @@ export function storedJson<Value, Stored = Value>(key: string, schema: z.ZodType
     };
 }
 
+export const stringList = z.array(z.unknown()).transform((items) => items.filter((item): item is string => typeof item === 'string'));
+
 /* Lists of ids per project key, dropping what is no string. */
 export function storedIdLists(key: string): StoredValue<Record<string, string[]>> {
-    return storedJson(
-        key,
-        z
-            .record(z.string(), z.array(z.unknown()))
-            .transform((projects) =>
-                Object.fromEntries(Object.entries(projects).map(([projectKey, ids]) => [projectKey, ids.filter((id): id is string => typeof id === 'string')]))
-            )
-    );
+    return storedJson(key, z.record(z.string(), stringList));
 }
 
 /* A set of switches read over its defaults, so a switch a later version adds starts as that version decides. */

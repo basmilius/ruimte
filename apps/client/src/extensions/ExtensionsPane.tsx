@@ -9,9 +9,10 @@ import { useTranslation } from 'react-i18next';
 import { desktop } from '@/desktop/bridge';
 import { readDisabled } from '@/extensions/built-ins';
 import { ExtensionTile } from '@/extensions/ExtensionTile';
-import type { MachineBuiltInEntry } from '@/extensions/installed';
-import { extensionIconUrl, extensionsInSafeMode, syncExtensions, useInstalledExtensions, type ExtensionsState } from '@/extensions/loader';
+import { useInstalledExtensions, type ExtensionsState, type MachineBuiltInEntry } from '@/extensions/installed';
+import { extensionIconUrl, syncExtensions } from '@/extensions/loader';
 import { previewHere, storeEntryHere, useManifestHere } from '@/extensions/manifest-words';
+import { extensionsInSafeMode } from '@/extensions/safe-mode';
 import { SchemaSettings } from '@/extensions/SchemaSettings';
 import {
     installFromStore,
@@ -28,7 +29,7 @@ import {
     type PackPreview,
     type StoreAnswer
 } from '@/extensions/store';
-import { SettingsSection } from '@/machines/SettingsSection';
+import { SettingsSearchField, SettingsSection } from '@/machines/SettingsSection';
 import { useContributions } from '@/state/extension-registry';
 import { hasQuietHost } from '@/state/local-machine';
 import { useToasts } from '@/state/toasts';
@@ -58,14 +59,20 @@ function showMachineKept({ machineFailure }: MachineChange, name: string): void 
 }
 
 function setInstalledEnabled(id: string, name: string, enabled: boolean): void {
-    void setExtensionEnabled(id, enabled).then((change) => showMachineKept(change, name));
+    void setExtensionEnabled(id, enabled).then(
+        (change) => showMachineKept(change, name),
+        (e: unknown) => useToasts.getState().show({ kind: 'error', title: i18next.t('settings:extensions.changeFailed', { name }), description: messageOf(e) })
+    );
 }
 
 function removeInstalled(id: string, name: string, onRemoved: () => void): void {
-    void removeExtension(id).then((change) => {
-        showMachineKept(change, name);
-        onRemoved();
-    });
+    void removeExtension(id).then(
+        (change) => {
+            showMachineKept(change, name);
+            onRemoved();
+        },
+        (e: unknown) => useToasts.getState().show({ kind: 'error', title: i18next.t('settings:extensions.removeFailed', { name }), description: messageOf(e) })
+    );
 }
 
 /* Above the cards, since a card only holds rows and text in it would run into its edges. */
@@ -292,11 +299,7 @@ function StoreDetail({ onShown }: { onShown: (id: string) => void }) {
         void readStore().then(setAnswer);
     }, []);
 
-    if (answer === null) {
-        return null;
-    }
-
-    if (answer.kind === 'closed') {
+    if (answer === null || answer.kind === 'closed') {
         return null;
     }
 
@@ -349,13 +352,7 @@ function StoreDetail({ onShown }: { onShown: (id: string) => void }) {
     return (
         <div className={DETAIL}>
             <h3 className="text-sm font-medium text-text">{t('extensions.store')}</h3>
-            <input
-                aria-label={t('extensions.search')}
-                placeholder={t('extensions.search')}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                className="w-full rounded-md border border-border bg-surface-sunken px-2 py-1 text-sm"
-            />
+            <SettingsSearchField value={query} onChange={setQuery} label={t('extensions.search')} clearLabel={t('extensions.clearSearch')} />
             <ul className="flex flex-col gap-2">
                 {shown.map((entry) => (
                     <li key={entry.id}>
@@ -386,6 +383,7 @@ function BuiltInDetail({ id }: { id: string }) {
     const { t } = useTranslation('settings');
     const entry = useContributions((state) => state.builtIns.find((each) => each.id === id));
     const onMachine = useInstalledExtensions((state) => machineBuiltInsIn(state).find((each) => each.manifest.id === id));
+    const failure = useInstalledExtensions((state) => state.failures[id]);
     const [enabled, setEnabled] = useState(() => (entry === undefined ? (onMachine?.enabled ?? true) : !readDisabled().includes(id)));
     const own = useManifestHere(entry);
     const manifest = own ?? onMachine?.manifest;
@@ -404,6 +402,7 @@ function BuiltInDetail({ id }: { id: string }) {
                 badge={t('extensions.builtIn')}
                 description={manifest.description}
             />
+            {failure !== undefined && <p className="text-sm text-status-error">{failure}</p>}
             <SettingsSection>
                 <SettingsRow
                     label={t('extensions.enabled')}
@@ -638,7 +637,7 @@ export function ExtensionsPane() {
                     ) : selected === DISK ? (
                         <DiskDetail onShown={setSelected} />
                     ) : builtIns.some((entry) => entry.id === selected) ? (
-                        <BuiltInDetail id={selected} />
+                        <BuiltInDetail key={selected} id={selected} />
                     ) : (
                         <InstalledDetail id={selected} onRemoved={() => setSelected(BROWSE)} />
                     )}

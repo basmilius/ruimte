@@ -1,23 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import type { GitFile, GitStatus } from '@ruimte/contracts';
+import { gitStatus } from '../../testing/project-fixtures';
 import { amendTarget, commitTargets, manySummary, popStashStep, pushable, pushAllButton, pushButton, pushEntries, splitMessage } from './git-actions';
 
 function status(patch: Partial<GitStatus> = {}): GitStatus {
-    return {
-        repo: true,
-        root: '/repo',
-        branch: 'main',
-        detached: false,
-        upstream: 'origin/main',
-        ahead: 0,
-        behind: 0,
-        base: 'origin/main',
-        mergeBase: null,
-        files: [],
-        truncated: false,
-        live: true,
-        ...patch
-    };
+    return gitStatus({ root: '/repo', base: 'origin/main', ...patch });
 }
 
 function checkout(label: string, patch: Partial<GitStatus> | null): { path: string; label: string; status: GitStatus | null } {
@@ -108,6 +95,15 @@ describe('the push button', () => {
         expect(pushButton(status({ ahead: 1 })).reason).toBe('Push 1 commit to origin/main');
         expect(pushButton(status({ ahead: 3 })).reason).toBe('Push 3 commits to origin/main');
         expect(pushButton(status({ ahead: 3 })).disabled).toBe(false);
+    });
+
+    test('an upstream of another name is not where the commits go, so the reason names the branch', () => {
+        expect(pushButton(status({ branch: 'feature/new', upstream: 'origin/feature/old', ahead: 1 }))).toMatchObject({
+            kind: 'push',
+            disabled: false,
+            reason: 'Push feature/new to the remote'
+        });
+        expect(pushButton(status({ branch: 'feature/new', upstream: 'origin/feature/new', ahead: 1 })).reason).toBe('Push 1 commit to origin/feature/new');
     });
 
     test('a detached head and a folder without a repository have nothing to push', () => {

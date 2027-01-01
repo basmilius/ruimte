@@ -56,7 +56,7 @@
             "startFailed": "Het apparaat kon niet gaan streamen",
             "notReady": "De stream van het apparaat is nog niet klaar",
             "httpStatus": "Kon het scherm van het apparaat niet laden ({{status}})",
-            "unknownFormat": "De machine stuurde een scherm dat deze app niet kan tonen. Update Ruimte.",
+            "unknownFormat": "Deze app kan het scherm niet tonen. Werk Ruimte bij.",
             "stopped": "De stream van het apparaat stopte"
         },
         "tools": {
@@ -148,8 +148,7 @@
                 "save": "Screenshot bewaren",
                 "place": "Screenshot op het canvas zetten",
                 "noCanvas": "Open eerst een canvas.",
-                "placeUnsupported": "De machine van dit project kan geen screenshot van een andere machine bewaren.",
-                "placeTooLarge": "De screenshot is te groot voor een canvas op een andere machine.",
+                "placeUnsupported": "Screenshots van een apparaat op een andere machine kunnen niet in dit project.",
                 "failed": "Kon de screenshot niet maken",
                 "record": "Schermopname",
                 "start": "Opnemen",
@@ -174,7 +173,7 @@
                 "default": "Standaard",
                 "battery": "Batterij",
                 "charging": "Opladen",
-                "cosmetic": "Alleen de statusbalk toont dit niveau. Apps lezen nog steeds een volle batterij.",
+                "cosmetic": "Alleen de statusbalk toont dit. Apps zien nog steeds een volle batterij.",
                 "reset": "Batterij herstellen"
             },
             "biometrics": {
@@ -194,7 +193,7 @@
                 "add": "Toevoegen",
                 "drop": "Loslaten om de app te installeren of de foto's toe te voegen",
                 "dropFailed": "Het apparaat kon dat bestand niet gebruiken",
-                "notTaken": "Sleep één app die dit apparaat kan installeren, of maximaal 20 foto's en video's."
+                "notTaken": "Sleep één app voor dit apparaat hierheen, of maximaal 20 foto's en video's."
             },
             "camera": {
                 "title": "Camera",
@@ -204,7 +203,6 @@
                     "placeholder": "Testbeeld",
                     "file": "Bestand"
                 },
-                "pickFile": "Bestand kiezen…",
                 "file": "Toont",
                 "note": "De app herstart de eerste keer dat je een beeld kiest."
             }
@@ -257,7 +255,7 @@
         "erase": {
             "open": "Wissen…",
             "title": "{{name}} wissen?",
-            "description": "Verwijdert alle apps, hun gegevens en de instellingen op {{name}}, zoals op een nieuw apparaat. Een draaiend apparaat herstart daarna.",
+            "description": "Verwijdert alle apps, hun gegevens en alle instellingen op {{name}}. Een draaiend apparaat herstart.",
             "confirm": "Wissen",
             "busy": "Wissen…",
             "failed": "Kon het apparaat niet wissen"
@@ -289,7 +287,7 @@
     "identity": {
         "mismatch": {
             "title": "{{label}} antwoordt als een andere machine",
-            "description": "{{address}} antwoordt als een andere machine. Vergeet hem hier en open hem opnieuw vanuit je account."
+            "description": "Op {{address}} antwoordt een andere machine. Vergeet hem hier en open hem opnieuw vanuit je account."
         },
         "merged": {
             "title": "{{label}} staat al in de lijst",
@@ -323,45 +321,45 @@
         "signedInAsLogin": "Ingelogd als {{login}}",
         "takeover": {
             "or": "of",
-            "warning": "Wie {{names}} overneemt, kan bij je machines, dus zet daar tweestapsverificatie aan."
+            "warning": "Wie bij {{names}} binnenkomt, kan bij je machines. Zet daar tweestapsverificatie aan."
         },
         "confirmation": {
             "signedIn": "Ingelogd met {{provider}}",
             "signedInAs": "Ingelogd met {{provider}} als {{login}}",
             "linked": "{{provider}} is aan je account toegevoegd",
             "deleted": "Account verwijderd en uitgelogd",
-            "deletedAndLeft": "Account verwijderd en uitgelogd. De machine van deze computer staat er niet meer op.",
-            "deletedLeaveFailed": "Account verwijderd en uitgelogd, maar de machine van deze computer staat er nog op. Haal hem eraf onder Instellingen › Account voordat je opnieuw inlogt."
+            "deletedAndLeft": "Account verwijderd. De machine van deze computer staat er ook niet meer op.",
+            "deletedLeaveFailed": "Account verwijderd, maar de machine van deze computer staat er nog op. Haal hem eraf onder Instellingen › Account voordat je opnieuw inlogt."
         },
-        "sessionEndedOnDevice": "Sessie afgelopen. Log opnieuw in om je machines te openen.",
+        "sessionEndedOnDevice": "Log opnieuw in om je machines te openen.",
         "sessionEnded": "Sessie afgelopen. Log opnieuw in.",
         "signInUnavailable": "Inloggen werkt in de desktop-app en op station.ruimte.app",
         "signInFirst": "Log eerst in",
-        "statementMismatch": "Je account gaf een onverwacht antwoord. Probeer het opnieuw.",
+        "statementMismatch": "Er ging iets mis met je account. Probeer het opnieuw.",
         "signInAndConnect": "Log eerst in en verbind met de machine",
         "noBroker": "{{name}} is nog niet via je account verbonden. Je bereikt hem alleen op zijn eigen netwerk.",
         "refusal": {
-            "onlyOnMachine": "Alleen de app op die machine kan hem op een account zetten.",
+            "onlyOnMachine": "Alleen de app op die machine kan hem aan een account toevoegen.",
             "machineHasAccount": "Deze machine staat op een ander account. Haal hem daar eerst af, op de machine zelf.",
             "otherAccount": "De machine op deze computer staat op een ander account dan waarop je bent ingelogd.",
-            "listedElsewhere": "Een ander account heeft deze machine nog in zijn lijst. Verwijder hem daar eerst, vanaf een apparaat dat op dat account is ingelogd."
+            "listedElsewhere": "Deze machine staat nog op een ander account. Verwijder hem daar eerst, vanaf een apparaat dat op dat account is ingelogd."
         }
     },
     "signIn": {
-        "wrongCallback": "Het antwoord van de browser hoort niet bij deze inlogpoging. Probeer het opnieuw.",
+        "wrongCallback": "Deze inlog hoort niet bij de poging die je startte. Probeer het opnieuw.",
         "cancelled": "Inloggen geannuleerd.",
         "failed": "Kon niet inloggen ({{error}}).",
-        "noCode": "De browser kwam terug zonder inlogcode. Probeer het opnieuw.",
+        "noCode": "Het inloggen is niet afgerond. Probeer het opnieuw.",
         "notStarted": "Deze pagina heeft geen inlogpoging begonnen. Log opnieuw in.",
         "tooLong": "Inloggen duurde te lang. Log opnieuw in."
     },
     "protocol": {
-        "daemon-older": "Deze machine draait een oudere Ruimte. Werk Ruimte daar bij, of herstart Ruimte daar om de update te laden.",
-        "daemon-newer": "Deze machine draait een nieuwere Ruimte dan deze app. Werk deze app bij."
+        "daemon-older": "Deze machine draait een oudere Ruimte. Werk hem daar bij, of herstart hem als dat al gebeurd is.",
+        "daemon-newer": "Deze machine draait een nieuwere Ruimte. Werk deze app bij."
     },
     "broker": {
         "badUrl": "Kon de verbindingsdienst op {{url}} niet openen",
-        "limited": "De verbindingsdienst beperkt dit apparaat. Nieuwe poging over {{seconds}} seconden.",
+        "limited": "Te veel pogingen vanaf dit apparaat. Nieuwe poging over {{seconds}} seconden.",
         "refusedClient": "De verbindingsdienst weigerde dit apparaat: {{reason}}",
         "unreachable": "Kon de verbindingsdienst op {{host}} niet bereiken",
         "machineAbsent": "De machine is niet via je account verbonden. Zet zijn verbindingsdienst aan.",
@@ -371,42 +369,42 @@
     },
     "direct": {
         "closed": {
-            "declined": "De machine opent te veel directe verbindingen tegelijk",
-            "failed": "De machine kon de directe verbinding niet beantwoorden",
-            "timeout": "De machine gaf het wachten op de directe verbinding op",
+            "declined": "De machine verwerkt te veel verbindingen tegelijk",
+            "failed": "De machine kon niet verbinden",
+            "timeout": "Verbinden met de machine duurde te lang",
             "done": "De machine heeft de directe verbinding beëindigd",
-            "not-paired": "De machine laat dit apparaat niet binnen. De toegang is ingetrokken, of je account kon het niet bevestigen.",
-            "statements-refused": "Deze machine accepteert geen inloggen via een account.",
+            "not-paired": "De machine laat dit apparaat niet binnen. Iemand trok de toegang in, of je account kon het niet bevestigen.",
+            "statements-refused": "Deze machine laat geen apparaten binnen via een account.",
             "other": "De machine heeft de directe verbinding gesloten"
         },
-        "channelEarly": "Kon de directe verbinding niet opzetten. Probeer het opnieuw.",
-        "badHandshake": "De machine gaf een onverwacht antwoord op de directe verbinding",
-        "dead": "De machine antwoordt niet meer over de directe verbinding",
+        "channelEarly": "Kon niet met de machine verbinden. Probeer het opnieuw.",
+        "badHandshake": "De machine gaf een onverwacht antwoord bij het verbinden",
+        "dead": "De machine antwoordt niet meer",
         "badFrame": "De machine stuurde gegevens die deze app niet kan lezen",
         "channelClosed": "De directe verbinding is gesloten",
         "channelClosedEarly": "De verbinding sloot voordat de machine dit apparaat binnenliet",
-        "noPathWithRelay": "Geen netwerkpad naar de machine, zelfs niet via de relay.",
-        "noPath": "Geen netwerkpad naar de machine. Een directe verbinding heeft UDP aan beide kanten nodig, en er is geen relay beschikbaar.",
+        "noPathWithRelay": "Dit apparaat en de machine kunnen elkaar niet bereiken, zelfs niet via de relay.",
+        "noPath": "Kon geen route naar de machine vinden. Sta UDP toe op beide netwerken.",
         "noOffer": "De browser kon geen directe verbinding starten",
-        "refused": "De machine nam de directe verbinding niet aan: {{reason}}",
+        "refused": "De machine nam de verbinding niet aan: {{reason}}",
         "noReason": "geen reden gegeven",
-        "unreachable": "Kon de machine niet bereiken om een directe verbinding op te zetten",
-        "unreachableWith": "Kon de machine niet bereiken om een directe verbinding op te zetten: {{reason}}",
-        "unsignedSignal": "Een verbindingsverzoek zegt van de machine te komen, maar is niet te controleren",
-        "noKeyOverBroker": "Deze browser kan de key niet maken die nodig is om via je account te verbinden",
-        "notProven": "{{label}} bewees zijn identiteit niet over de directe verbinding",
-        "noKey": "Deze browser kan de key voor een directe verbinding niet maken",
-        "needsPairedKey": "Een directe verbinding vraagt om een machine op je account, of om de Ruimte-app op deze machine",
-        "timedOut": "De directe verbinding kwam niet tot stand binnen {{seconds}} seconden",
-        "frameRefused": "Kon geen gegevens over de directe verbinding sturen: {{reason}}",
+        "unreachable": "Kon de machine niet bereiken",
+        "unreachableWith": "Kon de machine niet bereiken: {{reason}}",
+        "unsignedSignal": "Iets doet zich voor als deze machine maar kan dat niet bewijzen, dus Ruimte verbond niet",
+        "noKeyOverBroker": "Deze browser kan niet veilig via je account verbinden",
+        "notProven": "{{label}} kon zijn identiteit niet bewijzen",
+        "noKey": "Deze browser kan niet veilig met een machine verbinden",
+        "needsPairedKey": "Dit vraagt om een machine op je account, of om de Ruimte-app op deze machine",
+        "timedOut": "Kon niet verbinden binnen {{seconds}} seconden",
+        "frameRefused": "Kon geen gegevens naar de machine sturen: {{reason}}",
         "answerNotApplied": "Kon het antwoord van de machine niet gebruiken: {{reason}}",
-        "refusedVerdict": "De machine weigerde de directe verbinding: {{reason}}",
+        "refusedVerdict": "De machine weigerde de verbinding: {{reason}}",
         "setupFailed": "Een directe verbinding opzetten lukte niet: {{reason}}"
     },
     "lan": {
         "notProven": "De machine op dit lokale adres kon zijn identiteit niet bewijzen",
-        "noKey": "Deze browser kan de key niet maken die nodig is om op het lokale netwerk te verbinden",
-        "unsignedSignal": "Een verbinding op het lokale netwerk zegt van de machine te komen, maar is niet te controleren",
+        "noKey": "Deze browser kan niet veilig verbinden op het lokale netwerk",
+        "unsignedSignal": "Iets op het lokale netwerk doet zich voor als deze machine maar kan dat niet bewijzen, dus Ruimte verbond niet",
         "refused": "De machine weigerde dit apparaat op het lokale netwerk: {{reason}}",
         "failed": "Kon niet met de machine verbinden op het lokale netwerk: {{reason}}",
         "unreachable": "Kon de machine niet bereiken op het lokale netwerk"
@@ -420,14 +418,14 @@
         "noMachine": "Geen machine gekozen. Log in en open er een.",
         "unknownMachine": "Deze machine is hier niet bekend",
         "openFailed": "Een verbinding openen lukte niet: {{reason}}",
-        "badReply": "De machine gaf een onverwacht antwoord op {{type}}. Update Ruimte aan beide kanten.",
+        "badReply": "Ruimte begreep het antwoord van de machine op {{type}} niet. Werk Ruimte aan beide kanten bij.",
         "noAddress": "Geen adres binnen {{seconds}} seconden",
         "noAnswer": "De machine antwoordde niet binnen {{seconds}} seconden",
         "timedOut": "De machine antwoordde niet binnen {{seconds}} seconden op {{type}}"
     },
     "file": {
-        "tooLarge": "Dit bestand is {{size}}, te groot om hier te laden. De grens is {{max}}.",
-        "emptyPiece": "Het bestand stopte met laden voor het einde. Probeer het opnieuw.",
+        "tooLarge": "Dit bestand is {{size}}. Bestanden boven {{max}} openen hier niet.",
+        "emptyPiece": "Het bestand is niet helemaal geladen. Probeer het opnieuw.",
         "changed": "Het bestand veranderde tijdens het laden"
     }
 }

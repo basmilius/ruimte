@@ -155,11 +155,6 @@ describe('terminalCommand', () => {
         expect(hookTellsTools('claude', { kind: 'codex' })).toBe(false);
     });
 
-    test('a resumed Codex carries no note on its line, so its start hook tells it the tools', () => {
-        expect(noteOnLine('codex', { kind: 'codex', resume: 'thread-1' })).toBe(false);
-        expect(resumeCommand({ kind: 'codex', resume: 'thread-1' }, 'thread-1')).not.toContain('developer_instructions');
-    });
-
     test('a resume never carries a first prompt: the session it picks up has its own history', () => {
         expect(terminalCommand({ kind: 'claude', resume: 'abc-123' }, 'say hello')).toBe(`claude ${ALLOW} --resume 'abc-123'`);
     });

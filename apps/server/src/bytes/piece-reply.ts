@@ -25,6 +25,7 @@ export async function pieceReply(
     bytes: Uint8Array
 ): Promise<BytesReadResult | BinaryReply> {
     if (asked.binary === true && client.sendBinary) {
+        const head = client.repliesYield === true ? { ...header, yields: true as const } : header;
         // A client on this machine gains nothing from fewer bytes, so deflating for it only costs CPU on both ends.
         const overNetwork = (client.access?.reachability ?? 'loopback') !== 'loopback';
 
@@ -32,11 +33,11 @@ export async function pieceReply(
             const compressed = await compressRaw(bytes);
 
             if (compressed.byteLength < bytes.byteLength) {
-                return new BinaryReply((id) => encodeBytesReply(id, { ...header, encoding: 'deflate-raw' }, compressed));
+                return new BinaryReply((id) => encodeBytesReply(id, { ...head, encoding: 'deflate-raw' }, compressed));
             }
         }
 
-        return new BinaryReply((id) => encodeBytesReply(id, header, bytes));
+        return new BinaryReply((id) => encodeBytesReply(id, head, bytes));
     }
 
     return { ...header, data: Buffer.from(bytes).toString('base64') };

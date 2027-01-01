@@ -9,7 +9,7 @@ import type { PooledTransport } from '@/transport/pool';
 import { useWindow } from '@/workspace/window';
 import { mount, until, type Mounted } from '../../testing/dom';
 
-const OLDER = 'This machine runs an older Ruimte. Update Ruimte there, or restart it to pick up the update.';
+const OLDER = 'This machine runs an older Ruimte. Update it there, or restart it if it is already updated.';
 
 // The harness is a web page, whose start screen waits for an account, so the row under test is the one in Settings > Machines.
 const OUTDATED: Endpoint = {

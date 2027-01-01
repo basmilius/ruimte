@@ -1,0 +1,8 @@
+<!-- The R without its seam, black or white after the browser's own theme, since a tab strip shows it on either. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+    <style>
+        path { fill: #000; }
+        @media (prefers-color-scheme: dark) { path { fill: #fff; } }
+    </style>
+    <path d="M32 32H286C495 32 526 270 363 341L480 480H326L196 320H262C381 320 381 128 262 128H144L240 224L32 432V295L103 224L32 153Z"/>
+</svg>

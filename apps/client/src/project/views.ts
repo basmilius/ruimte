@@ -35,6 +35,7 @@ import { useDesignChat } from '@/state/design-chat';
 import { canStandInCell, useDocument, viewOfNode } from '@/state/document';
 import { showDrawnChat } from '@/state/drawn-chat-shows';
 import { fileTabOf, isDatabaseTab, useFiles } from '@/state/files';
+import { dropHandedView } from '@/state/handed-view';
 import { announceActivation } from '@/state/node-activation';
 import { endpointOfNodeId } from '@/state/node-endpoint';
 import { defaultNodeSize } from '@/state/node-size';
@@ -46,12 +47,13 @@ import { isElsewhere, reachElsewhere } from '@/state/view-homes';
 import { nodesOfView } from '@/state/view-nodes';
 import { transportFor } from '@/transport';
 
-export function showView(id: string, options: { newTab?: boolean } = {}): void {
+export function showView(id: string, options: { newTab?: boolean; nodeId?: string } = {}): void {
     // Picking a view is how a person leaves Routines, so it goes before the view shows.
     leaveRoutines();
+    dropHandedView();
     // Another window has the view, so that window comes to the front with it.
     if (!canStandInCell(useDocument.getState(), id) && isElsewhere(id)) {
-        reachElsewhere(id);
+        reachElsewhere(id, options.nodeId);
         return;
     }
     if (options.newTab) {
@@ -94,6 +96,7 @@ export function designChatInFront(id: string): string {
 
 export function revealNode(id: string): void {
     leaveRoutines();
+    dropHandedView();
     const nodeId = designChatInFront(id);
     const { views, activeViewId } = useDocument.getState();
     const view = viewOfNode(views, nodesOfView, nodeId);
@@ -101,7 +104,7 @@ export function revealNode(id: string): void {
         return;
     }
     if (view && view.id !== activeViewId) {
-        showView(view.id);
+        showView(view.id, { nodeId: id });
     }
     const viewId = view?.id ?? activeViewId;
     if (viewId !== null) {
@@ -139,6 +142,21 @@ export function revealForkWhenItLands(viewId: string, chatId: string): void {
     offCanvas = revealWhenItLands(viewId, chatId, offDocument);
 }
 
+/* Goes to a design the machine writes, a view or a node on a canvas, once it is in the document. */
+export function revealDesignWhenItLands(designId: string): void {
+    if (designOfChat(useDocument.getState().views, designId) !== null) {
+        revealNode(designId);
+        return;
+    }
+    const off = useDocument.subscribe((state) => {
+        if (designOfChat(state.views, designId) !== null) {
+            // Before the reveal, which is a change this listener would otherwise hear again.
+            off();
+            revealNode(designId);
+        }
+    });
+}
+
 /* A heading over the rows under it. It lands with a name it can be read by, and the sidebar puts the
    caret in it at once, since a heading is nothing but what it says. */
 export async function newSubheaderView(): Promise<void> {
@@ -174,7 +192,7 @@ export async function askAgentAboutDiagram(viewId: string): Promise<string | nul
     return chat;
 }
 
-function canvasForFile(): string | null {
+export function canvasForNode(): string | null {
     const { views, activeViewId, lastCanvasViewId } = useDocument.getState();
     const active = views.find((view) => view.id === activeViewId);
     if (active && isCanvasView(active)) {
@@ -189,7 +207,7 @@ function canvasForFile(): string | null {
  * the camera travels to it.
  */
 export async function showFileOnCanvas(path: string, at?: Point): Promise<string | null> {
-    const canvasViewId = canvasForFile();
+    const canvasViewId = canvasForNode();
     if (canvasViewId === null) {
         return null;
     }
@@ -318,10 +336,6 @@ export function stepView(delta: -1 | 1): void {
     if (target !== null) {
         showView(target.id);
     }
-}
-
-export function canOpenAsView(kind: string): boolean {
-    return kind === 'chat' || kind === 'terminal' || kind === 'browser' || kind === 'device' || kind === 'artifact' || kind === 'design';
 }
 
 /*

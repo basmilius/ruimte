@@ -23,11 +23,30 @@ export function EditorNotice({ message, children }: { message: string; children?
     );
 }
 
+interface DraftBarProps {
+    readonly endpointId: string;
+    readonly path: string;
+    onReviewed?(): void;
+}
+
+/* What stands between a draft and the disk, and whether its text would survive this window. */
+export function DraftBar(props: DraftBarProps) {
+    const { t } = useTranslation('panels');
+    const unkept = useTextDraft(props.endpointId, props.path)?.unkept === true;
+
+    return (
+        <>
+            <DraftProblemNotice {...props} />
+            {unkept && <EditorNotice message={t('file.draft.notKept')} />}
+        </>
+    );
+}
+
 /*
- * What stands between a draft and the disk. The file that moved is a choice between two versions,
- * so it waits for a person; anything else is said, and the draft stays until a save goes through.
+ * The file that moved is a choice between two versions, so it waits for a person; anything else is
+ * said, and the draft stays until a save goes through.
  */
-export function DraftBar({ endpointId, path, onReviewed }: { endpointId: string; path: string; onReviewed?: () => void }) {
+function DraftProblemNotice({ endpointId, path, onReviewed }: DraftBarProps) {
     const { t } = useTranslation('panels');
     const draft = useTextDraft(endpointId, path);
     const author = useConflictInfo((state) => state.rows[endpointKey(endpointId, path)]?.author ?? null);

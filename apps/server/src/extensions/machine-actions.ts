@@ -136,7 +136,9 @@ function locationsOf({ servers, locations }: ActionOutput<'language.definition'>
 const MACHINE_ACTIONS: { [Name in Exclude<ExtensionActionName, 'artifact.publish'>]: Entry<Name, ActionName> } = {
     'launch.list': entry('launch.list', {
         input: () => ({}),
-        output: ({ launches }) => ({ launches: launches.map(({ launchId, source, ...launch }) => ({ id: launchId, ...launch, source: source ?? null })) })
+        output: ({ launches }) => ({
+            launches: launches.map(({ launchId, source, worktree: _worktree, ...launch }) => ({ id: launchId, ...launch, source: source ?? null }))
+        })
     }),
     'launch.read': entry('launch.read', {
         input: ({ launch, tail }) => ({ launch: launch.id, tail: tail ?? null }),

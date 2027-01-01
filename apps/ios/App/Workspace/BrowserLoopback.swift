@@ -69,7 +69,7 @@ enum BrowserLoopback {
         "[" + values.map { "\"\($0)\"" }.joined(separator: ",") + "]"
     }
 
-    /// The rules compiled once, or nil when WebKit refuses them, which leaves the page without the extra layer.
+    /// The rules compiled for a web view, or nil when WebKit refuses them, which leaves the page without the extra layer.
     @MainActor static func compiledRules() async -> WKContentRuleList? {
         try? await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "ruimte-loopback", encodedContentRuleList: contentRules)
     }

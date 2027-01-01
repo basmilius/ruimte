@@ -238,7 +238,7 @@ public enum SignalingRoute: Equatable, Sendable {
             else {
                 throw TransportFailure.invalid(
                     String(
-                        localized: "A connection request claims to come from the machine but cannot be verified.",
+                        localized: "Could not verify that this connection comes from the machine.",
                         bundle: .module))
             }
             events?.signal(envelope)

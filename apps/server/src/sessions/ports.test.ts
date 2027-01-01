@@ -1,23 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import type { TcpListener } from '../processes/listeners.ts';
+import { procOf } from '../processes/process-test-helpers.ts';
 import type { ProcessSampler, RawProcess, RawSample } from '../processes/sampler.ts';
 import { SessionPorts, sessionTree, type PortSession } from './ports.ts';
 
 function proc(pid: number, ppid: number, overrides: Partial<RawProcess> = {}): RawProcess {
-    return {
-        pid,
-        ppid,
-        uid: 501,
-        startTime: pid * 1000,
-        name: 'test',
-        path: null,
-        readable: true,
-        cpuNs: 0,
-        memory: 0,
-        diskRead: 0,
-        diskWrite: 0,
-        ...overrides
-    };
+    return procOf(pid, { ppid, ...overrides });
 }
 
 function harness() {
@@ -54,7 +42,7 @@ function harness() {
         machineId: 'owner-machine',
         sampler,
         probe: {
-            read: async (_pids, abort, port) => {
+            read: async (abort, port) => {
                 targets.push(port);
                 scans++;
                 signal = abort;
@@ -161,6 +149,19 @@ describe('session listener ownership', () => {
         expect(setup.scans()).toBe(0);
     });
 
+    test('trees that together exceed the process budget are never scanned', async () => {
+        const setup = harness();
+        const childrenOf = (root: number, first: number, count: number) => Array.from({ length: count }, (_, i) => proc(first + i, root));
+        setup.setTable([proc(100, 1), ...childrenOf(100, 1000, 1023), proc(200, 1), ...childrenOf(200, 3000, 1024)]);
+        expect(await setup.ports.list('first')).toEqual({ status: 'unknown' });
+        expect(setup.scans()).toBe(0);
+
+        setup.setTable([proc(100, 1), ...childrenOf(100, 1000, 1023), proc(200, 1), ...childrenOf(200, 3000, 1023)]);
+        setup.advance();
+        expect(await setup.ports.list('first')).toEqual({ status: 'ready', ports: [] });
+        expect(setup.scans()).toBe(1);
+    });
+
     test('opening rechecks the listener and refuses a port from another session', async () => {
         const setup = harness();
         await setup.ports.list('first');
@@ -169,6 +170,23 @@ describe('session listener ownership', () => {
         await expect(setup.ports.verify('second', listener)).rejects.toThrow('could not be verified');
         expect(setup.scans()).toBe(3);
         expect(setup.targets).toEqual([undefined, 5173, 5173]);
+    });
+
+    test('verifying one port keeps the others listed, and a list that waits on it scans when it is stale', async () => {
+        const setup = harness();
+        const other = { ...listener, port: 3000 };
+        setup.setListeners([{ ...listener }, other]);
+        expect(await setup.ports.list('first')).toEqual({ status: 'ready', ports: [other, listener] });
+        await setup.ports.verify('first', listener);
+        expect(await setup.ports.list('first')).toEqual({ status: 'ready', ports: [other, listener] });
+        expect(setup.scans()).toBe(2);
+
+        setup.advance();
+        const opening = setup.ports.verify('first', listener);
+        const reading = setup.ports.list('first');
+        await opening;
+        expect(await reading).toEqual({ status: 'ready', ports: [other, listener] });
+        expect(setup.targets).toEqual([undefined, 5173, 5173, undefined]);
     });
 
     test('root PID reuse cannot repin the session and child PID reuse invalidates the old chip', async () => {

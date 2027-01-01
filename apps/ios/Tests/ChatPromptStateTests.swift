@@ -3,11 +3,12 @@ import RuimteTransport
 import SwiftUI
 import XCTest
 
-#if canImport(Ruimte)
-    @testable import Ruimte
-#else
-    @testable import PromptChecks
-#endif
+@testable import Ruimte
+
+extension ChatPromptState {
+    /// The state of a chat on its own, for a test about neither the machine nor the other chats.
+    fileprivate convenience init() { self.init(machineID: "local", chatID: "chat", drafts: ChatPromptDrafts()) }
+}
 
 final class ChatPromptStateTests: XCTestCase {
     private func request(_ id: String, question: Bool = false, optional: Bool = false) -> ChatItem {
@@ -68,6 +69,48 @@ final class ChatPromptStateTests: XCTestCase {
         XCTAssertEqual(state.draft.answers["question"]?.choices, ["Chat, files", "Terminal"])
         state.draft.answers["question"]?.custom = true
         XCTAssertEqual(state.draft.answers["question"]?.value, "Custom answer")
+    }
+
+    @MainActor func testAnAnswerWaitsForTheCardToComeBackUntilItIsSent() async {
+        let drafts = ChatPromptDrafts()
+        let item = request("a", question: true)
+        func open(_ chatID: String, _ machineID: String = "machine") -> ChatPromptState {
+            let state = ChatPromptState(machineID: machineID, chatID: chatID, drafts: drafts)
+            state.update([])
+            state.update([item])
+            return state
+        }
+        open("chat").draft.answers["question"] = ChatPromptAnswer(text: "Half an answer", custom: true)
+
+        XCTAssertNil(open("other").draft.answers["question"])
+        XCTAssertNil(open("chat", "elsewhere").draft.answers["question"])
+        let parent = ChatPromptState(machineID: "machine", chatID: "parent", drafts: drafts)
+        parent.update([], others: [ChatPromptSubject(chatID: "chat", item: item)])
+        XCTAssertEqual(parent.draft.answers["question"]?.value, "Half an answer")
+
+        let back = open("chat")
+        XCTAssertEqual(back.draft.answers["question"]?.value, "Half an answer")
+        await back.submit(item, connected: true) {}
+        XCTAssertNil(open("chat").draft.answers["question"])
+    }
+
+    @MainActor func testAnAnswerGoesOnceTheLoadedChatNoLongerListsItsRequest() {
+        let drafts = ChatPromptDrafts()
+        let item = request("a", question: true)
+        let other = ChatPromptState(machineID: "machine", chatID: "other", drafts: drafts)
+        let state = ChatPromptState(machineID: "machine", chatID: "chat", drafts: drafts)
+        for open in [other, state] {
+            open.update([item], loaded: true)
+            open.draft.answers["question"] = ChatPromptAnswer(text: "Half an answer", custom: true)
+        }
+        // A thread that still loads lists nothing yet.
+        state.update([])
+        state.update([item], loaded: true)
+        XCTAssertEqual(state.draft.answers["question"]?.value, "Half an answer")
+        state.update([], loaded: true)
+        state.update([item], loaded: true)
+        XCTAssertNil(state.draft.answers["question"])
+        XCTAssertEqual(other.draft.answers["question"]?.value, "Half an answer")
     }
 
     @MainActor func testDuplicateSubmissionAndDisconnectedSubmissionAreIgnored() async {
@@ -144,6 +187,18 @@ final class ChatPromptStateTests: XCTestCase {
         XCTAssertNil(state.active)
     }
 
+    @MainActor func testARequestUnderAnotherConversationNamesTheChatThatAsks() {
+        let machine = ScriptedMachine()
+        let chat = ChatModel(client: machine, chatID: "chat", machineID: "machine")
+        XCTAssertEqual(ChatPromptSource(asking: chat, sources: nil).label, "Main chat")
+        chat.info = ChatWire.info(["suggestedTitle": .string("Release notes")]).chatInfo
+        XCTAssertEqual(
+            ChatPromptSource(asking: chat, sources: nil), ChatPromptSource(label: "Release notes", provider: "claude"))
+        let tasks = TaskStore(client: machine)
+        tasks.put(TaskWire.task("1", child: "chat"))
+        XCTAssertEqual(ChatPromptSource(asking: chat, sources: ChatAgentSources(tasks: tasks)).label, "Task 1")
+    }
+
     @MainActor func testANoteOfAWaitingChildBringsItsRequestToTheFront() {
         let state = ChatPromptState()
         let own = request("own")
@@ -202,6 +257,27 @@ final class ChatPromptStateTests: XCTestCase {
         ]).chatItem
         state.update([first, again])
         XCTAssertEqual(state.active, again)
+    }
+
+    /// Home reads the last question from the thread, which a long answer pushes out of the page a chat opens with.
+    @MainActor func testTheQuestionOfALongAnswerIsReadFromThePageBefore() async {
+        let machine = HistoryMachine()
+        let model = ChatModel(client: machine, chatID: "chat")
+        model.connected = true
+        model.attached(
+            .object([
+                "info": ChatWire.info(["status": .string("idle")]),
+                "items": .array([ChatWire.item("said", "assistant", at: 2, ["text": .string("Yes")])]),
+                "history": .object(["start": .number(1), "cursor": .string("older")]),
+            ]), since: nil)
+        XCTAssertTrue(model.missesQuestion)
+        machine.page = .object([
+            "items": .array([ChatWire.item("asked", "user", at: 1, ["text": .string("Is it out?")])]),
+            "history": .object(["start": .number(0), "cursor": .null]),
+        ])
+        await model.loadQuestion()
+        XCTAssertFalse(model.missesQuestion)
+        XCTAssertEqual(HomeExchange(items: model.items)?.question, "Is it out?")
     }
 
     /// Whatever shows the thread as waiting on a person reaches the composer as a request it can answer, through
@@ -263,6 +339,55 @@ final class ChatPromptStateTests: XCTestCase {
         assertCovered("a reset")
     }
 
+    @MainActor func testAnApprovalBeforeTheLoadedMessagesHoldsTheRunningHeader() async {
+        let machine = HistoryMachine()
+        let model = ChatModel(client: machine, chatID: "chat")
+        model.connected = true
+        model.presentation.setConnected(true)
+        func approval(_ decision: String) -> JSONValue {
+            ChatWire.item([
+                "id": .string("old"), "kind": .string("approval"), "requestId": .string("request"),
+                "toolUseId": .string("call"), "decision": .string(decision), "createdAt": .number(7),
+            ])
+        }
+        model.attached(
+            .object([
+                "info": ChatWire.info(["activeTurnId": .string("turn")]), "items": .array([]),
+                "history": .object(["start": .number(10), "cursor": .string("older")]),
+                "pending": .array([approval("pending")]),
+            ]), since: nil)
+        XCTAssertEqual(model.presentation.waitingSince, 7)
+        XCTAssertFalse(model.presentation.isAnimating)
+
+        machine.page = .object([
+            "items": .array([approval("pending")]), "history": .object(["start": .number(0), "cursor": .null]),
+        ])
+        _ = await model.loadOlderNow()
+        XCTAssertEqual(model.presentation.waitingSince, 7, "Its row came in with the page before")
+        model.receive(
+            .object(["type": .string("item"), "item": approval("allow"), "historyIndex": .number(0)]))
+        XCTAssertNil(model.presentation.waitingSince)
+        XCTAssertTrue(model.presentation.isAnimating)
+    }
+
+    /// The machine names the agents still at work from before the page; the ones that ended are found from the list.
+    @MainActor func testSubagentsAreOfferedWhileTheirRowsAreNotLoaded() {
+        let row = ChatWire.item(["id": .string("one"), "kind": .string("subagent")])
+        func offers(items: [JSONValue] = [], subagents: [JSONValue] = [], cursor: String? = nil) -> Bool {
+            let model = ChatModel(client: HistoryMachine(), chatID: "chat")
+            model.attached(
+                .object([
+                    "info": ChatWire.info([:]), "items": .array(items), "subagents": .array(subagents),
+                    "history": .object(["start": .number(1), "cursor": cursor.map(JSONValue.string) ?? .null]),
+                ]), since: nil)
+            return model.hasSubagentRows
+        }
+        XCTAssertTrue(offers(items: [row]))
+        XCTAssertTrue(offers(subagents: [row]))
+        XCTAssertTrue(offers(cursor: "older"))
+        XCTAssertFalse(offers())
+    }
+
     @MainActor func testAWaitingRequestWithoutItsCardIsReportedOncePerChatAfterTheDelay() {
         var sent: [ChatPromptGap] = []
         let reporter = ChatPromptGapReporter { sent.append($0) }
@@ -290,42 +415,14 @@ final class ChatPromptStateTests: XCTestCase {
     /// A chat a task opened asks a person; its parent's composer answers it, as the desktop's does.
     @MainActor func testAQuestionOfAChatATaskOpenedReachesItsParentsComposer() async {
         let machine = ChatsMachine()
-        let question = ChatWire.item([
-            "id": .string("question-r1"), "kind": .string("question"), "requestId": .string("r1"),
-            "createdAt": .number(20), "turnId": .string("turn-child"),
-            "questions": .array(
-                (0..<3).map { index in
-                    .object([
-                        "id": .string("\(index)"), "header": .string("H\(index)"), "question": .string("Q\(index)?"),
-                        "choices": .array([.object(["label": .string("A"), "description": .string("a")])]),
-                        "multiSelect": .bool(false),
-                    ])
-                }),
-        ])
         machine.snapshots["child"] = .object([
-            "info": ChatWire.info([
-                "chatId": .string("child"), "status": .string("needs-you"), "activeTurnId": .string("turn-child"),
-                "requests": .array([
-                    .object([
-                        "requestId": .string("r1"), "itemId": .string("question-r1"), "kind": .string("question"),
-                        "createdAt": .number(20),
-                    ])
-                ]),
-            ]),
-            "items": .array([question]),
+            "info": childInfo("needs-you", requests: ["r1"]), "items": .array([childQuestion("r1", at: 20)]),
         ])
         machine.snapshots["parent"] = .object([
             "info": ChatWire.info([
                 "chatId": .string("parent"), "status": .string("idle"), "activeTurnId": .null,
             ]),
-            "items": .array([
-                ChatWire.item([
-                    "id": .string("task-task-1"), "kind": .string("subagent"), "toolUseId": .string("task-task-1"),
-                    "description": .string("Ask the person"), "background": .bool(true), "status": .string("running"),
-                    "startedAt": .number(10), "createdAt": .number(10), "origin": .string("ruimte"),
-                    "childId": .string("child"),
-                ])
-            ]),
+            "items": .array([taskRow()]),
         ])
         let model = ChatModel(client: machine, chatID: "parent")
         let prompts = ChatPromptState()
@@ -344,6 +441,74 @@ final class ChatPromptStateTests: XCTestCase {
         XCTAssertEqual(prompts.activeSubject?.source?.label, "Ask the person")
     }
 
+    /// The row a fork copied keeps the first agent, so the composer goes by the task.
+    @MainActor func testATaskHandedOnBringsTheRequestOfItsNewAgentToAFork() async {
+        let runtime = AppRuntime(connections: MachineConnections(monitorPaths: false))
+        defer { runtime.connections.disconnectAll() }
+        let session = SharedMachineSession.test(runtime: runtime)
+        let machine = ChatsMachine()
+        for (chat, request) in [("child", "r1"), ("after", "r2")] {
+            machine.snapshots[chat] = .object([
+                "info": childInfo("needs-you", requests: [request], chat: chat),
+                "items": .array([childQuestion(request, at: 20)]),
+            ])
+        }
+        machine.snapshots["fork"] = .object([
+            "info": ChatWire.info([
+                "chatId": .string("fork"), "activeTurnId": .null,
+                "forkOf": .object(["chatId": .string("parent"), "turnId": .string("t"), "at": .number(15)]),
+            ]),
+            "items": .array([taskRow()]),
+        ])
+        let model = ChatModel(client: machine, chatID: "fork", machineID: "machine")
+        let prompts = ChatPromptState()
+        let feed = ChatPromptFeed(session: session)
+        for _ in 0..<60 where UIApplication.shared.connectedScenes.isEmpty { await displayFrames() }
+        let host = UIHostingController(
+            rootView: Color.clear.modifier(
+                ChatPromptFeedTracking(feed: feed, prompts: prompts, model: model, attention: nil, visible: true)))
+        let window = UIWindow.showing(host, size: CGSize(width: 390, height: 400))
+        defer { window.close() }
+        defer { feed.stop() }
+        model.start()
+        await displayFrames(20)
+        XCTAssertEqual(prompts.subjects, [], "Nobody knows yet whether the task moved since the fork")
+
+        session.tasks.put(TaskWire.task("task-1", parent: "parent", child: "child"))
+        await displayFrames(20)
+        XCTAssertEqual(prompts.activeSubject?.chatID, "child")
+
+        session.tasks.put(TaskWire.task("task-1", parent: "parent", child: "after"))
+        await displayFrames(20)
+        XCTAssertEqual(prompts.subjects.map(\.chatID), ["after"])
+        XCTAssertEqual(prompts.active?.requestId, "r2")
+        XCTAssertNil(feed.model(for: "child"))
+
+        session.tasks.put(TaskWire.task("task-1", parent: "parent", child: "after", status: "done", settled: 30))
+        await displayFrames(20)
+        XCTAssertEqual(prompts.subjects, [], "The copied row runs on, the task does not")
+    }
+
+    /// A person who comes right back to Home, or turns the phone, meets a chat that was read before.
+    @MainActor func testAChatThatWasReadBeforeAsksWhatAnAgentUnderItWaitsOn() async {
+        let machine = ChatsMachine()
+        machine.snapshots["child"] = .object([
+            "info": childInfo("needs-you", requests: ["r1"]), "items": .array([childQuestion("r1", at: 20)]),
+        ])
+        let (_, model, before) = await liveParent(
+            machine, parentItems: [taskRow()], child: machine.snapshots["child"] ?? .null)
+        before.close()
+        let prompts = ChatPromptState()
+        let host = UIHostingController(
+            rootView: Color.clear.modifier(
+                ChatPromptFeedTracking(
+                    feed: ChatPromptFeed(session: nil), prompts: prompts, model: model, attention: nil, visible: true)))
+        let window = UIWindow.showing(host, size: CGSize(width: 390, height: 400))
+        defer { window.close() }
+        await displayFrames(20)
+        XCTAssertEqual(prompts.activeSubject?.chatID, "child")
+    }
+
     private func childQuestion(_ requestID: String, at time: Double) -> JSONValue {
         ChatWire.item([
             "id": .string("question-\(requestID)"), "kind": .string("question"), "requestId": .string(requestID),
@@ -351,9 +516,9 @@ final class ChatPromptStateTests: XCTestCase {
         ])
     }
 
-    private func childInfo(_ status: String, requests: [String] = []) -> JSONValue {
+    private func childInfo(_ status: String, requests: [String] = [], chat: String = "child") -> JSONValue {
         ChatWire.info([
-            "chatId": .string("child"), "status": .string(status),
+            "chatId": .string(chat), "status": .string(status),
             "activeTurnId": status == "idle" ? .null : .string("turn-child"),
             "requests": .array(
                 requests.map {
@@ -413,7 +578,7 @@ final class ChatPromptStateTests: XCTestCase {
             .object(["info": info, "items": .array([]), "seq": .number(10)])
         }
 
-        do {  // 1: item, then needs-you
+        do {
             let machine = ChatsMachine()
             let (prompts, _, window) = await liveParent(machine, parentItems: [taskRow()], child: empty(quiet()))
             machine.send("child", itemEvent(childQuestion("r1", at: 20)))
@@ -423,7 +588,7 @@ final class ChatPromptStateTests: XCTestCase {
             note("item, then status", prompts, ["child/r1"])
             window.close()
         }
-        do {  // 2: needs-you, then item
+        do {
             let machine = ChatsMachine()
             let (prompts, _, window) = await liveParent(machine, parentItems: [taskRow()], child: empty(quiet()))
             machine.send("child", infoEvent(childInfo("needs-you", requests: ["r1"])))
@@ -433,7 +598,7 @@ final class ChatPromptStateTests: XCTestCase {
             note("status, then item", prompts, ["child/r1"])
             window.close()
         }
-        do {  // 3: attach in flight, answer carries the question
+        do {  // The attach's answer carries the question.
             let machine = ChatsMachine()
             machine.held = ["child"]
             let (prompts, _, window) = await liveParent(machine, parentItems: [taskRow()], child: empty(quiet()))
@@ -446,7 +611,7 @@ final class ChatPromptStateTests: XCTestCase {
             note("an attach still in flight", prompts, ["child/r1"])
             window.close()
         }
-        do {  // 4: item while running, needs-you later with nothing else
+        do {  // The item comes while the child still counts as running.
             let machine = ChatsMachine()
             let (prompts, _, window) = await liveParent(machine, parentItems: [taskRow()], child: empty(quiet()))
             machine.send("child", itemEvent(childQuestion("r1", at: 20)))
@@ -456,7 +621,7 @@ final class ChatPromptStateTests: XCTestCase {
             note("only the status changes later", prompts, ["child/r1"])
             window.close()
         }
-        do {  // 5: a second question after the first settled
+        do {  // The first question settled before the second comes.
             let machine = ChatsMachine()
             let (prompts, _, window) = await liveParent(machine, parentItems: [taskRow()], child: empty(quiet()))
             machine.send("child", itemEvent(childQuestion("r1", at: 20)))
@@ -476,7 +641,7 @@ final class ChatPromptStateTests: XCTestCase {
             note("a second question", prompts, ["child/r2"])
             window.close()
         }
-        do {  // 6a: the row arrives later
+        do {
             let machine = ChatsMachine()
             let (prompts, _, window) = await liveParent(
                 machine, parentItems: [],
@@ -488,7 +653,7 @@ final class ChatPromptStateTests: XCTestCase {
             note("the row comes later", prompts, ["child/r1"])
             window.close()
         }
-        do {  // 6b: the row's childId arrives in a later update of the row
+        do {
             let machine = ChatsMachine()
             let (prompts, _, window) = await liveParent(
                 machine, parentItems: [taskRow(child: nil)],
@@ -500,7 +665,7 @@ final class ChatPromptStateTests: XCTestCase {
             note("the row names its child later", prompts, ["child/r1"])
             window.close()
         }
-        do {  // 7: a CLI sub-agent's background question in the parent's thread, live
+        do {  // This question stands in the parent's own thread.
             let machine = ChatsMachine()
             let agent = ChatWire.item([
                 "id": .string("agent-1"), "kind": .string("subagent"), "toolUseId": .string("use-agent"),

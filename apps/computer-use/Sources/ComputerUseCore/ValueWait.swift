@@ -25,12 +25,10 @@ public enum ValueWait {
         defer {
             stop?()
         }
-        try Task.checkCancellation()
         try write()
         while true {
             try Task.checkCancellation()
             let value = try read()
-            try Task.checkCancellation()
             let met = matches(value)
             let current = now()
             if met || current >= deadline {

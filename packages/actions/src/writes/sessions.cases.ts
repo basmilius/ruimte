@@ -17,8 +17,7 @@ export const cases: WriteCases = {
     'chat.stopTurn': {
         actors: ['person', 'voice'],
         input: { chatId: 'chat-1', subagents: true },
-        refused: { 'no answer to subagents': { chatId: 'chat-1' } },
-        confirms: true
+        refused: { 'no answer to subagents': { chatId: 'chat-1' } }
     },
     'chat.unqueue': {
         actors: ['person', 'voice'],
@@ -27,8 +26,18 @@ export const cases: WriteCases = {
     },
     'chat.editQueued': {
         actors: ['person'],
-        input: { chatId: 'chat-1', messageId: 'message-1', text: 'Changed', mentions: ['notes.md'] },
+        input: { chatId: 'chat-1', messageId: 'message-1', text: 'Changed #Plan 2', references: ['view-2'], referenceNames: { 'view-2': 'Plan 2' } },
         refused: { 'no text field': { chatId: 'chat-1', messageId: 'message-1' } }
+    },
+    'chat.moveQueued': {
+        actors: ['person'],
+        input: { chatId: 'chat-1', messageId: 'message-1', after: 'message-2' },
+        refused: { 'no place': { chatId: 'chat-1', messageId: 'message-1' } }
+    },
+    'chat.stopQueue': {
+        actors: ['person'],
+        input: { chatId: 'chat-1', stops: true },
+        refused: { 'neither a pause nor its end': { chatId: 'chat-1' } }
     },
     'chat.sendNow': {
         actors: ['person', 'voice'],
@@ -85,8 +94,7 @@ export const cases: WriteCases = {
             provider: { value: 'codex', actors: ['person'] },
             selection: { value: selection, actors: ['person'] },
             account: { value: 'work', actors: ['person', 'voice'] }
-        },
-        confirms: true
+        }
     },
     'chat.continueOn': {
         actors: ['person', 'voice'],
@@ -101,20 +109,17 @@ export const cases: WriteCases = {
     'chat.stopSubagent': {
         actors: ['person', 'voice'],
         input: { chatId: 'chat-1', toolUseId: 'tool-1' },
-        refused: { 'an empty sub-agent': { chatId: 'chat-1', toolUseId: '' } },
-        confirms: true
+        refused: { 'an empty sub-agent': { chatId: 'chat-1', toolUseId: '' } }
     },
     'chat.stopTask': {
         actors: ['person', 'voice'],
         input: { chatId: 'chat-1', taskId: 'task-1' },
-        refused: { 'no task': { chatId: 'chat-1' } },
-        confirms: true
+        refused: { 'no task': { chatId: 'chat-1' } }
     },
     'chat.goal': {
         actors: ['person', 'voice'],
         input: { chatId: 'chat-1', change: 'pause' },
-        refused: { 'a change it has not': { chatId: 'chat-1', change: 'abandon' } },
-        confirms: true
+        refused: { 'a change it has not': { chatId: 'chat-1', change: 'abandon' } }
     },
     'chat.answer': {
         actors: ['person', 'voice'],
@@ -123,17 +128,15 @@ export const cases: WriteCases = {
             'no answers': { ...answer, answers: [] },
             'a blank answer': { ...answer, answers: [{ questionId: 'q1', answer: ' ' }] },
             'an answer to no question': { ...answer, answers: [{ questionId: '', answer: 'Yes' }] }
-        },
-        confirms: true
+        }
     },
     'chat.dismissQuestion': {
         actors: ['person', 'voice'],
         input: { chatId: 'chat-1', itemId: 'item-1' },
-        refused: { 'an empty question': { chatId: 'chat-1', itemId: '' } },
-        confirms: true
+        refused: { 'an empty question': { chatId: 'chat-1', itemId: '' } }
     },
     'chat.approve': {
-        actors: ['person'],
+        actors: ['person', 'voice'],
         input: { chatId: 'chat-1', requestId: 'request-1', decision: 'deny', message: 'Not on main' },
         refused: {
             'a decision it has not': { chatId: 'chat-1', requestId: 'request-1', decision: 'maybe', message: null },
@@ -143,8 +146,7 @@ export const cases: WriteCases = {
     'terminal.stop': {
         actors: ['person', 'voice'],
         input: { terminalId: 'term-1' },
-        refused: { 'an empty terminal': { terminalId: '' } },
-        confirms: true
+        refused: { 'an empty terminal': { terminalId: '' } }
     },
     'terminal.resumeAgent': {
         actors: ['person', 'voice'],

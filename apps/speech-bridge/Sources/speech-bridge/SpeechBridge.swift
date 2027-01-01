@@ -99,14 +99,6 @@ struct SpeechBridge {
                 } catch {
                     failed(sessionId, error)
                 }
-            case .cancel(let sessionId):
-                guard let current = active, current.id == sessionId else {
-                    continue
-                }
-
-                active = nil
-                await current.recognition.cancel()
-                emit(["type": "ended", "sessionId": sessionId])
             }
         }
     }

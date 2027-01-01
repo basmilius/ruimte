@@ -1,7 +1,7 @@
 import {
     dueTimesBetween,
-    freeSlug,
     isDeclined,
+    isoWeekdayOf,
     isScheduled,
     wallTimeOf,
     zonedTime,
@@ -10,13 +10,14 @@ import {
     type RoutineSchedule
 } from '@ruimte/contracts';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
 
 // A day's noon, so a date written from its midnight never slips to the day before around a clock change.
 export const NOON_MS = DAY_MS / 2;
 
-// Every quarter hour of a week, the most a schedule can be due in one.
-const WEEK_TIMES_MAX = 7 * 24 * 4;
+// Every quarter hour of the longest week, one whose clocks go back two hours (Antarctica/Troll), the most a schedule can be due in one.
+const WEEK_TIMES_MAX = (7 * 24 + 2) * 4;
 
 /* What a block in the week says about its run. `next` and a `paused` without a run are times the client works out from the schedule. */
 export type BlockLook = 'done' | 'waited' | 'caught-up' | 'limit' | 'skipped' | 'paused' | 'next' | 'running' | 'waiting' | 'failed';
@@ -24,13 +25,11 @@ export type BlockLook = 'done' | 'waited' | 'caught-up' | 'limit' | 'skipped' | 
 export const LEGEND: readonly BlockLook[] = ['done', 'running', 'waiting', 'caught-up', 'failed', 'next'];
 
 interface AgendaDay {
-    /* Epoch ms of midnight in the machine's time zone, and of the next one. */
+    /* Epoch ms of midnight in the time zone the week is drawn in, and of the next one. */
     start: number;
     end: number;
-    /* `YYYY-MM-DD` in the machine's time zone. */
+    /* `YYYY-MM-DD` in that time zone. */
     date: string;
-    /* ISO: 1 is Monday. */
-    weekday: number;
 }
 
 export interface AgendaWeek {
@@ -55,14 +54,13 @@ function pad(value: number): string {
 
 function isoWeekNumber(year: number, month: number, day: number): number {
     const date = new Date(Date.UTC(year, month - 1, day));
-    const weekday = ((date.getUTCDay() + 6) % 7) + 1;
     // The Thursday of a week decides its year.
-    date.setUTCDate(date.getUTCDate() + 4 - weekday);
+    date.setUTCDate(date.getUTCDate() + 4 - isoWeekdayOf(year, month, day));
     const firstOfYear = Date.UTC(date.getUTCFullYear(), 0, 1);
     return Math.ceil(((date.getTime() - firstOfYear) / DAY_MS + 1) / 7);
 }
 
-/* The week, Monday first, `offset` weeks from the one `now` falls in, by the wall clock of the machine. */
+/* The week, Monday first, `offset` weeks from the one `now` falls in, by the wall clock of `timeZone`. */
 export function weekOf(now: number, timeZone: string, offset: number): AgendaWeek {
     const wall = wallTimeOf(now, timeZone);
     const monday = new Date(Date.UTC(wall.year, wall.month - 1, wall.day - (wall.weekday - 1) + offset * 7));
@@ -75,8 +73,7 @@ export function weekOf(now: number, timeZone: string, offset: number): AgendaWee
         return {
             start: zonedTime(year, month, day, 0, 0, timeZone),
             end: zonedTime(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate(), 0, 0, timeZone),
-            date: `${year}-${pad(month)}-${pad(day)}`,
-            weekday: index + 1
+            date: `${year}-${pad(month)}-${pad(day)}`
         };
     });
     return {
@@ -114,7 +111,8 @@ function dayIndexOf(week: AgendaWeek, at: number): number {
 
 /*
  * The blocks of one routine in a week: a block per run it had, and its coming times from the schedule.
- * A run sits on the day it was due, so a caught-up run stays on the morning it missed.
+ * A run sits on the day it was due, so a caught-up run stays on the morning it missed. `timeZone` is the one of its machine,
+ * which the schedule is written in and the week need not be drawn in.
  */
 export function blocksOf(entry: RoutineEntry, week: AgendaWeek, now: number, timeZone: string): AgendaBlock[] {
     const blocks: AgendaBlock[] = [];
@@ -145,9 +143,38 @@ const STANDS_OUT: ReadonlySet<BlockLook> = new Set(['running', 'waiting', 'limit
 export type CellItem =
     | { kind: 'block'; key: string; at: number; block: AgendaBlock }
     | { kind: 'runs'; key: string; at: number; blocks: AgendaBlock[]; failed: number }
-    | { kind: 'coming'; key: string; at: number; blocks: AgendaBlock[]; every: number; to: string }
+    | { kind: 'coming'; key: string; at: number; blocks: AgendaBlock[]; every: number; to: string | null }
     // A cron's times have no one step, so its chip counts them.
     | { kind: 'coming'; key: string; at: number; blocks: AgendaBlock[]; every: null };
+
+/*
+ * Whether `at` goes on with the series of `before`. A series is one day of the machine, whose steps a clock change makes
+ * longer or shorter; past its midnight only a time exactly one step on, by the hours passed or by its clock, is no new one.
+ */
+function goesOn(before: number, at: number, every: number, machineZone: string): boolean {
+    const from = wallTimeOf(before, machineZone);
+    const to = wallTimeOf(at, machineZone);
+    const minutes = (wall: typeof from): number => Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute) / MINUTE_MS;
+
+    return (from.day === to.day && at - before < DAY_MS) || at - before === every * MINUTE_MS || minutes(to) - minutes(from) === every;
+}
+
+/* The coming times of a repeat, one list per series: on another clock a day can hold the end of one and the start of the next. */
+function seriesOf(coming: readonly AgendaBlock[], every: number, machineZone: string): AgendaBlock[][] {
+    const series: AgendaBlock[][] = [];
+
+    for (const block of coming) {
+        const current = series.at(-1);
+
+        if (current !== undefined && goesOn(current.at(-1)!.at, block.at, every, machineZone)) {
+            current.push(block);
+        } else {
+            series.push([block]);
+        }
+    }
+
+    return series;
+}
 
 function single(block: AgendaBlock): CellItem {
     return { kind: 'block', key: block.key, at: block.at, block };
@@ -155,9 +182,11 @@ function single(block: AgendaBlock): CellItem {
 
 /*
  * What one routine's cell of a day shows. Up to two runs are blocks; past that the quiet ones fold into one
- * chip that lists them. The times still to come of a repeat within a day or a cron are one chip.
+ * chip that lists them. The times still to come of a repeat within a day or a cron are one chip. The chip has the end of
+ * the schedule only on the clock of its machine, since on another that is not the time a person reads: `machineZone` is
+ * the time zone of the machine where the week is drawn in another one.
  */
-export function cellItems(blocks: readonly AgendaBlock[], schedule: RoutineSchedule): CellItem[] {
+export function cellItems(blocks: readonly AgendaBlock[], schedule: RoutineSchedule, machineZone: string | null = null): CellItem[] {
     const runs = blocks.filter((block) => block.run !== null);
     const coming = blocks.filter((block) => block.run === null);
     const items: CellItem[] = [];
@@ -175,7 +204,14 @@ export function cellItems(blocks: readonly AgendaBlock[], schedule: RoutineSched
         items.push(...runs.map(single));
     }
     const comingKey = `coming-${coming[0]?.key}`;
-    if (schedule.kind === 'interval' && coming.length > 1) {
+    if (schedule.kind === 'interval' && machineZone !== null) {
+        for (const blocks of seriesOf(coming, schedule.every, machineZone)) {
+            const first = blocks[0]!;
+            items.push(
+                blocks.length === 1 ? single(first) : { kind: 'coming', key: `coming-${first.key}`, at: first.at, blocks, every: schedule.every, to: null }
+            );
+        }
+    } else if (schedule.kind === 'interval' && coming.length > 1) {
         items.push({ kind: 'coming', key: comingKey, at: coming[0]!.at, blocks: coming, every: schedule.every, to: schedule.to });
     } else if (schedule.kind === 'cron' && coming.length > 1) {
         items.push({ kind: 'coming', key: comingKey, at: coming[0]!.at, blocks: coming, every: null });
@@ -225,8 +261,4 @@ export function runsWaiting(entries: readonly RoutineEntry[]): Array<{ entry: Ro
     return entries
         .flatMap((entry) => entry.runs.filter((run) => run.state === 'needs-you').map((run) => ({ entry, run })))
         .sort((left, right) => right.run.at - left.run.at);
-}
-
-export function freshRoutineId(title: string, taken: ReadonlySet<string>): string {
-    return freeSlug(title, 'routine', taken);
 }

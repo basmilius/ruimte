@@ -6,6 +6,8 @@
 	<array>
 		<string>app.ruimte.mobile.usage-widget</string>
 	</array>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleExecutable</key>
@@ -48,6 +50,8 @@
 	<string>Connect directly to your machines on the same Wi-Fi network.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Ruimte uses the microphone while you talk to Voice. The audio goes to OpenAI only during the conversation.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Ruimte adds a picture or video to Photos when you save it from a machine.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>RuimtePushKeychainGroup</key>
@@ -57,17 +61,47 @@
 		<key>UIApplicationSupportsMultipleScenes</key>
 		<true/>
 	</dict>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>mic</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>QuickActionVoice</string>
+			<key>UIApplicationShortcutItemType</key>
+			<string>app.ruimte.mobile.voice</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>plus.message</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>QuickActionNewChat</string>
+			<key>UIApplicationShortcutItemType</key>
+			<string>app.ruimte.mobile.new-chat</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>bell.badge</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>QuickActionNeedsYou</string>
+			<key>UIApplicationShortcutItemType</key>
+			<string>app.ruimte.mobile.needs-you</string>
+		</dict>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
 		<string>remote-notification</string>
 		<string>fetch</string>
 	</array>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>SplashGround</string>
+	</dict>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
-		<string>UIInterfaceOrientationLandscapeLeft</string>
-		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>UISupportedInterfaceOrientations~ipad</key>
 	<array>

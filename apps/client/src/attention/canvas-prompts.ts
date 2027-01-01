@@ -4,6 +4,7 @@ import {
     CHAT_REQUEST_LIMITS,
     designNodeChats,
     type AgentKind,
+    type BrowserRunApproval,
     type ChatApprovalItem,
     type ChatQuestionItem,
     type ComputerApproval,
@@ -14,17 +15,10 @@ import {
     type TunnelProposal
 } from '@ruimte/contracts';
 import i18next from 'i18next';
-import {
-    computerPrompt,
-    launchApprovalPrompt,
-    mergeProposalPrompt,
-    proposalPrompt,
-    ruimtePayloadOf,
-    secretPrompt,
-    tunnelProposalPrompt,
-    waitingPrompt
-} from '@/prompts/ruimte-prompts';
+import { cardPromptsOf, delegatedCardPromptsOf, type AgentCards } from '@/prompts/card-prompts';
+import { computerPrompt, launchApprovalPrompt, ruimtePayloadOf, waitingPrompt } from '@/prompts/ruimte-prompts';
 import type { CanvasNode } from '@/state/canvas';
+import type { Delegate } from '@/state/delegation';
 import { endpointKey, endpointOfNode } from '@/state/keys';
 import { projectLaunchesOwner } from '@/state/launch-approvals';
 import { nodeStatus, type SessionsByKey } from '@/state/sessions';
@@ -54,6 +48,8 @@ export interface CanvasPromptsInput {
     descendants?: ReadonlyMap<string, readonly PromptSubject[]>;
     /* The cards about operating apps, of this machine and of every other one a node runs on; each belongs to the chat or terminal whose agent asks. */
     computer: readonly ComputerApproval[];
+    /* The cards in which an agent's browser asks to reach public addresses, the same way. */
+    browserRuns?: readonly BrowserRunApproval[];
     /* The cards in which an agent asks for a launch's secret, the same way; each belongs to the chat that asks. */
     secrets?: readonly SecretRequest[];
     /* The suggestions of agents in Chats to become a project, the same way; each belongs to the chat that suggests. */
@@ -66,6 +62,8 @@ export interface CanvasPromptsInput {
     launchApprovals?: readonly LaunchApproval[];
     /* The project on this canvas, on `endpointId`, whose own cards (a person's start, the project opening) stand in the stack with no node. */
     project?: { projectId: string; approvals: readonly LaunchApproval[] };
+    /* The agents below each chat, by the chat's key, whose cards stand under that chat. */
+    delegates?: ReadonlyMap<string, readonly Delegate[]>;
     /* When each waiting terminal was first seen waiting, by session key, as the previous call returned it. */
     waitingSince: ReadonlyMap<string, number>;
     /* The snoozes that stand; a prompt whose owner is snoozed goes to `snoozed`, out of the stack. */
@@ -92,16 +90,19 @@ export function canvasPrompts({
     chats,
     descendants,
     computer,
+    browserRuns = [],
     secrets = [],
     proposals = [],
     tunnelProposals = [],
     mergeProposals = [],
     launchApprovals = [],
     project,
+    delegates,
     waitingSince,
     snoozes = {}
 }: CanvasPromptsInput): CanvasPrompts {
     const prompts: CanvasPrompt[] = [];
+    const cards: AgentCards = { computer, browserRuns, secrets, proposals, tunnelProposals, mergeProposals, launchApprovals };
     const since = new Map(waitingSince);
     const snoozedOwners = new Set<string>();
     const add = (node: AskingNode, subject: PromptSubject, provider: AgentKind | null, surface: CanvasPrompt['surface']) =>
@@ -122,6 +123,8 @@ export function canvasPrompts({
               ]
             : [{ ...node, ownerId: node.id }]
     );
+    const askedIds = new Set(asked.map((node) => node.id));
+
     for (const node of asked) {
         if (node.kind !== 'chat' && node.kind !== 'terminal') {
             continue;
@@ -132,37 +135,15 @@ export function canvasPrompts({
             snoozedOwners.add(node.ownerId);
         }
         const provider = (node.kind === 'chat' ? chats[key]?.info.provider : sessions[key]?.agent?.kind) ?? node.provider ?? null;
-        for (const request of computer) {
-            if (request.nodeId === node.id) {
-                add(node, { kind: 'host', nodeId: node.id, prompt: computerPrompt(node.id, request) }, provider, node.kind);
-            }
-        }
         if (node.kind === 'chat') {
-            for (const request of secrets) {
-                if (request.nodeId === node.id) {
-                    add(node, { kind: 'host', nodeId: node.id, prompt: secretPrompt(machine, node.id, request) }, provider, 'chat');
-                }
+            // An agent with a node of its own on this canvas asks there.
+            const below = (delegates?.get(key) ?? []).filter(({ task }) => !askedIds.has(task.childId));
+            const raised = [...cardPromptsOf(machine, node.id, cards), ...delegatedCardPromptsOf(machine, below, () => cards)];
+
+            for (const prompt of raised) {
+                add(node, { kind: 'host', nodeId: node.id, prompt }, provider, 'chat');
             }
-            for (const proposal of proposals) {
-                if (proposal.chatId === node.id) {
-                    add(node, { kind: 'host', nodeId: node.id, prompt: proposalPrompt(machine, node.id, proposal) }, provider, 'chat');
-                }
-            }
-            for (const proposal of tunnelProposals) {
-                if (proposal.chatId === node.id) {
-                    add(node, { kind: 'host', nodeId: node.id, prompt: tunnelProposalPrompt(machine, node.id, proposal) }, provider, 'chat');
-                }
-            }
-            for (const proposal of mergeProposals) {
-                if (proposal.chatId === node.id) {
-                    add(node, { kind: 'host', nodeId: node.id, prompt: mergeProposalPrompt(machine, node.id, proposal) }, provider, 'chat');
-                }
-            }
-            for (const approval of launchApprovals) {
-                if (approval.chatId === node.id) {
-                    add(node, { kind: 'host', nodeId: node.id, prompt: launchApprovalPrompt(machine, approval) }, provider, 'chat');
-                }
-            }
+
             for (const item of standingRequestsOf(chats[key])) {
                 add(node, { kind: 'chat', nodeId: node.id, item }, provider, 'chat');
             }
@@ -180,6 +161,11 @@ export function canvasPrompts({
                 }
             }
             continue;
+        }
+        for (const request of computer) {
+            if (request.nodeId === node.id) {
+                add(node, { kind: 'host', nodeId: node.id, prompt: computerPrompt(node.id, request) }, provider, 'terminal');
+            }
         }
         const session = sessions[key];
         const waiting = nodeStatus(node, sessions, chats, endpointId) === 'needs-you';
@@ -256,14 +242,13 @@ export function standingRequestsOf(chat: ChatState | undefined): ReadonlyArray<C
  * The prompt in front of a stack. The one being read stays there whatever arrives; once it is
  * answered the prompt that moved into its place follows, so a card skipped with the arrows stays skipped.
  */
-export function stackFront(ids: readonly string[], activeId: string | null, lastIndex: number): string | null {
-    if (activeId !== null && ids.includes(activeId)) {
-        return activeId;
-    }
-    if (ids.length === 0) {
-        return null;
-    }
-    return ids[Math.min(Math.max(lastIndex, 0), ids.length - 1)]!;
+export function stackFront<Prompt extends { id: string }>(waiting: readonly Prompt[], activeId: string | null, lastIndex: number): Prompt | null {
+    const active = waiting.find((prompt) => prompt.id === activeId);
+    return active ?? waiting[Math.min(Math.max(lastIndex, 0), waiting.length - 1)] ?? null;
+}
+
+export function idOfPrompt(prompt: CanvasPrompt): string {
+    return prompt.id;
 }
 
 /* Whether a new reading draws the same stack, so a word streaming into a chat does not redraw its cards. */

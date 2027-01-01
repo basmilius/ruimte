@@ -5,11 +5,13 @@ import { oneSourceOf, type LaunchConfigKind, type LaunchStartResult, type Launch
 import { bestEffort } from '../best-effort.ts';
 import { ClientSinks } from '../client-sinks.ts';
 import { errorText } from '../error-text.ts';
+import type { WorktreePlace } from '../git/worktree-place.ts';
+import type { WorktreePort } from '../git/worktree-ports.ts';
 import { countUsage } from '../stats/usage-stats.ts';
 import { realTimers } from '../timers.ts';
 import type { SessionSink } from '../wire.ts';
-import { partsOf, sameParts, type LaunchHolds, type LaunchPart } from './approval-requests.ts';
-import { LaunchError, launchHeldOf, sourceWaitingOf, startedMembersOf, type LaunchStore, type ResolvedLaunch } from './store.ts';
+import { partsOf, sameParts, worktreeOf, type LaunchHolds, type LaunchPart } from './approval-requests.ts';
+import { LaunchError, launchHeldOf, sourceWaitingOf, startedMembersOf, withWorktreePort, type LaunchStore, type ResolvedLaunch } from './store.ts';
 
 export const STOP_GRACE_MS = 5_000;
 // How often a service that has not answered yet is asked again.
@@ -28,16 +30,16 @@ export interface LaunchSessions {
     observeExit(listener: (sessionId: string, exitCode: number) => void): () => void;
 }
 
-interface LaunchClock {
+export interface LaunchClock {
     now(): number;
     set(run: () => void, ms: number): () => void;
 }
 
-const realClock: LaunchClock = { now: () => Date.now(), ...realTimers };
+export const realClock: LaunchClock = { now: () => Date.now(), ...realTimers };
 
 type LaunchProbe = (host: string, port: number) => Promise<boolean>;
 
-// A server that binds 0.0.0.0 or only one of the two loopbacks answers on one of these.
+// A server that binds 0.0.0.0, :: or only one of the two loopbacks answers on one of these.
 const LOOPBACKS = ['127.0.0.1', '::1'];
 
 function connects(host: string, port: number): Promise<boolean> {
@@ -53,8 +55,8 @@ function connects(host: string, port: number): Promise<boolean> {
     });
 }
 
-async function tcpProbe(host: string, port: number): Promise<boolean> {
-    const hosts = ['localhost', '0.0.0.0', '127.0.0.1', '::1', '[::1]'].includes(host) ? LOOPBACKS : [host];
+export async function tcpProbe(host: string, port: number): Promise<boolean> {
+    const hosts = ['localhost', '0.0.0.0', '::', '127.0.0.1', '::1'].includes(host) ? LOOPBACKS : [host];
     const answers = await Promise.all(hosts.map((candidate) => connects(candidate, port)));
     return answers.includes(true);
 }
@@ -77,6 +79,8 @@ export interface LaunchStartOptions {
     replace?: boolean;
     /* The AI chat of this machine whose start it is, under which a card for a held start stands; absent for anyone else. */
     chatId?: string;
+    /* The worktree of the agent that asks, where the launch then runs; absent for the project folder. */
+    place?: WorktreePlace | null;
     /* What a card verified before the person's yes; a start that finds anything else starts nothing. */
     expect?: readonly LaunchPart[];
 }
@@ -95,6 +99,7 @@ interface Run {
     url: string | null;
     host: string | null;
     stopped: boolean;
+    cwd: string;
     worktree: string | null;
     exited: Promise<void>;
     markExited: () => void;
@@ -102,12 +107,16 @@ interface Run {
     cancelTerm: (() => void) | null;
 }
 
-/* The same id for the same launch of the same project, so a client finds its output again after a reload. */
-export function launchSessionIdOf(projectId: string, launchId: string): string {
+/* The same id for the same launch in the same place, so a client finds its output again after a reload. */
+export function launchSessionIdOf(projectId: string, launchId: string, worktree: string | null = null): string {
     return `launch-${createHash('sha256')
-        .update(JSON.stringify([projectId, launchId]))
+        .update(JSON.stringify(worktree === null ? [projectId, launchId] : [projectId, launchId, worktree]))
         .digest('hex')
         .slice(0, 20)}`;
+}
+
+function sessionOfLaunch({ projectId, launch, worktree }: ResolvedLaunch): string {
+    return launchSessionIdOf(projectId, launch.id, worktree ?? null);
 }
 
 function isLive(run: Run): boolean {
@@ -115,7 +124,7 @@ function isLive(run: Run): boolean {
 }
 
 /*
- * Runs a project's launches, one session each. The daemon only watches what it started: a launch
+ * Runs a project's launches, one session each in the project folder and in every worktree. The daemon only watches what it started: a launch
  * that exits stays exited, and nothing starts again on a clock.
  */
 export class LaunchRunner {
@@ -125,6 +134,7 @@ export class LaunchRunner {
     private readonly clock: LaunchClock;
     private readonly probe: LaunchProbe;
     private readonly resolveEnv: LaunchEnvResolver;
+    private readonly worktreePort: (projectId: string, worktree: string) => Promise<WorktreePort | null>;
     private readonly holds: LaunchHolds | null;
     private readonly sinks = new ClientSinks();
     private readonly observers = new Set<(status: LaunchStatus) => void>();
@@ -146,6 +156,8 @@ export class LaunchRunner {
         clock?: LaunchClock;
         probe?: LaunchProbe;
         resolveEnv?: LaunchEnvResolver;
+        /* The port a run in a worktree gets; null when the project gives its worktrees none. */
+        worktreePort?: (projectId: string, worktree: string) => Promise<WorktreePort | null>;
         /* The cards that ask a person about a held start; absent in a test that only reads the outcome. */
         holds?: LaunchHolds;
     }) {
@@ -155,6 +167,7 @@ export class LaunchRunner {
         this.clock = options.clock ?? realClock;
         this.probe = options.probe ?? tcpProbe;
         this.resolveEnv = options.resolveEnv ?? ((_projectId, _launchId, env) => Promise.resolve({ ...env }));
+        this.worktreePort = options.worktreePort ?? (() => Promise.resolve(null));
         this.holds = options.holds ?? null;
         this.stopExit = this.sessions.observeExit((sessionId, exitCode) => this.exited(sessionId, exitCode));
     }
@@ -167,24 +180,74 @@ export class LaunchRunner {
         return [...this.runs.values()].map(statusOf);
     }
 
+    /* One status per launch, for a client that knows one run of each: `runOf`, unless that run is over and another still goes. */
+    listPerLaunch(): LaunchStatus[] {
+        const keys = new Map([...this.runs.values()].map((run) => [JSON.stringify([run.projectId, run.launchId]), run]));
+
+        return [...keys.values()].map(({ projectId, launchId }) => {
+            const run = this.runOf(projectId, launchId)!;
+
+            return statusOf(run.state === 'exited' ? (this.liveRun(projectId, launchId) ?? run) : run);
+        });
+    }
+
+    /* Without `worktree` any run of the launch counts, wherever it is. */
+    private liveRun(projectId: string, launchId: string, worktree?: string | null): Run | undefined {
+        return [...this.runs.values()].find(
+            (run) => run.projectId === projectId && run.launchId === launchId && run.state !== 'exited' && (worktree === undefined || run.worktree === worktree)
+        );
+    }
+
+    /* The run in `worktree`, or in the project folder for null. Without it the one in the project folder, else the latest in a worktree, one that still runs first. */
+    private runOf(projectId: string, launchId: string, worktree?: string | null): Run | undefined {
+        const own = this.runs.get(launchSessionIdOf(projectId, launchId, worktree ?? null));
+
+        if (own !== undefined || worktree !== undefined) {
+            return own;
+        }
+
+        return [...this.runs.values()]
+            .filter((run) => run.projectId === projectId && run.launchId === launchId)
+            .sort((left, right) => Number(right.state !== 'exited') - Number(left.state !== 'exited') || right.startedAt - left.startedAt)[0];
+    }
+
     /* The name to show for a session no node stands for, in Processes. */
     labelOf(sessionId: string): string | null {
         return this.runs.get(sessionId)?.name ?? null;
     }
 
-    /* Resolves once the run of a launch that runs now exits, with its status then; null when none runs. */
-    ended(projectId: string, launchId: string): Promise<LaunchStatus> | null {
-        const run = this.runs.get(launchSessionIdOf(projectId, launchId));
-        if (run === undefined || run.state === 'exited') {
-            return null;
-        }
-        return run.exited.then(() => statusOf(run));
+    /*
+     * Resolves once a run of the launch that runs now exits, with its status then; null when none runs. Without
+     * `worktree` any run of it counts, wherever it is.
+     */
+    ended(projectId: string, launchId: string, worktree?: string | null): Promise<LaunchStatus> | null {
+        const live = this.liveRun(projectId, launchId, worktree);
+
+        return live === undefined ? null : live.exited.then(() => statusOf(live));
     }
 
-    /* The session a launch last ran in, for an agent that reads its screen. */
-    sessionOf(projectId: string, launchId: string): string | null {
-        const sessionId = launchSessionIdOf(projectId, launchId);
-        return this.runs.has(sessionId) ? sessionId : null;
+    /*
+     * The latest run in the project folder of what a start of this launch starts, each member of a group on its own.
+     * `ended` resolves with its status once it exits, at once for a run that already did.
+     */
+    async startedRuns(projectId: string, launchId: string): Promise<Array<{ name: string; ended: Promise<LaunchStatus> }>> {
+        const { members } = await this.launchAndMembers(projectId, launchId);
+
+        return members.flatMap((member) => {
+            const run = this.runOf(projectId, member.launch.id, null);
+
+            return run === undefined ? [] : [{ name: run.name, ended: run.exited.then(() => statusOf(run)) }];
+        });
+    }
+
+    /* The session a launch last ran in (`runOf`), for an agent that reads its screen. */
+    sessionOf(projectId: string, launchId: string, worktree?: string | null): string | null {
+        return this.runOf(projectId, launchId, worktree)?.sessionId ?? null;
+    }
+
+    /* The folder a launch last ran in, which an edit since does not move; null when it has not run. */
+    ranIn(projectId: string, launchId: string, worktree?: string | null): string | null {
+        return this.runOf(projectId, launchId, worktree)?.cwd ?? null;
     }
 
     start(projectId: string, launchId: string, options: LaunchStartOptions): Promise<LaunchStartResult> {
@@ -192,19 +255,19 @@ export class LaunchRunner {
     }
 
     /*
-     * Runs a task in a worktree for the daemon itself, after a chat there settled; the caller checked its
-     * approval for worktrees. A launch that runs already, wherever it runs, is left alone.
+     * Runs a task in a worktree for the daemon itself, before a chat there starts or after one settled; the
+     * caller checked its approval for worktrees. A launch that runs already, wherever it runs, is left alone.
      */
     startIn(resolved: ResolvedLaunch, worktree: string): Promise<WorktreeRun> {
         return this.queueStart(resolved.projectId, async () => {
             this.requireOpen(resolved.projectId);
             await this.checkCwd(resolved.folder, resolved.cwd);
-            const previous = this.runs.get(launchSessionIdOf(resolved.projectId, resolved.launch.id));
-            if (previous && previous.state !== 'exited') {
+
+            if (this.liveRun(resolved.projectId, resolved.launch.id) !== undefined) {
                 return { outcome: 'running' };
             }
 
-            const run = await this.spawn(resolved, worktree);
+            const run = await this.spawn(await this.inPlace({ ...resolved, worktree }));
 
             return { outcome: 'started', ended: run.exited.then(() => statusOf(run)) };
         });
@@ -218,13 +281,21 @@ export class LaunchRunner {
     /*
      * Stops a launch, or every launch of a group, and says how many ran; `launch.status` tells when
      * they are gone. Force is a person's SIGKILL; anyone else gets Ctrl+C and, after the grace
-     * period, SIGTERM.
+     * period, SIGTERM. `worktree` picks where, null being the project folder; without it that folder
+     * goes first, and the worktrees when the launch does not run there.
      */
-    async stop(projectId: string, launchId: string, options: { force?: boolean } = {}): Promise<number> {
-        const running = (await this.sessionsOf(projectId, launchId)).flatMap((sessionId) => {
-            const run = this.runs.get(sessionId);
-            return run && run.state !== 'exited' ? [run] : [];
+    async stop(projectId: string, launchId: string, options: { force?: boolean; worktree?: string | null } = {}): Promise<number> {
+        const running = (await this.stoppable(projectId, launchId)).flatMap((id) => {
+            const live = [...this.runs.values()].filter((run) => run.projectId === projectId && run.launchId === id && run.state !== 'exited');
+            const inProject = live.filter((run) => run.worktree === null);
+
+            if (options.worktree !== undefined) {
+                return live.filter((run) => run.worktree === options.worktree);
+            }
+
+            return inProject.length > 0 ? inProject : live;
         });
+
         for (const run of running) {
             void this.stopRun(run, options.force === true);
         }
@@ -303,6 +374,24 @@ export class LaunchRunner {
         });
     }
 
+    /* A worktree is gone: what ran in it ends, and its output goes with it. */
+    async worktreeRemoved(worktree: string): Promise<void> {
+        for (const run of [...this.runs.values()].filter((candidate) => candidate.worktree === worktree)) {
+            // A run that failed before counts as stopped too, so no client keeps showing it for a worktree that is gone.
+            run.stopped = true;
+
+            if (run.state !== 'exited') {
+                run.state = 'exited';
+                run.endedAt = this.clock.now();
+            }
+
+            this.runs.delete(run.sessionId);
+            this.settle(run);
+            this.emit(run);
+            await bestEffort('Ending a launch with its worktree', this.sessions.remove(run.sessionId));
+        }
+    }
+
     private async endNow(projectId: string): Promise<number> {
         const runs = [...this.runs.values()].filter((run) => run.projectId === projectId);
         const ended = runs.filter((run) => run.state !== 'exited').length;
@@ -360,7 +449,7 @@ export class LaunchRunner {
         this.requireOpen(projectId);
         await this.store.fresh(projectId, launchId);
 
-        const { launch, members } = await this.launchAndMembers(projectId, launchId);
+        const { launch, members } = await this.launchAndMembers(projectId, launchId, options.place);
 
         for (const member of members) {
             await this.checkCwd(member.folder, member.cwd);
@@ -375,7 +464,9 @@ export class LaunchRunner {
         if (unapproved.length > 0) {
             // Only a person's yes counts, given on a card; `approve` is that yes from a client before the cards.
             if (options.actor !== 'person' || options.approve !== true) {
-                const held = unapproved.map(launchHeldOf);
+                const { worktree } = worktreeOf(members);
+                const port = worktree === undefined ? null : await this.worktreePort(projectId, worktree);
+                const held = unapproved.map((member) => launchHeldOf(member, port));
                 const sourceWaiting = oneSourceOf(held) === null ? undefined : sourceWaitingOf(held, await this.store.resolveAll(projectId));
 
                 // A close that began while this start read the launches must not leave a card behind for a project that is gone.
@@ -388,6 +479,8 @@ export class LaunchRunner {
                         name: launch.launch.name,
                         restart,
                         chatId: options.chatId ?? null,
+                        place: options.place ?? null,
+                        port,
                         members,
                         sourceWaiting
                     }) ?? null;
@@ -423,7 +516,7 @@ export class LaunchRunner {
             });
 
             if (!approved) {
-                throw new LaunchError('launch-changed', 'What this launch runs changed while you approved it, so nothing started; start it again');
+                throw new LaunchError('launch-changed', 'This launch changed while you approved it, so nothing started. Start it again');
             }
         } catch (e) {
             answered?.(null);
@@ -446,11 +539,13 @@ export class LaunchRunner {
 
     private async startMembers(
         projectId: string,
-        members: readonly ResolvedLaunch[],
+        approved: readonly ResolvedLaunch[],
         options: LaunchStartOptions,
         restart: boolean
     ): Promise<LaunchStartResult> {
-        const own = new Set(members.map((member) => launchSessionIdOf(projectId, member.launch.id)));
+        // Only now, since the port of a worktree is no part of what a person approved.
+        const members = await Promise.all(approved.map((member) => this.inPlace(member)));
+        const own = new Set(members.map(sessionOfLaunch));
         const leaving = new Map<string, Run>();
         for (const member of members) {
             const holder =
@@ -466,7 +561,7 @@ export class LaunchRunner {
         }
         const starting: ResolvedLaunch[] = [];
         for (const member of members) {
-            const previous = this.runs.get(launchSessionIdOf(projectId, member.launch.id));
+            const previous = this.runs.get(sessionOfLaunch(member));
             if (previous && isLive(previous) && !restart) {
                 continue;
             }
@@ -511,38 +606,49 @@ export class LaunchRunner {
     }
 
     /*
-     * The sessions a stop reaches. A launch that still runs after its source stopped listing it is in no list any more,
-     * and its own session is then all there is to stop.
+     * The launches a stop reaches. One that still runs after its source stopped listing it is in no list any more, and
+     * it is then all there is to stop.
      */
-    private async sessionsOf(projectId: string, launchId: string): Promise<string[]> {
-        const own = launchSessionIdOf(projectId, launchId);
-
+    private async stoppable(projectId: string, launchId: string): Promise<string[]> {
         try {
-            return (await this.membersOf(projectId, launchId)).map((member) => launchSessionIdOf(projectId, member.launch.id));
+            return (await this.launchAndMembers(projectId, launchId)).members.map((member) => member.launch.id);
         } catch (e) {
-            if (e instanceof LaunchError && e.code === 'launch-not-found' && this.runs.has(own)) {
-                return [own];
+            if (e instanceof LaunchError && e.code === 'launch-not-found' && this.liveRun(projectId, launchId) !== undefined) {
+                return [launchId];
             }
 
             throw e;
         }
     }
 
-    private async membersOf(projectId: string, launchId: string): Promise<ResolvedLaunch[]> {
-        return (await this.launchAndMembers(projectId, launchId)).members;
-    }
+    private async launchAndMembers(
+        projectId: string,
+        launchId: string,
+        place: WorktreePlace | null = null
+    ): Promise<{ launch: ResolvedLaunch; members: ResolvedLaunch[] }> {
+        const all = await this.store.resolveAll(projectId, place);
+        const launch = all.find((candidate) => candidate.launch.id === launchId);
 
-    private async launchAndMembers(projectId: string, launchId: string): Promise<{ launch: ResolvedLaunch; members: ResolvedLaunch[] }> {
-        const launch = await this.store.resolve(projectId, launchId);
-        if (launch.launch.kind !== 'group') {
-            return { launch, members: [launch] };
+        if (launch === undefined) {
+            throw new LaunchError('launch-not-found', `This project has no launch ${launchId}`);
         }
 
-        return { launch, members: startedMembersOf(launch, await this.store.resolveAll(projectId)) };
+        return { launch, members: startedMembersOf(launch, all) };
     }
 
-    private async spawn(resolved: ResolvedLaunch, worktree: string | null = null): Promise<Run> {
-        const sessionId = launchSessionIdOf(resolved.projectId, resolved.launch.id);
+    portOf(projectId: string, worktree: string): Promise<WorktreePort | null> {
+        return this.worktreePort(projectId, worktree);
+    }
+
+    /* A launch as it runs: in a worktree with the port of that worktree. */
+    async inPlace(resolved: ResolvedLaunch): Promise<ResolvedLaunch> {
+        const port = resolved.worktree === undefined ? null : await this.worktreePort(resolved.projectId, resolved.worktree);
+
+        return port === null ? resolved : withWorktreePort(resolved, port);
+    }
+
+    private async spawn(resolved: ResolvedLaunch): Promise<Run> {
+        const sessionId = sessionOfLaunch(resolved);
         const env = await this.resolveEnv(resolved.projectId, resolved.launch.id, resolved.env);
         this.requireOpen(resolved.projectId);
         const { promise: exited, resolve: markExited } = Promise.withResolvers<void>();
@@ -558,9 +664,11 @@ export class LaunchRunner {
             endedAt: null,
             port: resolved.port,
             url: resolved.url,
-            host: resolved.url === null ? null : (URL.parse(resolved.url)?.hostname ?? null),
+            // A URL holds an IPv6 address in brackets, which no socket takes.
+            host: resolved.url === null ? null : (URL.parse(resolved.url)?.hostname.replace(/^\[|\]$/g, '') ?? null),
             stopped: false,
-            worktree,
+            cwd: resolved.cwd,
+            worktree: resolved.worktree ?? null,
             exited,
             markExited,
             cancelProbe: null,
@@ -661,12 +769,19 @@ export class LaunchRunner {
     }
 
     private emit(run: Run): void {
-        const status = statusOf(run);
+        const payload = statusOf(run);
 
-        this.sinks.emit({ event: 'launch.status', payload: status });
+        if (run.worktree !== null) {
+            this.sinks.emit({ event: 'launch.worktreeStatus', payload });
+        }
 
-        for (const observer of this.observers) {
-            observer(status);
+        // A client that knows one run per launch would take this one for the run in the project folder.
+        if (run.worktree === null || this.liveRun(run.projectId, run.launchId, null) === undefined) {
+            this.sinks.emit({ event: 'launch.status', payload });
+
+            for (const observer of this.observers) {
+                observer(payload);
+            }
         }
     }
 }

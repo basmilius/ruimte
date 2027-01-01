@@ -39,7 +39,8 @@ import { chatClientFor } from '@/workspace/connections';
 /*
  * The body of a chat, the same on a canvas inside a frame and filling a view of its own. In a view what a built-in
  * adds stands on the composer (`accessories`), since no node frame is there to carry it. A chat node's workflows
- * stand beside it on the canvas (`workflowsBeside`), so its composer draws no pill for them.
+ * stand beside it on the canvas (`workflowsBeside`), so its composer draws no pill for them. Until it `connects` it
+ * asks the machine for nothing.
  */
 export function ChatBody({
     id,
@@ -47,14 +48,16 @@ export function ChatBody({
     onCanvas = false,
     workflowsBeside = false,
     visible = true,
-    accessories
+    connects = true,
+    accessories = false
 }: {
     id: string;
     focused: boolean;
     onCanvas?: boolean;
     workflowsBeside?: boolean;
     visible?: boolean;
-    accessories?: { title: string | undefined };
+    connects?: boolean;
+    accessories?: boolean;
 }) {
     useMountCount('chat');
     const { t } = useTranslation('canvas');
@@ -78,6 +81,9 @@ export function ChatBody({
     }
 
     useEffect(() => {
+        if (!connects) {
+            return;
+        }
         // Taken once, so a node that leaves after the window moved to another machine still detaches from its own.
         const chats = chatClientFor(endpointId);
         if (!chats) {
@@ -115,10 +121,11 @@ export function ChatBody({
             cancelled = true;
             void chats.detach(id);
         };
-    }, [endpointId, id, generation]);
+    }, [endpointId, id, generation, connects]);
 
     // The chat is gone on the machine until it opened again on the other CLI, so a send or another switch meanwhile waits for that.
     const retarget = (provider: AgentKind, selection: ModelSelection): Promise<void> => {
+        setFailure(null);
         const changed = switched.current.then(() => perform('chat.setProvider', { chatId: id, provider, model: null, selection })).then(() => undefined);
         switched.current = changed.catch((e: unknown) => setFailure(messageOf(e, t('chat.retargetFailed'))));
         return changed;
@@ -129,6 +136,8 @@ export function ChatBody({
      * out or lost its link may have arrived, so it is no refusal and the composer does not offer it again.
      */
     const send = (text: string, extras: ChatSendExtras): Promise<ChatSendAnswer> => {
+        // Cleared as the send starts and not once it went through, which would take away the failure of a switch it waits for.
+        setFailure(null);
         const host = readNodeHost(id);
         const title = deriveNodeTitle(text);
         // The prompt that opens a chat names it, once, until the CLI's own name for the session
@@ -156,6 +165,7 @@ export function ChatBody({
             disabled={status !== 'open'}
             readOnly={!composerWrites(trail)}
             workflowPill={!workflowsBeside}
+            collapsible="scrolled"
             providerFixed={providerFixed}
             onSend={send}
             onRetarget={retarget}
@@ -193,7 +203,7 @@ export function ChatBody({
                                     composer={
                                         composer && (
                                             <div className="relative">
-                                                {accessories !== undefined && <ChatViewAccessory id={id} />}
+                                                {accessories && <ChatViewAccessory id={id} />}
                                                 <SlotRow
                                                     place="composer"
                                                     words

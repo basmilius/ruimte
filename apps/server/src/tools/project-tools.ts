@@ -1,15 +1,13 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import { PROJECT_PROPOSAL_LIMITS } from '@ruimte/contracts';
 import { z } from 'zod';
-import { ANSWER_WAKES_NOTE, field, orNote } from '../agent-calls/host.ts';
+import { ANSWER_WAKES_NOTE, field, orNote, requiredField } from '../agent-calls/host.ts';
 import { reachableLines, reachableProjects, reachedFolder, reachedProject, recentLines, SETTING_LINE } from '../agent-calls/reach.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
 import { defineTool, defineToolkit, textInput, type ToolCall } from './tool.ts';
 
-function projectIdInput(tool: string) {
-    const needs = `${tool} needs project_id, the id of a project; project_list lists them`;
-
-    return z.string({ error: needs }).min(1, needs);
+export function projectIdInput(tool: string) {
+    return requiredField(`${tool} needs project_id, the id of a project; project_list lists them`);
 }
 
 const projectList = defineTool('project', {
@@ -60,11 +58,7 @@ const projectOpen = defineTool('project', {
     description: 'Opens a project from Recent or a folder, without showing it.',
     input: z.object({
         project_id: projectIdInput('project_open').optional(),
-        folder: z
-            .string({ error: 'folder needs an absolute path' })
-            .min(1, 'folder needs an absolute path')
-            .optional()
-            .describe('An absolute folder on this machine')
+        folder: requiredField('folder needs an absolute path').optional().describe('An absolute folder on this machine')
     }),
     async run(input, call) {
         if (input.folder !== undefined && input.project_id === undefined) {
@@ -75,13 +69,13 @@ const projectOpen = defineTool('project', {
             throw new ToolRefusal('bad-arguments', 'project_open takes project_id or folder; give one of them');
         }
 
-        const { target, recent } = await reachedProject(call.host, call.caller, input.project_id, 'project_id', true);
+        const { reach, target, recent } = await reachedProject(call.host, call.caller, input.project_id, 'project_id', true);
 
         if (!recent) {
             return [`project\t${target.projectId}\t${field(target.name)}\talready open`];
         }
 
-        await call.host.reach?.reopen(target.projectId);
+        await reach.reopen(target.projectId);
 
         return [`project\t${target.projectId}\t${field(target.name)}\topened`];
     }
@@ -96,8 +90,8 @@ const projectActivate = defineTool('project', {
     description: 'Shows another project to whoever has yours on screen.',
     input: z.object({ project_id: projectIdInput('project_activate') }),
     async run(input, call) {
-        const { ownProjectId, target } = await reachedProject(call.host, call.caller, input.project_id, 'project_id', false);
-        const sent = call.host.reach?.ask('activate', ownProjectId, target.projectId, call.caller) === true;
+        const { reach, ownProjectId, target } = await reachedProject(call.host, call.caller, input.project_id, 'project_id', false);
+        const sent = reach.ask('activate', ownProjectId, target.projectId, call.caller);
 
         return [
             `showing\t${target.projectId}\t${field(target.name)}`,
@@ -116,8 +110,8 @@ const projectClose = defineTool('project', {
     description: 'Asks whoever has your project on screen to close another.',
     input: z.object({ project_id: projectIdInput('project_close') }),
     async run(input, call) {
-        const { ownProjectId, target } = await reachedProject(call.host, call.caller, input.project_id, 'project_id', false);
-        const sent = call.host.reach?.ask('askClose', ownProjectId, target.projectId, call.caller) === true;
+        const { reach, ownProjectId, target } = await reachedProject(call.host, call.caller, input.project_id, 'project_id', false);
+        const sent = reach.ask('askClose', ownProjectId, target.projectId, call.caller);
 
         return [
             `asked\t${target.projectId}\t${field(target.name)}`,
@@ -147,7 +141,7 @@ const projectPropose = defineActionTool('project', {
     async run(input, call) {
         const result = await runAction(call, 'project.propose', { name: input.name, reason: input.reason, folder: input.folder ?? null });
 
-        return [`proposal\t${result.proposalId}\t${result.outcome}`, ...(result.outcome === 'waiting' ? [ANSWER_WAKES_NOTE] : [])];
+        return [`proposal\t${result.proposalId}\t${result.outcome}`, ANSWER_WAKES_NOTE];
     }
 });
 

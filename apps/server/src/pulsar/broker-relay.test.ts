@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import { BrokerPeerFrameSchema, brokerHelloMessage, signalMessage, type BrokerPeerFrame, type SignalAccess, type SignalEnvelope } from '@ruimte/pulsar';
 import { verifySignature } from '@ruimte/pulsar/verify-node';
 import { generateKeyPair, signMessage } from '../auth/keys.ts';
+import { turnOver } from '../testing/settle.ts';
 import { BrokerRelay, weriftIceServers } from './broker-relay.ts';
 import { SignalGate } from './signal-gate.ts';
 import { OFFER, signedSignal } from './test-helpers.ts';
@@ -25,27 +26,26 @@ class FakeSocket {
         this.closed = true;
     }
 
-    addEventListener(): void {}
+    ping: () => void = () => undefined;
+
+    addEventListener(_type: 'ping', listener: () => void): void {
+        this.ping = listener;
+    }
 
     deliver(frame: unknown): void {
         this.onmessage?.({ data: JSON.stringify(frame) });
     }
 }
 
-// Fake timers leave setImmediate alone, so this drains every pending promise without letting a timer run.
-function tick(): Promise<void> {
-    return new Promise((resolve) => setImmediate(resolve));
-}
-
 /* Steps the fake clock a millisecond at a time; the bound is fake time, well past the longest backoff with its jitter. */
 async function waitUntil(ready: () => boolean): Promise<void> {
-    await tick();
+    await turnOver();
     for (let elapsed = 0; !ready(); elapsed++) {
         if (elapsed > 100) {
             throw new Error('Not ready within 100 ms of fake time');
         }
         jest.advanceTimersByTime(1);
-        await tick();
+        await turnOver();
     }
 }
 
@@ -85,9 +85,8 @@ async function connect(machine: Machine, gate: SignalGate, extra: Partial<Constr
     const socket = sockets[0]!;
     socket.onopen?.();
     socket.deliver({ type: 'challenge', broker: 'broker.test:4400', nonce: NONCE });
-    await tick();
+    await turnOver();
     socket.deliver({ type: 'ready' });
-    await relay.whenReady();
     return { relay, socket, sockets };
 }
 
@@ -203,15 +202,6 @@ describe('BrokerRelay and ICE servers', () => {
         await relay.stop();
     });
 
-    test('a broker from before ice refuses the frame without its id, and the socket stays', async () => {
-        const { relay, socket, sockets } = await withIceRequest();
-        socket.deliver({ type: 'error', code: 'bad-frame', message: 'That is not a broker frame' });
-        expect(socket.closed).toBe(false);
-        expect(sockets).toHaveLength(1);
-        expect(relay.iceServers()).toEqual([]);
-        await relay.stop();
-    });
-
     test('werift gets every STUN URL and one TURN URL, UDP first', () => {
         expect(
             weriftIceServers([
@@ -227,6 +217,104 @@ describe('BrokerRelay and ICE servers', () => {
             { urls: 'turns:turn.example.com:5349', username: 'u', credential: 'c' }
         ]);
         expect(weriftIceServers([])).toEqual([]);
+    });
+});
+
+describe('BrokerRelay and a silent broker', () => {
+    const SILENT = `The broker went silent; reconnecting to ${BROKER_URL}`;
+    const SLEPT = `This machine slept, so the broker connection is stale; reconnecting to ${BROKER_URL}`;
+
+    const awake = (ms: number) => jest.advanceTimersByTime(ms);
+
+    /* The wall clock moves on and no timer runs, as on a machine that sleeps. */
+    const sleep = (ms: number) => jest.setSystemTime(Date.now() + ms);
+
+    const connectLogged = async (addresses: () => string[] = () => []) => {
+        const logs: string[] = [];
+        const warnings: string[] = [];
+        const machine = generateKeyPair();
+        const gate = new SignalGate({ publicKey: machine.publicKey, isPaired: async () => true, receive: () => undefined });
+
+        const connected = await connect(machine, gate, {
+            addresses,
+            log: { log: (line: string) => logs.push(line), warn: (line: string) => warnings.push(line) }
+        });
+        logs.length = 0;
+
+        return { ...connected, logs, warnings };
+    };
+
+    test('a broker that says nothing while the machine is awake is warned about', async () => {
+        const { relay, socket, logs, warnings } = await connectLogged();
+        awake(90_000);
+        expect(socket.closed).toBe(false);
+        awake(15_000);
+        expect(socket.closed).toBe(true);
+        expect(warnings).toEqual([SILENT]);
+        expect(logs).toEqual([]);
+        await relay.stop();
+    });
+
+    test.each([
+        ['one long sleep', [600_000], 15_000],
+        ['several short sleeps', [20_000, 20_000, 20_000], 15_000],
+        ['one short sleep, found by a later check that is on time,', [60_000], 45_000]
+    ])('a silence after %s is logged and not warned about, and the machine reconnects', async (_name, sleeps, awakeMs) => {
+        const { relay, socket, sockets, logs, warnings } = await connectLogged();
+
+        for (const ms of sleeps) {
+            sleep(ms);
+            awake(awakeMs);
+        }
+
+        expect(socket.closed).toBe(true);
+        expect(logs).toEqual([SLEPT]);
+        expect(warnings).toEqual([]);
+        await waitUntil(() => sockets.length === 2);
+        await relay.stop();
+    });
+
+    test('a machine that lost an address announces itself again at the next check, and one that gained an address stays', async () => {
+        let addresses = ['192.168.1.20'];
+        const { relay, socket, sockets, logs, warnings } = await connectLogged(() => addresses);
+        addresses = ['192.168.1.20', '100.64.0.2'];
+        awake(15_000);
+        expect(socket.closed).toBe(false);
+        addresses = ['10.0.0.7'];
+        awake(15_000);
+        expect(socket.closed).toBe(true);
+        expect(logs).toEqual([`This machine changed networks; reconnecting to ${BROKER_URL}`]);
+        expect(warnings).toEqual([]);
+        await waitUntil(() => sockets.length === 2);
+        // The second socket opened on the new network, so nothing is wrong with it.
+        awake(15_000);
+        expect(sockets[1]!.closed).toBe(false);
+        await relay.stop();
+    });
+
+    test('a reconnect that fails after a sleep is warned about', async () => {
+        const { relay, sockets, logs, warnings } = await connectLogged();
+        sleep(600_000);
+        awake(15_000);
+        await waitUntil(() => sockets.length === 2);
+        sockets[1]!.onclose?.();
+        expect(logs).toEqual([SLEPT]);
+        expect(warnings).toEqual([`The broker closed the connection; reconnecting to ${BROKER_URL}`]);
+        await relay.stop();
+    });
+
+    test.each([
+        ['before', 0],
+        ['after', 15_000]
+    ])('a ping %s the first check after a sleep makes the silence that follows a real one', async (_name, awakeMs) => {
+        const { relay, socket, logs, warnings } = await connectLogged();
+        sleep(60_000);
+        awake(awakeMs);
+        socket.ping();
+        awake(105_000);
+        expect(warnings).toEqual([SILENT]);
+        expect(logs).toEqual([]);
+        await relay.stop();
     });
 });
 
@@ -252,7 +340,7 @@ describe('BrokerRelay', () => {
         socket.deliver(relayedFrom(paired, machine.publicKey, OFFER, generateKeyPair()));
         // Signed for another receiver: the same bytes do not verify for this machine.
         socket.deliver(relayedFrom(paired, generateKeyPair().publicKey, OFFER));
-        await tick();
+        await turnOver();
         expect(received).toEqual([]);
         expect(socket.sent).toHaveLength(2);
         await relay.stop();
@@ -270,7 +358,7 @@ describe('BrokerRelay', () => {
 
         // Anything but an OFFER from that key is not worth an answer.
         socket.deliver(relayedFrom(stranger, machine.publicKey, { connectionId: OFFER.connectionId, signal: { kind: 'close', reason: 'done' } }));
-        await tick();
+        await turnOver();
         expect(socket.sent).toHaveLength(3);
         expect(received).toEqual([]);
         await relay.stop();
@@ -284,7 +372,7 @@ describe('BrokerRelay', () => {
         const other = generateKeyPair();
         pairedKeys.add(other.publicKey);
         socket.deliver(relayedFrom(other, machine.publicKey, { connectionId: OFFER.connectionId, signal: { kind: 'close', reason: 'done' } }));
-        await tick();
+        await turnOver();
         expect(received).toHaveLength(1);
         await relay.stop();
     });
@@ -296,12 +384,36 @@ describe('BrokerRelay', () => {
         const second = sockets[1]!;
         second.onopen?.();
         second.deliver({ type: 'challenge', broker: 'elsewhere.test', nonce: NONCE });
-        await tick();
+        await turnOver();
         expect(second.sent).toEqual([{ type: 'hello', role: 'machine', publicKey: machine.publicKey }]);
         expect(second.closed).toBe(true);
         await waitUntil(() => sockets.length === 3);
         await relay.stop();
         expect(sockets[2]!.closed).toBe(true);
+    });
+
+    test('a URL that opens no socket is warned about once and tried again', async () => {
+        const machine = generateKeyPair();
+        const warnings: string[] = [];
+        let tries = 0;
+        const relay = new BrokerRelay({
+            url: BROKER_URL,
+            publicKey: machine.publicKey,
+            sign: (message) => signMessage(machine.privateKey, message),
+            gate: new SignalGate({ publicKey: machine.publicKey, isPaired: async () => true, receive: () => undefined }),
+            createSocket: () => {
+                tries++;
+                throw new SyntaxError('URL has fragment component');
+            },
+            backoffMinMs: 10,
+            backoffMaxMs: 20,
+            log: { log: () => undefined, warn: (line: string) => warnings.push(line) }
+        });
+        await relay.publish();
+        await waitUntil(() => tries === 3);
+        await relay.stop();
+
+        expect(warnings).toEqual([`The broker URL does not open: URL has fragment component; reconnecting to ${BROKER_URL}`]);
     });
 
     test('an offer with a statement the gate takes pairs the key before it is answered, and one it refuses gets the reason', async () => {

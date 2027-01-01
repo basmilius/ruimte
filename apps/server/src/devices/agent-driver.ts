@@ -9,19 +9,17 @@ import {
     type DeviceReference,
     type DeviceTool
 } from '@ruimte/contracts';
+import { pngSize } from '@ruimte/contracts/extension-client';
 import { chatFolders, tempFolders } from '../disk/agent-folders.ts';
 import type { NodeLifecycle } from '../node-lifecycle.ts';
-import { captureFile, pngSize, writeShot } from '../shots.ts';
+import { captureFile, writeShot } from '../shots.ts';
 import { realTimers, type Timers } from '../timers.ts';
-import { DeviceClaims } from './device-claims.ts';
+import { DeviceClaims, deviceKey } from './device-claims.ts';
 import { centerOf, findElements, flattenTree, type DeviceElement } from './device-tree.ts';
-import type { DeviceManager } from './manager.ts';
+import { DEVICE_READY_WAIT_MS, type DeviceManager } from './manager.ts';
 
 /* How long an agent's session on a device outlives its last call, so a run of taps shares one and a finished agent leaves none behind. */
 export const AGENT_HOLD_IDLE_MS = 60_000;
-
-/* How long `device_start` waits for a device to finish starting, well within the MCP request's own limit. */
-export const DEVICE_READY_WAIT_MS = 120_000;
 
 /* How long a finger rests on the glass for a tap: long enough for a button to see it, short of a long press. */
 const TAP_MS = 60;
@@ -31,7 +29,7 @@ const SWIPE_STEP_MS = 16;
 
 const SWIPE_DEFAULT_MS = 300;
 
-export interface Pixel {
+interface Pixel {
     x: number;
     y: number;
 }
@@ -99,9 +97,6 @@ const ACTION_TOOLS: Partial<Record<DeviceAction['action'], DeviceTool>> = {
     terminateApp: 'terminateApp'
 };
 
-/* What a recording an agent asks for may last, so a forgotten one cannot hold the device for long. */
-const AGENT_RECORDING_MAX_SECONDS = 60;
-
 /*
  * Whether a person lets an agent take a step on a device right now. The one place a pause or a
  * take-over from the node answers, so every step passes it before it touches the device; a shot
@@ -112,8 +107,6 @@ export interface DeviceGate {
     /* Asked between the moves of a step under way: refuses as `admit` does while the person holds the device, without counting as a step. */
     recheck(device: DeviceInfo): { code: string; message: string } | null;
 }
-
-const OPEN_GATE: DeviceGate = { admit: () => null, recheck: () => null };
 
 type Manager = Pick<
     DeviceManager,
@@ -142,10 +135,10 @@ type Manager = Pick<
 interface DeviceDriverOptions {
     home: string;
     manager: Manager;
+    gate: DeviceGate;
     timers?: Timers;
+    now?: () => number;
     sleep?: (ms: number) => Promise<void>;
-    gate?: DeviceGate;
-    claims?: DeviceClaims;
     /* The system's temporary folders, which an agent may hand a device a file from; a test names its own. */
     tempFolders?: readonly string[];
 }
@@ -164,10 +157,6 @@ interface Reading {
     device: DeviceInfo;
     known: { screen: { width: number; height: number }; elements: DeviceElement[] } | null;
     cancel: () => void;
-}
-
-export function deviceKey(device: Pick<DeviceInfo, 'backendId' | 'deviceId'>): string {
-    return `${device.backendId}\u0000${device.deviceId}`;
 }
 
 /*
@@ -192,8 +181,8 @@ export class DeviceDriver {
         this.manager = options.manager;
         this.timers = options.timers ?? realTimers;
         this.sleep = options.sleep ?? ((ms) => Bun.sleep(ms));
-        this.gate = options.gate ?? OPEN_GATE;
-        this.claims = options.claims ?? new DeviceClaims();
+        this.gate = options.gate;
+        this.claims = new DeviceClaims(options.now ?? Date.now);
         this.tempFolders = options.tempFolders ?? tempFolders();
     }
 
@@ -203,15 +192,15 @@ export class DeviceDriver {
 
     /* Claims the device for this agent, or refuses with `device-in-use` while another agent holds it. */
     claim(caller: string, device: DeviceInfo): void {
-        this.claims.take(caller, device);
+        this.claims.take(caller, device, this.gate.recheck(device) !== null);
     }
 
     /* Refuses with `device-in-use` while an agent holds the device, and claims nothing. */
     assertFree(device: DeviceInfo): void {
-        this.claims.assertFree(device);
+        this.claims.assertFree(device, this.gate.recheck(device) !== null);
     }
 
-    /* The claim ends when the terminal of its holder exits or its chat or node closes, so the device is free for another agent. */
+    /* The claim also ends when the terminal of its holder exits or its chat or node closes, before it ran idle. */
     follow(lifecycle: NodeLifecycle): void {
         lifecycle.on('exited', (caller) => this.nodeClosed(caller));
         lifecycle.on('closed', (caller) => this.nodeClosed(caller));
@@ -393,9 +382,20 @@ export class DeviceDriver {
             await this.manager.type(device.backendId, device.platform, device.deviceId, text, async () => {
                 await this.hold(device, holder);
                 held = true;
+                // A long text takes minutes, and every run of it is input that keeps the hold.
                 return {
-                    keys: (usages) => this.manager.keys(device.backendId, device.deviceId, holder, usages),
-                    paste: (run) => this.manager.paste(device.backendId, device.deviceId, holder, run)
+                    keys: (usages) => {
+                        this.keep(device, holder);
+                        this.claims.touch(caller, device);
+
+                        return this.manager.keys(device.backendId, device.deviceId, holder, usages);
+                    },
+                    paste: (run) => {
+                        this.keep(device, holder);
+                        this.claims.touch(caller, device);
+
+                        return this.manager.paste(device.backendId, device.deviceId, holder, run);
+                    }
                 };
             });
         } finally {
@@ -459,7 +459,7 @@ export class DeviceDriver {
         this.pass(caller, device, { kind: 'record' });
         const file = await captureFile(this.home, id, 'mp4');
         await this.manager.startRecording(device.backendId, device.platform, device.deviceId, file);
-        await this.sleep(Math.min(seconds, AGENT_RECORDING_MAX_SECONDS) * 1000);
+        await this.sleep(seconds * 1000);
         return this.manager.stopRecording(device.backendId, device.platform, device.deviceId);
     }
 

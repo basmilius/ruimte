@@ -6,11 +6,12 @@ import { callMachine, type ProjectCallHost, type WindowCalls } from '@/extension
 import { assertBoundedFiles, assertScope, callScope, currentProjectId, pathInProject, projectFolder, readInProject } from '@/extensions/host/project/scope';
 import { Refused } from '@/extensions/host/refused';
 import { extensionRequest } from '@/extensions/machine-request';
-import { basenameOf, dirnameOf, isUnderFolder } from '@/paths/file-path';
+import { basenameOf, dirnameOf, isInFolder } from '@/paths/file-path';
 import { openLocatedFile } from '@/surface/panels/file-links';
 import { TransportError, type Transport } from '@/transport';
 import { FileBytesError, readFileWithin, type FileBytes } from '@/transport-api/file-bytes';
 import { fireAndForget } from '@/transport-api/transport';
+import { Turns } from '@/transport-api/turns';
 import { machineAnswers } from '@/transport/features';
 import { uploadPieces } from '@/transport/upload-pieces';
 import type * as PublicClient from '../../../../../../packages/extension/client';
@@ -20,30 +21,7 @@ import type * as PublicClient from '../../../../../../packages/extension/client'
  * uploads and 64 MiB of bytes per client and pushes out the oldest past that, so two of at most 32 MiB never push out one
  * another, however large a batch an extension starts.
  */
-const BYTE_UPLOADS_AT_ONCE = 2;
-let byteUploadsRunning = 0;
-const byteUploadsWaiting: (() => void)[] = [];
-
-async function inTurnOfByteUploads<Value>(run: () => Promise<Value>): Promise<Value> {
-    if (byteUploadsRunning < BYTE_UPLOADS_AT_ONCE) {
-        byteUploadsRunning += 1;
-    } else {
-        // The one that ends hands its turn over, so the count stays as it is.
-        await new Promise<void>((resolve) => byteUploadsWaiting.push(resolve));
-    }
-
-    try {
-        return await run();
-    } finally {
-        const next = byteUploadsWaiting.shift();
-
-        if (next === undefined) {
-            byteUploadsRunning -= 1;
-        } else {
-            next();
-        }
-    }
-}
+const byteUploads = new Turns(2);
 
 /* A file past what one read or upload holds is `limit` to an extension, whichever end found it. */
 function overLimit(e: unknown): unknown {
@@ -117,7 +95,7 @@ export function filesCalls({ id, name, assertLive, checkOnMachine, readOnMachine
 
             const target = await readOnMachine(scope.link, path);
 
-            return inTurnOfByteUploads(async () => {
+            return byteUploads.run(async () => {
                 // A window that moved, or a load that went, while this waited its turn starts nothing.
                 between();
 
@@ -228,14 +206,14 @@ export function fileAreas({ settle, hold, tell, checkOnMachine }: ProjectCallHos
                 const stopListening = scope.link.on('fs.changed', ({ root, changedPaths }) => {
                     // A watcher above it that could not name every change may have changed it too.
                     if (changedPaths === undefined) {
-                        if (root === full || isUnderFolder(full, root) || isUnderFolder(root, full)) {
+                        if (isInFolder(full, root) || isInFolder(root, full)) {
                             changed(null);
                         }
 
                         return;
                     }
 
-                    const touched = changedPaths.filter((each) => each === full || isUnderFolder(each, full));
+                    const touched = changedPaths.filter((each) => isInFolder(each, full));
 
                     if (touched.length > 0) {
                         changed(touched.map((each) => relativeTo(folder, each)));
@@ -243,14 +221,11 @@ export function fileAreas({ settle, hold, tell, checkOnMachine }: ProjectCallHos
                 });
                 // Counted with every other reader of the folder, so letting go of it leaves the files panel's watch alone.
                 const held = folderWatches.watch(scope.endpointId, watched, () => changed(null));
-                const stop = (): void => {
+
+                return hold(() => {
                     stopListening();
                     held.release();
-                };
-
-                hold(stop);
-
-                return stop;
+                });
             }),
         open: (path, at) => {
             assertShape(openAtProblem(at));

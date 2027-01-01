@@ -137,9 +137,6 @@ export const PHANTOM_BEAM = sample(
 export const PHANTOM_COLORS = {
     ink: '#1d1d1f',
     rim: '#ffffff',
-    needs: '#f59e0b',
-    error: '#e5484d',
-    done: '#30a46c',
     paused: '#8e8e93'
 } as const;
 
@@ -156,9 +153,6 @@ export function travelPoint(from: Point, to: Point, t: number): Point {
     const dx = to[0] - from[0];
     const dy = to[1] - from[1];
     const distance = Math.hypot(dx, dy);
-    if (distance === 0) {
-        return from;
-    }
     let perpendicular: Point = [-dy / distance, dx / distance];
     if (perpendicular[1] > 0) {
         perpendicular = [-perpendicular[0], -perpendicular[1]];

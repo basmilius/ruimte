@@ -1,12 +1,11 @@
 import { basename } from 'node:path';
 import { fileExists } from '@adecore/utils/fs';
 import { initialIconOf, type ProjectIcon, type ProjectNameSource, type ProjectSetIconPayload, type ProjectSummary } from '@ruimte/contracts';
-import { ProjectError } from './project-error.ts';
-import { documentPathInFolder, removeIconFiles, writeIconFile, ICON_EXTENSION_BY_MIME } from './project-files.ts';
-import { IdentityCache, servedIcon, sniffIconMime, ICON_MAX_BYTES, type DerivedIcon } from './project-identity.ts';
+import { documentPathInFolder, removeIconFiles, writeIconFile } from './project-files.ts';
+import { IdentityCache, servedIcon, type DerivedIcon } from './project-identity.ts';
 import type { RegistryEntry } from './project-registry.ts';
+import { decodeViewIcon } from './view-icons.ts';
 
-// The only file in `.ruimte` besides the canvas that the daemon has a use for.
 export function isIconFile(filename: string): boolean {
     return filename.startsWith('icon.');
 }
@@ -55,13 +54,8 @@ export class ProjectSummaries {
         if (image === null) {
             await removeIconFiles(folder);
         } else {
-            const bytes = decodeImage(image.base64);
-            const mime = sniffIconMime(bytes);
-            const extension = mime ? ICON_EXTENSION_BY_MIME[mime] : undefined;
-            if (!extension) {
-                throw new ProjectError('bad-icon', 'That file is not a PNG, JPEG, GIF, WebP, HEIC, HEIF or SVG image');
-            }
-            await writeIconFile(folder, extension, bytes);
+            const { bytes, variant } = decodeViewIcon(image.base64);
+            await writeIconFile(folder, variant.ext, bytes);
         }
         this.invalidate(folder);
     }
@@ -82,16 +76,4 @@ function imageIcon(icon: DerivedIcon): ProjectIcon {
 /* A name that still matches the folder's is the folder's, even one typed by hand: nothing on disk says otherwise. */
 function nameSourceOf(name: string, folder: string): ProjectNameSource {
     return name === basename(folder) ? 'folder' : 'chosen';
-}
-
-function decodeImage(base64: string): Uint8Array {
-    // Base64 carries three bytes per four characters; the cap is checked before decoding a blob.
-    if (Math.ceil(base64.length / 4) * 3 > ICON_MAX_BYTES) {
-        throw new ProjectError('bad-icon', 'That image is larger than 256 KB');
-    }
-    const bytes = Buffer.from(base64, 'base64');
-    if (bytes.length === 0 || bytes.length > ICON_MAX_BYTES) {
-        throw new ProjectError('bad-icon', 'That image is empty or larger than 256 KB');
-    }
-    return bytes;
 }

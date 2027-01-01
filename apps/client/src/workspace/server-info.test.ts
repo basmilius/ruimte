@@ -5,6 +5,7 @@ import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
 import { useServers } from '@/state/server';
 import { useSettings } from '@/state/settings';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
+import { settleAll } from '../../testing/settle';
 import { startServerInfo } from './server-info';
 
 function info(label: string): EndpointInfo {
@@ -18,12 +19,6 @@ function info(label: string): EndpointInfo {
         authenticated: false,
         features: ['endpoint.info']
     };
-}
-
-async function flush(): Promise<void> {
-    for (let i = 0; i < 6; i++) {
-        await Promise.resolve();
-    }
 }
 
 describe('startServerInfo', () => {
@@ -45,14 +40,14 @@ describe('startServerInfo', () => {
 
         release = connectFakeMachine(machine, LOCAL_ENDPOINT_ID);
         stop = startServerInfo();
-        await flush();
+        await settleAll();
 
         expect(machine.requests('endpoint.info')).toEqual([]);
         expect(useServers.getState().byEndpoint[LOCAL_ENDPOINT_ID]?.label).toBe('Studio');
         expect(machine.requests('server.hello')).toHaveLength(1);
 
         machine.emit('endpoint.changed', { id: 'machine-1', label: 'Studio Renamed', nameSource: 'chosen', icon: null });
-        await flush();
+        await settleAll();
 
         expect(machine.requests('endpoint.info')).toHaveLength(1);
         expect(useServers.getState().byEndpoint[LOCAL_ENDPOINT_ID]?.label).toBe('Studio Renamed');
@@ -65,7 +60,7 @@ describe('startServerInfo', () => {
 
         release = connectFakeMachine(machine, LOCAL_ENDPOINT_ID);
         stop = startServerInfo();
-        await flush();
+        await settleAll();
 
         expect(machine.requests('endpoint.info')).toEqual([]);
         expect(useServers.getState().byEndpoint[LOCAL_ENDPOINT_ID]?.label).toBe('First');
@@ -74,7 +69,7 @@ describe('startServerInfo', () => {
         machine.drop();
         machine.connection = { ...machine.connection, endpointInfo: info('After Reconnect') };
         machine.reopen();
-        await flush();
+        await settleAll();
 
         expect(machine.requests('endpoint.info')).toEqual([]);
         expect(useServers.getState().byEndpoint[LOCAL_ENDPOINT_ID]?.label).toBe('After Reconnect');
@@ -91,25 +86,29 @@ describe('startServerInfo', () => {
 
         release = connectFakeMachine(machine, LOCAL_ENDPOINT_ID);
         stop = startServerInfo();
-        await flush();
+        await settleAll();
 
         expect(machine.requests('endpoint.setIdentity')).toEqual([expect.objectContaining({ steerMessages: true })]);
 
         machine.emit('endpoint.changed', { id: 'machine-1', label: 'Studio', nameSource: 'chosen', icon: null, steerMessages: false });
-        await flush();
+        await settleAll();
 
         expect(machine.requests('endpoint.setIdentity')).toHaveLength(1);
     });
 
-    test('sends nothing to a machine that already has the choice or predates it', async () => {
+    test.each([
+        ['already has the choice', { steerMessages: true }],
+        ['predates it', {}]
+    ])('sends no steering choice to a machine that %s', async (_, kept) => {
+        await clientRegistry();
         useSettings.getState().update({ chatSteerByDefault: true });
         const machine = new FakeMachine();
-        machine.connection = { ...machine.connection, endpointInfo: info('Studio') };
+        machine.connection = { ...machine.connection, endpointInfo: { ...info('Studio'), ...kept } };
         machine.answer('server.hello', () => ({ platform: 'darwin', home: '/Users/test', version: '1.0.0' }));
 
         release = connectFakeMachine(machine, LOCAL_ENDPOINT_ID);
         stop = startServerInfo();
-        await flush();
+        await settleAll();
 
         expect(machine.requests('endpoint.setIdentity')).toEqual([]);
     });

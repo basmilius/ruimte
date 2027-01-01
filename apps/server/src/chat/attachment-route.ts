@@ -1,6 +1,6 @@
 import type { ChatAttachment } from '@ruimte/contracts';
 import type { AccessOptions } from '../auth/access.ts';
-import { bytesResponse, guardBytesRequest } from '../bytes/byte-route.ts';
+import { bytesResponse, decodedSegment, guardBytesRequest } from '../bytes/byte-route.ts';
 
 export const ATTACHMENTS_PATH = '/attachments';
 
@@ -29,7 +29,9 @@ export async function handleAttachmentRequest(
     if (refused) {
         return refused;
     }
-    const attachment = await lookup(decodeURIComponent(parts[0]!), decodeURIComponent(parts[1]!));
+    const chatId = decodedSegment(parts[0]!);
+    const id = decodedSegment(parts[1]!);
+    const attachment = chatId === null || id === null ? null : await lookup(chatId, id);
     if (!attachment) {
         return new Response('No attachment', { status: 404 });
     }

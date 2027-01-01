@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { OutboxKind, OutboxParkedNote } from '../kind.ts';
-import { runAfterSettleKind } from './launches.ts';
+import { runAfterSettleKind, runBeforeStartKind } from './launches.ts';
 import {
     deliverAnswerKind,
     deliverLostWorkKind,
@@ -17,12 +17,12 @@ import { endRunProcessKind, routineRunKind } from './routines.ts';
 import { backgroundLimitKind, deliverWaitingKind, giveTaskKind, wakeParentKind } from './tasks.ts';
 
 /*
- * Every kind of work the outbox owes. A new kind is its descriptor in the folder of the feature that
- * writes it and one line here; the store, the worker, the note about work given up on and the
- * reconnect to a machine are all built from this list. Its handler is added to the worker where the
- * feature is wired (`worker.handle`), and the worker refuses to start without one.
+ * Every kind of work the outbox owes. A new kind is its descriptor in `outbox/kinds/<feature>.ts`, for
+ * the feature that writes it, and one line here; the store, the worker, the note about work given up on
+ * and the reconnect to a machine are all built from this list. Its handler is added to the worker where
+ * the feature is wired (`worker.handle`), and the worker refuses to start without one.
  */
-export const OUTBOX_KINDS = [
+const OUTBOX_KINDS = [
     startAgentKind,
     resumeRunKind,
     resumeLimitKind,
@@ -36,6 +36,7 @@ export const OUTBOX_KINDS = [
     deliverAnswerKind,
     deliverLostWorkKind,
     runAfterSettleKind,
+    runBeforeStartKind,
     connectPeerKind,
     deliverRemoteResultKind,
     startRemoteAgentKind,
@@ -48,7 +49,7 @@ export const OUTBOX_KINDS = [
 type KindOf<Descriptor> = Descriptor extends OutboxKind<infer Schema> ? z.infer<Schema> : never;
 
 export type OutboxWork = KindOf<(typeof OUTBOX_KINDS)[number]>;
-export type OutboxKindName = OutboxWork['kind'];
+type OutboxKindName = OutboxWork['kind'];
 
 export const OutboxWorkSchema = z.discriminatedUnion(
     'kind',
