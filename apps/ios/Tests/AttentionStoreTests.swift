@@ -112,6 +112,19 @@ final class AttentionStoreTests: XCTestCase {
         XCTAssertTrue(store.unseen.isEmpty)
     }
 
+    /// Each wait for an answer is a round trip, which a phone on a slow line pays in full.
+    @MainActor func testTheThreeReadsLeaveTogetherAndInOrder() async {
+        let machine = ScriptedMachine.attention()
+        machine.hold(.pushAttention)
+        let store = AttentionStore(client: machine)
+        let refresh = NativeTaskDrain { store.start() }
+        defer { store.stop() }
+        await machine.waitForRequest(.chatList)
+        XCTAssertEqual(machine.requests, [.pushAttention, .sessionList, .chatList])
+        machine.release(.pushAttention)
+        await refresh.finish()
+    }
+
     /// What is not among them loses its notification.
     @MainActor func testAPushThatComesInDuringTheListsIsAmongTheUnread() async {
         let machine = ScriptedMachine.attention(.object(["entries": .array([entry("early", issued: 150, read: 0)])]))
