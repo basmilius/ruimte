@@ -33,6 +33,18 @@ export function hasCandidate(sdp: string | undefined): boolean {
     return sdp !== undefined && candidateLines(sdp).length > 0;
 }
 
+/* Whether an offer has a route of every kind these servers can give, so nothing worth waiting for is still out. */
+export function hasEveryRoute(sdp: string | undefined, servers: readonly RTCIceServer[]): boolean {
+    const urls = servers.flatMap((server) => server.urls);
+    const wanted = [
+        ['srflx', /^stuns?:/],
+        ['relay', /^turns?:/]
+    ] as const;
+    const kinds = wanted.filter(([, scheme]) => urls.some((url) => scheme.test(url)));
+
+    return kinds.length > 0 && hasCandidate(sdp) && kinds.every(([type]) => candidateLines(sdp!).some((line) => typeOf(line) === type));
+}
+
 /* What makes two spellings one route: an SDP line and an event differ in the optional fields behind the type (generation, ufrag, network cost). */
 function routeOf(candidate: string): string {
     const fields = candidate.trim().split(/\s+/);

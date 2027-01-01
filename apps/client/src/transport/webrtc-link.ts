@@ -39,7 +39,7 @@ import {
 import { randomToken } from '@ruimte/pulsar';
 import i18next from 'i18next';
 import { fireAndForget } from '@/transport-api/transport';
-import { CandidateTurns, hasCandidate, LateCandidates, mergeIceServers, relayedFromStats } from './ice';
+import { CandidateTurns, hasCandidate, hasEveryRoute, LateCandidates, mergeIceServers, relayedFromStats } from './ice';
 import { concatBytes, inflateRaw } from './inflate';
 import type { Link, LinkOpener } from './link-transport';
 import { protocolRefusal } from './protocol';
@@ -48,8 +48,12 @@ import { socketSignaling, type Signal, type Signaling, type SignalingEvents, typ
 // Offer to handshake; ICE with a STUN server that answers slowly still fits, a path that does not exist does not.
 const CONNECT_TIMEOUT_MS = 20_000;
 
-// How long the offer waits for more routes once it has one, so a TURN server that never answers does not hold it up.
-const INITIAL_GATHER_MS = 250;
+/*
+ * How long the offer waits for more routes once it has one, so a TURN server that never answers does not hold it up.
+ * Signals that reach the machine itself mean its own addresses are most likely all a route needs, and those are there at once.
+ */
+const BROKER_GATHER_MS = 100;
+const NEAR_GATHER_MS = 30;
 
 // How long ICE gets with the routes in the offer and the answer before later ones cost a signal each.
 const LATE_CANDIDATE_DELAY_MS = 250;
@@ -413,18 +417,19 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
         };
 
         /* Offers the machine every route this client has now, for the same DTLS session, so what is open stays open. */
-        const offerRoutes = async (created: RTCPeerConnection, routeServers: RTCIceServer[]): Promise<void> => {
+        const offerRoutes = async (created: RTCPeerConnection, routeServers: RTCIceServer[] | undefined): Promise<void> => {
             const running = reroute;
 
             if (running === null) {
                 return;
             }
 
-            created.setConfiguration({ iceServers: mergeIceServers(options.iceServers, routeServers) });
+            const iceServers = mergeIceServers(options.iceServers, routeServers ?? []);
+            created.setConfiguration({ iceServers });
             lateCandidates = new LateCandidates();
             lateAllowed = false;
             await created.setLocalDescription(await created.createOffer({ iceRestart: true }));
-            await gatheredForOffer(created, INITIAL_GATHER_MS, ICE_GATHER_TIMEOUT_MS, closing.signal);
+            await gatheredForOffer(created, iceServers, gatherMs(routeServers), closing.signal);
             const sdp = created.localDescription?.sdp;
 
             if (ended || reroute !== running || sdp === undefined) {
@@ -453,7 +458,7 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
             };
             let failed = false;
             const opened = openSignaling({
-                ready: (routeServers) => void offerRoutes(created, routeServers ?? []).catch(again),
+                ready: (routeServers) => void offerRoutes(created, routeServers).catch(again),
                 signal: onSignal,
                 fail: (reason, absent) => {
                     failed = true;
@@ -849,10 +854,9 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
             void onHandshakeFrame(result.frame).catch((e) => end(messageOf(e)));
         };
 
-        const negotiate = async (routeServers: RTCIceServer[]): Promise<void> => {
-            const created = (options.createPeer ?? ((configuration) => new RTCPeerConnection(configuration)))({
-                iceServers: mergeIceServers(options.iceServers, routeServers)
-            });
+        const negotiate = async (routeServers: RTCIceServer[] | undefined): Promise<void> => {
+            const iceServers = mergeIceServers(options.iceServers, routeServers ?? []);
+            const created = (options.createPeer ?? ((configuration) => new RTCPeerConnection(configuration)))({ iceServers });
             peer = created;
             channel = created.createDataChannel(DIRECT_CHANNEL_LABEL, { ordered: true });
             channel.binaryType = 'arraybuffer';
@@ -865,7 +869,7 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
             created.onconnectionstatechange = () => {
                 if (created.connectionState === 'failed' && !findAnotherRoute()) {
                     end(
-                        routeServers.some((server) => (Array.isArray(server.urls) ? server.urls : [server.urls]).some((url) => /^turns?:/.test(url)))
+                        routeServers?.some((server) => (Array.isArray(server.urls) ? server.urls : [server.urls]).some((url) => /^turns?:/.test(url)))
                             ? i18next.t('machines:direct.noPathWithRelay')
                             : i18next.t('machines:direct.noPath')
                     );
@@ -888,7 +892,7 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
             (options.network ?? globalThis).addEventListener?.('online', findAnotherRoute, { signal: closing.signal });
             created.addEventListener('icegatheringstatechange', askForTurn, { signal: closing.signal });
             await created.setLocalDescription(await created.createOffer());
-            await gatheredForOffer(created, gathering.full ? ICE_GATHER_TIMEOUT_MS : INITIAL_GATHER_MS, ICE_GATHER_TIMEOUT_MS, closing.signal);
+            await gatheredForOffer(created, iceServers, gathering.full ? null : gatherMs(routeServers), closing.signal);
             if (ended) {
                 return;
             }
@@ -906,7 +910,7 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
         const opened = openSignaling({
             ready: (routeServers) => {
                 if (!ended) {
-                    void negotiate(routeServers ?? []).catch((e) => end(i18next.t('machines:direct.setupFailed', { reason: messageOf(e) })));
+                    void negotiate(routeServers).catch((e) => end(i18next.t('machines:direct.setupFailed', { reason: messageOf(e) })));
                 }
             },
             signal: onSignal,
@@ -950,12 +954,16 @@ async function statsOf(peer: RTCPeerConnection): Promise<{ bytes: number | null;
     }
 }
 
+function gatherMs(routeServers: RTCIceServer[] | undefined): number {
+    return routeServers === undefined ? NEAR_GATHER_MS : BROKER_GATHER_MS;
+}
+
 /*
- * Waits until the offer has routes worth sending: ICE is done, or `initialMs` passed and there is at least
- * one. Most offers carry every route, and what is found after it follows as `LateCandidates`.
- * `closing` ends the wait early.
+ * Waits until the offer has routes worth sending: ICE is done, every kind of route is in, or `initialMs` passed
+ * and there is at least one. What is found after it follows as `LateCandidates`. Without an `initialMs` only
+ * ICE itself says when it is done. `closing` ends the wait early.
  */
-function gatheredForOffer(peer: RTCPeerConnection, initialMs: number, timeoutMs: number, closing: AbortSignal): Promise<void> {
+function gatheredForOffer(peer: RTCPeerConnection, servers: readonly RTCIceServer[], initialMs: number | null, closing: AbortSignal): Promise<void> {
     return new Promise((resolve) => {
         if (closing.aborted || peer.iceGatheringState === 'complete') {
             resolve();
@@ -974,7 +982,9 @@ function gatheredForOffer(peer: RTCPeerConnection, initialMs: number, timeoutMs:
         };
 
         const check = (): void => {
-            if (peer.iceGatheringState === 'complete' || (initialElapsed && hasCandidate(peer.localDescription?.sdp))) {
+            const sdp = peer.localDescription?.sdp;
+
+            if (peer.iceGatheringState === 'complete' || (initialElapsed && hasCandidate(sdp)) || (initialMs !== null && hasEveryRoute(sdp, servers))) {
                 done();
             }
         };
@@ -982,8 +992,8 @@ function gatheredForOffer(peer: RTCPeerConnection, initialMs: number, timeoutMs:
         const initialTimer = setTimeout(() => {
             initialElapsed = true;
             check();
-        }, initialMs);
-        const timer = setTimeout(done, timeoutMs);
+        }, initialMs ?? ICE_GATHER_TIMEOUT_MS);
+        const timer = setTimeout(done, ICE_GATHER_TIMEOUT_MS);
         peer.addEventListener('icegatheringstatechange', check);
         peer.addEventListener('icecandidate', check);
         closing.addEventListener('abort', done);

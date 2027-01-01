@@ -22,6 +22,7 @@ import {
     splitStreamFrame,
     type DirectChallengeFrame
 } from '@ruimte/contracts';
+import type { IceServer } from '@ruimte/pulsar';
 import { FakeSocket } from '../../testing/fake-socket';
 import { turnOver } from '../../testing/settle';
 import { CandidateTurns } from './ice';
@@ -672,7 +673,7 @@ const REFLEXIVE = 'candidate:2 1 udp 1686052607 203.0.113.5 50000 typ srflx radd
 const RELAY = 'candidate:3 1 udp 41885439 203.0.113.9 60000 typ relay raddr 203.0.113.5 rport 50000';
 
 /* A link whose peer is still gathering, with what it signals and a way to answer. */
-async function gathering(extra: Partial<WebRtcLinkOptions> = {}) {
+async function gathering(extra: Partial<WebRtcLinkOptions> = {}, servers?: IceServer[]) {
     const sent: Signal[] = [];
     let route: SignalingEvents | null = null;
     const peer = new FakePeer();
@@ -684,7 +685,7 @@ async function gathering(extra: Partial<WebRtcLinkOptions> = {}) {
         createPeer: () => peer as unknown as RTCPeerConnection,
         signaling: () => (_connectionId, events) => {
             route = events;
-            queueMicrotask(() => events.ready());
+            queueMicrotask(() => events.ready(servers));
 
             return { send: (signal) => sent.push(signal), close: () => undefined };
         }
@@ -705,13 +706,27 @@ async function gathering(extra: Partial<WebRtcLinkOptions> = {}) {
 }
 
 describe('webRtcLink and routes that take their time', () => {
-    test('the offer leaves with the routes it has after 250 ms, without waiting for a server that does not answer', async () => {
-        const { peer, sent } = await gathering();
+    test.each([
+        ['30 ms when its signals reach the machine itself', undefined, 30],
+        ['100 ms over the broker', [], 100]
+    ])('the offer leaves with the routes it has after %s, without waiting for a server that does not answer', async (_when, servers, ms) => {
+        const { peer, sent } = await gathering({}, servers);
         peer.find(HOST);
-        await sleep(249);
+        await sleep(ms - 1);
         expect(sent).toEqual([]);
         await sleep(1);
         expect(sent).toEqual([{ kind: 'offer', sdp: `${OFFER}a=${HOST}\r\n` }]);
+    });
+
+    test('over the broker the offer leaves as soon as every kind of route is in', async () => {
+        const { peer, kinds } = await gathering({}, [{ urls: ['stun:a.example.com'] }, { urls: ['turn:a.example.com'], username: 'me', credential: 'a' }]);
+        peer.find(HOST);
+        peer.find(REFLEXIVE);
+        await turnOver();
+        expect(kinds()).toEqual([]);
+        peer.find(RELAY);
+        await turnOver();
+        expect(kinds()).toEqual(['offer']);
     });
 
     test('the offer leaves at once when gathering is complete', async () => {

@@ -4,7 +4,7 @@ import { sendEvent } from '../wire.ts';
 
 interface DirectDeps {
     peers: {
-        receive(envelope: SignalEnvelope, reply: (envelope: SignalEnvelope) => void): void;
+        receive(envelope: SignalEnvelope, reply: (envelope: SignalEnvelope) => void, near: boolean): void;
         closeAll(): void;
     };
 }
@@ -18,7 +18,7 @@ export function directArea({ peers }: DirectDeps): Area {
         name: 'direct',
         handlers: (dispatcher) => {
             dispatcher.register('direct.signal', (payload, client) => {
-                peers.receive(payload.envelope, (envelope) => sendEvent(client, 'direct.signaled', { envelope }));
+                peers.receive(payload.envelope, (envelope) => sendEvent(client, 'direct.signaled', { envelope }), true);
                 return {};
             });
         },

@@ -70,6 +70,10 @@ export async function openBrokerLine(options: BrokerLineOptions): Promise<Signal
         sign: (message) => options.signer.sign(message),
         send: (frame) => socket.send(frame),
         events: {
+            // The broker reads the proof before the question, and asking this early saves a round trip.
+            proved: () => {
+                iceId = peer.ice();
+            },
             ready: () => ready.resolve(),
             relayed: (frame) => {
                 if (
@@ -108,7 +112,6 @@ export async function openBrokerLine(options: BrokerLineOptions): Promise<Signal
     socket.onclose = () => ready.reject(new Error('The connection through your account closed'));
     try {
         await withTimeout(ready.promise, timeoutMs, 'Could not connect through your account in time');
-        iceId = peer.ice();
         const iceServers = await withTimeout(ice.promise, timeoutMs, 'The broker did not name ICE servers').catch(() => []);
         return {
             send: (envelope) => void peer.relay(options.machinePublicKey, envelope),

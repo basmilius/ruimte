@@ -14,6 +14,16 @@ struct PendingIceCandidates {
         }
     }
 
+    /// Whether an offer has a route of every kind these servers can give, so nothing worth waiting for is still out.
+    static func hasEveryRoute(_ sdp: String, serverURLs: [String]) -> Bool {
+        let wanted = [("srflx", ["stun:", "stuns:"]), ("relay", ["turn:", "turns:"])]
+            .filter { _, schemes in serverURLs.contains { url in schemes.contains { url.hasPrefix($0) } } }
+            .map(\.0)
+        let found = candidateLines(sdp).map { $0.split(whereSeparator: { $0.isWhitespace }) }
+        return !wanted.isEmpty
+            && wanted.allSatisfy { type in found.contains { $0.count >= 8 && $0[6] == "typ" && $0[7] == type } }
+    }
+
     mutating func offered(_ sdp: String) {
         // Replaying routes already in the SDP can exhaust the broker limit before ICE connects.
         let included = Set(Self.candidateLines(sdp).map { Self.identity(String($0.dropFirst(2))) })

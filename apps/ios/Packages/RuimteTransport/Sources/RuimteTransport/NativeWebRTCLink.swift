@@ -347,9 +347,11 @@
         }
 
         private func offerIfReady() {
-            guard initialGatherElapsed, gatherDone != nil,
-                let sdp = peer?.localDescription?.sdp,
-                PendingIceCandidates.hasInitialRoute(sdp, relayOnly: relayOnly)
+            guard gatherDone != nil, let peer, let sdp = peer.localDescription?.sdp else { return }
+            let servers = peer.configuration.iceServers.flatMap(\.urlStrings)
+            guard
+                PendingIceCandidates.hasEveryRoute(sdp, serverURLs: servers)
+                    || initialGatherElapsed && PendingIceCandidates.hasInitialRoute(sdp, relayOnly: relayOnly)
             else { return }
             finishGathering()
         }

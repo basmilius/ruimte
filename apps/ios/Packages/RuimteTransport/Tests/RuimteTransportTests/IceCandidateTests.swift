@@ -36,6 +36,17 @@ final class IceCandidateTests: XCTestCase {
         XCTAssertTrue(PendingIceCandidates.hasInitialRoute("v=0\r\n" + host + relay, relayOnly: true))
     }
 
+    func testAnOfferIsCompleteOnceEveryServerGaveItsKindOfRoute() {
+        let host = "a=candidate:1 1 udp 123 192.168.1.2 4567 typ host\r\n"
+        let reflexive = "a=candidate:2 1 udp 110 198.51.100.7 4567 typ srflx raddr 0.0.0.0 rport 0\r\n"
+        let relay = "a=candidate:3 1 udp 100 203.0.113.2 4568 typ relay raddr 0.0.0.0 rport 0\r\n"
+        let servers = ["stun:a.example.com", "turns:a.example.com"]
+        XCTAssertFalse(PendingIceCandidates.hasEveryRoute(host, serverURLs: []))
+        XCTAssertTrue(PendingIceCandidates.hasEveryRoute(host + reflexive, serverURLs: ["stun:a.example.com"]))
+        XCTAssertFalse(PendingIceCandidates.hasEveryRoute(host + reflexive, serverURLs: servers))
+        XCTAssertTrue(PendingIceCandidates.hasEveryRoute(host + reflexive + relay, serverURLs: servers))
+    }
+
     private func candidate(_ value: String) -> JSONValue {
         .object([
             "kind": .string("candidate"), "candidate": .string(value),
