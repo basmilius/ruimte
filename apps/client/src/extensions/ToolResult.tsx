@@ -100,7 +100,7 @@ export function ToolResult({ component, tool, chatId }: ToolProps & { component:
                 <div className="flex items-center gap-2 text-text-muted">
                     {t('agent-chat:work.fullOutputFailed')}
                     <Button size="sm" onClick={again}>
-                        {t('common:retry')}
+                        {t('common:action.retry')}
                     </Button>
                 </div>
             )}

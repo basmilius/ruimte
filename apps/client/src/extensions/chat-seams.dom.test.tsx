@@ -44,6 +44,7 @@ describe('what an extension draws in a chat', () => {
 
         reads[0]!.reject(new Error('gone'));
         await until(() => mounted!.host.textContent!.includes('Could not load the full output'));
+        expect(mounted.host.querySelector('button')!.textContent).toBe('Try again');
         await clickOn(mounted.host.querySelector('button'));
         reads[1]!.resolve('text and the rest');
         await until(() => mounted!.host.textContent === 'Drawn: text and the rest');
