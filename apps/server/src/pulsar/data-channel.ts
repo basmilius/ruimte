@@ -324,7 +324,7 @@ function inflateStateless(deflated: Uint8Array): Promise<string> {
  * waits in the output gate per session and a quiet terminal's echo waits behind one slice of a busy one,
  * not behind its backlog. The budget is above the threshold the drain rides on, so the drain still comes.
  */
-const DIRECT_OUTPUT_SHARE: OutputShare = {
+const DIRECT_OUTPUT_SHARE: Pick<OutputShare, 'budget' | 'backlogChars' | 'sliceChars'> = {
     budget: 2 * BINARY_LANE_BYTES,
     backlogChars: 4 * 1_048_576,
     sliceChars: DIRECT_PIECE_CHARS
@@ -357,6 +357,7 @@ export function directChannel(
 ): DirectChannel {
     const closeListeners: Array<() => void> = [];
     const drainListeners: Array<() => void> = [];
+    const textDrainListeners: Array<() => void> = [];
     const assembler = new FrameAssembler();
     const deflatedAssembler = new DeflatedFrameAssembler();
     const streamAssembler = new StreamFrameAssembler();
@@ -383,12 +384,15 @@ export function directChannel(
     let preparing = false;
     let pendingBytes = 0;
     let laneBytes = 0;
+    let textLaneBytes = 0;
     let bulk: RawDataChannel | null = null;
     let sentBinary = false;
 
     // Both channels share one connection, so what waits in either is ahead of the next piece.
     const held = (): number => raw.bufferedAmount + (bulk?.bufferedAmount ?? 0);
     const bufferedAmount = (): number => held() + laneBytes + pendingBytes;
+    // With a channel of its own for binary frames, the first one holds nothing but text.
+    const textAhead = (): number => raw.bufferedAmount + textLaneBytes + pendingBytes;
 
     const sendBinaryPiece = (piece: Uint8Array): void => {
         sentBinary = true;
@@ -413,6 +417,7 @@ export function directChannel(
         yieldingBytes = 0;
         pendingBytes = 0;
         laneBytes = 0;
+        textLaneBytes = 0;
         windows?.destroy();
         windows = null;
         for (const inflater of streamInflaters.values()) {
@@ -445,6 +450,7 @@ export function directChannel(
             while (!closed && textLane.length > 0 && raw.bufferedAmount <= TEXT_LANE_BYTES) {
                 const { piece, bytes } = textLane.shift()!;
                 laneBytes -= bytes;
+                textLaneBytes -= bytes;
                 raw.send(piece);
             }
             while (!closed && textLane.length === 0 && !preparing && pendingText.length === 0 && held() <= BINARY_LANE_BYTES) {
@@ -478,6 +484,12 @@ export function directChannel(
     };
 
     const drained = (): void => {
+        if (textAhead() < DIRECT_OUTPUT_SHARE.budget) {
+            for (const listener of textDrainListeners) {
+                listener();
+            }
+        }
+
         if (closed || bufferedAmount() > LOW_WATER_MARK) {
             return;
         }
@@ -505,25 +517,27 @@ export function directChannel(
         return false;
     };
 
+    const queuePiece = (piece: string | Uint8Array, bytes: number): void => {
+        textLane.push({ piece, bytes });
+        laneBytes += bytes;
+        textLaneBytes += bytes;
+    };
+
     const queueText = (data: string, bytes: number, deflated: Uint8Array | null): void => {
         if (deflated !== null && deflated.byteLength < bytes) {
             for (const piece of splitDeflatedFrame(deflated)) {
-                textLane.push({ piece, bytes: piece.byteLength });
-                laneBytes += piece.byteLength;
+                queuePiece(piece, piece.byteLength);
             }
         } else {
             for (const piece of splitFrame(data)) {
-                const pieceBytes = Buffer.byteLength(piece);
-                textLane.push({ piece, bytes: pieceBytes });
-                laneBytes += pieceBytes;
+                queuePiece(piece, Buffer.byteLength(piece));
             }
         }
     };
 
     const queueStream = (payload: Uint8Array): void => {
         for (const piece of splitStreamFrame(payload)) {
-            textLane.push({ piece, bytes: piece.byteLength });
-            laneBytes += piece.byteLength;
+            queuePiece(piece, piece.byteLength);
         }
     };
 
@@ -787,7 +801,13 @@ export function directChannel(
         get compression() {
             return compression;
         },
-        outputShare: DIRECT_OUTPUT_SHARE,
+        outputShare: {
+            ...DIRECT_OUTPUT_SHARE,
+            textAhead,
+            onTextDrain: (listener) => {
+                textDrainListeners.push(listener);
+            }
+        },
         receiveWith(listener, limit) {
             reader = listener;
             maxChars = limit;

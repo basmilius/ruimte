@@ -36,11 +36,15 @@ export type VideoStream = DeviceStream | { watchId: string };
 export type PictureStream = DeviceStream | { browserId: string } | { watchId: string };
 
 /*
- * How a channel that carries less than a terminal prints shares itself between sessions: once it holds
- * `budget` bytes, output waits in the gate per session and goes round-robin, one slice per turn.
+ * How a channel that carries less than a terminal prints shares itself between sessions: once `textAhead`
+ * reaches `budget` bytes, output waits in the gate per session and goes round-robin, one slice per turn.
  */
 export interface OutputShare {
     budget: number;
+    /* The bytes of text a new frame waits behind. Live frames are left out, since text goes before those. */
+    textAhead(): number;
+    /* Hears that `textAhead` went down, which the channel's own drain says nothing of while live frames wait. */
+    onTextDrain(listener: () => void): void;
     /* Waiting output of one session past this many characters is dropped and repaired with a screen. */
     backlogChars: number;
     /* The most characters of one session in one frame, so no session waits behind a whole tick of another. */
@@ -149,6 +153,7 @@ export class OutputGate {
         this.requestKeyFrame = options.requestKeyFrame ?? null;
         this.resendPicture = options.resendPicture ?? null;
         this.share = options.share ?? null;
+        this.share?.onTextDrain(() => this.pump());
     }
 
     /* The sessions still waiting for a screen; for tests and diagnostics. */
@@ -179,7 +184,7 @@ export class OutputGate {
         }
 
         const sessionId = output?.sessionId ?? null;
-        if (sessionId !== null && (this.paused || this.stale.has(sessionId))) {
+        if (sessionId !== null && (this.outputPaused() || this.stale.has(sessionId))) {
             this.markStale(sessionId);
             return;
         }
@@ -237,6 +242,11 @@ export class OutputGate {
         if (this.stale.size > 0) {
             void this.resync();
         }
+    }
+
+    /* Video can fill a channel on its own, and terminal output waits behind none of it. */
+    private outputPaused(): boolean {
+        return this.paused && (this.share === null || this.share.textAhead() > LOW_WATER_MARK);
     }
 
     private behind(): boolean {
@@ -373,7 +383,7 @@ export class OutputGate {
         if (share === null) {
             return;
         }
-        while (!this.paused && this.queues.size > 0 && this.socket.getBufferedAmount() < share.budget) {
+        while (!this.outputPaused() && this.queues.size > 0 && share.textAhead() < share.budget) {
             const [sessionId, queue] = this.queues.entries().next().value!;
             const entry = queue.entries.shift()!;
             this.queues.delete(sessionId);
