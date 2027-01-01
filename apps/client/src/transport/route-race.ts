@@ -198,6 +198,15 @@ export class LanSkips {
         this.until.set(machineId, this.now() + LAN_SKIP_MS);
     }
 
+    forget(machineId: string): void {
+        this.until.delete(machineId);
+    }
+
+    /* Another network may well have a door that works. */
+    clear(): void {
+        this.until.clear();
+    }
+
     skips(machineId: string): boolean {
         const until = this.until.get(machineId);
         if (until === undefined) {
@@ -236,7 +245,8 @@ interface RoutedLinkOptions {
  * A link to a machine reached through a route rather than its own address. The open link says which
  * route its signals took. An attempt the door carried that never opened is most likely a door this
  * network cannot use (a guest network, ICE that does not cross a VPN), so the next attempts go
- * straight to the broker for a while instead of failing the same way again.
+ * straight to the broker for a while instead of failing the same way again. That holds only while the
+ * broker gets through: without internet, or for a machine that lost it, the door is the only way left.
  */
 export function routedLink(options: RoutedLinkOptions): LinkOpener {
     return (url, events) => {
@@ -260,8 +270,12 @@ export function routedLink(options: RoutedLinkOptions): LinkOpener {
                 events.open(route ?? undefined);
             },
             close: (failure, code, absent) => {
-                if (!opened && failure !== null && route === 'lan') {
-                    options.skips.note(options.machineId);
+                if (!opened && failure !== null) {
+                    if (route === 'lan') {
+                        options.skips.note(options.machineId);
+                    } else {
+                        options.skips.forget(options.machineId);
+                    }
                 }
                 events.close(failure, code, absent);
             }

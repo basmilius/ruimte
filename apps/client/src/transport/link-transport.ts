@@ -211,6 +211,7 @@ export class LinkTransport implements PooledTransport {
     // A machine that sends one bad event sends it on every change, so each kind is reported once per transport.
     private readonly unreadReported = new Set<string>();
     private attemptStartedAt = 0;
+    private abandonedAt: number | null = null;
     private nextId = 1;
     private addressTimer: ReturnType<typeof setTimeout> | null = null;
     private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -284,12 +285,16 @@ export class LinkTransport implements PooledTransport {
         }
 
         const { retryAt } = this.currentConnection;
+        const now = this.now();
 
         if (this.reconnectTimer === null || retryAt === null) {
+            if (this.status === 'connecting' && (reason === 'network' || now - this.attemptStartedAt > ASLEEP_AFTER_MS)) {
+                this.startAttemptOver(now);
+            }
+
             return;
         }
 
-        const now = this.now();
         const at = Math.max(now, this.attemptStartedAt + RETRY_SPACING_MS);
 
         if (at >= retryAt) {
@@ -306,6 +311,23 @@ export class LinkTransport implements PooledTransport {
 
         this.setConnection({ retryAt: at });
         this.waitOut(at - now, at);
+    }
+
+    /*
+     * An attempt that began on another network, or before the computer slept, mostly waits out its whole timeout for
+     * nothing. A network that comes and goes ends at most one per spacing, so an attempt gets the time to succeed.
+     */
+    private startAttemptOver(now: number): void {
+        if (this.abandonedAt !== null && now - this.abandonedAt < RETRY_SPACING_MS) {
+            return;
+        }
+
+        this.abandonedAt = now;
+        this.generation += 1;
+        this.log.info('The network changed, so the attempt at the machine starts over');
+        this.releaseLink();
+        this.meter.reconnecting('switch');
+        this.connect();
     }
 
     subscribeStatus(handler: (status: TransportStatus) => void): () => void {

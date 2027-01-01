@@ -12,7 +12,7 @@ import { recordPageMetric, reportConnectionProblem } from '@/telemetry/report';
 import { rememberTicket } from '@/transport-api/credentials';
 import type { Transport } from '../transport-api/transport';
 import { ActiveTransport } from './active-transport';
-import { brokerSignaling } from './broker-signaling';
+import { brokerSignaling, brokerSockets } from './broker-signaling';
 import { directProof } from './direct-auth';
 import { DormantTransport } from './dormant-transport';
 import { lanSignaling } from './lan-signaling';
@@ -92,6 +92,12 @@ function linkFor(endpointId: string): LinkOpener {
             link: (signaling) => webRtcLink({ ...options, signaling: () => signaling })
         })(url, events);
     };
+}
+
+/* What the ways to a machine remember of the network they were tried on, which says nothing about the next one. */
+export function forgetNetwork(): void {
+    lanSkips.clear();
+    brokerSockets.networkChanged();
 }
 
 /* What a crash report says of the link to a machine: never its name or address. */

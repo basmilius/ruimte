@@ -820,14 +820,47 @@ describe('LinkTransport', () => {
             machine.transport.dispose();
         });
 
-        test('a network that comes back during a try is not followed by a long pause', async () => {
+        test('a network that comes back during a try starts it over, and no long pause follows', async () => {
             const machine = await away();
             await machine.waitOut();
             const tries = machine.links.length;
             machine.transport.retry('network');
             await settle();
-            expect(machine.links).toHaveLength(tries);
+            expect(machine.links).toHaveLength(tries + 1);
+            expect(machine.transport.status).toBe('connecting');
             expect(await machine.fail()).toBe(5_000);
+            machine.transport.dispose();
+        });
+
+        test('a network that comes and goes leaves a try five seconds to succeed', async () => {
+            const machine = await away();
+            await machine.waitOut();
+            const tries = machine.links.length;
+
+            for (let i = 0; i < 49; i++) {
+                machine.transport.retry('network');
+                await pass(100);
+            }
+
+            expect(machine.links).toHaveLength(tries + 1);
+            await pass(100);
+            machine.transport.retry('network');
+            await settle();
+            expect(machine.links).toHaveLength(tries + 2);
+            machine.transport.dispose();
+        });
+
+        test('a person who comes back starts a try over only when the computer slept through it', async () => {
+            const machine = await away();
+            await machine.waitOut();
+            const tries = machine.links.length;
+            machine.transport.retry('person');
+            await settle();
+            expect(machine.links).toHaveLength(tries);
+            clock += 3_600_000;
+            machine.transport.retry('person');
+            await settle();
+            expect(machine.links).toHaveLength(tries + 1);
             machine.transport.dispose();
         });
 
