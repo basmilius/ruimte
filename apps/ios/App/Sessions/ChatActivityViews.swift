@@ -604,7 +604,8 @@ struct ChatToolGroupRow: View {
             }
             .monospacedDigit()
             if entry.expanded, let thought, !thought.body.isEmpty {
-                ChatThoughtBody(text: thought.body).padding(.bottom, 6)
+                ChatThoughtBody(text: thought.body)
+                    .padding(.leading, ChatLineMetrics.nestedIndent).padding(.bottom, 6)
                     .frame(maxWidth: .infinity, alignment: .leading).chatLineChildren()
             }
         }
