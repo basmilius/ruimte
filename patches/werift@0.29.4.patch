@@ -1,17 +1,72 @@
+diff --git a/lib/dtls/src/flight/flight.js b/lib/dtls/src/flight/flight.js
+index bec578f49d8d68ecbf30aefa46b06e95c1eaa7f3..8ae620a083c3a090bf48c074a8e84d713834c9b0 100644
+--- a/lib/dtls/src/flight/flight.js
++++ b/lib/dtls/src/flight/flight.js
+@@ -187,7 +187,7 @@ class Flight {
+             // Linear 0.5s, 1s, 1.5s… (existing 1.2 schedule). RFC doubling is
+             // computeDtlsRtoMs in DTLS 1.3 flight-tx — aligning 1.2 onto that timer
+             // collided dual-stack CH-A retransmit with the cookie ClientHello.
+-            await this.dtls.flightSleep(1000 * ((retransmitCount + 1) / 2), closed);
++            await this.dtls.flightSleep(Math.min(3000, 50 * 2 ** retransmitCount) /* Ruimte: was 500 ms and up; libwebrtc starts at 50 as well. */, closed);
+             if (closed.aborted) {
+                 this.setState("FINISHED");
+                 return;
+diff --git a/lib/ice/src/ice.js b/lib/ice/src/ice.js
+index 9df8572dd74bf1b59d97b1a4855cb57119c72156..95f3ca92ef08fd40adcd0e23ad8942ed97eb6e5c 100644
+--- a/lib/ice/src/ice.js
++++ b/lib/ice/src/ice.js
+@@ -2302,9 +2302,12 @@ class Connection {
+                 if (this.nominated && this.iceControlling && this.replacesSelection()) {
+                     break scheduling;
+                 }
++                // Ruimte: once a route is chosen, the checks of the others no longer hold the connection up.
++                const chosen = () => this.nominated && this.checkListDone;
++                if (chosen()) break scheduling;
+                 if (!this.schedulingChecks())
+                     break;
+-                await timers.setTimeout(20);
++                for (let waited = 0; waited < 20 && !chosen(); waited += 5) await timers.setTimeout(5);
+             }
+             // No pair to check (the peer offered only active TCP candidates, or
+             // none this agent can reach): a check from the peer can still add a
 diff --git a/lib/index.mjs b/lib/index.mjs
-index 871a105..3578f79 100644
+index 871a1054b11327520da726dc1e7cb436881f3c17..f808b624741decf0f9e3e7ec8d78a9e377b892f2 100644
 --- a/lib/index.mjs
 +++ b/lib/index.mjs
-@@ -34639,7 +34639,7 @@ var SCTP_MAX_INIT_RETRANS = 8;
+@@ -11414,7 +11414,7 @@ var Flight = class _Flight {
+         this.setState("FINISHED");
+         break;
+       }
+-      await this.dtls.flightSleep(1e3 * ((retransmitCount + 1) / 2), closed);
++      await this.dtls.flightSleep(Math.min(3000, 50 * 2 ** retransmitCount) /* Ruimte: was 500 ms and up; libwebrtc starts at 50 as well. */, closed);
+       if (closed.aborted) {
+         this.setState("FINISHED");
+         return;
+@@ -32270,8 +32270,11 @@ var Connection = class {
+         if (this.nominated && this.iceControlling && this.replacesSelection()) {
+           break scheduling;
+         }
++        // Ruimte: once a route is chosen, the checks of the others no longer hold the connection up.
++        const chosen = () => this.nominated && this.checkListDone;
++        if (chosen()) break scheduling;
+         if (!this.schedulingChecks()) break;
+-        await timers2.setTimeout(20);
++        for (let waited = 0; waited < 20 && !chosen(); waited += 5) await timers2.setTimeout(5);
+       }
+       const pairAdded = await this.waitForIncomingCheck(ended);
+       if (ended.aborted) throw this.connectError();
+@@ -34638,8 +34641,8 @@ var SCTP_MAX_ASSOCIATION_RETRANS = 10;
+ var SCTP_MAX_INIT_RETRANS = 8;
  var SCTP_RTO_ALPHA = 1 / 8;
  var SCTP_RTO_BETA = 1 / 4;
- var SCTP_RTO_INITIAL = 3;
+-var SCTP_RTO_INITIAL = 3;
 -var SCTP_RTO_MIN = 1;
++var SCTP_RTO_INITIAL = 0.5; // Ruimte: a packet lost while the association opens is sent again after half a second, as libwebrtc does.
 +var SCTP_RTO_MIN = 0.4; // Ruimte: a lost tail is sent again within half a second. A peer holds an acknowledgement back for at most 200 ms.
  var SCTP_RTO_MAX = 60;
  var SCTP_TSN_MODULO = 2 ** 32;
  var SCTP_SACK_DELAY_MS = 200;
-@@ -35374,6 +35374,8 @@ var SCTP = class _SCTP {
+@@ -35374,6 +35377,8 @@ var SCTP = class _SCTP {
      this.lastSackedTsn = chunk.cumulativeTsn;
      const cwndFullyUtilized = this.flightSize >= this.cwnd;
      let done = 0, doneBytes = 0;
@@ -20,7 +75,7 @@ index 871a105..3578f79 100644
      while (this.sentQueue.length > 0 && uint32Gte(this.lastSackedTsn, this.sentQueue.peek().tsn)) {
        const sChunk = this.sentQueue.shift();
        done++;
-@@ -35385,6 +35387,9 @@ var SCTP = class _SCTP {
+@@ -35385,6 +35390,9 @@ var SCTP = class _SCTP {
          doneBytes += sChunk.bookSize;
        }
        this.flightSizeDecrease(sChunk);
@@ -30,7 +85,7 @@ index 871a105..3578f79 100644
        if (done === 1 && sChunk.sentCount === 1) {
          this.updateRto(receivedTime - sChunk.sentTime);
        }
-@@ -35414,6 +35419,9 @@ var SCTP = class _SCTP {
+@@ -35414,6 +35422,9 @@ var SCTP = class _SCTP {
            this.setRetransmitPending(sChunk, false);
            this.flightSizeDecrease(sChunk);
            highestNewlyAcked = sChunk.tsn;
@@ -40,7 +95,7 @@ index 871a105..3578f79 100644
          }
        }
      }
-@@ -35429,7 +35437,7 @@ var SCTP = class _SCTP {
+@@ -35429,7 +35440,7 @@ var SCTP = class _SCTP {
          if (!sChunk.reneged) continue;
          reneged = true;
          if (!sChunk.retransmit && (chunk.gaps.length === 0 || uint32Gt(sChunk.tsn, highestNewlyAcked))) {
@@ -49,7 +104,7 @@ index 871a105..3578f79 100644
          }
        }
      }
-@@ -35439,11 +35447,28 @@ var SCTP = class _SCTP {
+@@ -35439,11 +35450,28 @@ var SCTP = class _SCTP {
            break;
          }
          if (!seen.has(sChunk.tsn)) {
@@ -80,7 +135,7 @@ index 871a105..3578f79 100644
        if (done && cwndFullyUtilized) {
          if (this.cwnd <= this.ssthresh) {
            this.cwnd += Math.min(doneBytes, this.maxPayloadSize);
-@@ -35671,7 +35696,7 @@ var SCTP = class _SCTP {
+@@ -35671,7 +35699,7 @@ var SCTP = class _SCTP {
          this.timer3Start();
        }
      }
@@ -89,7 +144,7 @@ index 871a105..3578f79 100644
      const cwnd = Math.min(this.flightSize + burstSize, this.cwnd);
      let abandoned = false;
      let retransmitEarliest = true;
-@@ -35895,6 +35920,10 @@ var SCTP = class _SCTP {
+@@ -35895,6 +35923,10 @@ var SCTP = class _SCTP {
        4 * this.maxPayloadSize
      );
      this.cwnd = this.maxPayloadSize;
@@ -100,15 +155,26 @@ index 871a105..3578f79 100644
      this.transmit();
    };
    /** Arms the outbound expiry timer for `expiry` unless an earlier one is armed. */
+@@ -40277,7 +40309,7 @@ var RTCDtlsTransport = class _RTCDtlsTransport {
+       );
+       this.bindDtlsSocketEvents(resolve, reject);
+       if (this.dtls instanceof DtlsClient) {
+-        await setTimeout6(100);
++        // Ruimte: no wait before the first flight. A peer that is not listening yet gets it again 50 ms later.
+         this.dtls.connect().catch((error) => this.failStart(error, reject));
+       }
+     });
 diff --git a/lib/sctp/src/sctp.js b/lib/sctp/src/sctp.js
-index 5dba55b..a966698 100644
+index 5dba55b9190927720b4a9a2a87435a915173b6b1..17be088c53dc0c3b048004bb3028f18f99f61047 100644
 --- a/lib/sctp/src/sctp.js
 +++ b/lib/sctp/src/sctp.js
-@@ -57,7 +57,7 @@ const SCTP_RTO_ALPHA = 1 / 8;
+@@ -56,8 +56,8 @@ const SCTP_MAX_INIT_RETRANS = 8;
+ const SCTP_RTO_ALPHA = 1 / 8;
  const SCTP_RTO_BETA = 1 / 4;
  // RFC 9260 RTO.Initial/RTO.Min/RTO.Max defaults and bounds are in seconds.
- const SCTP_RTO_INITIAL = 3;
+-const SCTP_RTO_INITIAL = 3;
 -const SCTP_RTO_MIN = 1;
++const SCTP_RTO_INITIAL = 0.5; // Ruimte: a packet lost while the association opens is sent again after half a second, as libwebrtc does.
 +const SCTP_RTO_MIN = 0.4; // Ruimte: a lost tail is sent again within half a second. A peer holds an acknowledgement back for at most 200 ms.
  const SCTP_RTO_MAX = 60;
  const SCTP_TSN_MODULO = 2 ** 32;
@@ -203,3 +269,16 @@ index 5dba55b..a966698 100644
              ? 2 * this.maxPayloadSize
              : 4 * this.maxPayloadSize;
          const cwnd = Math.min(this.flightSize + burstSize, this.cwnd);
+diff --git a/lib/webrtc/src/transport/dtls.js b/lib/webrtc/src/transport/dtls.js
+index 0d1cb766ceaa52c6c2b000322d688ccd57af3c45..391f9de1ff27071bfd0a8f0f156d8614b7e36dd7 100644
+--- a/lib/webrtc/src/transport/dtls.js
++++ b/lib/webrtc/src/transport/dtls.js
+@@ -1018,7 +1018,7 @@ class RTCDtlsTransport {
+                     : new dtls_1.DtlsClient(keyShareGroups ? { ...options, keyShareGroups } : options);
+             this.bindDtlsSocketEvents(resolve, reject);
+             if (this.dtls instanceof dtls_1.DtlsClient) {
+-                await (0, promises_1.setTimeout)(100);
++                // Ruimte: no wait before the first flight. A peer that is not listening yet gets it again 50 ms later.
+                 this.dtls.connect().catch((error) => this.failStart(error, reject));
+             }
+         });
