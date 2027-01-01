@@ -8451,16 +8451,6 @@
         }
       }
     },
-    "Too large for this phone" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Te groot voor deze telefoon"
-          }
-        }
-      }
-    },
     "Through your account" : {
       "comment" : "A machine reached through the broker",
       "localizations" : {

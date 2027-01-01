@@ -95,8 +95,8 @@ struct OutputItemPage: View {
     private var topRow: some View {
         HStack(spacing: MobileSpacing.small) {
             versionsButton
-            if let version = model.version, case .file = OutputLayout(version, kind: model.kind),
-                version.files.count > 1
+            if let version = model.version, version.files.count > 1,
+                OutputLayout(version, kind: model.kind) != .list
             {
                 Button {
                     listing = OutputFilePlace(version: version, file: 0)
@@ -125,11 +125,13 @@ struct OutputItemPage: View {
         if let version = model.version {
             if version.files.count == 1 {
                 OutputFileShare(model: model, version: version, file: 0)
-            } else if version.files.allSatisfy(\.readable) {
+            } else {
                 let name = OutputFiles.zipName(title: model.title ?? title, version: version)
                 ShareLink(
                     item: OutputArchive(name: name) { [model, version] in
-                        try await OutputArchive.write(version, name: name) { try await model.read(version, file: $0) }
+                        try await OutputArchive.write(version, name: name) {
+                            try await model.download(version, file: $0, to: $1)
+                        }
                     },
                     preview: SharePreview(name)
                 ) {
@@ -313,25 +315,52 @@ enum OutputFiles {
         return "\(plain.isEmpty ? String(localized: "Output") : String(plain.prefix(120))) v\(version.number).zip"
     }
 
-    /// Where each file of a version stands in a folder of it, by its place. A name the machine gave that leaves the
-    /// folder is cut to its last part, and the later of two that share a name gets a number.
+    /// Where each file of a version stands in a folder of it, by its place, as the desktop names them in a zip. A name
+    /// that leaves the folder is cut to its last part. The later of two that share a path gets a number, and so does a
+    /// file that has the name of a folder.
     static func places(_ files: [OutputFile]) -> [String] {
+        let paths = files.map { path($0.name) }
+        let given = Set(paths.map(key))
+        let folders = Set(
+            paths.flatMap { path in
+                let parts = path.split(separator: "/")
+                return parts.indices.dropFirst().map { key(parts[..<$0].joined(separator: "/")) }
+            })
         var taken = Set<String>()
-        return files.map { file in
-            let parts = file.name.split(separator: "/").map(String.init)
-            let inside = !parts.isEmpty && !parts.contains { $0 == "." || $0 == ".." }
-            let name = inside ? parts.joined(separator: "/") : safeName(file.shortName)
+        return paths.map { path in
+            let folder = path.split(separator: "/").dropLast().map { $0 + "/" }.joined()
+            let name = String(path.dropFirst(folder.count))
             let stem = (name as NSString).deletingPathExtension
             let ending = (name as NSString).pathExtension
-            var place = name
+            var place = path
             var count = 2
-            // The phone's file system takes two names that differ only in case for one.
-            while !taken.insert(place.lowercased()).inserted {
-                place = "\(stem) (\(count))" + (ending.isEmpty ? "" : ".\(ending)")
+            while taken.contains(key(place)) || folders.contains(key(place))
+                || (place != path && given.contains(key(place)))
+            {
+                place = "\(folder)\(stem) (\(count))" + (ending.isEmpty ? "" : ".\(ending)")
                 count += 1
             }
+            taken.insert(key(place))
             return place
         }
+    }
+
+    /// The phone, a Mac and Windows take two names that differ only in case, or in how an accent is written, for one.
+    private static func key(_ path: String) -> String { path.precomposedStringWithCanonicalMapping.lowercased() }
+
+    private static func path(_ name: String) -> String {
+        let parts = name.components(separatedBy: CharacterSet(charactersIn: "/\\"))
+        let drive = name.prefix(2).wholeMatch(of: /[A-Za-z]:/) != nil
+        let inside = !drive && !parts.contains { $0.isEmpty || $0 == "." || $0 == ".." }
+        return (inside ? parts : parts.suffix(1)).map(segment).joined(separator: "/")
+    }
+
+    /// A part of a path without what Windows refuses in one.
+    private static func segment(_ part: String) -> String {
+        let refused = CharacterSet(charactersIn: ":*?\"<>|").union(.controlCharacters)
+        var safe = part.components(separatedBy: refused).joined(separator: "_")
+        while safe.hasSuffix(".") || safe.hasSuffix(" ") { safe.removeLast() }
+        return safe.isEmpty ? String(localized: "File") : safe
     }
 }
 
@@ -354,6 +383,12 @@ private struct OutputOriginPage: View {
                 if let chatID = version.provenance.chatId {
                     LabeledContent(String(localized: "Chat")) {
                         chat(chatID)
+                    }
+                }
+                if version.files.count == 1, let file = version.files.first {
+                    LabeledContent(String(localized: "File")) {
+                        Text(verbatim: "\(file.shortName), \(Format.bytes(file.bytes))").lineLimit(1)
+                            .truncationMode(.middle)
                     }
                 }
                 LabeledContent(String(localized: "Machine")) {

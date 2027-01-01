@@ -315,6 +315,12 @@ enum OutputMachine {
         try await client.readArtifact(artifactID, version: version, file: index)
     }
 
+    /// One file of a version, of any size, written to `url` as it arrives.
+    func download(_ version: OutputVersion, file index: Int, to url: URL) async throws {
+        try await client.downloadResource(
+            version.resource(of: artifactID, file: index), to: url, maxBytes: Int(version.files[index].size))
+    }
+
     /// "You", "Routine", or the model an agent ran, named as its CLI names it; a version saved before the machine
     /// noted either says Agent.
     func maker(_ provenance: OutputProvenance) -> String {

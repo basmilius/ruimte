@@ -568,6 +568,63 @@ public struct MachineResource: Sendable, Equatable {
 }
 
 @MainActor extension MachineRequesting {
+    /// Writes a resource to a new file as it arrives, for one too large to hold in memory. Pieces are asked `ahead` at
+    /// once, which stays under the machine's output gate. A resource that changes halfway fails the download, and what
+    /// was written stays for the caller to remove.
+    public func downloadResource(
+        _ resource: JSONValue, to url: URL, maxBytes: Int, chunkBytes: Int = Int(WireConstants.bytesChunkMax),
+        ahead: Int = 3
+    ) async throws {
+        let length = min(max(chunkBytes, 1), Int(WireConstants.bytesChunkMax))
+        let piece = { @MainActor (offset: Int) async throws -> BytesPiece in
+            try await self.readBytes(
+                .object([
+                    "resource": resource, "offset": .number(Double(offset)), "length": .number(Double(length)),
+                ]))
+        }
+        var attributes: [FileAttributeKey: Any] = [:]
+        #if os(iOS)
+            // Still written after the phone locks, unlike a file under complete protection.
+            attributes[.protectionKey] = FileProtectionType.completeUnlessOpen
+        #endif
+        guard
+            FileManager.default.createFile(
+                atPath: url.path(percentEncoded: false), contents: nil, attributes: attributes)
+        else { throw CocoaError(.fileWriteUnknown) }
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+
+        let first = try await piece(0)
+        guard first.size <= maxBytes else {
+            throw MachineClientError.invalid(
+                String(localized: "This file is too large to load over this connection.", bundle: .module))
+        }
+        var waiting: [Task<BytesPiece, any Error>] = []
+        defer { for task in waiting { task.cancel() } }
+        var current = first
+        var written = 0
+        var asked = length
+        while true {
+            try Task.checkCancellation()
+            guard current.version == first.version, current.size == first.size, current.offset == written else {
+                throw MachineClientError.invalid(
+                    String(localized: "The file changed while it was loading.", bundle: .module))
+            }
+            guard current.data.count == min(length, first.size - written) else {
+                throw MachineClientError.invalid(TransportWords.unreadablePiece)
+            }
+            try handle.write(contentsOf: current.data)
+            written += current.data.count
+            if written == first.size { return }
+            while waiting.count < max(ahead, 1), asked < first.size {
+                let offset = asked
+                waiting.append(Task { try await piece(offset) })
+                asked += length
+            }
+            current = try await waiting.removeFirst().value
+        }
+    }
+
     public func readResource(
         _ resource: JSONValue, chunkBytes: Int = Int(WireConstants.bytesChunkMax),
         maxBytes: Int = Int(WireConstants.bytesReadMaxBytes), restarts: Int = 1

@@ -682,6 +682,58 @@ describe('a version drawn by what its files are', () => {
         });
     });
 
+    test('going to a version with other files and back shows the first file of each', async () => {
+        machine.answer('artifact.get', () => ({
+            ...DEPENDENCIES,
+            versions: [
+                version('v-new', 2, NOW, {
+                    files: [
+                        { name: 'c.md', mime: 'text/markdown', size: 5, sha256: 'x' },
+                        { name: 'd.md', mime: 'text/markdown', size: 5, sha256: 'x' }
+                    ]
+                }),
+                version('v-old', 1, NOW - DAY, {
+                    files: [
+                        { name: 'a.md', mime: 'text/markdown', size: 5, sha256: 'x' },
+                        { name: 'b.md', mime: 'text/markdown', size: 5, sha256: 'x' }
+                    ]
+                })
+            ]
+        }));
+        machine.answer('bytes.read', ({ offset }) => ({ mime: 'text/markdown', size: 5, version: 'v', offset, data: btoa('hello'.slice(offset)) }));
+        await openPanel();
+        await until(() => text().includes('Dependency report'));
+        await clickOn(panelRow('Dependency report') ?? null);
+        await until(() => treeRow('c.md') !== null);
+
+        await pickVersion('v1');
+        await until(() => treeRow('a.md')?.getAttribute('aria-selected') === 'true');
+        await pickVersion('v2');
+        await until(() => treeRow('c.md')?.getAttribute('aria-selected') === 'true');
+
+        expect(text()).not.toContain('Could not show this');
+        expect(text()).toContain('hello');
+    });
+
+    test('a file with the name of a folder beside it keeps both in the tree', async () => {
+        await openWith(
+            'export',
+            [
+                { name: 'data', mime: 'text/markdown', size: 5, sha256: 'x' },
+                { name: 'data/a.md', mime: 'text/markdown', size: 5, sha256: 'x' }
+            ],
+            { 0: 'hello' }
+        );
+        await until(() => treeRow('data (2)') !== null);
+        expect(treeRow('data/a.md')).not.toBeNull();
+    });
+
+    test('an item of one file names it under Origin', async () => {
+        await openWith('report', [{ ...{ name: 'weekly.md', mime: 'text/markdown', size: 5, sha256: 'x' }, size: 2048 }], { 0: 'hello' });
+        await openOrigin();
+        expect(infoRow('File')).toBe('weekly.md, 2 KB');
+    });
+
     test('a text file of a build reads as code, and a file without a preview is a pick away', async () => {
         const log = 'compiled 42 modules\n';
         await openWith(
@@ -694,6 +746,9 @@ describe('a version drawn by what its files are', () => {
         );
         await until(() => page.host.querySelector('.file-code')?.textContent?.includes('compiled 42 modules') === true);
         expect(treeRow('build.log')!.getAttribute('aria-selected')).toBe('true');
+        // The arrow keys go on from the file on screen, and the tree takes the focus from nothing.
+        expect(treeRow('build.log')!.getAttribute('tabindex')).toBe('0');
+        expect(document.activeElement?.closest('.adecore-file-tree-host') ?? null).toBeNull();
         expect(machine.requests('bytes.read')[0]!.resource).toEqual({ kind: 'artifact', artifactId: 'deps', versionId: 'v-new', file: 1 });
 
         await clickOn(treeRow('app.zip'));

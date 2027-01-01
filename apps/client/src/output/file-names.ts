@@ -7,19 +7,50 @@ function numbered(name: string, count: number): string {
     return `${name.slice(0, stemEnd)} (${count})${name.slice(stemEnd)}`;
 }
 
-/* The names of a version's files in their order, a later one numbered where two share a name, since a tree and a zip know a file by its path. */
+function safeSegment(segment: string): string {
+    // oxlint-disable-next-line no-control-regex -- a control character in a name is one of the things this takes out.
+    const safe = segment.replace(/[\u0000-\u001f\u007f:*?"<>|]+/g, '_').replace(/[. ]+$/, '');
+
+    return safe === '' ? 'File' : safe;
+}
+
+/* A name as a path that stays in its folder wherever it is unpacked. One that leaves it is cut to its last part. */
+function safePath(name: string): string {
+    const segments = name.split(/[/\\]/);
+    const inside = !/^[A-Za-z]:/.test(name) && segments.every((segment) => segment !== '' && segment !== '.' && segment !== '..');
+
+    return (inside ? segments : segments.slice(-1)).map(safeSegment).join('/');
+}
+
+// macOS and Windows take two names that differ only in case, or in how an accent is written, for one.
+function nameKey(path: string): string {
+    return path.normalize('NFC').toLowerCase();
+}
+
+function foldersOf(path: string): string[] {
+    const segments = path.split('/');
+
+    return segments.slice(1).map((_, index) => segments.slice(0, index + 1).join('/'));
+}
+
+/*
+ * Where each file of a version stands in a tree and a zip of it, which both know a file by its path. The
+ * later of two that share a path gets a number, and so does a file that has the name of a folder.
+ */
 export function distinctNames(files: readonly Pick<ArtifactFile, 'name'>[]): string[] {
-    const given = new Set(files.map((file) => file.name));
+    const paths = files.map((file) => safePath(file.name));
+    const given = new Set(paths.map(nameKey));
+    const folders = new Set(paths.flatMap(foldersOf).map(nameKey));
     const taken = new Set<string>();
 
-    return files.map(({ name }) => {
-        let distinct = name;
+    return paths.map((path) => {
+        let distinct = path;
 
-        for (let count = 2; taken.has(distinct) || (distinct !== name && given.has(distinct)); count++) {
-            distinct = numbered(name, count);
+        for (let count = 2; taken.has(nameKey(distinct)) || folders.has(nameKey(distinct)) || (distinct !== path && given.has(nameKey(distinct))); count++) {
+            distinct = numbered(path, count);
         }
 
-        taken.add(distinct);
+        taken.add(nameKey(distinct));
 
         return distinct;
     });

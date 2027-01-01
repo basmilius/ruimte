@@ -128,6 +128,8 @@
         "removedDetail": "Staat niet meer in Output."
     },
     "info": {
+        "file": "Bestand",
+        "fileOf": "{{name}}, {{size}}",
         "maker": "Gemaakt door",
         "makers": {
             "agent": "Agent",

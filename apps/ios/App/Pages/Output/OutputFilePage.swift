@@ -112,7 +112,7 @@ struct OutputFilePage: View {
     }
 }
 
-/// Share for one file, which has Save to Files. Nothing for one the machine does not hand over whole.
+/// Share for one file, which has Save to Files.
 struct OutputFileShare: View {
     let model: OutputItemModel
     let version: OutputVersion
@@ -120,9 +120,21 @@ struct OutputFileShare: View {
 
     var body: some View {
         let entry = version.files[file]
+        let name = OutputFiles.safeName(entry.shortName)
         if entry.readable {
-            FileShareLink(name: OutputFiles.safeName(entry.shortName), mime: entry.mime) { [model, version, file] in
+            FileShareLink(name: name, mime: entry.mime) { [model, version, file] in
                 try await model.read(version, file: file)
+            }
+        } else {
+            ShareLink(
+                item: OutputLargeFile(name: name) { [model, version, file] in
+                    try await OutputLargeFile.write(version, file: file, name: name) {
+                        try await model.download(version, file: file, to: $0)
+                    }
+                },
+                preview: SharePreview(name)
+            ) {
+                Label(String(localized: "Share"), lucideIcon: "share")
             }
         }
     }
@@ -141,7 +153,6 @@ struct OutputFileBody: View {
         switch OutputFileView(file) {
         case .page: OutputPageBody(model: model, version: version, index: index, title: title)
         case .video, .audio: OutputMediaBody(model: model, version: version, index: index)
-        case .code where file.bytes > largeTextMaxBytes: OutputNoPreview(file: file)
         case .none: OutputNoPreview(file: file)
         case let view where file.readable: OutputReadBody(model: model, version: version, index: index, view: view)
         default: OutputNoPreview(file: file)
@@ -162,7 +173,7 @@ private struct OutputNoPreview: View {
             }
         } description: {
             Text(verbatim: "\(reason ?? String(localized: "No preview."))\n\(Format.bytes(file.bytes))")
-            if !file.readable { Text("Too large for this phone") }
+            if reason == nil, !file.readable, OutputFileView(file) != .none { Text("Too large to show") }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -187,6 +198,7 @@ private struct OutputPageBody: View {
 private struct OutputReadBody: View {
     private enum Shown {
         case text(String)
+        case plain([Substring])
         case svg(Data)
         case image(FileImage)
         case pdf(PDFDocument)
@@ -208,6 +220,7 @@ private struct OutputReadBody: View {
         Group {
             switch shown {
             case .text(let text): textBody(text)
+            case .plain(let blocks): OutputPlainText(blocks: blocks)
             case .svg(let data): SafeSVGPreview(data: data).padding(PageMetrics.margin)
             case .image(let image): FileImageView(image: image.image, name: file.shortName)
             case .pdf(let document): FilePDFView(document: document, page: $page)
@@ -265,9 +278,44 @@ private struct OutputReadBody: View {
             return PDFDocument(data: data).map(Shown.pdf) ?? .unreadable
         case .model:
             return await FileModel.open(data, mime: file.mime).map(Shown.model) ?? .unreadable
+        case .code where file.bytes > largeTextMaxBytes:
+            return .plain(
+                await Task.detached(priority: .userInitiated) {
+                    OutputPlainText.blocks(String(decoding: data, as: UTF8.self))
+                }.value)
         default:
             return .text(String(decoding: data, as: UTF8.self))
         }
+    }
+}
+
+/// Text past what the phone highlights, drawn a block at a time as it scrolls into view.
+struct OutputPlainText: View {
+    let blocks: [Substring]
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(blocks.indices, id: \.self) { index in
+                    Text(verbatim: String(blocks[index])).font(.callout.monospaced()).textSelection(.enabled)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, PageMetrics.margin).padding(.vertical, 12)
+        }
+    }
+
+    /// Cut at the end of a line, or inside one line longer than a block.
+    nonisolated static func blocks(_ text: String, size: Int = 8_000) -> [Substring] {
+        var blocks: [Substring] = []
+        var rest = text[...]
+        while let limit = rest.index(rest.startIndex, offsetBy: size, limitedBy: rest.endIndex), limit < rest.endIndex {
+            let line = rest[..<limit].lastIndex(where: \.isNewline)
+            blocks.append(rest[..<(line ?? limit)])
+            rest = rest[(line.map { rest.index(after: $0) } ?? limit)...]
+        }
+        if !rest.isEmpty { blocks.append(rest) }
+        return blocks
     }
 }
 
@@ -314,6 +362,9 @@ private struct OutputMediaBody: View {
         do {
             let (playable, duration) = try await asset.load(.isPlayable, .duration)
             guard playable else {
+                // Its loader would read on to the end of the file for a player that never comes.
+                loader.cancel()
+                self.loader = nil
                 problem = String(localized: "This device cannot play this file.")
                 return
             }

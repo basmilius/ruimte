@@ -427,6 +427,31 @@ import Testing
         let empty = try await ResourceMachine([piece("", size: 0, offset: 0)]).readResource(resource)
         #expect(empty.data.isEmpty)
     }
+    @Test func aDownloadWritesEveryPieceInOrderAndStopsAtWhatItWasPromised() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "download-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let machine = ResourceMachine([
+            piece("ab", size: 9, offset: 0), piece("cd", size: 9, offset: 2), piece("ef", size: 9, offset: 4),
+            piece("gh", size: 9, offset: 6), piece("i", size: 9, offset: 8),
+        ])
+        try await machine.downloadResource(resource, to: url, maxBytes: 9, chunkBytes: 2)
+        #expect(try String(contentsOf: url, encoding: .utf8) == "abcdefghi")
+        #expect(machine.offsets == [0, 2, 4, 6, 8])
+        await #expect(throws: MachineClientError.self) {
+            try await ResourceMachine([piece("ab", size: 9, offset: 0)])
+                .downloadResource(resource, to: url, maxBytes: 8, chunkBytes: 2)
+        }
+        try await ResourceMachine([piece("", size: 0, offset: 0)]).downloadResource(resource, to: url, maxBytes: 0)
+        #expect(try Data(contentsOf: url).isEmpty)
+    }
+    @Test func aDownloadOfAFileThatChangesFails() async {
+        let url = FileManager.default.temporaryDirectory.appending(path: "download-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let machine = ResourceMachine([piece("ab", size: 4, offset: 0), piece("cd", size: 4, offset: 2, version: "2")])
+        await #expect(throws: MachineClientError.self) {
+            try await machine.downloadResource(resource, to: url, maxBytes: 4, chunkBytes: 2)
+        }
+    }
     @Test func repeatedVersionChangesStopAfterOneRestart() async throws {
         let machine = ResourceMachine([
             piece("ab", size: 4, offset: 0), piece("cd", size: 4, offset: 2, version: "2"),

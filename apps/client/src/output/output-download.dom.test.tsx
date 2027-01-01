@@ -216,6 +216,24 @@ describe('downloading an Output file larger than one read', () => {
         });
     });
 
+    test('a machine that sends more than the file it listed fails the download', async () => {
+        const small: ArtifactVersion = { ...VERSION, files: [{ ...VERSION.files[0]!, size: 10 }], bytes: 10 };
+        machine.answer('artifact.get', () => ({ ...BUILD, versions: [small] }));
+        let saved = false;
+        installDesktop({
+            saveFile: async () => {
+                saved = true;
+                return null;
+            }
+        });
+        page = mount();
+        await page.renderApp();
+        await openBuild();
+        await clickOn(downloadButton());
+        await until(() => toastTitles().includes('Could not download the file'));
+        expect(saved).toBe(false);
+    });
+
     test('without a shell that writes in pieces, Download stays off past the read bound', async () => {
         await start(null);
         expect(page.host.textContent).toContain('Too large to download');

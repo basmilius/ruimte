@@ -435,7 +435,9 @@ function VersionFiles({ endpointId, artifact, version, shown, onPick, menu }: Ve
     const tree = (
         <div className="flex min-h-0 grow flex-col overflow-hidden py-1">
             <ErrorBoundary label={t('view.failed')} resetKeys={[version.versionId]} className="min-h-0 grow">
+                {/* A tree of its own per version: a selection it still held would pick a file of the one before. */}
                 <CommitFileTree
+                    key={version.versionId}
                     files={rows}
                     shown={names[shown]!}
                     onPick={(path) => onPick(names.indexOf(path))}
@@ -679,6 +681,11 @@ function OriginPopover({
                                 ) : (
                                     <span className="text-text-muted">{t('info.chatRemoved')}</span>
                                 )}
+                            </InfoRow>
+                        )}
+                        {version.files.length === 1 && (
+                            <InfoRow label={t('info.file')}>
+                                {t('info.fileOf', { name: version.files[0]!.name, size: formatBytes(version.files[0]!.size) })}
                             </InfoRow>
                         )}
                         <InfoRow label={t('info.machine')}>{machine}</InfoRow>

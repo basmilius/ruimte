@@ -20,7 +20,7 @@ import { inlinedAsset, inlinedPage } from '@/surface/inline-page';
 import { machineTransport } from '@/transport';
 import { readPiece } from '@/transport-api/piece';
 import { fireAndForget } from '@/transport-api/transport';
-import { readResource, streamResource } from '@/transport/byte-transfer';
+import { fileTooLarge, readResource, streamResource } from '@/transport/byte-transfer';
 
 export interface ArtifactFileRef {
     artifactId: string;
@@ -173,10 +173,18 @@ async function save(download: Download): Promise<void> {
     }
 
     const parts: Uint8Array<ArrayBuffer>[] = [];
+    let held = 0;
 
     await download.produce(
         async (bytes) => void parts.push(bytes),
-        () => undefined
+        (bytes) => {
+            held += bytes;
+
+            // It is held whole here, so a machine that sends more than it said fills the window's memory.
+            if (held > download.size) {
+                throw fileTooLarge(held, download.size);
+            }
+        }
     );
     await saveBlob(new Blob(parts, { type: blobTypeFor(download.mime) }), download.name, download.mime);
 }

@@ -95,7 +95,10 @@ export function CommitFileTree({ files, shown, onPick, marks = diffFileParts, me
             return;
         }
         if (model.getSelectedPaths().length <= 1) {
-            selectOnly(model, model.getItem(shown) !== null ? shown : null);
+            const item = model.getItem(shown);
+            selectOnly(model, item === null ? null : shown);
+            // Where the arrow keys go on from once the tree has the focus.
+            item?.focus();
         }
     }, [model, shown]);
 

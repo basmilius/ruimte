@@ -158,6 +158,16 @@ import Testing
         #expect(OutputFiles.places(files) == ["evil.sh", "docs/a.md", "docs/A (2).md", "top.txt"])
     }
 
+    @Test func theNamesInAZipAreTheOnesTheDesktopGives() {
+        let names = [
+            "..\\..\\evil.cmd", "C:/reports/result.csv", "logs/12:30?.txt", "data", "data/a.md", "docs", "Docs/a.md",
+        ]
+        #expect(
+            OutputFiles.places(Self.files(names).files) == [
+                "evil.cmd", "result.csv", "logs/12_30_.txt", "data (2)", "data/a.md", "docs (2)", "Docs/a.md",
+            ])
+    }
+
     @Test func aZipIsNamedAfterItsTitleAndVersion() {
         #expect(OutputFiles.zipName(title: "Atlas 2.4: a/b", version: Self.files(["a.txt"])) == "Atlas 2.4 a b v2.zip")
         #expect(OutputFiles.zipName(title: "..", version: Self.files(["a.txt"])).hasSuffix(" v2.zip"))
@@ -166,9 +176,9 @@ import Testing
     @Test func aVersionIsWrittenAsOneZipWithEveryFileInIt() async throws {
         let version = Self.files(["a.txt", "docs/b.txt"])
         var read: [Int] = []
-        let url = try await OutputArchive.write(version, name: "Atlas v2.zip") { index in
+        let url = try await OutputArchive.write(version, name: "Atlas v2.zip") { index, place in
             read.append(index)
-            return Data("file \(index)".utf8)
+            try Data("file \(index)".utf8).write(to: place)
         }
         let zip = try Data(contentsOf: url)
         #expect(read == [0, 1])
@@ -178,12 +188,71 @@ import Testing
         #expect(zip.range(of: Data("Atlas v2/docs/b.txt".utf8)) != nil)
     }
 
-    @Test func aFileThatCannotBeReadLeavesNoZip() async {
+    @Test func aZipThatFailsHalfwayLeavesNothingOnThePhone() async {
+        var work: URL?
         await #expect(throws: MachineClientError.self) {
-            _ = try await OutputArchive.write(Self.files(["a.txt"]), name: "Atlas v2.zip") { _ in
-                throw MachineClientError.server(code: "not-found", message: "Not found")
+            _ = try await OutputArchive.write(Self.files(["a.txt", "b.txt"]), name: "Halfway v2.zip") { index, place in
+                work = place.deletingLastPathComponent().deletingLastPathComponent()
+                guard index == 0 else { throw MachineClientError.server(code: "not-found", message: "Not found") }
+                try Data("a".utf8).write(to: place)
             }
         }
+        #expect(work.map { FileManager.default.fileExists(atPath: $0.path()) } == false)
+    }
+
+    @Test func oneShareLeavesTheFilesOfAnotherAloneUntilTheyAreOld() async throws {
+        let later = Date.now.addingTimeInterval(7_200)
+        let first = try await OutputExport.make(UUID().uuidString) { work in
+            let file = work.appending(path: "a")
+            try Data("a".utf8).write(to: file)
+            // Another window shares while this one is still being made, however long that takes.
+            _ = try await OutputExport.make(UUID().uuidString, now: later) { $0 }
+            return file
+        }
+        _ = try await OutputExport.make(UUID().uuidString) { $0 }
+        #expect(FileManager.default.fileExists(atPath: first.path()))
+        _ = try await OutputExport.make(UUID().uuidString, now: later) { $0 }
+        #expect(!FileManager.default.fileExists(atPath: first.path()))
+    }
+
+    @Test func aShareThatIsAskedForAgainIsMadeOnce() async throws {
+        let key = UUID().uuidString
+        var builds = 0
+        let build: @MainActor (URL) async throws -> URL = { work in
+            builds += 1
+            await Task.yield()
+            return work
+        }
+        async let one = OutputExport.make(key, build)
+        async let two = OutputExport.make(key, build)
+        let (first, second) = try await (one, two)
+        let third = try await OutputExport.make(key, build)
+        #expect(first == second && second == third)
+        #expect(builds == 1)
+    }
+
+    @Test func aShareEveryoneLeftStopsAndLeavesNothing() async throws {
+        let key = UUID().uuidString
+        let (started, start) = AsyncStream.makeStream(of: URL.self)
+        let share = Task {
+            try await OutputExport.make(key) { work in
+                start.yield(work)
+                while true {
+                    try Task.checkCancellation()
+                    await Task.yield()
+                }
+            }
+        }
+        var arrived = started.makeAsyncIterator()
+        let work = try #require(await arrived.next())
+        share.cancel()
+        await #expect(throws: CancellationError.self) { _ = try await share.value }
+        #expect(!FileManager.default.fileExists(atPath: work.path()))
+    }
+
+    @Test func longTextIsCutAtItsLinesAndInsideOneTooLong() {
+        #expect(OutputPlainText.blocks("ab\ncd\nef", size: 5) == ["ab", "cd\nef"])
+        #expect(OutputPlainText.blocks("abcdefg", size: 3) == ["abc", "def", "g"])
     }
 
     private static func files(_ names: [String]) -> OutputVersion {
