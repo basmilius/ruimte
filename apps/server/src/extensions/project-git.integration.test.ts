@@ -429,6 +429,18 @@ describe('what git never hands an extension of the files it is kept from', () =>
         expect((await git.diff(folder, '.', 'b.md', true)).diff).not.toContain('outside-secret');
     });
 
+    test('unstaging a rename leaves the place in the index of an old path that is kept back', async () => {
+        const folder = await seeded();
+
+        await gitIn(project, ['mv', 'beside/b.md', 'app/b.md']);
+        await gitIn(project, ['mv', 'app/.ruimte/project.json', 'app/taken.json']);
+        await git.unstage(folder, '.', ['b.md', 'taken.json']);
+
+        const staged = await gitIn(project, ['diff', '--cached', '--name-status', '--no-renames']);
+
+        expect(staged.trim().split('\n')).toEqual(['D\tapp/.ruimte/project.json', 'D\tbeside/b.md']);
+    });
+
     test('a folder of the project that is a link reaches nothing it is kept from', async () => {
         const folder = await seeded();
 

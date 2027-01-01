@@ -66,11 +66,17 @@ export async function stagePaths(cwd: string, paths: readonly string[], except: 
     await gitOrThrow(['add', '--', ...literal(paths), ...except], top);
 }
 
-export async function unstagePaths(cwd: string, paths: readonly string[], except: readonly string[] = []): Promise<void> {
+/* Takes the paths out of the index. `mayTouch` holds back the old path of a staged rename, which the caller never named. */
+export async function unstagePaths(
+    cwd: string,
+    paths: readonly string[],
+    except: readonly string[] = [],
+    mayTouch: (oldPath: string) => boolean = () => true
+): Promise<void> {
     const top = await toplevel(cwd);
     // A repository without a commit has no HEAD to restore from, so the index is emptied instead.
     const born = await verifyRev('HEAD', top);
-    const named = [...literal([...(await oldPaths(top, paths)), ...paths]), ...except];
+    const named = [...literal([...(await oldPaths(top, paths)).filter(mayTouch), ...paths]), ...except];
     await gitOrThrow(born !== null ? ['restore', '--staged', '--', ...named] : ['rm', '--cached', '-r', '--', ...named], top);
 }
 

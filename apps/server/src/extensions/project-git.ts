@@ -374,9 +374,9 @@ export function extensionProjectGit({ machineHome, statuses, worktrees }: Projec
             await stagePaths(cwd, files, CLOSED_TO_GIT_CALLS);
         },
         async unstage(folder, repository, paths) {
-            const { cwd, files } = await withContents(folder, repository, paths);
+            const { cwd, files, toProject } = await withContents(folder, repository, paths);
 
-            await unstagePaths(cwd, files, CLOSED_TO_GIT_CALLS);
+            await unstagePaths(cwd, files, CLOSED_TO_GIT_CALLS, (oldPath) => gitContentsRefusal(toProject(oldPath)) === null);
         },
         async commit(folder, repository, message, paths, signal) {
             const { cwd, files } = await withContents(folder, repository, paths ?? []);
