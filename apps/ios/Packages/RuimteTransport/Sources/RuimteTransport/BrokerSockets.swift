@@ -343,7 +343,10 @@ import RuimtePulsar
             if shared.peer.isReady, shared.iceID != nil, frameID == shared.iceID {
                 shared.reusable = false
                 settleIce(shared, frame: .object(["servers": .array([]), "expiresAt": .null]))
-            } else if shared.peer.isReady, frameID != nil {
+            } else if shared.peer.isReady,
+                frameID != nil || frame["type"]?.stringValue == "rate-limited" && shared.iceID == nil
+            {
+                // Without an id it is about one frame too many, and the socket still serves everyone on it.
                 for member in Array(shared.members.values) { member.refused(frame) }
             } else {
                 throw TransportFailure.invalid(

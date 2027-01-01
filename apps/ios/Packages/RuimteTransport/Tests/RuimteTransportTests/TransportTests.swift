@@ -416,6 +416,56 @@ final class BrokerAndLifecycleTests: XCTestCase {
         XCTAssertEqual(sockets.count, 3)
     }
 
+    @MainActor func testOnlyARefusedOfferEndsAnAttemptOnASharedSocket() throws {
+        let socket = FakeSignalSocket()
+        let pool = BrokerSockets(now: { 0 }, scheduler: FakeScheduler(), createSocket: { _ in socket })
+        let key = DeviceKey()
+        let machine = DeviceKey()
+        var failures = 0
+        func signaling(_ connectionID: String) -> BrokerSignaling {
+            BrokerSignaling(
+                url: URL(string: "wss://broker.test")!, sockets: pool, signer: key, machineKey: machine.publicKey,
+                connectionID: connectionID,
+                events: .init(ready: { _ in }, signal: { _ in }, failed: { _ in failures += 1 }))
+        }
+        func envelope(_ connectionID: String, _ signal: [String: JSONValue]) -> JSONValue {
+            .object(["connectionId": .string(connectionID), "signal": .object(signal)])
+        }
+        func refusal(_ id: JSONValue?) -> JSONValue {
+            var frame: [String: JSONValue] = [
+                "type": .string("rate-limited"), "scope": .string("ip"), "retryAfterMs": .number(50),
+            ]
+            frame["id"] = id
+            return .object(frame)
+        }
+        let attempt = signaling("attempt-with-an-offer-1")
+        let bystander = signaling("attempt-without-one-22")
+        try attempt.start()
+        try bystander.start()
+        try socket.announceReady()
+
+        try attempt.send(
+            envelope(
+                "attempt-with-an-offer-1",
+                [
+                    "kind": .string("candidate"), "candidate": .string("candidate:1"), "sdpMid": .string("0"),
+                    "sdpMLineIndex": .number(0),
+                ]))
+        try socket.receive(refusal(socket.writes.last!["id"]))
+        try socket.receive(refusal(nil))
+        XCTAssertEqual(failures, 0)
+        XCTAssertFalse(socket.closed)
+
+        try attempt.send(envelope("attempt-with-an-offer-1", ["kind": .string("offer"), "sdp": .string("v=0")]))
+        try socket.receive(refusal(nil))
+        XCTAssertEqual(failures, 1)
+        XCTAssertFalse(socket.closed)
+
+        try bystander.send(envelope("attempt-without-one-22", ["kind": .string("offer"), "sdp": .string("v=0")]))
+        try socket.receive(refusal(socket.writes.last!["id"]))
+        XCTAssertEqual(failures, 2)
+    }
+
     @MainActor func testANewNetworkGetsABrokerSocketOfItsOwn() throws {
         var sockets: [FakeSignalSocket] = []
         let pool = BrokerSockets(

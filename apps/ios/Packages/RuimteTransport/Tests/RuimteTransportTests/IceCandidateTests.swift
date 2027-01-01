@@ -7,24 +7,25 @@ final class IceCandidateTests: XCTestCase {
     func testCandidatesInTheOfferAreNotReplayedAfterTheAnswer() {
         var queue = PendingIceCandidates()
         let host = candidate("candidate:1 1 udp 2122260223 192.0.2.1 5000 typ host")
-        XCTAssertNil(
-            queue.generated(candidate(host["candidate"]!.stringValue! + " generation 0 ufrag test network-cost 10\r\n"))
-        )
+        queue.generated(candidate(host["candidate"]!.stringValue! + " generation 0 ufrag test network-cost 10\r\n"))
         queue.offered("v=0\r\na=\(host["candidate"]!.stringValue!)\r\n")
-        XCTAssertTrue(queue.answerApplied().local.isEmpty)
-        XCTAssertNil(queue.generated(host))
+        _ = queue.answerApplied()
+        queue.generated(host)
+        XCTAssertNil(queue.nextLate(gathering: false))
     }
 
     func testOfferDeduplicationKeepsCandidatesGatheredAfterTheOffer() {
         var queue = PendingIceCandidates()
         let host = candidate("candidate:1 1 udp 2122260223 192.0.2.1 5000 typ host")
         let relay = candidate("candidate:2 1 udp 1677734911 192.0.2.2 6000 typ relay")
-        XCTAssertNil(queue.generated(relay))
+        queue.generated(relay)
         queue.offered("v=0\r\na=\(host["candidate"]!.stringValue!)\r\n")
-        XCTAssertNil(queue.generated(host))
-        XCTAssertNil(queue.generated(relay))
-        XCTAssertEqual(queue.answerApplied().local, [relay])
-        XCTAssertNil(queue.generated(relay))
+        queue.generated(host)
+        queue.generated(relay)
+        _ = queue.answerApplied()
+        XCTAssertEqual(queue.nextLate(gathering: true), relay)
+        queue.generated(relay)
+        XCTAssertNil(queue.nextLate(gathering: false))
     }
 
     func testAnInitialRouteIsAnyCandidateOrARelayWhenOnlyRelaysCount() {
@@ -56,13 +57,37 @@ final class IceCandidateTests: XCTestCase {
 
     func testCandidatesWaitForTheAnswerAndThenTrickleWithoutAnotherGatheringDelay() {
         var queue = PendingIceCandidates()
-        let host = JSONValue.string("host")
-        let relay = JSONValue.string("relay")
-        XCTAssertNil(queue.generated(host))
-        XCTAssertNil(queue.generated(relay))
-        XCTAssertEqual(queue.answerApplied().local, [host, relay])
-        XCTAssertEqual(queue.generated(.string("late")), .string("late"))
-        XCTAssertTrue(queue.answerApplied().local.isEmpty)
+        let reflexive = route(1, "srflx")
+        queue.generated(reflexive)
+        XCTAssertNil(queue.nextLate(gathering: true))
+        _ = queue.answerApplied()
+        XCTAssertEqual(queue.nextLate(gathering: true), reflexive)
+        queue.generated(route(2, "srflx"))
+        XCTAssertEqual(queue.nextLate(gathering: true), route(2, "srflx"))
+    }
+
+    func testARelayGoesFirstAndHostRoutesLast() {
+        var queue = PendingIceCandidates()
+        _ = queue.answerApplied()
+        for late in [route(1, "host"), route(2, "srflx"), route(3, "srflx"), route(4, "relay"), route(5, "relay")] {
+            queue.generated(late)
+        }
+        let sent = (0..<5).map { _ in queue.nextLate(gathering: false) }
+        XCTAssertEqual(sent, [route(4, "relay"), route(2, "srflx"), route(3, "srflx"), route(5, "relay"), nil])
+    }
+
+    func testTheLastTurnWaitsForARelayWhileOneMayStillCome() {
+        var queue = PendingIceCandidates()
+        _ = queue.answerApplied()
+        for foundation in 1...4 { queue.generated(route(foundation, "srflx")) }
+        for _ in 1...3 { XCTAssertNotNil(queue.nextLate(gathering: true)) }
+        XCTAssertNil(queue.nextLate(gathering: true))
+        queue.generated(route(5, "relay"))
+        XCTAssertEqual(queue.nextLate(gathering: true), route(5, "relay"))
+    }
+
+    private func route(_ foundation: Int, _ type: String) -> JSONValue {
+        candidate("candidate:\(foundation) 1 udp 100 192.0.2.\(foundation) 5000 typ \(type)")
     }
 
     func testRemoteCandidatesWaitForTheAnswerAndAreNeverSentBack() {
@@ -71,10 +96,9 @@ final class IceCandidateTests: XCTestCase {
         let second = candidate("candidate:2 1 udp 100 192.0.2.2 6000 typ relay")
         XCTAssertNil(queue.received(first))
         XCTAssertNil(queue.received(second))
-        let pending = queue.answerApplied()
-        XCTAssertTrue(pending.local.isEmpty)
-        XCTAssertEqual(pending.remote, [first, second])
-        XCTAssertTrue(queue.answerApplied().remote.isEmpty)
+        XCTAssertEqual(queue.answerApplied(), [first, second])
+        XCTAssertNil(queue.nextLate(gathering: false))
+        XCTAssertTrue(queue.answerApplied().isEmpty)
         XCTAssertEqual(queue.received(.string("late")), .string("late"))
     }
 }
