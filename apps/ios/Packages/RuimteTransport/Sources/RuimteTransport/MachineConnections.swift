@@ -129,13 +129,15 @@ public enum LinkRoute: Equatable, Sendable {
     /// How long links stay open behind another app. iOS gives about 30 seconds, and the links need some of that to
     /// close: a machine cannot tell a suspended app from one that is still there.
     static let lingerMs: Double = 20_000
+    /// What the goodbye to the machines needs to leave the phone before iOS suspends the app.
+    static let farewellMs: Double = 500
     private var machines: [String: Entry] = [:]
     private var foregroundScenes = Set<String>()
     private let scheduler: any TransportScheduling
     private let now: @MainActor () -> Double
     private var monitor: NWPathMonitor?
     private var lastPath: NWPath?
-    private var hasSeenPath = false
+    private var network: NetworkIdentity?
     /// Hears whether the phone has a network, of the path it started on as well.
     public var reachability: (@MainActor (Bool) -> Void)?
     /// Hears that the phone moved to another path, before any link looks for a way over it.
@@ -160,7 +162,7 @@ public enum LinkRoute: Equatable, Sendable {
                 Task { @MainActor [weak self] in
                     guard let self, self.lastPath != path else { return }
                     self.lastPath = path
-                    self.pathChanged(reachable: path.status == .satisfied)
+                    self.pathChanged(to: NetworkIdentity(path))
                 }
             }
             monitor.start(queue: DispatchQueue(label: "app.ruimte.mobile.network-path"))
@@ -211,7 +213,7 @@ public enum LinkRoute: Equatable, Sendable {
             guard let self, let stop = stopLingering else { return }
             stopLingering = nil
             closeInBackground()
-            stop()
+            scheduler.after(milliseconds: Self.farewellMs) { stop() }
         }
         guard let sleep = stayAwake(finish) else { return false }
         let cancelLimit = scheduler.after(milliseconds: Self.lingerMs, finish)
@@ -226,16 +228,24 @@ public enum LinkRoute: Equatable, Sendable {
         return true
     }
 
-    /// The first path is the one the phone started on, so it changes nothing about the links.
     public func pathChanged(reachable: Bool) {
-        reachability?(reachable)
-        defer { hasSeenPath = true }
-        guard hasSeenPath else { return }
-        networkChanged?()
+        pathChanged(to: NetworkIdentity(reachable: reachable, interface: nil))
+    }
+
+    /// The first path is the one the phone started on, so it changes nothing about the links. An open link asks the
+    /// machine on every change and a pause between two attempts ends, but only another network starts an attempt over.
+    func pathChanged(to current: NetworkIdentity) {
+        reachability?(current.reachable)
+        let previous = network
+        network = current
+        guard let previous else { return }
+        let moved = previous != current
+        if moved { networkChanged?() }
         for (id, entry) in Array(machines) {
             if !entry.connected {
-                restart(id, entry: entry, reopen: reachable && !foregroundScenes.isEmpty)
-            } else if reachable {
+                guard moved || (entry.link == nil && current.reachable) else { continue }
+                restart(id, entry: entry, reopen: current.reachable && !foregroundScenes.isEmpty)
+            } else if current.reachable {
                 entry.link?.networkChanged()
             }
         }
