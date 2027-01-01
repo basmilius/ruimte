@@ -149,8 +149,9 @@ struct AppHome: View {
             }
         }
         .onChange(of: phase, initial: true) { _, current in
-            runtime.connections.setScene(sceneID, foreground: current != .background)
+            runtime.connections.setScene(sceneID, foreground: current != .background, lingers: true)
             if current == .active {
+                runtime.returned()
                 Task { await runtime.notifications.syncBadge(liveKeys: now.attentionKeys) }
             }
             if current == .background, !runtime.machines.isEmpty { UsageWidgetRefresh.schedule() }

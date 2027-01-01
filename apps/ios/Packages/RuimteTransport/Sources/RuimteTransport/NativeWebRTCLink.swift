@@ -64,6 +64,9 @@
         /// Between two questions over a new route. ICE keeps saying it is connected through a restart, also when no new
         /// route works, so only an answer from the machine counts.
         private static let rerouteAskMilliseconds: Double = 500
+        /// On the local network the phone's own addresses are all a route needs, and those are there at once.
+        private static let localGatherMilliseconds: Double = 30
+        private static let initialGatherMilliseconds: Double = 250
         /// How long the machine has to answer over the route there is, once the phone's network changed.
         private static let routeCheckMilliseconds: Double = 1_000
 
@@ -333,7 +336,9 @@
             }
             gatherDone = { [weak self] in self?.offer() }
             // Include initial routes for deployed daemons; slow interfaces and TURN can trickle after the answer.
-            cancelInitialGather = scheduler.after(milliseconds: 250) { [weak self] in
+            let wait =
+                signalingRoute == .localNetwork ? Self.localGatherMilliseconds : Self.initialGatherMilliseconds
+            cancelInitialGather = scheduler.after(milliseconds: wait) { [weak self] in
                 guard let self else { return }
                 self.initialGatherElapsed = true
                 self.offerIfReady()

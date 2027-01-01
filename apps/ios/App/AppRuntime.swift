@@ -88,6 +88,15 @@ final class AppRuntime {
             sockets.networkChanged()
             lanDoors.networkChanged()
         }
+        self.connections.stayAwake = { expired in
+            let task = BackgroundTaskLease(name: "Ruimte connections", expired: expired)
+            return task.isGranted ? { task.end() } : nil
+        }
+    }
+
+    /// The links may have stayed open behind another app, and then nothing reads again what came in meanwhile.
+    func returned() {
+        for session in sessions.values { session.attention.returned() }
     }
 
     private static func addressBook() -> AddressBookClient {
