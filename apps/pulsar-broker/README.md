@@ -52,7 +52,7 @@ A daemon on the broker's own host that dials `ws://127.0.0.1:4400` sends `Host: 
 
 One JSON frame per WebSocket message, shapes in `packages/pulsar/src/broker.ts`:
 
-1. peer `hello { role, publicKey }`, broker `challenge { broker, nonce }`
+1. broker `challenge { broker, nonce }` as soon as the socket opens, peer `hello { role, publicKey }`. A peer also takes a challenge that answers its hello, which is when a broker before this sent it
 2. peer `prove { signature }` over `brokerHelloMessage(broker, role, publicKey, nonce)`, broker `ready`
 3. peer `relay { id, to, envelope, signature }`, broker `delivered { id }` to the sender and `relayed { from, envelope, signature }` to the receiver, or `error not-connected` with the id
 4. peer `ice { id }`, broker `ice { id, servers, expiresAt }` (no servers without TURN), `rate-limited` or `error internal` with the id

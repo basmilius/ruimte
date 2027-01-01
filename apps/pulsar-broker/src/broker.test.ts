@@ -74,6 +74,8 @@ function connect(broker: Broker, role: BrokerRole, key: TestKey, options: { sign
         void peer.receive(frame);
     };
     peer.start();
+    // A real socket hands over what the broker sent on opening only after it told its peer it is open.
+    void peer.receive(JSON.stringify(socket.sent[0]));
     return { handle, socket, peer, state, key };
 }
 
@@ -390,7 +392,7 @@ describe('the broker between peers', () => {
         const peer = broker.open(socket, '192.0.2.1', BROKER_NAME);
         broker.message(peer, JSON.stringify({ type: 'relay', id: 'r1', to: newKey().publicKey, envelope: offer, signature: 's'.repeat(86) }));
         expect(socket.closed).toBe(CLOSE.badFrame);
-        expect(socket.sent.map((frame) => frame.type)).toEqual(['error']);
+        expect(socket.sent.map((frame) => frame.type)).toEqual(['challenge', 'error']);
 
         const other = new FakeSocket();
         broker.message(broker.open(other, '192.0.2.2', BROKER_NAME), 'not json');
@@ -455,7 +457,7 @@ describe('ICE servers from the broker', () => {
         await settle();
         expect(turn.asked).toEqual([]);
         expect(socket.closed).toBe(CLOSE.badFrame);
-        expect(socket.sent.map((frame) => frame.type)).toEqual(['error']);
+        expect(socket.sent.map((frame) => frame.type)).toEqual(['challenge', 'error']);
     });
 
     test('an address that makes a key per question is told to wait, and another address is not', async () => {
