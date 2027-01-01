@@ -110,6 +110,24 @@ describe('raceSignaling', () => {
         expect(log.ready).toHaveLength(1);
     });
 
+    test('the broker gets ready beside the doors and is let go once one of them carries the attempt', () => {
+        const [door, broker] = [fakeRoute(), fakeRoute()];
+        const { clock } = fakeClock();
+        const log: string[] = [];
+        const opener = Object.assign(broker.opener, {
+            warm: () => {
+                log.push('warm');
+
+                return () => log.push('let go');
+            }
+        });
+        raceSignaling({ lan: [door.opener], broker: opener, clock })('attempt-1', recorder().events);
+        expect(log).toEqual(['warm']);
+        expect(broker.opened).toBe(0);
+        door.ready();
+        expect(log).toEqual(['warm', 'let go']);
+    });
+
     test('a door that fails before its head start is up brings the broker in at once', () => {
         const [door, broker] = [fakeRoute(), fakeRoute()];
         const { clock } = fakeClock();

@@ -7,9 +7,10 @@ import type { Signaling, SignalingOpener } from './signaling';
 /*
  * How long the doors on the local network have to themselves before the broker is asked as well. Away from
  * that network every attempt waits this out, and a door slower than this costs nothing: the route only carries
- * the signals, and ICE finds the local path whichever one that was.
+ * the signals, and ICE finds the local path whichever one that was. The broker's socket opens meanwhile, without
+ * signing in, since the broker counts how often a key does.
  */
-export const LAN_HEAD_START_MS = 300;
+export const LAN_HEAD_START_MS = 150;
 
 /* How long a machine's doors are left alone after an attempt through one of them came to nothing. */
 const LAN_SKIP_MS = 5 * 60_000;
@@ -59,6 +60,7 @@ export function raceSignaling(options: RaceOptions): SignalingOpener {
         let brokerFailure: string | null = null;
         let absent = false;
         let cancelHeadStart: (() => void) | null = null;
+        let coolBroker: (() => void) | null = null;
 
         const stopHeadStart = (): void => {
             cancelHeadStart?.();
@@ -66,6 +68,9 @@ export function raceSignaling(options: RaceOptions): SignalingOpener {
         };
 
         const closeAll = (keep: Candidate | null): void => {
+            coolBroker?.();
+            coolBroker = null;
+
             for (const candidate of candidates) {
                 if (candidate !== keep && !candidate.done) {
                     candidate.done = true;
@@ -166,6 +171,7 @@ export function raceSignaling(options: RaceOptions): SignalingOpener {
         if (options.lan.length === 0) {
             openBroker();
         } else if (options.broker !== null && winner === null && !finished) {
+            coolBroker = options.broker.warm?.() ?? null;
             cancelHeadStart = clock.after(LAN_HEAD_START_MS, openBroker);
         }
         afterLoss();

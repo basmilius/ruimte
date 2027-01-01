@@ -59,6 +59,7 @@ function setup(access?: (key: ClientKey) => Promise<SignalAccess>) {
         };
         return { signaling: open(connectionId, events), log };
     };
+    const warm = (): (() => void) => open.warm!();
     /* Opens the broker socket and walks it through the announcement and the question for ICE servers, answered with `servers`. */
     const announce = async (servers: unknown[] = []): Promise<FakeSocket<BrokerPeerFrame>> => {
         await settle();
@@ -80,12 +81,36 @@ function setup(access?: (key: ClientKey) => Promise<SignalAccess>) {
         envelope,
         signature: signer.sign(signalMessage(machine.publicKey, client.publicKey, envelope))
     });
-    return { client, machine, sockets, brokers, attempt, announce, answerFrom, pass };
+    return { client, machine, sockets, brokers, attempt, warm, announce, answerFrom, pass };
 }
 
 describe('brokerSignaling', () => {
     beforeEach(() => setSystemTime(NOW));
     afterEach(() => setSystemTime());
+
+    test('a socket opened early signs in only once an attempt needs it, and goes when none does', async () => {
+        const { sockets, attempt, warm } = setup();
+        const release = warm();
+        await settle();
+        const [socket] = sockets;
+        socket!.onopen?.();
+        socket!.deliver({ type: 'challenge', broker: 'broker.example.com', nonce: NONCE });
+        await settle();
+        expect(socket!.sent.map((frame) => frame.type)).toEqual(['hello']);
+
+        attempt('attempt-0001');
+        await settle();
+        expect(socket!.sent.map((frame) => frame.type)).toEqual(['hello', 'prove', 'ice']);
+        release();
+        expect(socket!.closed).toBe(false);
+        expect(sockets).toHaveLength(1);
+
+        const unused = setup();
+        const letGo = unused.warm();
+        await settle();
+        letGo();
+        expect(unused.sockets[0]!.closed).toBe(true);
+    });
 
     test('announces the client key, signs the offer for the machine, and passes on an answer the machine signed', async () => {
         const { client, machine, attempt, announce, answerFrom, pass } = setup();

@@ -113,6 +113,10 @@ import RuimtePulsar
         let socket: any SignalSocket
         var members: [UUID: Member] = [:]
         var waiting = Set<UUID>()
+        /// Attempts that may still join; the socket waits for them without signing in.
+        var warming = 0
+        /// The answer to the broker's challenge, held until an attempt joins.
+        var heldProof: JSONValue?
         var ice: JSONValue?
         var iceID: String?
         /// False once the broker refused to hand out servers, since the next attempt has to ask again.
@@ -150,39 +154,18 @@ import RuimtePulsar
             throw TransportFailure.invalid(
                 String(localized: "The broker needs a secure WebSocket URL.", bundle: .module))
         }
-        let hostPort = host + (url.port.flatMap { $0 == 443 ? nil : ":\($0)" } ?? "")
-        let id = url.absoluteString + " " + signer.publicKey
+        let id = Self.id(url, signer)
         let memberID = UUID()
-        let shared: Shared
         let reused = reuse(id)
         let isNew = reused == nil
-        if let existing = reused {
-            shared = existing
-        } else {
-            shared = Shared(peer: BrokerPeer(host: hostPort, signer: signer), socket: createSocket(url))
-            open[id] = shared
-            shared.socket.received = { [weak self, weak shared] text in
-                guard let self, let shared, !shared.closed else { return }
-                if shared.unproven {
-                    shared.unproven = false
-                    shared.cancelTimer?()
-                    shared.cancelTimer = nil
-                }
-                do {
-                    let events = try shared.peer.receive(JSONValue.decode(Data(text.utf8)))
-                    for event in events { try self.handle(event, id: id, shared: shared) }
-                } catch { self.lose(id, shared: shared, error: error) }
-            }
-            shared.socket.failed = { [weak self, weak shared] error in
-                guard let shared else { return }
-                self?.lose(id, shared: shared, error: error)
-            }
-        }
+        let shared = reused ?? create(id, url: url, host: host, signer: signer)
         shared.members[memberID] = member
         shared.waiting.insert(memberID)
         if isNew {
-            shared.socket.start()
-            for event in try shared.peer.start() { try handle(event, id: id, shared: shared) }
+            try start(id, shared: shared)
+        } else if let proof = shared.heldProof {
+            shared.heldProof = nil
+            try prove(shared, with: proof)
         } else if shared.peer.isReady {
             if let ice = shared.ice, ice["expiresAt"] == .null || (ice["expiresAt"]?.numberValue ?? 0) > now() {
                 Task { [weak self, weak shared] in
@@ -212,6 +195,66 @@ import RuimtePulsar
                 self.awaitAnswer(id, shared: shared)
                 return frame["id"]?.stringValue
             })
+    }
+
+    /// Opens the socket an attempt may need soon, up to the broker's challenge. Answers what lets go of it.
+    public func warm(url: URL, signer: any SessionSigner) -> () -> Void {
+        guard url.scheme == "wss", let host = url.host, url.user == nil, url.password == nil else { return {} }
+        let id = Self.id(url, signer)
+        // One that is signed in waits out its own time, and one that is stale is replaced by whoever joins.
+        if let existing = open[id], existing.warming == 0 { return {} }
+        let shared: Shared
+        if let existing = open[id] {
+            shared = existing
+        } else {
+            shared = create(id, url: url, host: host, signer: signer)
+            do { try start(id, shared: shared) } catch {
+                lose(id, shared: shared, error: error)
+                return {}
+            }
+        }
+        shared.warming += 1
+        var held = true
+        return { [weak self] in
+            guard held else { return }
+            held = false
+            shared.warming -= 1
+            if shared.warming == 0, shared.members.isEmpty, shared.idleUntil == nil, !shared.closed {
+                self?.drop(id, shared: shared)
+            }
+        }
+    }
+
+    private static func id(_ url: URL, _ signer: any SessionSigner) -> String {
+        url.absoluteString + " " + signer.publicKey
+    }
+
+    private func start(_ id: String, shared: Shared) throws {
+        shared.socket.start()
+        for event in try shared.peer.start() { try handle(event, id: id, shared: shared) }
+    }
+
+    private func create(_ id: String, url: URL, host: String, signer: any SessionSigner) -> Shared {
+        let hostPort = host + (url.port.flatMap { $0 == 443 ? nil : ":\($0)" } ?? "")
+        let shared = Shared(peer: BrokerPeer(host: hostPort, signer: signer), socket: createSocket(url))
+        open[id] = shared
+        shared.socket.received = { [weak self, weak shared] text in
+            guard let self, let shared, !shared.closed else { return }
+            if shared.unproven {
+                shared.unproven = false
+                shared.cancelTimer?()
+                shared.cancelTimer = nil
+            }
+            do {
+                let events = try shared.peer.receive(JSONValue.decode(Data(text.utf8)))
+                for event in events { try self.handle(event, id: id, shared: shared) }
+            } catch { self.lose(id, shared: shared, error: error) }
+        }
+        shared.socket.failed = { [weak self, weak shared] error in
+            guard let shared else { return }
+            self?.lose(id, shared: shared, error: error)
+        }
+        return shared
     }
 
     /// A socket opened on the network before this one most likely leads nowhere, which a new attempt would wait
@@ -263,6 +306,12 @@ import RuimtePulsar
         }
     }
 
+    /// The socket writes in order and the broker checks the proof synchronously. Asking for servers now saves a round trip.
+    private func prove(_ shared: Shared, with frame: JSONValue) throws {
+        shared.socket.send(try wireText(frame))
+        try requestIce(shared)
+    }
+
     private func requestIce(_ shared: Shared) throws {
         if let frame = try shared.peer.ice() {
             shared.iceID = try string(frame, "id")
@@ -273,9 +322,11 @@ import RuimtePulsar
     private func handle(_ event: BrokerPeer.Event, id: String, shared: Shared) throws {
         switch event {
         case .send(let frame):
-            shared.socket.send(try wireText(frame))
-            // The socket writes in order and the broker checks the proof synchronously. Asking now saves a round trip.
-            if frame["type"]?.stringValue == "prove" { try requestIce(shared) }
+            guard frame["type"]?.stringValue == "prove" else {
+                shared.socket.send(try wireText(frame))
+                return
+            }
+            if shared.members.isEmpty { shared.heldProof = frame } else { try prove(shared, with: frame) }
         case .ready:
             if shared.iceID == nil { try requestIce(shared) }
         case .ice(let frame):

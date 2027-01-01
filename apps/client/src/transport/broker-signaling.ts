@@ -12,8 +12,9 @@ import {
 } from '@ruimte/pulsar';
 import i18next from 'i18next';
 import type { ClientKey } from '@/endpoint/client-key';
+import { fireAndForget } from '../transport-api/transport';
 import { systemClock, type RaceClock } from './route-race';
-import { closeQuietly, withAccess, type SignalingOpener } from './signaling';
+import { closeQuietly, withAccess, type Signaling, type SignalingEvents, type SignalingOpener } from './signaling';
 
 /*
  * How long a socket nobody uses stays open. Longer than the pause between two attempts at a machine that just
@@ -40,6 +41,10 @@ interface Shared {
     socket: WebSocket;
     peer: BrokerPeer;
     members: Set<Member>;
+    /* Attempts that may still join; the socket waits for them without signing in. */
+    warming: number;
+    /* Lets the socket answer the broker's challenge. */
+    signIn(): void;
     /* What the broker handed out for this key, once it answered `ice`; null while the question is out. */
     ice: { servers: IceServer[]; expiresAt: number | null } | null;
     iceRequestId: string | null;
@@ -87,6 +92,7 @@ export class BrokerSockets {
         const joined = this.reuse(id) ?? this.connect(id, url, key);
         if (joined) {
             joined.members.add(member);
+            joined.signIn();
             if (joined.peer.isReady) {
                 if (joined.ice !== null && (joined.ice.expiresAt === null || joined.ice.expiresAt > Date.now())) {
                     const servers = joined.ice.servers;
@@ -113,6 +119,39 @@ export class BrokerSockets {
                     return;
                 }
                 this.rest(id, joined);
+            }
+        };
+    }
+
+    /* Opens the socket an attempt may need soon, up to the broker's challenge. Answers what lets go of it. */
+    warm(url: string, key: ClientKey): () => void {
+        const id = `${url} ${key.publicKey}`;
+        const open = this.open.get(id);
+
+        // One that is signed in waits out its own time, and one that is stale is replaced by whoever joins.
+        if (open !== undefined && open.warming === 0) {
+            return () => undefined;
+        }
+
+        const shared = open ?? this.connect(id, url, key);
+
+        if (shared === null) {
+            return () => undefined;
+        }
+
+        shared.warming += 1;
+        let held = true;
+
+        return () => {
+            if (!held) {
+                return;
+            }
+
+            held = false;
+            shared.warming -= 1;
+
+            if (shared.warming === 0 && shared.members.size === 0 && shared.idleUntil === null && !shared.closed) {
+                this.drop(id, shared);
             }
         };
     }
@@ -175,6 +214,7 @@ export class BrokerSockets {
             return null;
         }
         const members = new Set<Member>();
+        const wanted = Promise.withResolvers<void>();
         const settleIce = (servers: IceServer[], expiresAt: number | null): void => {
             shared.ice = { servers, expiresAt };
             shared.iceRequestId = null;
@@ -195,7 +235,11 @@ export class BrokerSockets {
             role: 'client',
             publicKey: key.publicKey,
             host,
-            sign: (message) => key.sign(message),
+            sign: async (message) => {
+                await wanted.promise;
+
+                return key.sign(message);
+            },
             send: (frame) => socket.send(frame),
             events: {
                 // Signals wait for the ICE servers, since the offer is gathered with them, and asking this early saves a round trip.
@@ -255,6 +299,8 @@ export class BrokerSockets {
             socket,
             peer,
             members,
+            warming: 0,
+            signIn: wanted.resolve,
             ice: null,
             iceRequestId: null,
             reusable: true,
@@ -311,8 +357,29 @@ interface BrokerSignalingOptions {
  * here as well as in the channel's handshake.
  */
 export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpener {
-    return (connectionId, events) => {
-        const sockets = options.sockets ?? brokerSockets;
+    const sockets = options.sockets ?? brokerSockets;
+
+    const warm = (): (() => void) => {
+        let released = false;
+        let release: (() => void) | null = null;
+
+        // An attempt that goes on over the broker says itself what is wrong with the key.
+        void fireAndForget(
+            'Opening the broker socket early',
+            options.key().then((key) => {
+                if (key !== null && !released) {
+                    release = sockets.warm(options.brokerUrl, key);
+                }
+            })
+        );
+
+        return () => {
+            released = true;
+            release?.();
+        };
+    };
+
+    const open = (connectionId: string, events: SignalingEvents): Signaling => {
         const host = brokerHostOf(options.brokerUrl);
         // Only offers: a refused candidate costs the attempt one route, and it may well open over another.
         const offerIds = new Set<string>();
@@ -415,4 +482,6 @@ export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpene
             }
         };
     };
+
+    return Object.assign(open, { warm });
 }
