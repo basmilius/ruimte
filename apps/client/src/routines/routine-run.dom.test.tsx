@@ -1,10 +1,22 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
-import { zonedTime, type AgentRoutine, type EventMap, type ModelInfo, type ProjectAccounts, type RequestMap, type RoutineEntry } from '@ruimte/contracts';
+import {
+    zonedTime,
+    type AgentRoutine,
+    type ArtifactSummary,
+    type ChatItem,
+    type EventMap,
+    type ModelInfo,
+    type ProjectAccounts,
+    type RequestMap,
+    type RoutineEntry,
+    type RoutineRun
+} from '@ruimte/contracts';
 import { act } from 'react';
 import { openRoutineForm } from '@/routines/form-state';
 import { showRoutine, useRoutinesStage } from '@/state/routines-stage';
 import { TransportError } from '@/transport-api/transport';
-import { clickOn, mount, openSubmenu, pressKey, until, type Mounted } from '../../testing/dom';
+import { chatInfoOf } from '../../testing/chat-info';
+import { clickOn, layOutChat, mount, openSubmenu, pressKey, until, type Mounted } from '../../testing/dom';
 import { buttonWithText, menuItem, typeInto } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { fakeProvider } from '../../testing/fake-provider';
@@ -178,6 +190,43 @@ afterEach(async () => {
     await page.unmount();
     workspace.close();
     setSystemTime();
+});
+
+test('a run of another project than the open one has what its chat saved in its thread', async () => {
+    const restoreLayout = layOutChat();
+    const chatId = 'chat-vinyl-run';
+    const latest: ArtifactSummary['latest'] = {
+        versionId: 'digest-v1',
+        number: 1,
+        createdAt: 5,
+        files: [{ name: 'digest.md', mime: 'text/markdown', size: 10, sha256: 'aa' }],
+        bytes: 10,
+        provenance: { maker: 'agent', machineId: 'mac', chatId },
+        copiedTo: []
+    };
+    const digest: ArtifactSummary = {
+        artifactId: 'digest',
+        projectId: 'project-vinyl',
+        projectName: 'Vinyl',
+        title: 'Vinyl digest',
+        kind: 'report',
+        createdAt: 5,
+        latest,
+        versionCount: 1,
+        totalBytes: 10,
+        chatIds: [chatId]
+    };
+    const said: ChatItem = { id: 'said', kind: 'assistant', createdAt: 1, turnId: null, text: 'Here it is.', streaming: false };
+    machine.answer('chat.attach', () => ({ info: chatInfoOf(chatId), items: [said], seq: 1 }));
+    machine.answer('artifact.list', ({ projectId }) => ({ artifacts: projectId === digest.projectId ? [digest] : [], elsewhere: [] }));
+
+    try {
+        const run: RoutineRun = { runId: 'run-1', routineId: ROUTINE.id, projectId: digest.projectId, kind: 'manual', due: 1, at: 1, state: 'done', chatId };
+        await openDetail(entryOf({ projectId: digest.projectId, projectName: 'Vinyl', runs: [run] }));
+        await until(() => document.querySelector('button[aria-label^="Vinyl digest, "]') !== null);
+    } finally {
+        restoreLayout();
+    }
 });
 
 describe('what the form of a routine saves', () => {

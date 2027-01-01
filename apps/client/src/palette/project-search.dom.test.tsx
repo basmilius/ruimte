@@ -301,6 +301,29 @@ describe('opening what the search found', () => {
         expect(buttonWithText('Go to chat')).not.toBeNull();
     });
 
+    test('a result the task list left out is asked for, and says so when it cannot be read', async () => {
+        const listed = taskOf('task-1', {
+            projectId: 'project-atlas',
+            parentId: CHAT.id,
+            childId: AUDITOR,
+            title: 'Audit money math',
+            prompt: '',
+            status: 'done',
+            settledAt: 2
+        });
+        useTasks.getState().putTask(ENDPOINT, listed);
+        machine.answer('task.read', () => ({ task: null }));
+        await pick('agents', RESULT);
+        await until(() => everything().includes('The text could not be shown'));
+
+        await act(async () => foundTextDialog.set(null));
+        machine.answer('task.read', () => ({ task: { ...listed, result: { text: 'Three places round **twice**.', source: 'done', at: 2 } } }) as never);
+        await act(async () => foundTextDialog.set({ kind: 'result', endpointId: ENDPOINT, taskId: 'task-1' }));
+        await until(() => everything().includes('Three places round twice.'));
+
+        expect(machine.requests('task.read').at(-1)).toEqual({ taskId: 'task-1' });
+    });
+
     test('the chat of a hidden agent, and its plan over the window', async () => {
         const audit: Plan = { ...PLAN, id: 'plan-audit', items: [{ type: 'step', id: 'list', title: 'List every rounding' }] };
         machine.answer('plan.list', () => ({ plans: [{ chatId: AUDITOR, plan: audit }] }));

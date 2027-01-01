@@ -27,7 +27,9 @@
             "ready": "Up to date",
             "loading": "Loading…",
             "offline": "Not connected",
-            "error": "Could not load project overview"
+            "error": "Could not load project overview",
+            "failed": "Could not load",
+            "outdated": "Needs an update"
         },
         "unsavedFile": "Unsaved changes",
         "moveUp": "Move up",

@@ -258,7 +258,7 @@ export const PEER_REQUEST_SCHEMAS = {
     'peer.bundlePut': { payload: PeerBundlePutPayloadSchema, result: PeerBundlePutResultSchema },
     'peer.bundleRead': { payload: PeerBundleReadPayloadSchema, result: PeerBundleReadResultSchema },
     'peer.close': { payload: PeerClosePayloadSchema, result: EmptySchema },
-    'peer.artifactList': { payload: PeerArtifactListPayloadSchema, result: ArtifactListResultSchema },
+    'peer.artifactList': { payload: PeerArtifactListPayloadSchema, result: ArtifactListResultSchema.omit({ elsewhere: true }) },
     'peer.artifactGet': { payload: PeerArtifactGetPayloadSchema, result: ArtifactGetResultSchema },
     'peer.artifactRead': { payload: PeerArtifactReadPayloadSchema, result: PeerArtifactReadResultSchema }
 } as const;

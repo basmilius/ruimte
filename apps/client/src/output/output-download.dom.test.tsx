@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { BYTES_CHUNK_MAX, BYTES_READ_MAX_BYTES, type ArtifactGetResult, type ArtifactVersion } from '@ruimte/contracts';
+import { strFromU8, unzipSync } from 'fflate';
 import { act } from 'react';
 import type { SaveFileStreamBridge } from '@/desktop/bridge';
 import { useFiles } from '@/state/files';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
-import { buttonWithText, installDesktop, removeDesktop } from '../../testing/dom-helpers';
+import { buttonWithText, installDesktop, menuItemNamed, menuLabels, removeDesktop } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas } from '../../testing/project-fixtures';
@@ -89,20 +90,20 @@ function answerPieces(versionAt: (offset: number) => string = () => 'v'): void {
 }
 
 function downloadButton(): HTMLElement | null {
-    return page.host.querySelector<HTMLElement>('button[aria-label="Download"]');
+    return buttonWithText('Download', page.host);
 }
 
 function toastTitles(): string[] {
     return useToasts.getState().toasts.map((toast) => toast.title);
 }
 
-async function openBuild(): Promise<void> {
+async function openBuild(shown = 'app.zip'): Promise<void> {
     await act(async () => useUi.getState().setPanel({ open: true, kind: 'output' }));
     await until(() => page.host.textContent?.includes('Nightly build') === true);
     await clickOn(
         ([...page.host.querySelectorAll('section button')] as HTMLElement[]).find((button) => button.textContent?.startsWith('Nightly build')) ?? null
     );
-    await until(() => page.host.textContent?.includes('out/app.zip') === true);
+    await until(() => page.host.textContent?.includes(shown) === true);
 }
 
 async function start(stream: FakeStream | null): Promise<void> {
@@ -177,11 +178,65 @@ describe('downloading an Output file larger than one read', () => {
         await until(() => toastTitles().includes('Could not download the file'));
     });
 
+    test('a version of several files comes as one zip with each of them in it', async () => {
+        const files = [
+            { name: 'CHANGELOG.md', mime: 'text/markdown', size: 5, sha256: 'a' },
+            { name: 'src/export.ts', mime: 'text/plain', size: 6, sha256: 'b' }
+        ];
+        const bodies = ['# 2.4', 'export'];
+        const version: ArtifactVersion = { ...VERSION, files, bytes: 11 };
+        machine.answer('artifact.get', () => ({ ...BUILD, versions: [version] }));
+        machine.answer('bytes.read', ({ resource }) => {
+            const file = resource.kind === 'artifact' ? resource.file : 0;
+            const body = Buffer.from(bodies[file]!);
+            return { mime: files[file]!.mime, size: body.length, version: 'v', offset: 0, data: body.toString('base64') };
+        });
+        const saved: Array<{ name: string; bytes: Uint8Array }> = [];
+        installDesktop({
+            saveFile: async (name, bytes) => {
+                saved.push({ name, bytes });
+                return null;
+            }
+        });
+        page = mount();
+        await page.renderApp();
+        await openBuild('2.4');
+
+        await clickOn(page.host.querySelector('button[aria-label="More"]'));
+        await until(() => menuItemNamed('Download all as zip') !== null);
+        expect(menuLabels()).toContain('Download CHANGELOG.md');
+        await clickOn(menuItemNamed('Download all as zip'));
+        await until(() => saved.length === 1);
+
+        expect(saved[0]!.name).toBe('Nightly build v1.zip');
+        const unpacked = unzipSync(saved[0]!.bytes);
+        expect(Object.fromEntries(Object.entries(unpacked).map(([name, bytes]) => [name, strFromU8(bytes)]))).toEqual({
+            'CHANGELOG.md': '# 2.4',
+            'src/export.ts': 'export'
+        });
+    });
+
+    test('a machine that sends more than the file it listed fails the download', async () => {
+        const small: ArtifactVersion = { ...VERSION, files: [{ ...VERSION.files[0]!, size: 10 }], bytes: 10 };
+        machine.answer('artifact.get', () => ({ ...BUILD, versions: [small] }));
+        let saved = false;
+        installDesktop({
+            saveFile: async () => {
+                saved = true;
+                return null;
+            }
+        });
+        page = mount();
+        await page.renderApp();
+        await openBuild();
+        await clickOn(downloadButton());
+        await until(() => toastTitles().includes('Could not download the file'));
+        expect(saved).toBe(false);
+    });
+
     test('without a shell that writes in pieces, Download stays off past the read bound', async () => {
         await start(null);
-        const button = page.host.querySelector<HTMLElement>('button[aria-label^="Too large to download"]');
-        expect(button).not.toBeNull();
-        expect(button!.getAttribute('aria-disabled')).toBe('true');
+        expect(page.host.textContent).toContain('Too large to download');
         expect(downloadButton()).toBeNull();
     });
 });

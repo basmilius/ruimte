@@ -38,7 +38,8 @@ interface Probed {
 
 let page: Mounted | null = null;
 
-async function probe(): Promise<Probed> {
+/* Draws one reader of the list per chat; what comes back is about the last of them. */
+async function probe(chatIds: readonly string[] = ['chat-1'], board: ProjectCanvasView = BOARD): Promise<Probed> {
     let reads = 0;
     let renders = 0;
     let latest: Referables | null = null;
@@ -52,23 +53,23 @@ async function probe(): Promise<Probed> {
             return 'Sketch';
         }
     });
-    useDocument.setState({ views: [BOARD, sketch as unknown as ProjectView], activeViewId: 'board' });
+    useDocument.setState({ views: [board, sketch as unknown as ProjectView], activeViewId: 'board' });
 
     const canvas = defaultCanvases.of('board');
 
-    canvas.getState().loadView(BOARD, null);
+    canvas.getState().loadView(board, null);
 
-    function Probe() {
+    function Probe({ chatId }: { chatId: string }) {
         /* oxlint-disable react/globals -- The probe counts its own renders and hands out what it read. */
         renders += 1;
-        latest = useReferables('machine-a', 'chat-1');
+        latest = useReferables('machine-a', chatId);
         /* oxlint-enable react/globals */
 
         return null;
     }
 
     page = mount();
-    await page.render(<Probe />);
+    await page.render(chatIds.map((chatId, at) => <Probe key={at} chatId={chatId} />));
 
     return {
         canvas,
@@ -91,6 +92,60 @@ describe('useReferables', () => {
         const probed = await probe();
 
         expect(probed.names()).toEqual(['note-1:Notes', 'sketch-view:Sketch', 'text-1:Goals', 'board:Board']);
+    });
+
+    test('forty chats on one canvas put the list together once, and again once after a change', async () => {
+        const chats = Array.from({ length: 40 }, (_, at) => makeNode(`many-${at}`, 'chat', `Chat ${at}`));
+        const board = { ...BOARD, nodes: [...BOARD.nodes, ...chats] };
+        const alone = await probe(['many-39'], board);
+        const once = alone.reads();
+        await page?.unmount();
+
+        const probed = await probe(
+            chats.map((chat) => chat.id),
+            board
+        );
+
+        expect(once).toBeGreaterThan(0);
+        expect(probed.reads()).toBe(once);
+        expect(probed.renders()).toBe(40);
+        expect(probed.names()).toContain('many-0:Chat 0');
+        expect(probed.names()).not.toContain('many-39:Chat 39');
+
+        await act(async () => {
+            probed.canvas.getState().renameNode('note-1', 'Architecture');
+        });
+
+        expect(probed.reads()).toBe(2 * once);
+        expect(probed.names()).toContain('note-1:Architecture');
+    });
+
+    test('the composer and the rows of one chat hold one array', async () => {
+        const first = await probe(['chat-1', 'chat-1']);
+        const list = first.latest().items;
+
+        await act(async () => {
+            first.canvas.getState().renameNode('chat-1', 'Renamed');
+        });
+
+        // Its own name is the one thing a chat does not offer itself.
+        expect(first.latest().items).toBe(list);
+        expect(first.renders()).toBe(2);
+    });
+
+    test('the list goes with the last chat on screen', async () => {
+        const probed = await probe();
+        const before = probed.reads();
+        await page?.render(null);
+
+        function Again() {
+            useReferables('machine-a', 'chat-1');
+
+            return null;
+        }
+
+        await page?.render(<Again />);
+        expect(probed.reads()).toBe(2 * before);
     });
 
     test('a drag or a resize of a node or a text puts no list together again', async () => {

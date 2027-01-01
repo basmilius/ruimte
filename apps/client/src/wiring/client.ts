@@ -30,6 +30,7 @@ import { startTunnelProposalWatch } from '@/proposals/tunnel-watch';
 import { startProposalWatch } from '@/proposals/watch';
 import { startPulsarAccount } from '@/pulsar/account';
 import { startLinkRequest } from '@/pulsar/link-request';
+import { startRoutineWatch } from '@/routines/routine-list';
 import { startSecretWatch } from '@/secrets/watch';
 import { startSharedStorage } from '@/shared-storage';
 import { watchDesktopUsage } from '@/shell/command-usage';
@@ -44,7 +45,7 @@ import { IS_STATION } from '@/station';
 import { refuseStrayDrops } from '@/surface/canvas/drop';
 import { startTaskWatch } from '@/tasks/watch';
 import { startTelemetry } from '@/telemetry/report';
-import { pool } from '@/transport';
+import { forgetNetwork, pool } from '@/transport';
 import { startPing } from '@/transport/ping';
 import { startProviderDetection } from '@/transport/provider-detection';
 import { startStartupReport } from '@/transport/startup-report';
@@ -156,6 +157,7 @@ const STEPS: readonly (() => unknown)[] = [
     watchDesktopUsage,
     startProcessWarnings,
     startTaskWatch,
+    startRoutineWatch,
     startRemoteStatusWatch,
     startComputerWatch,
     startBrowserRunWatch,
@@ -189,7 +191,7 @@ const STEPS: readonly (() => unknown)[] = [
     startRemovalWatch,
     startOnboarding,
     () => startAgentIntegrationsPrompt({ up: () => onboardingDialog.get() !== null, subscribe: (listener) => onboardingDialog.store.subscribe(listener) }),
-    () => startWakeReconnect(pool),
+    () => startWakeReconnect(pool, { networkChanged: forgetNetwork }),
     startProviderDetection,
     startLastSeen,
     () => refuseStrayDrops(document),

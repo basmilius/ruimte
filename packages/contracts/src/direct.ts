@@ -211,11 +211,18 @@ export function splitBinaryFrame(data: Uint8Array, pieceBytes: number = DIRECT_B
  * On `DIRECT_STREAM_COMPRESSION`, both sides also accept inbound deflated pieces and streaming
  * `Z_SYNC_FLUSH` frames (`0x05`/`0x06`) that share a 32 KiB sliding window across frames. Which
  * frames share one is the sender's choice; a daemon keeps a window to one terminal or one chat.
+ * `DIRECT_WINDOWS_COMPRESSION` is that with `DIRECT_WINDOWS` deflate streams beside each other, so
+ * chats that stream at once each keep a window: the first byte of a stream frame names its stream.
  */
 export const DIRECT_COMPRESSION = 'deflate-raw';
 export const DIRECT_STREAM_COMPRESSION = 'deflate-raw-stream';
-export const DIRECT_COMPRESSION_OFFERED = [DIRECT_STREAM_COMPRESSION, DIRECT_COMPRESSION] as const;
+export const DIRECT_WINDOWS_COMPRESSION = 'deflate-raw-windows';
+// In the order a client picks from: the first one it reads.
+export const DIRECT_COMPRESSION_OFFERED = [DIRECT_WINDOWS_COMPRESSION, DIRECT_STREAM_COMPRESSION, DIRECT_COMPRESSION] as const;
 export type DirectCompression = (typeof DIRECT_COMPRESSION_OFFERED)[number];
+
+// A deflate stream takes about 270 KB at the sender and 40 KB at the reader, made once a source needs it.
+export const DIRECT_WINDOWS = 8;
 
 // Below this a stateless frame goes as text: deflate barely shrinks it and the pieces cost more than they save.
 export const DIRECT_DEFLATE_MIN_BYTES = 1024;
@@ -251,6 +258,22 @@ export const DIRECT_STREAM_MAX_BYTES = 64 * 1024;
 
 // A stream frame on the wire: its lengths take at most a byte per byte of text, and deflate at worst a few bytes more than the text.
 export const DIRECT_STREAM_PAYLOAD_MAX_BYTES = 3 * DIRECT_STREAM_MAX_BYTES;
+
+/* A stream payload with the stream it belongs to in front, for a channel on `DIRECT_WINDOWS_COMPRESSION`. */
+export function encodeWindowPayload(window: number, payload: Uint8Array): Uint8Array<ArrayBuffer> {
+    const out = new Uint8Array(1 + payload.byteLength);
+    out[0] = window;
+    out.set(payload, 1);
+
+    return out;
+}
+
+/* The stream a payload names and what follows it; null for a stream no sender of ours has. */
+export function decodeWindowPayload(framed: Uint8Array<ArrayBuffer>): { window: number; payload: Uint8Array<ArrayBuffer> } | null {
+    const window = framed[0];
+
+    return window === undefined || window >= DIRECT_WINDOWS ? null : { window, payload: framed.subarray(1) };
+}
 
 // Above this a frame goes as text: a reader inflates no deflated frame further, so what it holds for one stays what a text frame may be.
 export const DIRECT_DEFLATE_MAX_BYTES = 16 * 1024 * 1024;

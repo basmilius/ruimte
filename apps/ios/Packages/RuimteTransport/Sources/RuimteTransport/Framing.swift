@@ -88,11 +88,13 @@ public enum BinaryFramePiece: Equatable {
 }
 
 /// Joins the pieces of a frame whose first byte says whether more follow: a binary frame (`splitBinaryFrame` in the
-/// contracts), or a text frame the machine deflated (`splitDeflatedFrame`), which stays deflated. Text pieces and
-/// the two kinds each have marks of their own, so a text piece that arrives as binary still reads as text.
+/// contracts), or text the machine deflated by itself (`splitDeflatedFrame`) or in a stream (`splitStreamFrame`), which
+/// stays deflated. Text pieces and the three kinds each have marks of their own, so a text piece that arrives as binary
+/// still reads as text.
 public struct MarkedFrameAssembler {
     public static var binary: Self { Self(more: 0x01, last: 0x02) }
     public static var deflated: Self { Self(more: 0x03, last: 0x04) }
+    public static var streamed: Self { Self(more: 0x05, last: 0x06) }
 
     private let more: UInt8
     private let last: UInt8
@@ -123,8 +125,16 @@ public enum InflateFailure: Error, Equatable {
 }
 
 extension DirectFraming {
-    /// Inflates raw DEFLATE, which is what `COMPRESSION_ZLIB` reads, and stops once the text would pass `maxBytes`.
+    /// A text frame that came deflated by itself.
     public static func inflate(_ deflated: Data, maxBytes: Int) throws(InflateFailure) -> String {
+        guard let frame = String(data: try inflateBytes(deflated, maxBytes: maxBytes), encoding: .utf8) else {
+            throw .invalid
+        }
+        return frame
+    }
+
+    /// Inflates raw DEFLATE, which is what `COMPRESSION_ZLIB` reads, and stops once the result would pass `maxBytes`.
+    public static func inflateBytes(_ deflated: Data, maxBytes: Int) throws(InflateFailure) -> Data {
         let bufferSize = 64 * 1_024
         let stream = UnsafeMutablePointer<compression_stream>.allocate(capacity: 1)
         defer { stream.deallocate() }
@@ -154,8 +164,42 @@ extension DirectFraming {
             }
         }
         if let failure { throw failure }
-        guard let frame = String(data: output, encoding: .utf8) else { throw .invalid }
-        return frame
+        return output
+    }
+
+    /// The pieces a frame goes to the machine in: deflated when the channel reads that and it makes the frame smaller,
+    /// else as text. Sending runs on the main actor, so a large frame, mostly a picture in base64, goes as text.
+    static func outgoing(_ frame: String, compression: DirectCompression?) -> [Data] {
+        let bytes = Data(frame.utf8)
+        guard compression?.sharesWindows == true,
+            (WireConstants.directClientDeflateMinBytes...largestDeflatedSend).contains(bytes.count),
+            let deflated = deflate(bytes)
+        else { return split(frame).map { Data($0.utf8) } }
+        return splitDeflated(deflated)
+    }
+
+    private static let largestDeflatedSend = 64 * 1_024
+    private static let binaryPieceBytes = 64 * 1_024
+
+    /// Raw DEFLATE of these bytes; nil when that is no smaller.
+    private static func deflate(_ bytes: Data) -> Data? {
+        var deflated = Data(count: bytes.count)
+        let written = deflated.withUnsafeMutableBytes { target in
+            bytes.withUnsafeBytes { source in
+                guard let to = target.bindMemory(to: UInt8.self).baseAddress,
+                    let from = source.bindMemory(to: UInt8.self).baseAddress
+                else { return 0 }
+                return compression_encode_buffer(to, bytes.count - 1, from, bytes.count, nil, COMPRESSION_ZLIB)
+            }
+        }
+        return written > 0 ? deflated.prefix(written) : nil
+    }
+
+    private static func splitDeflated(_ deflated: Data) -> [Data] {
+        stride(from: 0, to: deflated.count, by: binaryPieceBytes - 1).map { start in
+            let end = min(start + binaryPieceBytes - 1, deflated.count)
+            return Data([end == deflated.count ? 0x04 : 0x03]) + deflated[start..<end]
+        }
     }
 }
 

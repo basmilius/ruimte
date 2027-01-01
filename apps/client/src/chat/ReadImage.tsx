@@ -2,17 +2,21 @@ import { ImageThumb } from '@adecore/agents-react/chat/ui';
 import { Button, Icon, messageOf } from '@adecore/ui';
 import { isImageMime, type FsReadResult } from '@ruimte/contracts';
 import clsx from 'clsx';
-import { CornerUpRight, ImageOff, PackagePlus } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { CornerUpRight, Download, ExternalLink, ImageOff, PackagePlus } from 'lucide-react';
+import { useEffect, useState, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
+import { desktop } from '@/desktop/bridge';
+import { downloadBlob, saveBlob } from '@/download';
 import { useOutputChat } from '@/output/chat-scope';
 import { saveToOutput, useOutputProject } from '@/output/save';
+import { basenameOf } from '@/paths/file-path';
 import { useEndpointId } from '@/state/current-endpoint';
 import { fileManagerName, useServer } from '@/state/server';
+import { useToasts } from '@/state/toasts';
 import { drawsImageMime, imageFormatName } from '@/surface/panels/file-kind';
 import { revealFile } from '@/surface/reveal-file';
 import { readOnEveryOpen, TransportError } from '@/transport-api/transport';
-import { useMachineUrl } from '@/transport/machine-url';
+import { readMachineFile, useMachineUrl } from '@/transport/machine-url';
 import { useTransport } from '@/workspace/context';
 
 const PLACES = {
@@ -20,6 +24,8 @@ const PLACES = {
     tool: { box: '', image: 'max-h-48 max-w-full object-contain' },
     reply: { box: 'my-2', image: 'max-h-70 max-w-full object-contain' }
 };
+
+const SAVE_MAX_BYTES = 64 * 1024 * 1024;
 
 type ImageRead = Extract<FsReadResult, { kind: 'binary' }>;
 
@@ -116,6 +122,36 @@ function MachineImage({ path, alt, place, saves = false }: { path: string; alt: 
             </span>
         );
     }
+    const withBytes = (title: string, use: (image: Blob, name: string) => Promise<void> | void): void => {
+        void readMachineFile(endpointId, { path, mtime: binary.mtime, size: binary.size }, SAVE_MAX_BYTES)
+            .then((bytes) => use(new Blob([bytes], { type: binary.mime }), basenameOf(path)))
+            .catch((error: unknown) => useToasts.getState().show({ kind: 'error', title, description: messageOf(error) }));
+    };
+    const openImage = async (image: Blob, name: string): Promise<void> => {
+        const bridge = desktop();
+        if (bridge?.openImage) {
+            await bridge.openImage(name, new Uint8Array(await image.arrayBuffer()), image.type);
+        } else {
+            downloadBlob(image, name);
+        }
+    };
+    const menu: ComponentProps<typeof ImageThumb>['menu'] = [
+        { id: 'image.open', group: 'open', label: t('image.open'), icon: ExternalLink, run: () => withBytes(t('generatedImage.openFailed'), openImage) },
+        {
+            id: 'image.save',
+            group: 'open',
+            label: t('image.saveAs'),
+            icon: Download,
+            run: () => withBytes(t('generatedImage.saveFailed'), (image, name) => saveBlob(image, name, image.type))
+        },
+        {
+            id: 'image.reveal',
+            group: 'open',
+            label: t('panels:file.revealIn', { app: fileManagerName(platform) }),
+            icon: CornerUpRight,
+            run: () => revealFile(transport, path)
+        }
+    ];
     const projectId = saves && chatId !== null ? outputProject : null;
     const save = (): void => {
         if (chatId === null || projectId === null) {
@@ -126,7 +162,7 @@ function MachineImage({ path, alt, place, saves = false }: { path: string; alt: 
     };
     return (
         <span className={clsx(PLACES[place].box, 'flex items-start gap-2')}>
-            <ImageThumb source={{ ...source, key: readKey }} alt={alt} className={PLACES[place].image} />
+            <ImageThumb source={{ ...source, key: readKey }} alt={alt} className={PLACES[place].image} menu={menu} />
             {projectId !== null && (
                 <Button size="xs" disabled={saving} onClick={save}>
                     <Icon icon={PackagePlus} size={12} /> {t('output:chat.save')}

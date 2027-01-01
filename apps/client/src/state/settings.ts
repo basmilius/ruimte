@@ -360,6 +360,8 @@ export interface Settings {
     /* How far out a canvas still draws its costly bodies live (a page, a file, a diagram, a device).
        About what this computer can carry, so it sits with the client and not with a project. */
     canvasRenderDistance: RenderDistance;
+    /* Whether a chat on a canvas connects only once it is seen. A trial: once it proves itself the switch goes and this is how it works. */
+    canvasChatsConnectOnSight: boolean;
     /* How the sidebar lists the nodes under an open canvas, and the order within a kind or a status. One choice for every canvas. */
     sidebarNodeSort: NodeSort;
     sidebarNodeSortThen: NodeSortThen;
@@ -463,6 +465,7 @@ const DEFAULT_SETTINGS: Settings = {
     codeEnsureFinalNewline: true,
     terminalFont: 'editor',
     canvasRenderDistance: 'standard',
+    canvasChatsConnectOnSight: true,
     sidebarNodeSort: 'canvas',
     sidebarNodeSortThen: 'recent'
 };
@@ -601,6 +604,7 @@ export function settingsFrom(stored: Partial<Settings>): Settings {
         terminalFont:
             stored.terminalFont === 'editor' ? 'editor' : (MONO_FONTS.find((entry) => entry.id === stored.terminalFont)?.id ?? DEFAULT_SETTINGS.terminalFont),
         canvasRenderDistance: renderDistanceFrom(stored.canvasRenderDistance),
+        canvasChatsConnectOnSight: stored.canvasChatsConnectOnSight !== false,
         sidebarNodeSort: nodeSortFrom(stored.sidebarNodeSort),
         sidebarNodeSortThen: nodeSortThenFrom(stored.sidebarNodeSortThen)
     };

@@ -32,7 +32,7 @@ struct MarkdownBlock: Sendable, Equatable {
     }
 
     static func parse(_ markdown: String) -> [MarkdownBlock] {
-        let lines = markdown.components(separatedBy: "\n")
+        let lines = MarkdownLines.normalized(markdown).components(separatedBy: "\n")
         var result: [MarkdownBlock] = []
         var index = 0
         var paragraph: [String] = []
@@ -174,6 +174,13 @@ struct MarkdownBlock: Sendable, Equatable {
     }
 }
 
+enum MarkdownLines {
+    /// The line endings of Windows as plain ones. Swift reads "\r\n" as one character, so no line would end at it.
+    static func normalized(_ text: String) -> String {
+        text.utf8.contains(0x0D) ? text.replacingOccurrences(of: "\r\n", with: "\n") : text
+    }
+}
+
 enum MarkdownSegments {
     static func fence(_ line: String) -> String? {
         guard line.prefix(while: { $0 == " " }).count <= 3 else { return nil }
@@ -191,7 +198,8 @@ enum MarkdownSegments {
             && trimmed.allSatisfy { $0 == fence.first }
     }
 
-    static func split(_ text: String) -> [String] {
+    static func split(_ markdown: String) -> [String] {
+        let text = MarkdownLines.normalized(markdown)
         // Reference definitions can change the interpretation of an earlier paragraph.
         if text.range(of: #"(?m)^ {0,3}\[[^\]]+\]:"#, options: .regularExpression) != nil { return [text] }
         let lines = text.components(separatedBy: "\n")
@@ -433,7 +441,8 @@ enum MarkdownInline {
 
     static func references(_ text: String) -> String {
         guard text.contains("]:") else { return "" }
-        return text.components(separatedBy: "\n").filter(isReferenceDefinition).joined(separator: "\n")
+        return MarkdownLines.normalized(text).components(separatedBy: "\n").filter(isReferenceDefinition).joined(
+            separator: "\n")
     }
 
     static func parse(_ text: String, references: String = "") -> AttributedString {

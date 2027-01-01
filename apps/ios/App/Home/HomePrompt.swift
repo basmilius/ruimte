@@ -67,7 +67,9 @@ struct HomeAnswerPage: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(action: keep) {
+                        // A sheet gives its bar a color of its own, which a button that is off keeps.
                         Image(lucide: "pin").accessibilityLabel("Keep on Home")
+                            .foregroundStyle(keepable ? MobileStyle.text : MobileStyle.faint)
                     }
                     .disabled(!keepable)
                     .accessibilityIdentifier("home.keep")
@@ -78,10 +80,7 @@ struct HomeAnswerPage: View {
         }
     }
 
-    private var keepable: Bool {
-        guard let store else { return false }
-        return store.connected && !store.kept.answer.working && store.kept.answer.exchange?.answered == true
-    }
+    private var keepable: Bool { store?.keepable == true }
 
     private func keep() {
         Task {

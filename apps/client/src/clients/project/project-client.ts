@@ -26,6 +26,7 @@ import { same } from '@/state/same';
 import { browserStorage, type KeyValueStorage } from '@/state/stored-json';
 import { useToasts } from '@/state/toasts';
 import { auxWindowId } from '@/state/window-target';
+import { openingStep } from '@/telemetry/workspace-load';
 import { fireAndForget, orNull } from '@/transport-api/transport';
 import { forgetClosedProject, rememberClosedProject } from '../../state/closed-projects';
 import { isConnectionError, TransportError, type Transport, type TransportStatus } from '../../transport-api/transport';
@@ -416,7 +417,7 @@ export class ProjectClient {
         this.sink.setConflict(null);
         this.remote.release();
         if (current && this.transport.status === 'open' && !this.locallyDrafted) {
-            await fireAndForget('project.release', this.transport.request('project.release', { projectId: current.projectId }));
+            await openingStep('release', () => fireAndForget('project.release', this.transport.request('project.release', { projectId: current.projectId })));
         }
     }
 

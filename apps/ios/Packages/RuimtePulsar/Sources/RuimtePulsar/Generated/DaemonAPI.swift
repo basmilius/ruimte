@@ -200,6 +200,7 @@ public enum WireRequest: String, CaseIterable, Sendable {
     case `fsDelete` = "fs.delete"
     case `fsFindInFile` = "fs.findInFile"
     case `fsGrep` = "fs.grep"
+    case `fsGrepCancel` = "fs.grepCancel"
     case `fsLineIndex` = "fs.lineIndex"
     case `fsList` = "fs.list"
     case `fsLocate` = "fs.locate"
@@ -427,6 +428,7 @@ public enum WireRequest: String, CaseIterable, Sendable {
     case `snoozeList` = "snooze.list"
     case `snoozeSet` = "snooze.set"
     case `taskList` = "task.list"
+    case `taskRead` = "task.read"
     case `templateConfigure` = "template.configure"
     case `templateList` = "template.list"
     case `templateRemove` = "template.remove"
@@ -475,6 +477,7 @@ public enum WireRequest: String, CaseIterable, Sendable {
 public enum WireEvent: String, CaseIterable, Sendable {
     case `accountsChanged` = "accounts.changed"
     case `activityChanged` = "activity.changed"
+    case `agentOpened` = "agent.opened"
     case `artifactChanged` = "artifact.changed"
     case `browserDrive` = "browser.drive"
     case `browserFrame` = "browser.frame"

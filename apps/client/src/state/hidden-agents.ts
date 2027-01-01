@@ -74,17 +74,19 @@ function agentsOf(ids: readonly string[], tasks: TasksById | undefined, runners:
     });
 }
 
+const NO_IDS: readonly string[] = [];
+
 /* The id of every node and chat the project's views hold. */
 export function placedIds(views: readonly ProjectView[]): string[] {
     return views.flatMap(nodeRefsOfView).map((node) => node.id);
 }
 
 /* The hidden agents of the project on screen, without one whose chat the machine no longer has. */
-export function useHiddenAgents(): HiddenAgent[] {
+export function useHiddenAgents(enabled = true): HiddenAgent[] {
     const endpointId = useEndpointId();
     const projectId = useProject((state) => state.current?.projectId ?? null);
-    const tasks = useTasks((state) => state.byEndpoint[endpointId]);
-    const placed = useViewNodes(placedIds, shallow);
+    const tasks = useTasks((state) => (enabled ? state.byEndpoint[endpointId] : undefined));
+    const placed = useViewNodes((views) => (enabled ? placedIds(views) : NO_IDS), shallow);
     const ids = hiddenIds(tasks, projectId, placed);
     const chats = useChats(useShallow((state) => ids.map((id) => runnerOf(endpointId, id, state.activityByKey, {}))));
     const sessions = useSessions(useShallow((state) => ids.map((id) => runnerOf(endpointId, id, {}, state.byKey))));

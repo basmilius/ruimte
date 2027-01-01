@@ -9,7 +9,7 @@
         private let machineKey: String
         private let signer: any SessionSigner
         private let machineSignaling: MachineSignaling
-        private let lanFailed: () -> Void
+        private let attemptFailed: (SignalingRoute?) -> Void
         private let ownIce: [JSONValue]
         private let relayOnly: Bool
         private let access: (() async throws -> JSONValue)?
@@ -23,7 +23,7 @@
         private var channel: RTCDataChannel?
         private var bulk: RTCDataChannel?
         private var incoming: DirectFrameInbox?
-        private var deflating = false
+        private var compression: DirectCompression?
         private var liveness: ChannelLiveness?
         private var gate: ProtocolGate?
         private var receivedBytes: Double?
@@ -64,20 +64,24 @@
         /// Between two questions over a new route. ICE keeps saying it is connected through a restart, also when no new
         /// route works, so only an answer from the machine counts.
         private static let rerouteAskMilliseconds: Double = 500
+        /// On the local network the phone's own addresses are all a route needs, and those are there at once.
+        private static let localGatherMilliseconds: Double = 30
+        private static let initialGatherMilliseconds: Double = 100
         /// How long the machine has to answer over the route there is, once the phone's network changed.
         private static let routeCheckMilliseconds: Double = 1_000
 
-        /// `lanFailed` runs when an attempt that signaled at the machine's door ends before its channel opened.
+        /// `attemptFailed` runs when an attempt ends before its channel opened, with the way it signaled, nil when none
+        /// was ready.
         public init(
             signaling: MachineSignaling, iceServers: [JSONValue], relayOnly: Bool = false, onCellular: Bool = false,
             access: (() async throws -> JSONValue)? = nil,
-            events: LinkEvents, lanFailed: @escaping () -> Void = {}
+            events: LinkEvents, attemptFailed: @escaping (SignalingRoute?) -> Void = { _ in }
         ) throws {
             machineSignaling = signaling
             machineID = signaling.machineID
             machineKey = signaling.machineKey
             signer = signaling.signer
-            self.lanFailed = lanFailed
+            self.attemptFailed = attemptFailed
             self.ownIce = iceServers
             self.relayOnly = relayOnly
             self.access = access
@@ -88,7 +92,7 @@
                 policy: { [weak self] in
                     guard let self, !ended else { return nil }
                     if authenticated { events.progress() }
-                    return DirectReceivePolicy(authenticated: authenticated, deflating: deflating)
+                    return DirectReceivePolicy(authenticated: authenticated, compression: compression)
                 },
                 received: { [weak self] in self?.receive($0) })
             cancelTimeout = scheduler.after(milliseconds: 20_000) { [weak self] in
@@ -332,7 +336,9 @@
             }
             gatherDone = { [weak self] in self?.offer() }
             // Include initial routes for deployed daemons; slow interfaces and TURN can trickle after the answer.
-            cancelInitialGather = scheduler.after(milliseconds: 250) { [weak self] in
+            let wait =
+                signalingRoute == .localNetwork ? Self.localGatherMilliseconds : Self.initialGatherMilliseconds
+            cancelInitialGather = scheduler.after(milliseconds: wait) { [weak self] in
                 guard let self else { return }
                 self.initialGatherElapsed = true
                 self.offerIfReady()
@@ -463,6 +469,8 @@
             guard !ended else { return }
             switch result {
             case .partial: break
+            // The inbox hands the frames of one over by themselves.
+            case .several(let results): results.forEach(receive)
             case .failure(let failure):
                 switch failure {
                 case .tooLarge: fail(TransportWords.tooLarge)
@@ -493,7 +501,7 @@
                 let proof = try DirectIdentity.proof(
                     challenge: frame, binding: binding, machineID: machineID, machineKey: machineKey, signer: signer)
                 proofSent = true
-                deflating = proof["compression"] != nil
+                compression = DirectCompression.chosen(from: frame["compression"])
                 let abilities = frame["abilities"]?.arrayValue?.compactMap(\.stringValue) ?? []
                 canReroute = abilities.contains(WireConstants.directRestart)
                 if abilities.contains(WireConstants.directBulk) { openBulk() }
@@ -632,8 +640,10 @@
             guard let channel, channel.readyState == .open else {
                 throw TransportFailure.invalid(String(localized: "The direct connection is not open.", bundle: .module))
             }
-            for piece in DirectFraming.split(frame) {
-                guard channel.sendData(RTCDataBuffer(data: Data(piece.utf8), isBinary: false)) else {
+            for piece in DirectFraming.outgoing(frame, compression: authenticated ? compression : nil) {
+                // A deflated piece starts with a mark no text piece has.
+                let isBinary = piece.first.map { $0 < 0x20 } ?? false
+                guard channel.sendData(RTCDataBuffer(data: piece, isBinary: isBinary)) else {
                     throw TransportFailure.invalid(
                         String(localized: "The direct connection refused data.", bundle: .module))
                 }
@@ -683,7 +693,7 @@
             } else {
                 closingSignaling?.close()
             }
-            if error != nil, !authenticated, signalingRoute == .localNetwork { lanFailed() }
+            if error != nil, !authenticated { attemptFailed(signalingRoute) }
             let closingPeer = peer
             let closingChannel = channel
             peer = nil

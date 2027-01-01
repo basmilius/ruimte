@@ -247,7 +247,8 @@
             "openInRuimte": "{{modifier}}+klik om in Ruimte te openen",
             "remoteLoopback": "Dit adres werkt alleen op {{machine}}.",
             "unavailable": "Kan deze link hier niet openen",
-            "thisMachine": "de machine van de terminal"
+            "thisMachine": "de machine van de terminal",
+            "copy": "Link kopiëren"
         },
         "startFailed": "Kon de sessie niet starten",
         "sessionEnded": "[sessie beëindigd]",

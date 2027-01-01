@@ -126,7 +126,8 @@ describe('the chats outside any project', () => {
         try {
             await loadedChatClientOf('loose');
             await loadedChatClientOf('research');
-            expect(asked).toEqual(['studio loose']);
+            await loadedChatClientOf('research');
+            expect(asked).toEqual(['studio loose', 'local research']);
             expect(useChats.getState().byKey[endpointKey('studio', 'loose')]?.info.status).toBe('idle');
         } finally {
             clientFor.mockRestore();

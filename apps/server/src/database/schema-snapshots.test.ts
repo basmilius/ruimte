@@ -111,13 +111,13 @@ function fakeService(answer: (method: string, params: Record<string, unknown>) =
                           ]
                       }
                     : { tables: [] };
-            case 'structure': {
-                const structure = params.table === 'users' ? USERS : ACTIVE;
+            case 'structures':
                 return {
-                    ...structure,
-                    columns: structure.columns.map((column) => (column.name === 'email' ? { ...column, comment: columns.comment } : column))
+                    structures: (params.schema === 'shop' ? [USERS, ACTIVE] : []).map((structure) => ({
+                        ...structure,
+                        columns: structure.columns.map((column) => (column.name === 'email' ? { ...column, comment: columns.comment } : column))
+                    }))
                 };
-            }
             case 'execute':
                 return {
                     results: [
@@ -341,7 +341,7 @@ describe('schema snapshots', () => {
         const service: Fake['service'] = {
             handle: async (request, owner) => {
                 const answer = await fake.service.handle(request, owner);
-                if ((request as { method: string }).method !== 'structure') {
+                if ((request as { method: string }).method !== 'structures') {
                     return answer;
                 }
                 reading.resolve();

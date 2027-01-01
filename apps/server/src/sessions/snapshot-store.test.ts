@@ -184,7 +184,8 @@ describe('snapshot and restore', () => {
             snapshotAll: (final: boolean) => {
                 asked.push(final);
                 return Promise.resolve([{ sessionId: 't1', screen: `pass ${asked.length}`, deleted: () => false, unsaved: () => undefined }]);
-            }
+            },
+            packAtRest: () => Promise.resolve()
         };
         const schedule = scheduleSnapshots(source, harness.snapshots);
         try {

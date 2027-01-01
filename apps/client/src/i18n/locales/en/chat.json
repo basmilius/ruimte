@@ -29,7 +29,9 @@
     },
     "image": {
         "gone": "That file is no longer there",
-        "notShown": "Cannot show {{format}} images"
+        "notShown": "Cannot show {{format}} images",
+        "open": "Open",
+        "saveAs": "Save as…"
     },
     "modelView": {
         "notModel": "Ruimte cannot show this file. It shows glTF, USDZ and STL models."

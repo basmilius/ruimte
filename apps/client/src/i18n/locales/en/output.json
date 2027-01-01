@@ -25,6 +25,8 @@
         "shown_one": "{{count}} shown, {{size}}",
         "shown_other": "{{count}} shown, {{size}}",
         "storage": "Storage",
+        "storageOf": "Storage of {{machine}}",
+        "machineLine": "{{machine}}: {{what}}",
         "versions_one": "{{count}} version",
         "versions_other": "{{count}} versions",
         "groups": {
@@ -87,6 +89,8 @@
         "noChange": "No changes.",
         "info": "Origin",
         "download": "Download",
+        "downloadNamed": "Download {{name}}",
+        "downloadAll": "Download all as zip",
         "downloadTooLarge": "Too large to download. Copy it to the project.",
         "pinToCanvas": "Pin to canvas",
         "downloadFailed": "Could not download the file",
@@ -94,7 +98,7 @@
         "downloadProgress": "{{done}} of {{total}}",
         "downloaded": "Downloaded {{name}}",
         "readFailed": "Could not read this file",
-        "noPreview": "No preview.",
+        "noPreviewSize": "No preview, {{size}}",
         "files": "Files"
     },
     "copyHere": {
@@ -124,6 +128,7 @@
         "removedDetail": "No longer in Output."
     },
     "info": {
+        "file": "File",
         "maker": "Made by",
         "makers": {
             "agent": "Agent",
@@ -184,6 +189,7 @@
         "removed": "Removed",
         "freed": "{{size}} freed",
         "failed": "Could not remove this",
-        "failedMany": "Could not remove these"
+        "failedMany": "Could not remove these",
+        "outdated": "Update this machine to remove several at once."
     }
 }

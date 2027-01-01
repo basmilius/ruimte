@@ -50,7 +50,7 @@ import { endpointOfNodeId } from '@/state/node-endpoint';
 import { useSessions, type SessionState } from '@/state/sessions';
 import { readNodeHost, updateHost, type NodeHost } from '@/surface/nodes/node-host';
 import { knownWord } from '@/transport-api/known-word';
-import { fireAndForget } from '@/transport-api/transport';
+import { fireAndForget, orNull } from '@/transport-api/transport';
 import { chatClientFor, machineFor } from '@/workspace/connections';
 
 type Call = ActionCall<void> & { confirmed: boolean };
@@ -64,7 +64,7 @@ export interface SessionMachine {
     isOpen(chatId: string): boolean;
     applyInfo(chatId: string, info: ChatThreadInfo): void;
     /* Brings an idle chat outside any project back into the memory of its machine; nothing for any other chat. */
-    loadLoose(chatId: string): Promise<void>;
+    loadChat(chatId: string): Promise<void>;
     terminal(terminalId: string): SessionState | null;
     /* The lines of a terminal this window has drawn, oldest first; null for one it never drew. */
     screen(terminalId: string): string[] | null;
@@ -104,10 +104,9 @@ const LIVE_MACHINE: SessionMachine = {
     chat: (chatId) => useChats.getState().byKey[endpointKey(endpointOfChatId(chatId), chatId)] ?? null,
     isOpen: (chatId) => chatClientFor(endpointOfChatId(chatId))?.isMounted(chatId) ?? false,
     applyInfo: (chatId, info) => chatSinkFor(endpointOfChatId(chatId)).apply(chatId, { type: 'info', info }),
-    loadLoose: async (chatId) => {
-        if (looseChat(chatId) !== null) {
-            await loadedChatClientOf(chatId);
-        }
+    loadChat: async (chatId) => {
+        // A chat of the project may be new to its machine; its missing row says that in words of its own.
+        await (looseChat(chatId) === null ? orNull('chat.attach', loadedChatClientOf(chatId)) : loadedChatClientOf(chatId));
     },
     terminal: (terminalId) => useSessions.getState().byKey[endpointKey(endpointOfNodeId(terminalId), terminalId)] ?? null,
     screen: (terminalId) => screenOf(endpointOfNodeId(terminalId), terminalId),
@@ -218,6 +217,11 @@ function nodeOf(payload: unknown): string | undefined {
     return typeof id === 'string' ? id : undefined;
 }
 
+function chatOf(payload: unknown): string | undefined {
+    const { chatId } = (payload ?? {}) as { chatId?: unknown };
+    return typeof chatId === 'string' ? chatId : undefined;
+}
+
 function quotedList(items: readonly string[]): string {
     return items.length === 0 ? 'none' : items.map((item) => `“${item}”`).join(', ');
 }
@@ -236,8 +240,9 @@ export function sessionActions(document: StoreApi<DocumentState>, overrides: Par
     const ask = async <Type extends RequestType>(type: Type, payload: ReadRequestMap[Type]['payload']): Promise<ReadRequestMap[Type]['result']> => {
         const nodeId = nodeOf(payload);
         const transport = connected(nodeId);
-        if (nodeId !== undefined) {
-            await refusing(machine.loadLoose(nodeId));
+        const chatId = chatOf(payload);
+        if (chatId !== undefined) {
+            await refusing(machine.loadChat(chatId));
         }
         return refusing(transport.request(type, payload));
     };
@@ -335,7 +340,7 @@ export function sessionActions(document: StoreApi<DocumentState>, overrides: Par
         },
         'chat.inspect': async ({ chatId }, call) => {
             const chat = chatNamed(chatId, call);
-            await refusing(machine.loadLoose(chatId));
+            await refusing(machine.loadChat(chatId));
             const row = rowOf(chatId, chat);
             const { info } = row;
             const open = machine.isOpen(chatId);

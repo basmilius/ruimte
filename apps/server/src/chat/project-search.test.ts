@@ -59,6 +59,24 @@ describe('searching the chats of a project', () => {
         expect(result.hits.map((hit) => hit.itemId)).toEqual(['live', 'b2']);
     });
 
+    test('lets other work of the daemon in between two chats that are already loaded', async () => {
+        const order: string[] = [];
+        const { search } = setup({
+            loadedItems: (chatId) => {
+                order.push(chatId);
+
+                return [message(`${chatId}1`, 'live cache')];
+            }
+        });
+        const searching = search.search(query, 'client');
+        order.length = 0;
+        const other = new Promise<void>((resolve) => setImmediate(resolve)).then(() => order.push('other request'));
+        const [result] = await Promise.all([searching, other]);
+
+        expect(result.searched).toBe(2);
+        expect(order.indexOf('other request')).toBeLessThan(order.lastIndexOf('b'));
+    });
+
     test('an unreadable chat is reported and the others still searched', async () => {
         const { search, stored } = setup();
         stored.a = new Error('corrupt');

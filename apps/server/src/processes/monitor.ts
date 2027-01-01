@@ -302,11 +302,12 @@ export class ProcessMonitor {
     }
 
     private readTable(): RawSample | null {
-        if (this.sampler === null) {
+        const { sampler } = this;
+        if (sampler === null) {
             return null;
         }
         try {
-            return this.sampler.sample();
+            return sampler.sample();
         } catch (e) {
             if (!this.failureLogged) {
                 this.failureLogged = true;

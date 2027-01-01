@@ -40,7 +40,6 @@ describe('when a visitor comes', () => {
         let visits = 0;
         visitor.host(() => {
             visits += 1;
-            return true;
         });
         advance(VISIT_GAP_MS.min - 1);
         expect(visits).toBe(0);
@@ -58,21 +57,41 @@ describe('when a visitor comes', () => {
         const seen: string[] = [];
         visitor.host(() => {
             seen.push('first');
-            return true;
         });
-        visitor.host(() => {
+        visitor.host((pass) => {
             seen.push('second');
-            return false;
+            pass();
         });
         advance(VISIT_GAP_MS.min);
         expect(seen).toEqual(['second', 'first']);
     });
 
+    test('to the canvas before it also when the last one looks first, but not once that one is gone', () => {
+        const { clock, advance } = fakeClock(() => 0);
+        const visitor = createVisitor(clock);
+        const seen: string[] = [];
+        const passes: (() => void)[] = [];
+        const stopFirst = visitor.host(() => {
+            seen.push('first');
+        });
+        visitor.host((pass) => {
+            passes.push(pass);
+        });
+        advance(VISIT_GAP_MS.min);
+        expect(seen).toEqual([]);
+        passes[0]!();
+        expect(seen).toEqual(['first']);
+        advance(VISIT_GAP_MS.min);
+        stopFirst();
+        passes[1]!();
+        expect(seen).toEqual(['first']);
+    });
+
     test('one clock for two canvases, none once the last one goes, and one again for the next canvas', () => {
         const { clock, advance, pending } = fakeClock();
         const visitor = createVisitor(clock);
-        const stopFirst = visitor.host(() => true);
-        const stopSecond = visitor.host(() => true);
+        const stopFirst = visitor.host(() => undefined);
+        const stopSecond = visitor.host(() => undefined);
         expect(pending()).toBe(1);
         stopFirst();
         expect(pending()).toBe(1);
@@ -80,7 +99,7 @@ describe('when a visitor comes', () => {
         expect(pending()).toBe(0);
         advance(VISIT_GAP_MS.max);
         expect(pending()).toBe(0);
-        visitor.host(() => true);
+        visitor.host(() => undefined);
         expect(pending()).toBe(1);
     });
 });

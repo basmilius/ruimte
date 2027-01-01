@@ -25,7 +25,8 @@ export function agentActivity(
             output: output?.slice(0, 6000) ?? null,
             parentToolUseId: item.parentToolUseId,
             paths: (item.changes ?? []).slice(0, 10).map((change) => change.path.slice(0, 300)),
-            truncated: input.length > 600 || (output?.length ?? 0) > 6000 || (item.changes?.length ?? 0) > 10
+            truncated:
+                input.length > 600 || (output?.length ?? 0) > 6000 || (toolId !== null && item.outputRef !== undefined) || (item.changes?.length ?? 0) > 10
         };
     });
     return { tools, truncated: (!toolId && all.length > limit) || tools.some((tool) => tool.truncated) };

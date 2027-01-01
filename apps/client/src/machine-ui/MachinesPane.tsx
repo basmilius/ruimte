@@ -19,6 +19,8 @@ import { usePulsarMachines } from '@/state/pulsar-machines';
 import { useUi } from '@/state/ui';
 import { forgetAccountMachines, refreshAccountMachines } from '@/workspace/account-machines';
 
+const OUTPUT_TARGET = 'machines.machine.storage.output';
+
 /*
  * The Ruimte account and one list of machines beside the detail of what is picked. The list joins the
  * rows of this client (this machine, and every machine it opened) with the machines on the account,
@@ -57,6 +59,13 @@ export function MachinesPane() {
             setPicked(next);
         }
     }
+
+    // The row has the name without the machine, and a target no row takes would bring every next opening back here.
+    useEffect(() => {
+        if (target?.startsWith(`${OUTPUT_TARGET}:`)) {
+            useUi.getState().setSettings({ target: OUTPUT_TARGET });
+        }
+    }, [target]);
 
     const list = (
         <>

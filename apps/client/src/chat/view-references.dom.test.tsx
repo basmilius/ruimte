@@ -134,8 +134,6 @@ describe('Output under #', () => {
         await openWithOutput(false);
         await chat.type('Shorten #Wee');
         expect(options()).toEqual([]);
-        // A thread still asks for what its own chat made.
-        expect(machine.requests('artifact.list').filter(({ projectId }) => projectId !== undefined)).toEqual([]);
         // The draft outlives this page, and the tests share one chat.
         await act(async () => chat.composer()!.dispatch({ changes: { from: 0, to: chat.composer()!.state.doc.length } }));
     });

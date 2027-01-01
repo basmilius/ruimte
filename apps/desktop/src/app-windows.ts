@@ -99,9 +99,9 @@ export function outliveProject(others: readonly (string | null)[], own: string |
     return others.some((key) => key === null || own === null || splitAuxWindowKey(key)?.project !== own);
 }
 
-/* A view a page asks a window to show, as opaque to the shell as a key. */
+/* A view a page asks a window to show, as opaque to the shell as a key. A link to a file or a diff carries whole paths. */
 export function isWindowView(value: unknown): value is string {
-    return typeof value === 'string' && value !== '' && value.length <= 256;
+    return typeof value === 'string' && value !== '' && value.length <= 16_384;
 }
 
 function count(value: unknown): number {

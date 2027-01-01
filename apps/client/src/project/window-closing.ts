@@ -17,6 +17,9 @@ const TEXT_WAIT_MS = 3000;
 /* For text typed during those two, and with them still within the ten seconds. */
 const LATE_TEXT_WAIT_MS = 1000;
 
+/* The waits above can come after the one of another close. From here the shell waits as for a question, well before its ten seconds. */
+const LONG_CLOSE_MS = 8000;
+
 type After = (run: () => void, ms: number) => () => void;
 
 function afterTimeout(run: () => void, ms: number): () => void {
@@ -188,11 +191,25 @@ async function askAndRun(run: () => Promise<boolean>, leavesOut: (key: string) =
     }
 }
 
-/* Asks the shell to close this window. Only what the person agreed to in a `letTextGo` still under way goes along. */
-export function requestClose<Answer>(request: () => Answer): Answer {
-    handedOver = [...goingWith].flat();
+/*
+ * Asks the shell to close this window, which answers false when it stays open. Only what the person agreed
+ * to in a `letTextGo` still under way goes along.
+ */
+export async function requestClose(request: () => Promise<boolean> | void): Promise<boolean> {
+    const handed = [...goingWith].flat();
+    handedOver = handed;
+    let closes = false;
 
-    return request();
+    try {
+        closes = (await request()) !== false;
+    } finally {
+        // Another close can have handed over its own by now.
+        if (!closes && handedOver === handed) {
+            endHandover();
+        }
+    }
+
+    return closes;
 }
 
 function endHandover(): void {
@@ -212,6 +229,7 @@ export function provideStayed(listener: (() => void) | null): void {
  */
 async function mayClose(asking: () => void, after: After): Promise<boolean> {
     const question = { after, asking, leavesOut: () => false };
+    const cancel = after(asking, LONG_CLOSE_MS);
 
     try {
         // First, since a person who stays for it finds nothing else saved or dropped.
@@ -224,6 +242,7 @@ async function mayClose(asking: () => void, after: After): Promise<boolean> {
         // The person could type on while the project was saved.
         return (await agree({ ...question, agreed: [...agreed, ...handedOver], wait: LATE_TEXT_WAIT_MS })) !== null;
     } finally {
+        cancel();
         endHandover();
     }
 }

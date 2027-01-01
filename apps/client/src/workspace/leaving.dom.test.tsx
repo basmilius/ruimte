@@ -5,7 +5,7 @@ import { act } from 'react';
 import { desktop } from '@/desktop/bridge';
 import { useLeaveConflict } from '@/project/leave-conflict';
 import { closeProject, openProject } from '@/project/open';
-import { startWindowClosing } from '@/project/window-closing';
+import { letTextGo, requestClose, startWindowClosing } from '@/project/window-closing';
 import { NO_TABS, useWindowTabs } from '@/project/window-tabs';
 import { closeProjectOn, endTabDrag, goHome, moveToNewWindow, tearOutTab } from '@/project/windows';
 import { useDocument } from '@/state/document';
@@ -90,6 +90,36 @@ function typeUnkeptText(): () => void {
     return () => {
         textDrafts.forget(ENDPOINT_ID);
         Object.defineProperty(globalThis, 'localStorage', before);
+    };
+}
+
+/* One clock for the page and the shell, which moves only when a test says so. */
+function handClock(): { after: (run: () => void, ms: number) => () => void; advance: (ms: number) => void; waits: (ms: number) => boolean } {
+    let now = 0;
+    let timers: { at: number; ms: number; run: () => void }[] = [];
+
+    return {
+        after: (run, ms) => {
+            const timer = { at: now + ms, ms, run };
+            timers.push(timer);
+
+            return () => {
+                timers = timers.filter((other) => other !== timer);
+            };
+        },
+        advance: (ms) => {
+            now += ms;
+            const due = timers.filter(({ at }) => at <= now).sort((x, y) => x.at - y.at);
+
+            for (const timer of due) {
+                // One that ran before it can have called this one off.
+                if (timers.includes(timer)) {
+                    timers = timers.filter((other) => other !== timer);
+                    timer.run();
+                }
+            }
+        },
+        waits: (ms) => timers.some((timer) => timer.ms === ms)
     };
 }
 
@@ -617,6 +647,116 @@ describe('a window that closes', () => {
 
                 close();
                 await until(() => questions.length === 3);
+            });
+
+            test.each([
+                ['is the last one by then', async () => false],
+                ['gets no answer', () => Promise.reject(new Error('No answer'))]
+            ] as const)('forgets the yes when the window %s and stays open', async (_why, closeWindowIfOthers) => {
+                Object.assign(desktop()!, { closeWindowIfOthers });
+                const closing = closeProjectOn(ENDPOINT_ID, FAKE_PROJECT, async () => undefined);
+                await until(() => questions.length === 1);
+                questions[0]!.answer(true);
+                expect(await closing).toBe(true);
+                expect(shownProject()).toBeUndefined();
+
+                close();
+                await until(() => questions.length === 2 || shell.closed > 0);
+                expect(questions).toHaveLength(2);
+                questions[1]!.answer(false);
+                await until(() => answers.at(-1) === 'stay');
+                expect(shell.closed).toBe(0);
+            });
+
+            test('keeps the yes of a later close when an earlier one turns out to close nothing', async () => {
+                const first = Promise.withResolvers<boolean>();
+                const closings = [first.promise, Promise.resolve(true)].map((answer, index) =>
+                    letTextGo(
+                        `close ${index}`,
+                        () => requestClose(() => answer),
+                        () => false
+                    )
+                );
+                await until(() => questions.length === 1);
+                questions[0]!.answer(true);
+                expect(await closings[1]).toBe(true);
+                first.resolve(false);
+                expect(await closings[0]).toBe(false);
+
+                close();
+                await until(() => questions.length === 2 || shell.closed > 0);
+                expect(shell.closed).toBe(1);
+            });
+
+            test('holds the window open when its own waits and those of another close take longer than the shell waits', async () => {
+                const clock = handClock();
+                const writes = [Promise.withResolvers<{ mtime: number; size: number }>(), Promise.withResolvers<{ mtime: number; size: number }>()];
+                const saved = Promise.withResolvers<{ rev: number }>();
+                stop();
+                shell = closingShell(clock.after);
+                installDesktop(shell.bridge);
+                stop = startWindowClosing(clock.after);
+                machine.answer('fs.write', () => writes[machine.requests('fs.write').length - 1]!.promise);
+                machine.answer('project.save', () => saved.promise);
+                useDocument.getState().renameView(SKETCH.id, 'Renamed');
+
+                shell.close();
+                await until(() => machine.requests('fs.write').length === 1);
+                clock.advance(2900);
+                writes[0]!.resolve({ mtime: 2, size: 4 });
+                await until(() => machine.requests('project.save').length === 1);
+                clock.advance(4900);
+                // Saved text without an editor is let go of.
+                textDrafts.open(ENDPOINT_ID, NOTES, { text: 'mine', mtime: 2 });
+                textDrafts.edit(ENDPOINT_ID, NOTES, 'mine and more');
+                const closing = closeProjectOn(ENDPOINT_ID, FAKE_PROJECT, async () => undefined);
+                await until(() => machine.requests('fs.write').length === 2);
+                saved.resolve({ rev: 2 });
+                await until(() => !clock.waits(5000));
+                clock.advance(2300);
+                await until(() => shell.answers.length > 1 || shell.closed > 0);
+                expect(shell.closed).toBe(0);
+                expect(shell.answers).toEqual(['ready', 'asking']);
+
+                writes[1]!.reject(new TransportError('internal', 'Disk full'));
+                await until(() => shell.questions.length === 1);
+                shell.questions[0]!.answer(false);
+                expect(await closing).toBe(false);
+                await until(() => shell.answers.at(-1) === 'stay');
+                expect(shell.closed).toBe(0);
+            });
+
+            test('asks about a project in the back that was picked again while its auxiliary windows closed', async () => {
+                const pick = async (): Promise<void> => void (await openProject(ENDPOINT_ID, NEXT.projectId));
+                const closing = closeProjectOn(ENDPOINT_ID, NEXT, pick);
+                await until(() => questions.length === 1 || machine.requests('project.close').length > 0);
+                expect(questions).toHaveLength(1);
+                questions[0]!.answer(false);
+
+                expect(await closing).toBe(false);
+                expect(machine.requests('project.close')).toEqual([]);
+                expect(shownProject()).toBe(NEXT.projectId);
+            });
+
+            test('leaves for the tab beside it again when its own tab was picked while its auxiliary windows closed', async () => {
+                useWindowTabs.setState({ tabs: { keys: [HERE, `${ENDPOINT_ID}:${NEXT.projectId}`], active: HERE } });
+                const shown: (string | undefined)[] = [];
+                machine.answer('project.close', () => {
+                    shown.push(shownProject());
+
+                    return {};
+                });
+                let picked = false;
+                const pickOnce = async (): Promise<void> => {
+                    if (!picked) {
+                        picked = true;
+                        await openProject(ENDPOINT_ID, FAKE_PROJECT.projectId);
+                    }
+                };
+
+                expect(await closeProjectOn(ENDPOINT_ID, FAKE_PROJECT, pickOnce)).toBe(true);
+                expect(machine.requests('project.close')).toEqual([{ projectId: FAKE_PROJECT.projectId }]);
+                expect(shown).toEqual([NEXT.projectId]);
             });
 
             test('keeps the text when the project could not be closed, and asks at the next try', async () => {

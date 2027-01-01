@@ -5,7 +5,7 @@ import type { FakeCli } from '@adecore/agents/testing';
 import type { ChatItem, ChatSubagentItem } from '@ruimte/contracts';
 import { taskFirstPrompt } from '../agent-calls/tasks.ts';
 import { BRIEF_TITLE } from '../chat/chat-manager.ts';
-import { leadAndShellProject, leadIdle, leadWorking, removeNodes } from '../chat/lead-chat-test-helpers.ts';
+import { briefBehind, leadAndShellProject, leadIdle, leadWorking, removeNodes } from '../chat/lead-chat-test-helpers.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import { START_LINE_ENV } from '../sessions/session.ts';
 import { bootTestDaemon, invokeTool, releasedProject, stopAll, turnsOf, wakeTurns, type TestDaemon } from '../testing/test-daemon.ts';
@@ -31,26 +31,6 @@ async function boot(claudeCli: FakeCli = fakeClaude): Promise<TestDaemon> {
     const daemon = await bootTestDaemon({ home, store, clock, claudeCli: briefBehind(claudeCli) });
     running.push(daemon);
     return daemon;
-}
-
-/* The fake reads its scenario from the start of a message, where a chat child hears its task's brief, so the brief goes behind it. */
-function briefBehind(cli: FakeCli): FakeCli {
-    return (io) => {
-        const program = cli(io);
-        return {
-            onLine: (line) => {
-                const frame = JSON.parse(line) as { type?: string; message?: { content?: Array<{ text?: unknown }> } };
-                const first = frame.type === 'user' ? frame.message?.content?.[0] : undefined;
-                if (typeof first?.text !== 'string' || !first.text.startsWith(`${BRIEF_TITLE}\n`)) {
-                    program.onLine(line);
-                    return;
-                }
-                const end = first.text.indexOf('\n\n');
-                first.text = `${first.text.slice(end + 2)}\n\n${first.text.slice(0, end)}`;
-                program.onLine(JSON.stringify(frame));
-            }
-        };
-    };
 }
 
 async function delegate(daemon: TestDaemon, title: string, prompt: string, chat = true): Promise<{ childId: string; taskId: string }> {

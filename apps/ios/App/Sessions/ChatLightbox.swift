@@ -127,7 +127,7 @@ struct ChatLightbox: View {
     @State private var radius: CGFloat
     @State private var backdrop = 0.0
     @State private var flightOpacity = 1.0
-    @State private var loaded: [String: UIImage] = [:]
+    @State private var photos: ChatLightboxPhotos
 
     private static let spring = Animation.spring(duration: 0.38, bounce: 0.12)
 
@@ -136,6 +136,7 @@ struct ChatLightbox: View {
         self.start = start
         self.onClose = onClose
         _selection = State(initialValue: start.id)
+        _photos = State(initialValue: ChatLightboxPhotos(client: client, count: start.images.count))
         _radius = State(initialValue: start.radius)
         _flight = State(initialValue: start.sources.frames[start.id] ?? .zero)
     }
@@ -149,22 +150,25 @@ struct ChatLightbox: View {
     private var index: Int { images.firstIndex { $0.id == selection } ?? 0 }
     private var current: ChatLightboxImage { images[index] }
 
+    /// The photo on screen and its neighbors, which a swipe shows before its page could load anything.
+    private var near: Set<String> { Set(images[max(0, index - 1)...min(images.count - 1, index + 1)].map(\.id)) }
+
     /// What the current page shows, which is also what flies.
     private var picture: UIImage? {
-        loaded[selection] ?? (selection == start.id ? start.placeholder : start.sources.thumbnails[selection])
+        photos.whole[selection] ?? (selection == start.id ? start.placeholder : start.sources.thumbnails[selection])
     }
 
     var body: some View {
+        let near = near
         ZStack {
             Color.black.opacity(backdrop).ignoresSafeArea()
             TabView(selection: $selection) {
                 ForEach(images) { image in
                     ChatLightboxPage(
-                        client: client, image: image,
+                        photos: photos, image: image, near: near.contains(image.id),
                         placeholder: image.id == start.id ? start.placeholder : start.sources.thumbnails[image.id],
                         active: image.id == selection,
                         onTap: { withAnimation(.easeOut(duration: 0.2)) { chrome.toggle() } },
-                        onLoaded: { loaded[image.id] = $0 },
                         onDrag: drag
                     )
                     // A page lays out inside the safe area of its own, which would center the picture below the
@@ -208,7 +212,10 @@ struct ChatLightbox: View {
         .accessibilityAction(.escape) { close() }
         .onAppear(perform: open)
         .onChange(of: screen) { open() }
-        .onChange(of: selection) { _, id in start.sources.hidden = id }
+        .onChange(of: selection) { _, id in
+            start.sources.hidden = id
+            photos.keep(self.near)
+        }
     }
 
     /// The whole screen the picture fits in, as the zooming page fits it: a small picture keeps one point per pixel.
@@ -332,22 +339,69 @@ struct ChatLightbox: View {
     }
 }
 
-/// One image of the lightbox, read whole from the machine when its page comes up.
+/// The photos of a lightbox. Only the one on screen and its neighbors stay decoded, since one takes up to 48 MB; the
+/// pages of the rest show their thumbnail.
+@MainActor @Observable private final class ChatLightboxPhotos {
+    private(set) var whole: [String: UIImage] = [:]
+    /// The files read, so a swipe back decodes a photo again without asking the machine for it.
+    @ObservationIgnored private let files: NSCache<NSString, NSData> = {
+        let files = NSCache<NSString, NSData>()
+        files.totalCostLimit = 64 * 1024 * 1024
+        return files
+    }()
+    @ObservationIgnored private let client: any MachineRequesting
+    /// Whether a swipe can drop a photo at all: of one or two, both stay decoded and nothing reads a file again.
+    @ObservationIgnored private let keepsFiles: Bool
+
+    init(client: any MachineRequesting, count: Int) {
+        self.client = client
+        keepsFiles = count > 2
+    }
+
+    /// Reads and decodes one photo, and answers whether it could.
+    func load(_ image: ChatLightboxImage) async throws -> Bool {
+        let data = try await file(of: image)
+        try Task.checkCancellation()
+        let decoded = await Task.detached(priority: .userInitiated) { FileImage.decode(data) }.value
+        try Task.checkCancellation()
+        guard let decoded else { return false }
+        whole[image.id] = decoded.image
+        return true
+    }
+
+    func keep(_ near: Set<String>) {
+        whole = whole.filter { near.contains($0.key) }
+    }
+
+    private func file(of image: ChatLightboxImage) async throws -> Data {
+        let key = image.id as NSString
+        if let file = files.object(forKey: key) { return file as Data }
+        let data = try await client.readResource(image.resource).data
+        if keepsFiles { files.setObject(data as NSData, forKey: key, cost: data.count) }
+        return data
+    }
+}
+
+/// One image of the lightbox, read whole from the machine once it is the page on screen or beside it.
 private struct ChatLightboxPage: View {
-    let client: any MachineRequesting
+    let photos: ChatLightboxPhotos
     let image: ChatLightboxImage
+    let near: Bool
     let placeholder: UIImage?
     let active: Bool
     let onTap: () -> Void
-    let onLoaded: (UIImage) -> Void
     let onDrag: (ChatLightboxDrag) -> Void
-    @State private var full: UIImage?
     @State private var failure: String?
+
+    private var whole: Bool { photos.whole[image.id] != nil }
 
     var body: some View {
         ZStack {
-            if let picture = full ?? placeholder {
-                FileImageView(image: picture, name: image.name, active: active, onTap: onTap, onDrag: onDrag)
+            if whole || placeholder != nil {
+                // The pager keeps the values of a page it took down, so none may hold the photo itself.
+                FileImageView(
+                    image: photos.whole[image.id] ?? placeholder, name: image.name, active: active, onTap: onTap,
+                    onDrag: onDrag)
             } else if let failure {
                 VStack(spacing: 8) {
                     Image(lucide: "image-off", size: 24).foregroundStyle(MobileStyle.faint)
@@ -362,20 +416,11 @@ private struct ChatLightboxPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
-        .onTapGesture { if full == nil && placeholder == nil { onTap() } }
-        .task(id: image.id) {
-            guard full == nil else { return }
+        .onTapGesture { if !whole && placeholder == nil { onTap() } }
+        .task(id: near) {
+            guard near, !whole else { return }
             do {
-                let bytes = try await client.readResource(image.resource)
-                try Task.checkCancellation()
-                let decoded = await Task.detached(priority: .userInitiated) { FileImage.decode(bytes.data) }.value
-                try Task.checkCancellation()
-                if let decoded {
-                    full = decoded.image
-                    onLoaded(decoded.image)
-                } else {
-                    failure = String(localized: "The image is not available")
-                }
+                failure = try await photos.load(image) ? nil : String(localized: "The image is not available")
             } catch is CancellationError {} catch {
                 failure = error.localizedDescription
             }

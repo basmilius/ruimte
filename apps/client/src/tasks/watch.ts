@@ -25,11 +25,12 @@ export function startTaskWatch(): () => void {
                 // A failed ask leaves the tasks as they were; the next open link asks again.
                 void fireAndForget(
                     'task.list',
-                    link.request('task.list', { projectId }).then((result) =>
+                    link.request('task.list', { projectId, brief: true }).then((result) =>
                         useTasks.getState().setProjectTasks(
                             endpointId,
                             projectId,
-                            result.tasks.flatMap((task) => readableTask(task) ?? [])
+                            result.tasks.flatMap((task) => readableTask(task) ?? []),
+                            result.agents
                         )
                     )
                 );
@@ -50,6 +51,7 @@ export function startTaskWatch(): () => void {
                         useTasks.getState().putTask(endpointId, task);
                     }
                 }),
+                link.on('agent.opened', ({ agent }) => useTasks.getState().putAgent(endpointId, agent)),
                 useProjectList.subscribe(ask)
             ]
         };

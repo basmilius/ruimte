@@ -13,6 +13,7 @@ import { seenNodeIds } from '@/state/in-sight';
 import { endpointKey, splitKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { clientQuietState } from '@/state/quiet-hours';
+import { useRoutineLists } from '@/state/routine-lists';
 import { useSessions } from '@/state/sessions';
 import { useSettings } from '@/state/settings';
 import { useSnoozes } from '@/state/snooze';
@@ -47,10 +48,14 @@ function openHomeOf(endpointId: string): void {
 }
 
 function notifyOfNode(node: AnnouncedNode, body: string): Notification {
-    const { id, key, project } = node.parent ?? node;
+    const { id, key, project, run } = node.parent ?? node;
 
     if (node.ofHome) {
         return notify(node.title, body, () => openHomeOf(splitKey(key).endpointId));
+    }
+
+    if (run !== undefined && project !== null) {
+        return notify(node.title, body, () => void openSidebarTarget({ ...project, viewId: '', run }));
     }
 
     const viewId = node.viewId ?? viewOfNode(useDocument.getState().views, nodesOfView, id)?.id;
@@ -207,7 +212,7 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
                 return !here && isHomeLeftToAnotherWindow(splitKey(place.key).endpointId);
             }
 
-            return project !== null && (here ? isNodeLeftToAnotherWindow(place.id, project) : isLeftToAnotherWindow(project));
+            return project !== null && (here ? isNodeLeftToAnotherWindow(place.id, project) : isLeftToAnotherWindow(project, place.run !== undefined));
         };
 
         if (await isLeft()) {
@@ -247,8 +252,8 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
             // What another project was at when this window first heard of it is no news, or every start would announce it all.
             const before = node.here || previous.has(key) ? previous.get(key) : status;
             // Nothing is announced about a node somebody is already looking at. A chat on a view behind the one you are
-            // reading is as unseen as one in a window behind it.
-            const visible = node.here && seen.has(place.id);
+            // reading is as unseen as one in a window behind it, and so is a sub-agent whose question the chat in front leaves out.
+            const visible = node.here && seen.has(place.id) && node.asksInParent !== false;
             current.set(key, status);
 
             if (status === 'running') {
@@ -381,6 +386,7 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
     const offSnoozes = useSnoozes.subscribe(check);
     const offHome = useHome.subscribe(check);
     const offTasks = useTasks.subscribe(check);
+    const offRoutines = useRoutineLists.subscribe(check);
     const offProjects = holdWindowProjects();
     const offMachines = watchPool((_link, endpointId) => {
         const endpoint = auxWindowId() === null ? endpointById(endpointId) : null;
@@ -393,6 +399,7 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
         window.removeEventListener('pointerdown', askOnce);
         offHome();
         offTasks();
+        offRoutines();
         offProjects();
         offMachines();
         offPush();

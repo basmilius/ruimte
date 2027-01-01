@@ -1,3 +1,4 @@
+import type { SettingsHeroBar } from '@adecore/ui/settings';
 import type { LucideIcon } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { createRegistry } from './create-registry';
@@ -43,6 +44,9 @@ export interface SettingsSectionDefinition {
     readonly pane: ComponentType;
     /* From the pane's own module, so a hero loads with its pane. */
     readonly hero?: ComponentType;
+    /* How the title bar fills in over the hero, and what stands still behind the pane. */
+    readonly heroBar?: SettingsHeroBar;
+    readonly backdrop?: ComponentType;
     readonly rows: readonly SettingsSearchRow[];
 }
 

@@ -8451,16 +8451,6 @@
         }
       }
     },
-    "Too large for this phone" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Te groot voor deze telefoon"
-          }
-        }
-      }
-    },
     "Through your account" : {
       "comment" : "A machine reached through the broker",
       "localizations" : {
@@ -23225,6 +23215,28 @@
         }
       }
     },
+    "Final newline added" : {
+      "comment" : "Under a diff of a replaced fragment",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laatste regeleinde toegevoegd"
+          }
+        }
+      }
+    },
+    "Final newline removed" : {
+      "comment" : "Under a diff of a replaced fragment",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laatste regeleinde verwijderd"
+          }
+        }
+      }
+    },
     "Reply…" : {
       "localizations" : {
         "nl" : {
@@ -24189,6 +24201,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Delen"
+          }
+        }
+      }
+    },
+    "Share all as zip" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles als zip delen"
           }
         }
       }
@@ -36831,6 +36853,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Live, gelezen om %@"
+          }
+        }
+      }
+    },
+    "Read at %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gelezen om %@"
           }
         }
       }

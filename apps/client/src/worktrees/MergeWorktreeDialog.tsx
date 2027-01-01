@@ -1,22 +1,23 @@
-import { useChats, type ChatStatuses } from '@adecore/agents-react/state';
+import type { ChatStatuses } from '@adecore/agents-react/state';
 import { Switch, Button, Dialog, Field, Input } from '@adecore/ui';
 import type { Worktree } from '@ruimte/contracts';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { agentsEndedWith } from '@/agents/end-children';
 import { chatOfWorktree } from '@/chat-offer/chat-chooser';
-import { useProjectNodes, worktreeLists, type WorktreeNode } from '@/controllers/worktrees';
+import { worktreeLists, type WorktreeNode } from '@/controllers/worktrees';
 import { nodeWorking } from '@/state/agent-work';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useFiles } from '@/state/files';
 import { endpointKey } from '@/state/keys';
-import { useSessions } from '@/state/sessions';
+import type { useSessions } from '@/state/sessions';
 import { useSettings } from '@/state/settings';
 import { useTransport } from '@/workspace/context';
-import { nodeNames, nodesInWorktree, worktreeDiffTab, worktreeSessionsOf } from '@/worktree-rules/worktree-rows';
+import { nodeNames, nodesInWorktree, worktreeDiffTab } from '@/worktree-rules/worktree-rows';
 import type { WorktreeMergeRequest } from '@/worktrees/dialogs';
 import { worktreeMergeDialog } from '@/worktrees/dialogs';
 import { mergeWithToasts } from '@/worktrees/merge-toasts';
+import { useWorktreeAgents } from '@/worktrees/worktree-agents';
 import { useWorktreeReading } from '@/worktrees/worktree-inspection';
 import { defaultSubject, hasLooseWork, mergeContents, mergeTitle, type MergeRun } from '@/worktrees/worktree-merge';
 import { CommitFirstRow, MergeConfirm, MergeStrategyField, MergeSummary, WorkedByLine } from '@/worktrees/WorktreeDialogParts';
@@ -33,9 +34,7 @@ export function MergeWorktreeDialog() {
     const strategy = useSettings((s) => s.worktreeMergeStrategy);
     const tabLimit = useSettings((s) => s.filesTabLimit);
     // Per chat of a design, so the one working in a worktree is the one stopped.
-    const nodes = worktreeSessionsOf(useProjectNodes());
-    const sessions = useSessions((s) => s.byKey);
-    const chats = useChats((s) => s.statusByKey);
+    const { nodes, sessions, chats } = useWorktreeAgents(request !== null);
     const shown = useWorktreeReading(request);
     const [draft, setDraft] = useState<{ request: WorktreeMergeRequest | null; commitFirst: boolean; subject: string | null; remove: boolean }>({
         request: null,

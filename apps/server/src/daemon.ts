@@ -5,6 +5,7 @@ import { guardWeriftTurn } from './pulsar/turn-guard.ts';
 import { armShutdownDeadline } from './shutdown-deadline.ts';
 import { daemonState } from './telemetry/daemon-state.ts';
 import { noteMoment, noteShutdown, reportFatal, type Launcher } from './telemetry/reporter.ts';
+import { trackWork } from './telemetry/work-board.ts';
 import { COMPILED as compiled, VERSION } from './version.ts';
 import { wireDaemon } from './wire-daemon.ts';
 import { listenFirst } from './wiring/http.ts';
@@ -22,7 +23,9 @@ export async function startDaemon(config: ServerConfig, launcher: Launcher = 'st
     guardWeriftTurn(process, console, (code, error) => void reportFatal(error).finally(() => process.exit(code)));
     silenceShadowedCallback();
 
-    const wired = await wireDaemon({ runtime, launcher, seams: productionSeams(runtime), shutdown: (reason) => shutdown(reason) });
+    const wired = await trackWork('task wire-daemon', () =>
+        wireDaemon({ runtime, launcher, seams: productionSeams(runtime), shutdown: (reason) => shutdown(reason) })
+    );
     const { agents, git, network } = wired.bundles;
 
     daemonState.provide(() => ({
@@ -43,12 +46,14 @@ export async function startDaemon(config: ServerConfig, launcher: Launcher = 'st
         );
         noteShutdown();
         console.log(`ruimte server stopping for ${reason}, writing snapshots`);
-        await wired.stop();
+        await trackWork('task stop-daemon', () => wired.stop());
         void doorway.server.stop(true);
         process.exit(0);
     }
 
-    await wired.start({ port: doorway.port, requestStop: () => void shutdown('a request'), serve: (input) => doorway.answer(input) });
+    await trackWork('task start-daemon', () =>
+        wired.start({ port: doorway.port, requestStop: () => void shutdown('a request'), serve: (input) => doorway.answer(input) })
+    );
     process.on('SIGINT', () => void shutdown('SIGINT'));
     process.on('SIGTERM', () => void shutdown('SIGTERM'));
 

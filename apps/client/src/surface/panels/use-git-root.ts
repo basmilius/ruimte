@@ -1,13 +1,32 @@
+import type { GitStatus } from '@ruimte/contracts';
 import { useEffect, useState } from 'react';
 import { useGitSignal } from '@/controllers/git-watch';
 import { dirnameOf } from '@/paths/file-path';
 import { useEndpointId } from '@/state/current-endpoint';
-import { isConnectionError, readOnEveryOpen } from '@/transport-api/transport';
+import { isConnectionError, readOnEveryOpen, type Transport } from '@/transport-api/transport';
 import { useTransport } from '@/workspace/context';
 
 interface Checkout {
     root: string | null;
     branch: string | null;
+}
+
+const asking = new WeakMap<Transport, Map<string, Promise<GitStatus>>>();
+
+/* The status of a folder, asked once for every file in it that asks at the same time, as all files of a canvas do when it opens. */
+function sharedStatus(transport: Transport, cwd: string): Promise<GitStatus> {
+    const folders = asking.get(transport) ?? new Map<string, Promise<GitStatus>>();
+    const running = folders.get(cwd);
+
+    if (running !== undefined) {
+        return running;
+    }
+
+    const request = transport.request('git.status', { cwd }).finally(() => folders.delete(cwd));
+
+    asking.set(transport, folders.set(cwd, request));
+
+    return request;
 }
 
 /*
@@ -31,8 +50,11 @@ function useCheckoutOf(path: string, follow: boolean): Checkout | undefined {
                 return;
             }
 
-            transport
-                .request('git.status', { cwd: dirnameOf(path) })
+            const cwd = dirnameOf(path);
+            // After a change, a request that was already on its way may answer with what was there before it.
+            const request = signal === 0 ? sharedStatus(transport, cwd) : transport.request('git.status', { cwd });
+
+            request
                 .then((status) => {
                     answered = true;
 

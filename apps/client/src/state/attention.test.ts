@@ -226,7 +226,7 @@ test('a background chat counts for its hidden sub-agent that waits, until it is 
     };
     const statuses = { 'chat:lead': 'running', 'chat:hidden': 'needs-you' } as const;
 
-    expect(sidebarWaitingNodes(views, statuses, delegated, 'local', {})).toEqual([{ id: 'lead', kind: 'chat', title: 'Release plan' }]);
+    expect(sidebarWaitingNodes(views, statuses, delegated, 'local', {})).toEqual([{ id: 'lead', kind: 'chat', title: 'Release plan', viewId: 'lead' }]);
     expect(sidebarWaitingCount(views, statuses, delegated, 'local', { 'local:lead': 2_000 })).toBe(0);
 });
 
@@ -252,7 +252,7 @@ test('a background design counts later chats under their own status and snooze i
     expect(sidebarWaitingCount(views, statuses, NOTHING_DELEGATED, 'local', {})).toBe(2);
     expect(sidebarWaitingCount(views, statuses, NOTHING_DELEGATED, 'local', { 'local:review': 2_000 })).toBe(1);
     expect(sidebarWaitingNodes([...views, ...views], statuses, NOTHING_DELEGATED, 'local', { 'local:review': 2_000 })).toEqual([
-        { id: 'copy', kind: 'chat', title: 'Onboarding' }
+        { id: 'copy', kind: 'chat', title: 'Onboarding', viewId: 'design' }
     ]);
     expect(sidebarWaitingCount(views, { 'chat:design': 'needs-you' }, NOTHING_DELEGATED, 'local', {})).toBe(1);
 });

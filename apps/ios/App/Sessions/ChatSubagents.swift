@@ -344,7 +344,7 @@ enum ChatSubagents {
         -> (items: [ChatItem], cursor: String?, replaced: Bool)
     {
         let known = Dictionary(current.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { $1 })
-        if !current.isEmpty, !page.isEmpty, !page.contains(where: { known[$0.id] != nil }) {
+        if !current.isEmpty, !page.contains(where: { known[$0.id] != nil }) {
             return (page, pageCursor, true)
         }
         var items = current
@@ -393,15 +393,20 @@ final class SubagentConversation {
     private(set) var live = false
     private(set) var loadingEarlier = false
     private(set) var error: String?
+    /// Why the page before did not load, until it does or the newest page is read again.
+    private(set) var earlierFailure: String?
     /// The requests of a delegated chat that still wait, answered in that chat, which `delegatedChat` names.
     private(set) var pending: [ChatItem] = []
     private(set) var delegatedChat: (chatID: String, provider: String)?
+    /// Draws the interactive blocks of a delegated chat, the only ones the machine compiled.
+    private(set) var uiModels: ChatUiModels?
     /// Where the agent works, which may be a worktree of its own.
     private(set) var cwd: String?
     @ObservationIgnored var onChange: (Change) -> Void = { _ in }
     @ObservationIgnored private let client: any MachineRequesting
     @ObservationIgnored private let chatID: String
     @ObservationIgnored private let toolUseID: String
+    @ObservationIgnored private let machineID: String
     @ObservationIgnored private let limit: Int
     // Only the event and the link: the watch is a flag of the read itself, counted by `SubagentWatches`, and the
     // reads wait in their own queue.
@@ -428,10 +433,14 @@ final class SubagentConversation {
     /// Whether the machine follows the conversation for this link; a read that failed set nothing up.
     @ObservationIgnored private var watched = false
 
-    init(client: any MachineRequesting, chatID: String, toolUseID: String, limit: Int = SubagentConversation.pageSize) {
+    init(
+        client: any MachineRequesting, chatID: String, toolUseID: String, machineID: String = "local",
+        limit: Int = SubagentConversation.pageSize
+    ) {
         self.client = client
         self.chatID = chatID
         self.toolUseID = toolUseID
+        self.machineID = machineID
         self.limit = limit
     }
 
@@ -469,6 +478,18 @@ final class SubagentConversation {
         }
     }
 
+    /// Reads a conversation that did not load again, and says so meanwhile.
+    func retry() {
+        if status == .failed { status = .loading }
+        refresh()
+    }
+
+    func retryEarlier() {
+        failedCursor = nil
+        earlierFailure = nil
+        loadEarlier()
+    }
+
     /// The page before; calls that arrive while one waits or runs become that one, since a scroll asks on every frame.
     func loadEarlier() {
         guard cursor != nil, cursor != failedCursor, !earlierWaiting else { return }
@@ -496,7 +517,7 @@ final class SubagentConversation {
             } catch is CancellationError {
             } catch {
                 self.failedCursor = cursor
-                self.error = error.localizedDescription
+                self.earlierFailure = error.localizedDescription
             }
         }
     }
@@ -519,6 +540,7 @@ final class SubagentConversation {
             status = .ready
             error = nil
             failedCursor = nil
+            earlierFailure = nil
             if merged.replaced {
                 onChange(.replaced(items))
             } else {
@@ -548,6 +570,10 @@ final class SubagentConversation {
         let chatID = page.context?.chatId
         if let context = page.context, !context.cwd.isEmpty, context.cwd != cwd { cwd = context.cwd }
         let next = chatID.map { (chatID: $0, provider: page.context?.provider ?? "") }
+        // Before the chat, whose timeline takes them as it is made.
+        if chatID != uiModels?.chatID {
+            uiModels = chatID.map { ChatUiModels(scopeID: machineID, chatID: $0, client: client, rereads: false) }
+        }
         if next?.chatID != delegatedChat?.chatID || next?.provider != delegatedChat?.provider { delegatedChat = next }
         // `isPending` holds only what this app can answer; a request it cannot read is answered on the machine.
         let listed = page.pending?.arrayValue.map {

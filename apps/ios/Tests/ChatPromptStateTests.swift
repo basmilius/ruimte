@@ -339,6 +339,55 @@ final class ChatPromptStateTests: XCTestCase {
         assertCovered("a reset")
     }
 
+    @MainActor func testAnApprovalBeforeTheLoadedMessagesHoldsTheRunningHeader() async {
+        let machine = HistoryMachine()
+        let model = ChatModel(client: machine, chatID: "chat")
+        model.connected = true
+        model.presentation.setConnected(true)
+        func approval(_ decision: String) -> JSONValue {
+            ChatWire.item([
+                "id": .string("old"), "kind": .string("approval"), "requestId": .string("request"),
+                "toolUseId": .string("call"), "decision": .string(decision), "createdAt": .number(7),
+            ])
+        }
+        model.attached(
+            .object([
+                "info": ChatWire.info(["activeTurnId": .string("turn")]), "items": .array([]),
+                "history": .object(["start": .number(10), "cursor": .string("older")]),
+                "pending": .array([approval("pending")]),
+            ]), since: nil)
+        XCTAssertEqual(model.presentation.waitingSince, 7)
+        XCTAssertFalse(model.presentation.isAnimating)
+
+        machine.page = .object([
+            "items": .array([approval("pending")]), "history": .object(["start": .number(0), "cursor": .null]),
+        ])
+        _ = await model.loadOlderNow()
+        XCTAssertEqual(model.presentation.waitingSince, 7, "Its row came in with the page before")
+        model.receive(
+            .object(["type": .string("item"), "item": approval("allow"), "historyIndex": .number(0)]))
+        XCTAssertNil(model.presentation.waitingSince)
+        XCTAssertTrue(model.presentation.isAnimating)
+    }
+
+    /// The machine names the agents still at work from before the page; the ones that ended are found from the list.
+    @MainActor func testSubagentsAreOfferedWhileTheirRowsAreNotLoaded() {
+        let row = ChatWire.item(["id": .string("one"), "kind": .string("subagent")])
+        func offers(items: [JSONValue] = [], subagents: [JSONValue] = [], cursor: String? = nil) -> Bool {
+            let model = ChatModel(client: HistoryMachine(), chatID: "chat")
+            model.attached(
+                .object([
+                    "info": ChatWire.info([:]), "items": .array(items), "subagents": .array(subagents),
+                    "history": .object(["start": .number(1), "cursor": cursor.map(JSONValue.string) ?? .null]),
+                ]), since: nil)
+            return model.hasSubagentRows
+        }
+        XCTAssertTrue(offers(items: [row]))
+        XCTAssertTrue(offers(subagents: [row]))
+        XCTAssertTrue(offers(cursor: "older"))
+        XCTAssertFalse(offers())
+    }
+
     @MainActor func testAWaitingRequestWithoutItsCardIsReportedOncePerChatAfterTheDelay() {
         var sent: [ChatPromptGap] = []
         let reporter = ChatPromptGapReporter { sent.append($0) }

@@ -29,7 +29,9 @@
     },
     "image": {
         "gone": "Dat bestand staat er niet meer",
-        "notShown": "Kan {{format}}-afbeeldingen niet tonen"
+        "notShown": "Kan {{format}}-afbeeldingen niet tonen",
+        "open": "Openen",
+        "saveAs": "Opslaan als…"
     },
     "modelView": {
         "notModel": "Ruimte kan dit bestand niet tonen. Het toont modellen in glTF, USDZ en STL."

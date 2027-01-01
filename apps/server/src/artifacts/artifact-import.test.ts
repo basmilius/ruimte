@@ -27,7 +27,7 @@ async function setup(options: { tamper?: (bytes: Uint8Array) => Uint8Array; unre
         store: remote,
         home: '/home',
         machineId: 'machine-b',
-        projects: { known: async () => [], projectOf: () => null },
+        projects: { known: async () => [], projectOf: () => null, placing: () => [] },
         chats: { findAttachment: async () => null, hasStored: async () => true },
         machineHome: { refuse: async () => undefined },
         provenanceOf: async () => ORIGINAL,

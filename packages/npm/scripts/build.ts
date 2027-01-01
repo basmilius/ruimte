@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { helperFileName } from '@adecore/database/host';
 import { catalogOf, EXTENSION_DIR, extensionManifest, launcherManifest, platformManifest } from '../src/manifest';
-import { binaryNameOf, LAUNCHER_NAME, targetId, TARGETS } from '../src/targets';
+import { binaryNameOf, LAUNCHER_NAME, ripgrepNameOf, targetId, TARGETS } from '../src/targets';
 
 /*
  * Lays out every package that goes to npm, ready for `npm publish` in each folder:
@@ -84,6 +84,7 @@ for (const target of targets) {
     await copyNative(source, dir, 'scrcpy-server.LICENSE');
     await copyNative(source, dir, 'webkit-pages', [], true);
     await copyNative(source, dir, helperFileName(target.os), ['adecore-database.LICENSE'], true);
+    await copyNative(source, dir, ripgrepNameOf(target.os), ['ripgrep.LICENSE'], true);
 
     // An artifact download drops the mode, and npm packs the mode it finds.
     await chmod(join(dir, 'bin', binary), 0o755);

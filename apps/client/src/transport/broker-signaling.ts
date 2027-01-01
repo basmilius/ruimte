@@ -16,9 +16,10 @@ import { systemClock, type RaceClock } from './route-race';
 import { closeQuietly, withAccess, type SignalingOpener } from './signaling';
 
 /*
- * How long a socket nobody uses stays open. Longer than the pause between two attempts at a machine that is
- * away (at most 10 s, and a second for its doors), so retrying it does not announce the key every time: the
+ * How long a socket nobody uses stays open. Longer than the pause between two attempts at a machine that just
+ * dropped (at most 10 s, and a second for its doors), so retrying it does not announce the key every time: the
  * broker allows ten announcements at once and one per 6 s after that, for all machines of this client together.
+ * Attempts further apart than this announce again, at most four times a minute however many machines are away.
  */
 export const BROKER_IDLE_MS = 15_000;
 
@@ -44,6 +45,9 @@ interface Shared {
     iceRequestId: string | null;
     /* False once the broker refused to hand out servers, since the next attempt has to ask again. */
     reusable: boolean;
+    /* The network changed since it opened, so it serves whoever is on it and nobody after them. */
+    stale: boolean;
+    closed: boolean;
     /* Until when the socket waits for another attempt; null while one is on it. */
     idleUntil: number | null;
     /* True from the moment an idle socket is used again until the broker says something on it. */
@@ -113,10 +117,21 @@ export class BrokerSockets {
         };
     }
 
+    /* A socket opened on the network before this one most likely leads nowhere, which a new attempt would wait seconds to find out. */
+    networkChanged(): void {
+        for (const [id, shared] of [...this.open]) {
+            if (shared.idleUntil !== null) {
+                this.drop(id, shared);
+            } else {
+                shared.stale = true;
+            }
+        }
+    }
+
     /* The open socket, unless it idled past its time: a laptop that slept stops the timer, not the clock. */
     private reuse(id: string): Shared | null {
         const shared = this.open.get(id);
-        if (!shared) {
+        if (!shared || shared.stale) {
             return null;
         }
         if (shared.idleUntil === null) {
@@ -134,10 +149,10 @@ export class BrokerSockets {
     }
 
     private rest(id: string, shared: Shared): void {
-        if (this.open.get(id) !== shared) {
+        if (shared.closed) {
             return;
         }
-        if (!shared.peer.isReady || shared.ice === null || !shared.reusable || shared.unproven) {
+        if (shared.stale || !shared.peer.isReady || shared.ice === null || !shared.reusable || shared.unproven) {
             this.drop(id, shared);
             return;
         }
@@ -168,7 +183,7 @@ export class BrokerSockets {
             }
         };
         const lose = (reason: string): void => {
-            if (this.open.get(id) !== shared) {
+            if (shared.closed) {
                 return;
             }
             this.drop(id, shared);
@@ -183,10 +198,11 @@ export class BrokerSockets {
             sign: (message) => key.sign(message),
             send: (frame) => socket.send(frame),
             events: {
-                // Signals wait for the ICE servers, since the offer is gathered with them.
-                ready: () => {
+                // Signals wait for the ICE servers, since the offer is gathered with them, and asking this early saves a round trip.
+                proved: () => {
                     shared.iceRequestId = peer.ice();
                 },
+                ready: () => undefined,
                 ice: (frame) => {
                     if (frame.id === shared.iceRequestId) {
                         shared.reusable = true;
@@ -242,6 +258,8 @@ export class BrokerSockets {
             ice: null,
             iceRequestId: null,
             reusable: true,
+            stale: false,
+            closed: false,
             idleUntil: null,
             unproven: false,
             cancelTimer: null,
@@ -263,6 +281,7 @@ export class BrokerSockets {
     }
 
     private drop(id: string, shared: Shared): void {
+        shared.closed = true;
         if (this.open.get(id) === shared) {
             this.open.delete(id);
         }
@@ -272,7 +291,7 @@ export class BrokerSockets {
     }
 }
 
-const brokerSockets = new BrokerSockets();
+export const brokerSockets = new BrokerSockets();
 
 interface BrokerSignalingOptions {
     brokerUrl: string;

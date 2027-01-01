@@ -1,5 +1,6 @@
-import { createElement, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { SlotRow } from '@/extensions/SlotSurfaces';
+import { ToolActions, ToolResult, type DrawnTool } from '@/extensions/ToolResult';
 import { useContributions } from '@/state/extension-registry';
 
 export function useExpandingCommands() {
@@ -7,26 +8,18 @@ export function useExpandingCommands() {
 }
 
 /* A tool call an extension draws. Every other stays the thread's own. */
-export function renderToolResult(tool: { name: string; input: unknown; output: string | null; state: string }): ReactNode {
+export function renderToolResult(tool: DrawnTool, chatId?: string): ReactNode {
     const result = useContributions.getState().toolResults.find((each) => each.tools.includes(tool.name));
 
-    return result === undefined
-        ? null
-        : createElement(result.component, { call: { name: tool.name, input: tool.input, output: tool.output, state: tool.state } });
+    return result === undefined ? null : <ToolResult component={result.component} tool={tool} chatId={chatId} />;
 }
 
 export function renderEmptyThread(chatId: string): ReactNode {
     return <SlotRow place="emptyThread" context={{ chat: { id: chatId } }} words />;
 }
 
-export function renderToolActions(tool: { name: string; input: unknown; output: string | null; state: string }, chatId: string | undefined): ReactNode {
-    return (
-        <SlotRow
-            place="toolActions"
-            context={{ chat: { id: chatId ?? '' }, tool: { name: tool.name, input: tool.input, output: tool.output, state: tool.state } }}
-            wrap={(row) => <div className="flex items-center justify-end gap-1">{row}</div>}
-        />
-    );
+export function renderToolActions(tool: DrawnTool, chatId: string | undefined): ReactNode {
+    return <ToolActions tool={tool} chatId={chatId} />;
 }
 
 export function renderMessageActions({ chatId, id, kind, text }: { chatId: string; id: string; kind: 'user' | 'assistant'; text: string }): ReactNode {

@@ -126,15 +126,28 @@ public enum LinkRoute: Equatable, Sendable {
         }
     }
     static let dropGraceMs: Double = 30_000
+    /// How long links stay open behind another app. iOS gives about 30 seconds, and the links need some of that to
+    /// close: a machine cannot tell a suspended app from one that is still there.
+    static let lingerMs: Double = 20_000
+    /// What the goodbye to the machines needs to leave the phone before iOS suspends the app.
+    static let farewellMs: Double = 500
     private var machines: [String: Entry] = [:]
     private var foregroundScenes = Set<String>()
     private let scheduler: any TransportScheduling
     private let now: @MainActor () -> Double
     private var monitor: NWPathMonitor?
     private var lastPath: NWPath?
-    private var hasSeenPath = false
+    private var network: NetworkIdentity?
     /// Hears whether the phone has a network, of the path it started on as well.
     public var reachability: (@MainActor (Bool) -> Void)?
+    /// Hears that the phone moved to another path, before any link looks for a way over it.
+    public var networkChanged: (@MainActor () -> Void)?
+    /// Hears that every link closed because the app is behind another one.
+    public var closedInBackground: (@MainActor () -> Void)?
+    /// Asks iOS to keep the app running behind another one and returns how to end that, or nil when it will not. It
+    /// calls its argument once the time is up.
+    public var stayAwake: (@MainActor (_ expired: @escaping @MainActor () -> Void) -> (() -> Void)?)?
+    private var stopLingering: (() -> Void)?
 
     /// `now` is in milliseconds since the device started, which a clock change never moves, and only measures how
     /// long an attempt takes.
@@ -151,7 +164,7 @@ public enum LinkRoute: Equatable, Sendable {
                 Task { @MainActor [weak self] in
                     guard let self, self.lastPath != path else { return }
                     self.lastPath = path
-                    self.pathChanged(reachable: path.status == .satisfied)
+                    self.pathChanged(to: NetworkIdentity(path))
                 }
             }
             monitor.start(queue: DispatchQueue(label: "app.ruimte.mobile.network-path"))
@@ -164,23 +177,78 @@ public enum LinkRoute: Equatable, Sendable {
         monitor?.currentPath.usesInterfaceType(.cellular) == true
     }
 
-    public func setScene(_ id: String, foreground: Bool) {
+    /// With `lingers` the links outlive the last scene for a moment, so a glance at another app reconnects nothing.
+    /// Work in the background leaves it out, since it should not keep the app running once it is done.
+    public func setScene(_ id: String, foreground: Bool, lingers: Bool = false) {
         let wasForeground = !foregroundScenes.isEmpty
         if foreground { foregroundScenes.insert(id) } else { foregroundScenes.remove(id) }
         let isForeground = !foregroundScenes.isEmpty
         guard wasForeground != isForeground else { return }
-        for (id, entry) in Array(machines) { restart(id, entry: entry, reopen: isForeground, measured: false) }
+        if isForeground {
+            returnToForeground()
+        } else if !lingers || !linger() {
+            closeInBackground()
+        }
     }
 
-    /// The first path is the one the phone started on, so it changes nothing about the links.
+    private func closeInBackground() {
+        for (id, entry) in Array(machines) { restart(id, entry: entry, reopen: false) }
+        closedInBackground?()
+    }
+
+    private func returnToForeground() {
+        stopLingering?()
+        stopLingering = nil
+        for (id, entry) in Array(machines) {
+            if let link = entry.link {
+                // The network may have gone while nobody looked; a link that still works answers and stays.
+                if entry.connected { link.networkChanged() }
+            } else {
+                restart(id, entry: entry, reopen: true, measured: false)
+            }
+        }
+    }
+
+    /// False when there is no link to keep, or no time to keep it in.
+    private func linger() -> Bool {
+        guard let stayAwake, machines.values.contains(where: { $0.link != nil }) else { return false }
+        let finish: @MainActor () -> Void = { [weak self] in
+            guard let self, let stop = stopLingering else { return }
+            stopLingering = nil
+            closeInBackground()
+            scheduler.after(milliseconds: Self.farewellMs) { stop() }
+        }
+        guard let sleep = stayAwake(finish) else { return false }
+        let cancelLimit = scheduler.after(milliseconds: Self.lingerMs, finish)
+        stopLingering = {
+            cancelLimit()
+            sleep()
+        }
+        for entry in machines.values {
+            entry.retry?()
+            entry.retry = nil
+        }
+        return true
+    }
+
     public func pathChanged(reachable: Bool) {
-        reachability?(reachable)
-        defer { hasSeenPath = true }
-        guard hasSeenPath else { return }
+        pathChanged(to: NetworkIdentity(reachable: reachable, interface: nil))
+    }
+
+    /// The first path is the one the phone started on, so it changes nothing about the links. An open link asks the
+    /// machine on every change and a pause between two attempts ends, but only another network starts an attempt over.
+    func pathChanged(to current: NetworkIdentity) {
+        reachability?(current.reachable)
+        let previous = network
+        network = current
+        guard let previous else { return }
+        let moved = previous != current
+        if moved { networkChanged?() }
         for (id, entry) in Array(machines) {
             if !entry.connected {
-                restart(id, entry: entry, reopen: reachable && !foregroundScenes.isEmpty)
-            } else if reachable {
+                guard moved || (entry.link == nil && current.reachable) else { continue }
+                restart(id, entry: entry, reopen: current.reachable && !foregroundScenes.isEmpty)
+            } else if current.reachable {
                 entry.link?.networkChanged()
             }
         }

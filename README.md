@@ -92,6 +92,7 @@ bun dev
 | `bun run test:integration` | Integration tests with real shells, sockets and processes, including the compiled daemon and the npm launcher |
 | `bun run test:package` | The packaged daemon |
 | `bun run test:devices` | Tests that need a running simulator or device, on request only |
+| `bun run test:browsers` | Tests of `browser_run` in the real browsers on this machine, on request only |
 
 One test file runs with `bun test --conditions=source <file>`. A DOM test adds `--config=dom.bunfig.toml` and an integration test `--config=integration.bunfig.toml`, both before `test`.
 

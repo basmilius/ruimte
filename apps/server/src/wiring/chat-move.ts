@@ -4,6 +4,7 @@ import type { ChatCore } from '@adecore/agents/chat';
 import type { AgentLineageStore, NoticeStore, TaskStore } from '@adecore/agents/coordination';
 import { isWithin } from '@adecore/utils/path';
 import { chatIsWorking, isHiddenChatView, type ChatInfo } from '@ruimte/contracts';
+import type { Artifacts } from '../artifacts/artifacts.ts';
 import { ChatError } from '../chat/errors.ts';
 import { moveChat, type MoveChatDeps } from '../chat/move-chat.ts';
 import { chatMoveInfo, type MoveInfoDeps } from '../chat/move-info.ts';
@@ -37,6 +38,8 @@ export interface ChatMoveWiring {
     snoozes: SnoozeStore;
     /* The suggestions that hold a chat at `needs-you`, and that a move settles. */
     proposals: Pick<ProjectProposals, 'stands' | 'moved' | 'pauseHold'>;
+    /* Whose lists of a project change with the chats in it. */
+    artifacts: Pick<Artifacts, 'chatMoved'>;
 }
 
 /* Whether a chat a person sees stands in Chats. The one of Home stands there out of sight, and belongs to no project. */
@@ -249,7 +252,10 @@ export function chatMoveDeps(wiring: ChatMoveWiring): { info: MoveInfoDeps; move
         lineage: wiring.lineage,
         movedTasks,
         tasksMoved: (taskIds) => movedTasks.tell(taskIds),
-        moved: (chatId, project) => wiring.proposals.moved(chatId, project),
+        moved: (chatId, project) => {
+            wiring.artifacts.chatMoved(chatId);
+            wiring.proposals.moved(chatId, project);
+        },
         journal: wiring.journal,
         snoozes: wiring.snoozes
     };

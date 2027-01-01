@@ -2,7 +2,7 @@ import { mkdir, readdir, realpath, rm, rmdir } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
 import { hasErrorCode, isNotFound } from '@adecore/utils/errors';
 import { isWithin } from '@adecore/utils/path';
-import type { GitRepo, UncopiedFile, WorktreeSet } from '@ruimte/contracts';
+import type { GitRepo, UncopiedFile, WorktreeSet, WorktreeSetLoose } from '@ruimte/contracts';
 import { errorText } from '../error-text.ts';
 import { folderKey } from './checkpoints.ts';
 import { MAX_REPOS } from './repos.ts';
@@ -224,8 +224,11 @@ export class WorktreeSets {
         await this.worktrees.sets.put(path, { ...record, nodeId });
     }
 
-    /* The sets of a project folder, each member with the work it holds; one that cannot be read has none and is not `missing`. */
-    async list(folder: string): Promise<WorktreeSet[]> {
+    /*
+     * The sets of a project folder, each member with the work it holds; one that cannot be read has none and is not
+     * `missing`. The files beside the members are counted only when asked, since that walks the whole folder.
+     */
+    async list(folder: string, options: { loose?: boolean } = {}): Promise<WorktreeSet[]> {
         const sets: WorktreeSet[] = [];
 
         for (const [path, record] of await this.worktrees.sets.read(folder)) {
@@ -247,7 +250,9 @@ export class WorktreeSets {
                 })
             );
 
-            sets.push({ path, branch: record.branch, ...pick(record), members, skipped: record.skipped });
+            const loose = options.loose === true ? await looseFiles(setTop(record, path), record.members) : undefined;
+
+            sets.push({ path, branch: record.branch, ...pick(record), members, skipped: record.skipped, ...(loose === undefined ? {} : { loose }) });
         }
 
         return sets;
@@ -365,7 +370,7 @@ function setTop(record: WorktreeSetRecord, path: string): string {
  * folders that cannot be read and so may hold some. A top that is itself a member's checkout has its files counted by
  * that member.
  */
-async function looseFiles(top: string, members: readonly WorktreeSetMember[]): Promise<{ files: number; unreadable: string[] }> {
+async function looseFiles(top: string, members: readonly WorktreeSetMember[]): Promise<WorktreeSetLoose> {
     const checkouts = new Set(members.map((member) => member.path));
     const unreadable: string[] = [];
     let files = 0;

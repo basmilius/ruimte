@@ -16,14 +16,18 @@ const PROFILE_ARGS = ['--user-data-dir=', '--profile '];
 /*
  * Waits for the end of its stdin, which comes when the daemon closes it and also when the daemon was
  * killed, and then ends the browser's process group and removes the profile. A browser does not reliably
- * end by itself when its pipe closes. A helper may write once more while it dies, so removing repeats.
+ * end by itself when its pipe closes. The system takes a moment to end what it was told to kill, and a helper
+ * may write once more until then, so this goes on until the group is empty and the profile was removed after that.
  * `kill -s KILL` and not `kill -KILL`: after that, the `sh` of Debian and Ubuntu takes `--` for a process id.
  */
 const WATCHDOG = `cat >/dev/null
 kill -s KILL -- "-$1" 2>/dev/null
-for try in 1 2 3 4 5 6 7 8 9 10; do
-    rm -rf -- "$2" 2>/dev/null && [ ! -e "$2" ] && exit 0
-    sleep 0.1
+for try in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    kill -s 0 -- "-$1" 2>/dev/null
+    empty=$?
+    rm -rf -- "$2" 2>/dev/null
+    [ "$empty" -ne 0 ] && [ ! -e "$2" ] && exit 0
+    sleep 0.05
 done`;
 
 export interface RunningBrowser<T> {

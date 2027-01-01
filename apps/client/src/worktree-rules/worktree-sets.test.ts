@@ -49,4 +49,15 @@ describe('a worktree set', () => {
         expect(setWorkSentence(SET)).toBe('app holds 1 uncommitted file and 2 commits that the base branch lacks; api holds 3 new files');
         expect(setWorkSentence({ ...SET, members: [SET.members[2]!] })).toBe('');
     });
+
+    test('names the files beside its members and what could not be read, which go with it too', () => {
+        const clean = { ...SET, members: [SET.members[2]!] };
+
+        expect(setWorkSentence({ ...clean, loose: { files: 0, unreadable: [] } })).toBe('');
+        expect(setWorkSentence({ ...clean, loose: { files: 2, unreadable: ['/wt/app/feature/app/keys'] } })).toBe(
+            '2 files outside every repository; /wt/app/feature/app/keys could not be read'
+        );
+        expect(setWorkSentence({ ...SET, members: [{ label: 'api', main: '/app/api', path: '/wt/app/feature/app/api' }] })).toBe('api could not be read');
+        expect(setWorkSentence({ ...SET, members: [{ label: 'api', main: '/app/api', path: '/wt/app/feature/app/api', missing: true }] })).toBe('');
+    });
 });

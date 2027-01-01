@@ -834,7 +834,7 @@ struct ChatScreen: View {
             return
         }
         let snapshot = model.draft
-        let command = snapshot.trimmingCharacters(in: .whitespacesAndNewlines)
+        let command = model.composition.outgoingText.trimmingCharacters(in: .whitespacesAndNewlines)
         switch command {
         case "/model":
             composerFocused = false

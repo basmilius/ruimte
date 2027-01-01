@@ -7,7 +7,10 @@ import {
     DIRECT_BULK_CHANNEL_LABEL,
     DIRECT_COMPRESSION,
     DIRECT_DEFLATE_MAX_BYTES,
+    DIRECT_COMPRESSION_OFFERED,
     DIRECT_STREAM_COMPRESSION,
+    DIRECT_WINDOWS,
+    encodeWindowPayload,
     encodeBytesReply,
     encodeStreamPayload,
     isDeflatedPiece,
@@ -1085,6 +1088,33 @@ describe('webRtcLink and streaming bidirectional deflate', () => {
         expect(log.messages).toEqual([delta1, delta2, delta3, delta4, plain]);
         link.close();
         expect(log.closes).toEqual([null]);
+    });
+
+    test('reads each of the streams of a machine that keeps more than one against its own earlier frames', async () => {
+        const { peer, link, log } = await negotiated();
+        await letIn(peer, [...DIRECT_COMPRESSION_OFFERED]);
+        const first = createStreamEncoder();
+        const second = createStreamEncoder();
+        const frames = Array.from({ length: 6 }, (_, seq) => JSON.stringify({ type: 'event', event: 'chat.event', payload: { chatId: `c${seq % 2}`, seq } }));
+
+        for (const [i, frame] of frames.entries()) {
+            peer.channel.deliverStream(encodeWindowPayload(i % 2, await (i % 2 === 0 ? first : second).encode(frame)));
+        }
+
+        first.destroy();
+        second.destroy();
+        await settled();
+
+        expect(log.messages).toEqual(frames);
+        link.close();
+    });
+
+    test('ends on a stream the machine cannot have', async () => {
+        const { peer, log } = await negotiated();
+        await letIn(peer, [...DIRECT_COMPRESSION_OFFERED]);
+        peer.channel.deliverStream(Uint8Array.of(DIRECT_WINDOWS, 1, 1, 0));
+
+        expect(log.closes).toHaveLength(1);
     });
 
     test('rejects stream frames when only legacy deflate-raw or no compression was negotiated', async () => {

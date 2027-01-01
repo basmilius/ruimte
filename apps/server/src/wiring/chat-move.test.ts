@@ -12,7 +12,7 @@ import { OUTSIDE_CHECKOUT, projectLinks } from '../projects/project-file-test-he
 import { ProjectProposals } from '../projects/project-proposals.ts';
 import { ProjectStore } from '../projects/project-store.ts';
 import { bootTestDaemon, type TestDaemon } from '../testing/test-daemon.ts';
-import { emptySnoozes, NO_PROPOSALS } from './chat-move-test-helpers.ts';
+import { emptySnoozes, NO_ARTIFACTS, NO_PROPOSALS } from './chat-move-test-helpers.ts';
 import { chatMoveDeps, chatMover, type ChatMoveWiring } from './chat-move.ts';
 
 describe('what the machine says about moving a chat', () => {
@@ -22,7 +22,7 @@ describe('what the machine says about moving a chat', () => {
     let chatId: string;
     let chatsId: string;
 
-    const wiring = (proposals: ChatMoveWiring['proposals'] = NO_PROPOSALS): ChatMoveWiring => ({
+    const wiring = (proposals: ChatMoveWiring['proposals'] = NO_PROPOSALS, artifacts: ChatMoveWiring['artifacts'] = NO_ARTIFACTS): ChatMoveWiring => ({
         ...daemon,
         store,
         lineage: daemon.lineage,
@@ -30,7 +30,8 @@ describe('what the machine says about moving a chat', () => {
         machineHome: new MachineHome(store.home),
         journal: new MoveJournal(store.home),
         snoozes: emptySnoozes(),
-        proposals
+        proposals,
+        artifacts
     });
     const moves = () => chatMover(wiring());
 
@@ -168,6 +169,18 @@ describe('what the machine says about moving a chat', () => {
             expect(proposals.stands(chatId)).toBe(false);
             expect(daemon.chats.get(chatId)?.thread.held).toBe(false);
             expect(daemon.chats.get(chatId)?.info.status).not.toBe('needs-you');
+        });
+
+        test('says the chat moved once it stands in its new project, so what it saved to Output is found there', async () => {
+            const places: (string | undefined)[] = [];
+            const artifacts = { chatMoved: (id: string) => places.push(store.index.locate(id)?.projectId) };
+            const { summary } = await chatMover(wiring(proposals, artifacts)).move({
+                chatId,
+                to: { folder: join(root, 'vinyl'), name: 'Vinyl', createFolder: true, initGit: false },
+                ownFiles: 'leave'
+            });
+
+            expect(places).toEqual([summary.projectId]);
         });
 
         test('wakes the chat once in its new project, with the move in the preamble of that turn', async () => {

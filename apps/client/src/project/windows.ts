@@ -61,7 +61,8 @@ async function closeShownProject(leaving?: LeaveAnswer): Promise<void> {
 /*
  * The daemon can close a background project without switching the window to it. Answers false when the
  * project stays open: the person kept an open conflict or unsaved text, or the tab beside it did not open. `letGo`
- * runs once nothing can keep it open any more, before the machine hears of the close.
+ * runs once nothing can keep it open any more, before the machine hears of the close, and again when the project
+ * came back on screen by then.
  */
 export async function closeProjectOn(endpointId: string, summary: ProjectSummary, letGo: () => Promise<void>): Promise<boolean> {
     const key = endpointKey(endpointId, summary.projectId);
@@ -104,7 +105,8 @@ export async function closeProjectOn(endpointId: string, summary: ProjectSummary
 
     await letGo();
 
-    return closeInBackground(endpointId, summary);
+    // The person can pick it again meanwhile, and then it closes as the project on screen.
+    return isOpenHere(endpointId, summary.projectId) ? closeProjectOn(endpointId, summary, letGo) : closeInBackground(endpointId, summary);
 }
 
 async function closeInBackground(endpointId: string, summary: ProjectSummary): Promise<boolean> {

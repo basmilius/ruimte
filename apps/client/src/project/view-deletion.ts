@@ -38,7 +38,7 @@ export const liveViewDeletion: ViewDeletionMachine = {
     folder: () => useProject.getState().current?.folder ?? null,
     isUnsaved: (path) => textDrafts.isUnsaved(currentEndpointId(), path),
     save: (path) => textDrafts.save(currentEndpointId(), path),
-    working: (node) => nodeWorking(node, useSessions.getState().byKey, useChats.getState().byKey, currentEndpointId()),
+    working: (node) => nodeWorking(node, useSessions.getState().byKey, useChats.getState().statusByKey, currentEndpointId()),
     endedBy: (nodeIds) => agentsEndedBy((nodeId) => transportFor(endpointOfNodeId(nodeId)), nodeIds)
 };
 

@@ -1,8 +1,9 @@
 'use client';
 
+import type { GalaxyRenderer } from '@ruimte/galaxy';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useReducedAnimations } from '../motion-preferences.ts';
-import type { GalaxyRenderer } from './renderer.ts';
+import { framingOf } from './framing.ts';
 
 const STILL = '/galaxy.webp';
 const REVEAL_SECONDS = 2.6;
@@ -108,7 +109,8 @@ export function Galaxy() {
         };
 
         const resize = () => {
-            galaxy?.resize(element.clientWidth, element.clientHeight, above.clientHeight, Math.min(window.devicePixelRatio || 1, 2));
+            const framing = framingOf(element.clientWidth, above.clientHeight);
+            galaxy?.resize(element.clientWidth, element.clientHeight, framing, Math.min(window.devicePixelRatio || 1, 2));
             draw();
             look();
         };
@@ -117,7 +119,7 @@ export function Galaxy() {
         const bounds = new ResizeObserver(resize);
 
         const start = async () => {
-            const { createGalaxy } = await import('./renderer.ts');
+            const { createGalaxy } = await import('@ruimte/galaxy');
 
             if (stopped) {
                 return;

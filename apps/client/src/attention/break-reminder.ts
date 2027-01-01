@@ -116,16 +116,14 @@ export function startBreakReminder(sources: BreakSources = browserSources()): ()
     let busy = false;
 
     const tick = async (): Promise<void> => {
+        const state = await idleState(AWAY_SECONDS).catch((): SystemIdleState => 'unknown');
         const settings = useSettings.getState();
 
+        // Turned off while the system answered.
         if (!settings.breakReminderOn) {
-            stretches.remove();
-            dismiss();
-
             return;
         }
 
-        const state = await idleState(AWAY_SECONDS).catch((): SystemIdleState => 'unknown');
         const now = sources.now();
         let stretch = stretches.read();
 
@@ -185,9 +183,38 @@ export function startBreakReminder(sources: BreakSources = browserSources()): ()
             busy = false;
         });
     };
-    const timer = setInterval(run, POLL_MS);
+    let timer: ReturnType<typeof setInterval> | null = null;
 
-    run();
+    const stop = (): void => {
+        if (timer !== null) {
+            clearInterval(timer);
+            timer = null;
+        }
+    };
 
-    return () => clearInterval(timer);
+    // Off is the default, and a window that reminds of nothing has nothing to wake up for.
+    const follow = (on: boolean): void => {
+        stop();
+
+        if (on) {
+            timer = setInterval(run, POLL_MS);
+            run();
+        } else {
+            stretches.remove();
+            dismiss();
+        }
+    };
+
+    const unfollow = useSettings.subscribe((state, before) => {
+        if (state.breakReminderOn !== before.breakReminderOn) {
+            follow(state.breakReminderOn);
+        }
+    });
+
+    follow(useSettings.getState().breakReminderOn);
+
+    return () => {
+        unfollow();
+        stop();
+    };
 }

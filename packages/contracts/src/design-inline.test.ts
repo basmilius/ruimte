@@ -79,7 +79,8 @@ describe('a page that frames another page of its folder', () => {
     });
 
     test('builds a bounded number of copies when many pages all frame each other', async () => {
-        const names = Array.from({ length: 12 }, (_, i) => `p${i}.html`);
+        // Six pages would have 81 copies without the bound, and take a tenth of the time twelve do.
+        const names = Array.from({ length: 6 }, (_, i) => `p${i}.html`);
         const { files } = folder(
             Object.fromEntries(names.map((name) => [name, names.map((other) => `<iframe src="${other}"></iframe>`).join('') + '<img src="a.png">']))
         );

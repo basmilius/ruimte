@@ -60,6 +60,11 @@ test('the terminal resolves to the editor font while it follows and to its own f
     expect(terminalFontOf({ font: 'jetbrains', terminalFont: 'menlo' })).toBe('menlo');
 });
 
+test('a chat on a canvas connects on sight unless a person turned that off', () => {
+    expect(settingsFrom({}).canvasChatsConnectOnSight).toBe(true);
+    expect(settingsFrom({ canvasChatsConnectOnSight: false }).canvasChatsConnectOnSight).toBe(false);
+});
+
 test('the glow reads the switch it used to be', () => {
     const legacy = (value: boolean) => settingsFrom({ projectGlow: value } as unknown as Partial<Settings>).projectGlow;
 

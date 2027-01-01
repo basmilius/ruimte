@@ -20,7 +20,7 @@ public struct MachineMediaInfo: Sendable, Equatable {
 /// video near the connection's throughput cannot spare that.
 @MainActor public final class MachineMediaSource {
     private let client: any MachineRequesting
-    private let path: String
+    private let resource: JSONValue
     private let chunkBytes: Int
     private let ahead: Int
     private let readAheadPieces: Int
@@ -45,16 +45,25 @@ public struct MachineMediaInfo: Sendable, Equatable {
     /// piece asked for the source reads on its own; 0 reads only on request. A piece that failed while the connection
     /// was down is asked again once it is back, for at most `reconnectWaitMs`.
     public init(
-        client: any MachineRequesting, path: String, chunkBytes: Int = Int(WireConstants.bytesChunkMax), ahead: Int = 2,
-        readAheadPieces: Int = 0, reconnectWaitMs: Int = 30_000
+        client: any MachineRequesting, resource: JSONValue, chunkBytes: Int = Int(WireConstants.bytesChunkMax),
+        ahead: Int = 2, readAheadPieces: Int = 0, reconnectWaitMs: Int = 30_000
     ) {
         self.client = client
-        self.path = path
+        self.resource = resource
         self.chunkBytes = min(max(chunkBytes, 1), Int(WireConstants.bytesChunkMax))
         self.ahead = max(ahead, 1)
         self.readAheadPieces = max(readAheadPieces, 0)
         self.reconnectWaitMs = max(reconnectWaitMs, 0)
         spool = try? MediaSpool()
+    }
+
+    public convenience init(
+        client: any MachineRequesting, path: String, chunkBytes: Int = Int(WireConstants.bytesChunkMax), ahead: Int = 2,
+        readAheadPieces: Int = 0, reconnectWaitMs: Int = 30_000
+    ) {
+        self.init(
+            client: client, resource: .object(["kind": .string("file"), "path": .string(path)]), chunkBytes: chunkBytes,
+            ahead: ahead, readAheadPieces: readAheadPieces, reconnectWaitMs: reconnectWaitMs)
     }
 
     /// Hands over at most `length` bytes from `offset`, or the rest of the file when `length` is nil, piece by piece as
@@ -116,12 +125,12 @@ public struct MachineMediaInfo: Sendable, Equatable {
         let length = info.map { max(min(chunkBytes, $0.size - offset), 1) } ?? chunkBytes
         // Weak, and the request itself holds only what it reads with, so reading ahead ends with the last player
         // that holds the source. A call on `self` would keep it alive for as long as one piece is on its way.
-        let (client, path, chunkBytes, reconnectWaitMs) = (client, path, chunkBytes, reconnectWaitMs)
+        let (client, resource, chunkBytes, reconnectWaitMs) = (client, resource, chunkBytes, reconnectWaitMs)
         let task = Task { [weak self] () async throws -> BytesPiece in
             do {
                 guard self != nil else { throw CancellationError() }
                 let piece = try await Self.request(
-                    client: client, path: path, chunkBytes: chunkBytes, reconnectWaitMs: reconnectWaitMs,
+                    client: client, resource: resource, chunkBytes: chunkBytes, reconnectWaitMs: reconnectWaitMs,
                     offset: offset, length: length)
                 guard let self else { throw CancellationError() }
                 self.settle(index, piece: piece)
@@ -188,7 +197,8 @@ public struct MachineMediaInfo: Sendable, Equatable {
     }
 
     private static func request(
-        client: any MachineRequesting, path: String, chunkBytes: Int, reconnectWaitMs: Int, offset: Int, length: Int
+        client: any MachineRequesting, resource: JSONValue, chunkBytes: Int, reconnectWaitMs: Int, offset: Int,
+        length: Int
     ) async throws -> BytesPiece {
         var waited = 0
         while true {
@@ -196,7 +206,7 @@ public struct MachineMediaInfo: Sendable, Equatable {
             do {
                 let piece = try await client.readBytes(
                     .object([
-                        "resource": .object(["kind": .string("file"), "path": .string(path)]),
+                        "resource": resource,
                         "offset": .number(Double(offset)), "length": .number(Double(length)),
                     ]))
                 // A file cut short between the machine's look at its size and its read comes back with fewer bytes.
@@ -281,12 +291,19 @@ final class MediaSpool {
     /// What the machine last refused, which says more than the error AVFoundation wraps it in.
     public private(set) var failure: (any Error)?
 
-    public init(client: any MachineRequesting, path: String) {
+    public convenience init(client: any MachineRequesting, path: String) {
+        self.init(
+            client: client, resource: .object(["kind": .string("file"), "path": .string(path)]),
+            name: URL(fileURLWithPath: path).lastPathComponent)
+    }
+
+    /// `name` carries the extension AVFoundation tells a format by.
+    public init(client: any MachineRequesting, resource: JSONValue, name: String) {
         // Measured on an iPhone: three pieces peaked at 12 to 13 MB/s, five at no more than 10.
         // Read ahead to the end of the file, since AVFoundation asks at about the pace it plays and a connection that
         // waits for it builds no lead.
-        source = MachineMediaSource(client: client, path: path, ahead: 3, readAheadPieces: .max)
-        name = URL(fileURLWithPath: path).lastPathComponent
+        source = MachineMediaSource(client: client, resource: resource, ahead: 3, readAheadPieces: .max)
+        self.name = name
     }
 
     public func asset() -> AVURLAsset {

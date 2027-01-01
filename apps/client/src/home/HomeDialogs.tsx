@@ -31,7 +31,7 @@ export function HomeDialogs({ machineId }: { machineId: string | null }) {
 
     return (
         <>
-            {machineId !== null && <HomeRoutines endpointId={machineId} />}
+            <HomeRoutines />
             <PromptDialog
                 open={take !== null}
                 title={t(take?.changed ? 'take.changedTitle' : 'take.title', { device: take?.device.name ?? '' })}
