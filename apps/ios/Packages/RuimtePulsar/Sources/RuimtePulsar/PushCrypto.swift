@@ -17,6 +17,12 @@ public enum PushCryptoError: Error, LocalizedError, Sendable {
     }
 }
 
+/// What a background push says: what a person read elsewhere, what the widgets show, or both.
+public struct PushBackground: Sendable, Equatable {
+    public let read: PushReadContent?
+    public let widgets: PushWidgetState?
+}
+
 public struct PushDecryptionKey: Sendable {
     private let key: Curve25519.KeyAgreement.PrivateKey
     public init() { key = Curve25519.KeyAgreement.PrivateKey() }
@@ -41,19 +47,29 @@ public struct PushDecryptionKey: Sendable {
         return content
     }
 
-    public func decryptRead(
+    /// iOS holds a background push back as long as it likes. The state for the widgets says when it was taken, so that
+    /// counts however late it comes, while an expired read does not.
+    public func decryptBackground(
         _ input: JSONValue, handle: String, machinePublicKeys: [String: String],
         now: Double = Date().timeIntervalSince1970 * 1000
-    ) throws -> PushReadContent {
-        let bytes = try decryptBytes(
-            input, type: "background", handle: handle, machinePublicKeys: machinePublicKeys,
-            now: now, allowExpiredRouting: false)
-        let content = try JSONDecoder().decode(PushReadContent.self, from: JSONValue.replacingLoneSurrogates(in: bytes))
-        guard Double(content.expiresAt) > now,
-            Double(content.expiresAt) <= (input["expiresAt"]?.numberValue ?? 0),
-            Double(content.through) <= (input["issuedAt"]?.numberValue ?? 0)
-        else { throw PushCryptoError.invalid }
-        return content
+    ) throws -> PushBackground {
+        let bytes = JSONValue.replacingLoneSurrogates(
+            in: try decryptBytes(
+                input, type: "background", handle: handle, machinePublicKeys: machinePublicKeys,
+                now: now, allowExpiredRouting: true))
+        guard try JSONValue.decode(bytes)["through"] != nil else {
+            let content = try JSONDecoder().decode(PushWidgetContent.self, from: bytes)
+            return PushBackground(read: nil, widgets: content.widgets)
+        }
+        let content = try JSONDecoder().decode(PushReadContent.self, from: bytes)
+        let expiresAt = input["expiresAt"]?.numberValue ?? 0
+        let issuedAt = input["issuedAt"]?.numberValue ?? 0
+        guard Double(content.expiresAt) <= expiresAt, Double(content.through) <= issuedAt else {
+            throw PushCryptoError.invalid
+        }
+        let current = Double(content.expiresAt) > now && issuedAt >= now - WireConstants.pushMaxAgeMs
+        guard current || content.widgets != nil else { throw PushCryptoError.expired }
+        return PushBackground(read: current ? content : nil, widgets: content.widgets)
     }
 
     private func decryptBytes(

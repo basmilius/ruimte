@@ -227,7 +227,8 @@ struct UsageWidgetView: View {
             content
                 .fontDesign(theme.fontDesign)
                 .environment(\.usageTheme, theme)
-                .containerBackground(for: .widget) { UsageBackdrop(theme: theme) }
+                .onWidgetGlass()
+                .widgetGround { UsageBackdrop(theme: theme) }
         }
     }
 
@@ -240,7 +241,7 @@ struct UsageWidgetView: View {
                     Spacer(minLength: 0)
                     if let cost = snapshot.todayUSD(provider: provider, account: entry.account, at: entry.date) {
                         HStack(alignment: .firstTextBaseline) {
-                            Text("Today").font(.caption).foregroundStyle(.secondary)
+                            Text("Today").font(.caption).foregroundStyle(GlassWidgets.muted(.secondary))
                             Spacer(minLength: 4)
                             Text(UsageMoneyFormatter(locale: locale, storedRate: snapshot.cost?.rate).string(usd: cost))
                                 .font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
@@ -286,13 +287,14 @@ struct UsageWidgetView: View {
             Text(machine.name).font(.caption.weight(.semibold)).lineLimit(1)
             Spacer(minLength: 4)
             if let updatedAt = entry.snapshot?.updatedAt {
-                Text(updated(updatedAt)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                Text(updated(updatedAt)).font(.caption).foregroundStyle(GlassWidgets.muted(.secondary))
+                    .monospacedDigit()
             }
         }
     }
 
     private func message(_ text: String) -> some View {
-        Text(text).font(.caption).foregroundStyle(.secondary)
+        Text(text).font(.caption).foregroundStyle(GlassWidgets.muted(.secondary))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
@@ -314,7 +316,7 @@ private struct UsageBarRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 if marked { ProviderMark(provider: row.provider, size: 12) }
-                Text(row.title).foregroundStyle(.secondary).lineLimit(1)
+                Text(row.title).foregroundStyle(GlassWidgets.muted(.secondary)).lineLimit(1)
                 Spacer(minLength: 0)
                 Text(row.percent).fontWeight(.semibold).monospacedDigit()
             }
@@ -358,7 +360,9 @@ private struct UsageRing: View {
                 .rotationEffect(.degrees(-90))
             VStack(spacing: 0) {
                 Text(row.percent).font(.headline).monospacedDigit()
-                Text(row.label).font(.system(size: 10, design: theme.fontDesign)).foregroundStyle(.secondary).lineLimit(
+                Text(row.label).font(.system(size: 10, design: theme.fontDesign)).foregroundStyle(
+                    GlassWidgets.muted(.secondary)
+                ).lineLimit(
                     1
                 ).minimumScaleFactor(0.7)
             }

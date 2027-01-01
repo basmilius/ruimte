@@ -2,9 +2,11 @@ import ActivityKit
 import CryptoKit
 import Observation
 import RuimtePulsar
+import RuimteShared
 import RuimteTransport
 import UIKit
 @preconcurrency import UserNotifications
+import WidgetKit
 
 @MainActor final class NotificationAppDelegate: NSObject, UIApplicationDelegate {
     static let runtime = AppRuntime()
@@ -52,17 +54,26 @@ import UIKit
                 }
                 let store = try SharedPushStore()
                 guard let context = try store.context() else { throw PushCryptoError.wrongDevice }
-                let content = try store.key().decryptRead(
+                let content = try store.key().decryptBackground(
                     envelope, handle: context.handle, machinePublicKeys: context.machinePublicKeys)
                 guard let machineID = envelope["machineId"]?.stringValue,
                     let id = envelope["id"]?.stringValue, let expires = envelope["expiresAt"]?.numberValue
                 else {
                     throw PushCryptoError.invalid
                 }
+                if let widgets = content.widgets {
+                    for kind in WidgetPush.apply(widgets, machineID: machineID) {
+                        WidgetCenter.shared.reloadTimelines(ofKind: kind)
+                    }
+                }
+                guard let read = content.read else {
+                    completionHandler(.newData)
+                    return
+                }
                 let receipt = try PushReplayLedger.nodeKey(machineID: machineID, nodeID: id)
                 try store.claim(id: receipt, expiresAt: expires, now: Date().timeIntervalSince1970 * 1000)
                 try await NotificationReadSync.apply(
-                    machineID: machineID, nodeID: content.nodeId, through: Double(content.through), store: store)
+                    machineID: machineID, nodeID: read.nodeId, through: Double(read.through), store: store)
                 await Self.coordinator?.updateBadge()
                 completionHandler(.newData)
             } catch { completionHandler(.failed) }
@@ -370,10 +381,11 @@ struct NotificationDestination: Identifiable, Hashable {
             }
             context.machinePublicKeys = Self.publicKeys(of: runtime)
             try store.save(context)
+            let widgets = await Self.showsAgentsOnWidgets()
             for machine in runtime.machines {
                 try Task.checkCancellation()
                 guard enabled else { return }
-                do { try await subscribe(machine, context: context) } catch {
+                do { try await subscribe(machine, context: context, widgets: widgets) } catch {
                     if Task.isCancelled { return }
                     problem = "\(machine.name): \(error.localizedDescription)"
                 }
@@ -387,7 +399,18 @@ struct NotificationDestination: Identifiable, Hashable {
         Dictionary(uniqueKeysWithValues: runtime.machines.map { ($0.id, $0.publicKey) })
     }
 
-    private func subscribe(_ machine: Machine, context: PushDeviceContext) async throws {
+    /// Whether a widget stands on this device that says what agents do. Without one a machine has nothing to keep level.
+    private static func showsAgentsOnWidgets() async -> Bool {
+        let kinds = [NeedsYouWidgetStore.countKind, NeedsYouWidgetStore.listKind, ProjectWidgetStore.kind]
+        return await withCheckedContinuation { continuation in
+            WidgetCenter.shared.getCurrentConfigurations { result in
+                let placed = (try? result.get()) ?? []
+                continuation.resume(returning: placed.contains { kinds.contains($0.kind) })
+            }
+        }
+    }
+
+    private func subscribe(_ machine: Machine, context: PushDeviceContext, widgets: Bool) async throws {
         guard let runtime else { return }
         let current = revision
         let session = runtime.session(for: machine)
@@ -398,19 +421,21 @@ struct NotificationDestination: Identifiable, Hashable {
         let key = try store().key()
         let payload = Self.subscription(
             handle: context.handle, publicKey: key.publicKey, approvals: approvals,
-            activities: activities && supportsActivities, preferences: preferences, machineID: machine.id)
+            activities: activities && supportsActivities, widgets: widgets, preferences: preferences,
+            machineID: machine.id)
         _ = try await session.rpc.request(.pushSubscribe, payload: payload)
     }
 
     /// What this phone sends a machine. It follows every node with `followAll`, so no node ids ride along.
     static func subscription(
-        handle: String, publicKey: String, approvals: Bool, activities: Bool, preferences: NotificationPreferences,
-        machineID: String
+        handle: String, publicKey: String, approvals: Bool, activities: Bool, widgets: Bool,
+        preferences: NotificationPreferences, machineID: String
     ) -> JSONValue {
         let payload: [String: JSONValue] = [
             "handle": .string(handle), "publicKey": .string(publicKey),
             "follow": .array([]), "followAll": .bool(true), "approvals": .bool(approvals),
             "readSync": .bool(true),
+            "widgets": .bool(widgets),
             "activities": .bool(activities),
             "activityScope": .string("machine"),
         ]

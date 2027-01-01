@@ -8,7 +8,7 @@ import WidgetKit
 struct NeedsYouCountWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: NeedsYouWidgetStore.countKind, provider: NeedsYouTimeline()) { entry in
-            NeedsYouCountView(entry: entry)
+            NeedsYouCountView(entry: entry).onWidgetGlass()
         }
         .configurationDisplayName("Working")
         .description("How many agents are working, and how many wait for you.")
@@ -50,7 +50,8 @@ struct NeedsYouEntry: TimelineEntry {
                     NeedsYouWidgetItem(
                         machineID: "sample", projectID: "portfolio", nodeID: "b", target: "chat",
                         title: "Case study draft", projectName: "Portfolio", detail: "Asks a question"),
-                ], working: 3))
+                ], workingByMachine: ["sample": ["recipes": 2, "portfolio": 1]],
+                workingSince: ["sample": ["c": .now.addingTimeInterval(-754)]], updatedAt: .now))
     }
 }
 
@@ -78,9 +79,20 @@ private struct NeedsYouColors {
 
     var needsYou: Color { RuimteColors.statusNeedsYou.color(in: scheme) }
     var working: Color { RuimteColors.statusRunning.color(in: scheme) }
-    var muted: Color { RuimteColors.muted.color(in: scheme) }
+    var muted: Color { GlassWidgets.muted(RuimteColors.muted.color(in: scheme)) }
     var text: Color { RuimteColors.text.color(in: scheme) }
     var ground: Color { RuimteColors.surface.color(in: scheme) }
+}
+
+/// How long an agent works, which the system counts on by itself without a new timeline.
+struct WorkingTime: View {
+    let since: Date
+
+    var body: some View {
+        // A timer claims all the width there is, so it is pressed against the end of its row.
+        Text(timerInterval: since...Date.distantFuture, countsDown: false)
+            .monospacedDigit().multilineTextAlignment(.trailing)
+    }
 }
 
 /// Working: how many agents work and in how many projects, with the hand and how many wait on you in its corner.
@@ -93,7 +105,8 @@ struct NeedsYouCountView: View {
         let waiting = entry.snapshot?.items.count ?? 0
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Text("Working").font(.subheadline.weight(.semibold)).foregroundStyle(colors.muted)
+                Text("Working").font(.subheadline.weight(.semibold)).foregroundStyle(colors.muted).lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 Spacer(minLength: 4)
                 if waiting > 0 {
                     HStack(spacing: 3) {
@@ -109,8 +122,12 @@ struct NeedsYouCountView: View {
                 Text("\(snapshot.working)").font(.system(size: 44, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                 if let projects = snapshot.workingProjects, snapshot.working > 0 {
-                    Text(projects == 1 ? "in 1 project" : "in \(projects) projects").font(.subheadline)
-                        .foregroundStyle(colors.muted)
+                    HStack(spacing: 4) {
+                        Text(projects == 1 ? "in 1 project" : "in \(projects) projects").layoutPriority(1)
+                        Spacer(minLength: 0)
+                        if let since = snapshot.longestSince { WorkingTime(since: since) }
+                    }
+                    .font(.subheadline).foregroundStyle(colors.muted).lineLimit(1).minimumScaleFactor(0.7)
                 }
             } else {
                 Text("Open Ruimte to see what waits for you.").font(.caption).foregroundStyle(colors.muted)
@@ -119,7 +136,7 @@ struct NeedsYouCountView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .widgetURL(NeedsYouWidgetSnapshot.nowURL)
-        .containerBackground(colors.ground, for: .widget)
+        .widgetGround { colors.ground }
     }
 }
 
@@ -131,7 +148,7 @@ struct NeedsYouWidgetView: View {
         switch family {
         case .accessoryCircular, .accessoryRectangular, .accessoryInline:
             NeedsYouAccessoryView(entry: entry, family: family)
-        default: NeedsYouListView(entry: entry)
+        default: NeedsYouListView(entry: entry).onWidgetGlass()
         }
     }
 }
@@ -202,7 +219,7 @@ struct NeedsYouAccessoryView: View {
             } else if let item = items.first {
                 Group {
                     Text(verbatim: item.title).font(.subheadline)
-                    Text(verbatim: "\(item.projectName) · \(item.detail)").font(.caption).foregroundStyle(.secondary)
+                    Text(verbatim: item.place).font(.caption).foregroundStyle(.secondary)
                 }
                 .lineLimit(1)
                 .privacySensitive()
@@ -246,7 +263,7 @@ struct NeedsYouListView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .widgetURL(NeedsYouWidgetSnapshot.nowURL)
-        .containerBackground(colors.ground, for: .widget)
+        .widgetGround { colors.ground }
     }
 
     private func row(_ item: NeedsYouWidgetItem, colors: NeedsYouColors) -> some View {
@@ -254,8 +271,7 @@ struct NeedsYouListView: View {
             LucideIcon(.hand, size: 16).foregroundStyle(colors.needsYou).padding(.top, 1)
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.title).font(.subheadline).foregroundStyle(colors.text).lineLimit(1)
-                Text(verbatim: "\(item.projectName) · \(item.detail)").font(.caption).foregroundStyle(colors.muted)
-                    .lineLimit(1)
+                Text(verbatim: item.place).font(.caption).foregroundStyle(colors.muted).lineLimit(1)
             }
             .privacySensitive()
             Spacer(minLength: 0)

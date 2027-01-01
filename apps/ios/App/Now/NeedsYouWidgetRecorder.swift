@@ -16,7 +16,8 @@ enum NeedsYouWidgetRecorder {
             NeedsYouWidgetItem(
                 machineID: entry.target.machineID, projectID: entry.target.projectID,
                 nodeID: entry.target.itemID, target: entry.kind == "terminal" ? "terminal" : "chat",
-                title: entry.title, projectName: entry.projectName, detail: detail(entry))
+                title: entry.title, projectName: entry.projectName, detail: detail(entry),
+                outsideProjects: entry.target.isLaunch || entry.run != nil || entry.ofHome ? true : nil)
         }
         // A machine may tell of its routines or its Home before its projects, so what was known may be in `heard` too.
         var shown = Set(heard.map(\.id))
@@ -33,9 +34,17 @@ enum NeedsYouWidgetRecorder {
         for (machineID, projects) in before?.workingByMachine ?? [:] where unheard.contains(machineID) {
             working[machineID, default: [:]].merge(projects) { max($0, $1) }
         }
+        // The app knows that an agent works and not since when, so the time a push told holds while it goes on.
+        let views = Set(board.atWork.map { "\($0.target.machineID):\($0.target.viewID)" })
+        let since = (before?.workingSince ?? [:]).reduce(into: [String: [String: Date]]()) { result, machine in
+            result[machine.key] = machine.value.filter {
+                unheard.contains(machine.key) || views.contains("\(machine.key):\($0.key)")
+            }
+        }
         return NeedsYouWidgetSnapshot(
             items: heard + known, workingByMachine: working,
-            unread: unheard.union(unreadRoutines).subtracting(lost), updatedAt: date)
+            unread: unheard.union(unreadRoutines).subtracting(lost), workingSince: since, told: before?.told ?? [:],
+            recordedAt: date.timeIntervalSince1970 * 1000, updatedAt: date)
     }
 
     /// Writes only what changed, since every write wakes the widgets, and what stayed the same once it aged, so a widget

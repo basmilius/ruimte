@@ -12,6 +12,9 @@ enum ProjectWidgetRecorder {
         at date: Date = .now
     ) -> ProjectWidgetSnapshot {
         let waiting = NowBoard.waiting(entries)
+        let since = Dictionary(
+            before.flatMap { project in project.views.map { ("\(project.id):\($0.id)", $0.since) } }
+        ) { first, _ in first }
         var order: [String] = []
         var projects:
             [String: (entry: ProjectViewEntry, views: [ProjectViewEntry], nodes: [String: [ProjectViewEntry]])] =
@@ -34,9 +37,10 @@ enum ProjectWidgetRecorder {
                 machineID: project.entry.target.machineID, projectID: project.entry.target.projectID,
                 name: project.entry.projectName, machineName: project.entry.machineName,
                 views: project.views.map { view in
-                    ProjectWidgetView(
-                        id: view.target.itemID, title: view.title, icon: view.iconName,
-                        state: state([view] + (project.nodes[view.target.viewID] ?? []), waiting: waiting))
+                    let state = state([view] + (project.nodes[view.target.viewID] ?? []), waiting: waiting)
+                    return ProjectWidgetView(
+                        id: view.target.itemID, title: view.title, icon: view.iconName, state: state,
+                        since: state == .working ? since["\(key):\(view.target.itemID)"] ?? nil : nil)
                 })
         }
         return ProjectWidgetSnapshot(

@@ -56,6 +56,54 @@
     },
     "now": 2000
   },
+  "pushWidgetEncryption": {
+    "privateKey": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+    "machinePublicKey": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "push": {
+      "machineId": "machine-1",
+      "handle": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "id": "IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII",
+      "issuedAt": 1000,
+      "expiresAt": 121000,
+      "collapseId": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+      "pushType": "background",
+      "ephemeralKey": "V9tLNZ8jrl4Ubk4lEgVnBHIlBjSMFQwUdT0Mkz0E1CE",
+      "nonce": "BQUFBQUFBQUFBQUF",
+      "ciphertext": "pFgJf6JGDniWphUgkxnXoXEX9sccnW1v9Am86eZqamH-2BeDlwTjQ1fehQALVS_QvG6qM5JLKq_s-l8xFMdsglfETrrlqnpb5Y5uG3cAkor5MuhvT-zLcyrIzpuorCVAmwizwKRtUeNZe6FvCpgQHmihtLJdJuH27I6A7nSp-m5Lx0Roixgpsdcda6MYwxNy61qPxkKF8wscPEUBp7gUeSr0_9Lr-WYwUlkqjMDJURbfZBLvqCxq8hAJw0Hbgt5wuB3rxUssSD2R9FE0Vk7R3kOb5l360Z7oys3H7rUiwoghZvsfKnF7aI9tLctQqorSKgZHZHuCMJ18LMk9nnArglD6Vqg3anleCaFVhYX_",
+      "signature": "s1TMz_p-e9Pv6GC82blw-S0VGmC3CN6ZKZ57WY7SfUVOmecC2q6Zhp7KcyYdMlVSEGd7Wqcw8j876Irv6ShgDg"
+    },
+    "content": {
+      "widgets": {
+        "at": 1000,
+        "projects": [
+          {
+            "id": "app",
+            "waiting": [
+              {
+                "nodeId": "node-1",
+                "viewId": "canvas-1",
+                "target": "chat",
+                "title": "Review café 🚀",
+                "ask": {
+                  "kind": "command",
+                  "more": 1
+                }
+              }
+            ],
+            "working": [
+              {
+                "viewId": "canvas-1",
+                "count": 2,
+                "since": 900
+              }
+            ]
+          }
+        ]
+      },
+      "expiresAt": 121000
+    },
+    "now": 2000
+  },
   "pushActivity": {
     "title": "Mac",
     "phase": "needs-you",

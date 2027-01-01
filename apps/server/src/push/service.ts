@@ -23,6 +23,7 @@ import {
 import {
     ADDRESS_BOOK_URL,
     MACHINE_ACTIVITY_NODE,
+    MACHINE_WIDGETS_NODE,
     PUSH_APPROVAL_MAX_AGE_MS,
     PUSH_MAX_AGE_MS,
     pushMessage,
@@ -31,7 +32,8 @@ import {
     type PushActivityContent,
     type PushAlertContent,
     type PushEnvelope,
-    type PushRouting
+    type PushRouting,
+    type PushWidgetState
 } from '@ruimte/pulsar';
 import type { AuthStore } from '../auth/auth-store.ts';
 import { MAX_WAIT_MS } from '../timers.ts';
@@ -42,7 +44,19 @@ import { limitBody, limitKey, limitWindow, type LimitContext } from './limit-ale
 import { processAlertBody } from './process-alert.ts';
 import { QuietHold, type QuietRelease, type WithheldAlert } from './quiet-hold.ts';
 import type { SnoozeChange } from './snoozes.ts';
-import { waitText, type WaitCard } from './wait-text.ts';
+import { waitText, widgetAsk, type WaitCard } from './wait-text.ts';
+import { widgetState, withWidgets, type WidgetPlace } from './widget-state.ts';
+import { WidgetSync } from './widget-sync.ts';
+
+interface ActivityNode {
+    nodeId: string;
+    target: PushAlertContent['target'];
+    title: string;
+    status: AgentStatus;
+
+    /* What it goes on with after its turn: agents of its own, or only commands it left running. */
+    goesOn?: 'agents' | 'commands';
+}
 
 interface PushServiceOptions {
     auth: AuthStore;
@@ -50,7 +64,10 @@ interface PushServiceOptions {
     identity: { id: string; sign(message: string): string };
     now?: () => number;
     machineName?: () => string;
-    activityNodes?: () => { nodeId: string; target: PushAlertContent['target']; title: string; status: AgentStatus }[];
+    activityNodes?: () => ActivityNode[];
+    placeOf?: (nodeId: string) => WidgetPlace | null;
+    /* The agent that waits on this one for an open task. */
+    parentOf?: (nodeId: string) => string | null;
     titleFor?: (nodeId: string) => string | null;
     projectOf?: (nodeId: string) => string | null;
     /* Whether a person can open the node. A mark on any other, a hidden agent or a node since removed, would stay unread on a badge forever. */
@@ -258,6 +275,7 @@ export class PushService {
     private readonly now: () => number;
     private readonly schedule: (delayMs: number, run: () => void) => () => void;
     private readonly quietHold: QuietHold;
+    private readonly widgets: WidgetSync;
 
     constructor(options: PushServiceOptions) {
         this.options = options;
@@ -273,6 +291,15 @@ export class PushService {
                 (await options.auth.pushSubscriptions()).map(({ sessionId, subscription }) => ({ sessionId, quietHours: subscription.quietHours })),
             release: (sessionId, released) => this.releaseQuiet(sessionId, released),
             track: (work) => this.track(work)
+        });
+        this.widgets = new WidgetSync({
+            now: this.now,
+            schedule: this.schedule,
+            subscriptions: () => options.auth.pushSubscriptions(),
+            state: () => this.widgetState(),
+            connected: (sessionId) => this.connectedSessions.has(sessionId),
+            send: (sessionId, subscription, state) => this.sendWidgets(sessionId, subscription, state),
+            queue: (work) => this.queueAlert(work)
         });
     }
 
@@ -338,11 +365,12 @@ export class PushService {
                     continue;
                 }
                 const routing = { ...this.routing(subscription, nodeId, this.now() + PUSH_MAX_AGE_MS), issuedAt: Math.max(this.now(), entry.readThrough) };
-                await this.sendCurrent(
-                    sessionId,
-                    subscription,
-                    this.encrypt(routing, subscription, { nodeId, through: entry.readThrough, expiresAt: routing.expiresAt })
-                );
+                const content = this.besideWidgets(subscription, { nodeId, through: entry.readThrough, expiresAt: routing.expiresAt });
+                const outcome = await this.sendCurrent(sessionId, subscription, this.encrypt(routing, subscription, content));
+
+                if (outcome === 'sent' && content.widgets) {
+                    this.widgets.tell(sessionId, content.widgets, true);
+                }
             }
         });
     }
@@ -352,10 +380,12 @@ export class PushService {
             return () => undefined;
         }
         this.connectedSessions.set(sessionId, (this.connectedSessions.get(sessionId) ?? 0) + 1);
+        this.widgets.forget(sessionId);
         return () => {
             const count = (this.connectedSessions.get(sessionId) ?? 1) - 1;
             if (count === 0) {
                 this.connectedSessions.delete(sessionId);
+                this.widgets.changed();
             } else {
                 this.connectedSessions.set(sessionId, count);
             }
@@ -657,7 +687,7 @@ export class PushService {
         return entry.issuedAt;
     }
 
-    private activityNodes(): { nodeId: string; target: PushAlertContent['target']; title: string; status: AgentStatus }[] {
+    private activityNodes(): ActivityNode[] {
         return this.options.activityNodes?.() ?? [...this.nodes].map(([nodeId, node]) => ({ nodeId, ...node }));
     }
 
@@ -850,7 +880,45 @@ export class PushService {
         }
     }
 
+    private widgetState(): PushWidgetState {
+        return widgetState({
+            at: this.now(),
+            nodes: this.activityNodes().map(({ nodeId, target, status, goesOn }) => ({
+                nodeId,
+                target,
+                startedAt: status === 'running' || goesOn === 'agents' ? (this.nodes.get(nodeId)?.startedAt ?? null) : null,
+                waits: status === 'needs-you',
+                works: status === 'running' || goesOn !== undefined
+            })),
+            placeOf: (nodeId) => this.options.placeOf?.(nodeId) ?? null,
+            parentOf: (nodeId) => this.options.parentOf?.(nodeId) ?? null,
+            snoozed: (nodeId) => this.snoozed(nodeId),
+            titleOf: (nodeId) => this.titleOf(nodeId, this.nodes.get(nodeId)?.title ?? 'Agent'),
+            askOf: (nodeId) => {
+                const node = this.nodes.get(nodeId);
+
+                return widgetAsk(node?.ask ?? null, node?.askedAt ?? 0, this.options.cardsOf?.(nodeId) ?? []);
+            }
+        });
+    }
+
+    private besideWidgets<Content extends object>(subscription: PushSubscribePayload, content: Content): Content & { widgets?: PushWidgetState } {
+        return subscription.widgets ? withWidgets(content, this.widgetState()) : content;
+    }
+
+    /* Silent, so it waits for neither a person at a desktop nor quiet hours, which hold alerts only. */
+    private async sendWidgets(sessionId: string, subscription: PushSubscribePayload, state: PushWidgetState): Promise<boolean> {
+        const routing = this.routing(subscription, MACHINE_WIDGETS_NODE, this.now() + PUSH_MAX_AGE_MS);
+        const { widgets, expiresAt } = withWidgets({ expiresAt: routing.expiresAt }, state);
+
+        return (
+            widgets !== undefined && (await this.sendCurrent(sessionId, subscription, this.encrypt(routing, subscription, { widgets, expiresAt }))) === 'sent'
+        );
+    }
+
     synchronizeActivities(): void {
+        this.widgets.changed();
+
         // A snoozed wait counts as nothing at all until the snooze ends.
         const nodes = this.activityNodes().filter((node) => node.status !== 'needs-you' || !this.snoozed(node.nodeId));
         const states = nodes.map((node) => node.status);
@@ -1161,14 +1229,15 @@ export class PushService {
                 if (routing.expiresAt <= this.now()) {
                     continue;
                 }
-                const outcome = await this.sendCurrent(
-                    sessionId,
-                    subscription,
-                    this.encrypt(routing, subscription, { ...content, expiresAt: routing.expiresAt })
-                );
+                const filled = this.besideWidgets(subscription, { ...content, expiresAt: routing.expiresAt });
+                const outcome = await this.sendCurrent(sessionId, subscription, this.encrypt(routing, subscription, filled));
 
                 if (outcome === 'sent') {
                     sent = true;
+
+                    if (filled.widgets) {
+                        this.widgets.tell(sessionId, filled.widgets, false);
+                    }
                 } else if (outcome === 'failed') {
                     failed.push(sessionId);
                 }

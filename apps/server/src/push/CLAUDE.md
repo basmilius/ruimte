@@ -11,6 +11,7 @@ Decisions the code cannot show. Do not reverse one without asking Bas.
 - A finished turn or a process warning that came due while the person stayed goes nowhere.
 - Once the person leaves, everything still held goes out at once.
 - An alert someone asked for (`alert`) never waits.
+- The state for a phone's widgets waits for neither a person at a desktop nor quiet hours: it is silent, and the widgets show the truth as the app does (`widget-sync.ts`).
 - A device's quiet hours (`quietHours` on `push.subscribe`, off unless set) hold its alerts only. Agents, routines and wakes run as before, and the app and its counts still show the truth.
     - An alert someone asked for (`alert`) passes. A wait, an approval and an alert the daemon raised (a failed task, a wake given up, a usage limit) are held for that device alone, one per node and one per approval request, and a Live Activity push is skipped.
     - A finished turn and a process warning are dropped, as they are at a desk.

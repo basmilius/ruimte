@@ -51,22 +51,38 @@ struct PushCryptoTests {
         let push = try #require(sample["push"])
         let handle = try #require(push["handle"]?.stringValue)
         let keys = ["machine-1": sample["machinePublicKey"]!.stringValue!]
-        let content = try key.decryptRead(push, handle: handle, machinePublicKeys: keys, now: 2000)
-        #expect(content.nodeId == "node-1")
-        #expect(content.through == 999)
+        let content = try key.decryptBackground(push, handle: handle, machinePublicKeys: keys, now: 2000)
+        #expect(content.read?.nodeId == "node-1")
+        #expect(content.read?.through == 999)
+        #expect(content.widgets == nil)
         #expect {
             try key.decrypt(push, handle: handle, machinePublicKeys: keys, now: 2000)
         } throws: { error in
             if case PushCryptoError.invalid = error { true } else { false }
         }
         #expect(throws: (any Error).self) {
-            try key.decryptRead(push, handle: handle, machinePublicKeys: keys, now: 121001)
+            try key.decryptBackground(push, handle: handle, machinePublicKeys: keys, now: 121001)
         }
         #expect(throws: (any Error).self) {
-            try key.decryptRead(push, handle: "other", machinePublicKeys: keys, now: 2000)
+            try key.decryptBackground(push, handle: "other", machinePublicKeys: keys, now: 2000)
         }
         #expect(throws: (any Error).self) {
-            try key.decryptRead(push, handle: handle, machinePublicKeys: [:], now: 2000)
+            try key.decryptBackground(push, handle: handle, machinePublicKeys: [:], now: 2000)
+        }
+    }
+
+    @Test func aStateForTheWidgetsCountsHoweverLateIOSDeliversIt() throws {
+        let sample = try #require(wireFixture()["pushWidgetEncryption"])
+        let key = try PushDecryptionKey(rawRepresentation: Base64URL.decode(sample["privateKey"]!.stringValue!)!)
+        let push = try #require(sample["push"])
+        let handle = try #require(push["handle"]?.stringValue)
+        let keys = ["machine-1": sample["machinePublicKey"]!.stringValue!]
+        for now: Double in [2000, 900_000] {
+            let content = try key.decryptBackground(push, handle: handle, machinePublicKeys: keys, now: now)
+            #expect(content.read == nil)
+            #expect(content.widgets?.at == 1000)
+            #expect(content.widgets?.projects.first?.waiting.first?.ask?.kind == "command")
+            #expect(content.widgets?.projects.first?.working.first?.since == 900)
         }
     }
 

@@ -25,7 +25,8 @@ import {
     pushMessage,
     pushRoutingMessage,
     type PushAlertContent,
-    type PushEnvelope
+    type PushEnvelope,
+    type PushWidgetState
 } from '@ruimte/pulsar';
 import { verifySignature } from '@ruimte/pulsar/verify-node';
 import { AuthStore } from '../auth/auth-store.ts';
@@ -2102,5 +2103,169 @@ describe('a Live Activity during quiet work', () => {
         calm.subscriptionsChanged();
         await pass(30);
         expect(sent).toHaveLength(1);
+    });
+});
+
+describe('the widgets of a phone', () => {
+    const MINUTE = 60_000;
+    const places: Record<string, { nodeId: string; projectId: string; viewId: string }> = {
+        node: { nodeId: 'node', projectId: 'app', viewId: 'node' },
+        pinned: { nodeId: 'pinned', projectId: 'app', viewId: 'canvas' },
+        hidden: { nodeId: 'node', projectId: 'app', viewId: 'node' },
+        site: { nodeId: 'site', projectId: 'site', viewId: 'site' }
+    };
+    let clock: ManualClock;
+    let live: PushService;
+
+    const pass = async (ms: number, step = MINUTE): Promise<void> => {
+        for (let passed = 0; passed < ms; passed += step) {
+            clock.advance(Math.min(step, ms - passed));
+            await live.settled();
+        }
+    };
+
+    const told = () => pushes.map((push) => ({ type: push.pushType, widgets: (decrypt(push) as { widgets?: PushWidgetState }).widgets }));
+
+    const open = (overrides: Partial<ConstructorParameters<typeof PushService>[0]> = {}): PushService =>
+        openPush({ now: () => clock.now(), placeOf: (nodeId) => places[nodeId] ?? null, ...overrides }, clock);
+
+    beforeEach(async () => {
+        clock = new ManualClock();
+        clock.advance(NOW - clock.now());
+        await auth.setPush(sessionId, { ...subscription, follow: [], followAll: true, readSync: true, widgets: true });
+        live = open();
+    });
+
+    test('an alert carries who waits and who works, with what is asked and since when', async () => {
+        status('running', 'pinned', live);
+        status('running', 'site', live);
+        clock.advance(1_000);
+        status('needs-you', 'node', live, [shellRequest('rm -rf secret')]);
+        await live.settled();
+        expect(told()).toEqual([
+            {
+                type: 'alert',
+                widgets: {
+                    at: NOW + 1_000,
+                    projects: [
+                        {
+                            id: 'app',
+                            waiting: [{ nodeId: 'node', target: 'terminal', title: 'Secret project', ask: { kind: 'command' } }],
+                            working: [{ viewId: 'canvas', count: 1, since: NOW }]
+                        },
+                        { id: 'site', waiting: [], working: [{ viewId: 'site', count: 1, since: NOW }] }
+                    ]
+                }
+            }
+        ]);
+        // What the alert told needs no push of its own.
+        await pass(30 * MINUTE);
+        expect(pushes.length).toBe(1);
+    });
+
+    test('a device that did not ask gets neither', async () => {
+        await auth.setPush(sessionId, { ...subscription, followAll: true });
+        status('running', 'site', live);
+        status('needs-you', 'node', live);
+        await pass(30 * MINUTE);
+        expect(told()).toEqual([{ type: 'alert', widgets: undefined }]);
+    });
+
+    test('a change without an alert goes out silently once it settled, and then at most three times an hour', async () => {
+        status('running', 'site', live);
+        status('running', 'pinned', live);
+        await pass(5_000, 5_000);
+        expect(told().map(({ type, widgets }) => [type, widgets?.projects.map((project) => project.id)])).toEqual([['background', ['site', 'app']]]);
+
+        for (let round = 0; round < 60; round++) {
+            status(round % 2 ? 'running' : 'idle', 'site', live);
+            await pass(MINUTE);
+        }
+
+        expect(pushes.length).toBe(4);
+    });
+
+    test('a state that came back to what the widgets show sends nothing', async () => {
+        status('running', 'site', live);
+        await pass(MINUTE);
+        status('needs-you', 'pinned', live);
+        status('running', 'pinned', live);
+        status('idle', 'pinned', live);
+        await live.settled();
+        pushes = [];
+        await pass(60 * MINUTE);
+        expect(pushes.length).toBeLessThan(2);
+        expect(told().every(({ widgets }) => widgets!.projects.length === 1)).toBe(true);
+    });
+
+    test('a read takes the wait off in the same push', async () => {
+        status('needs-you', 'node', live);
+        await live.settled();
+        status('running', 'node', live);
+        await live.settled();
+        expect(told().map(({ type, widgets }) => [type, widgets?.projects[0]?.waiting.length, widgets?.projects[0]?.working.length])).toEqual([
+            ['alert', 1, 0],
+            ['background', 0, 1]
+        ]);
+    });
+
+    test('a phone with the app open hears nothing, and is told again once it let go', async () => {
+        status('running', 'site', live);
+        await pass(MINUTE);
+        const close = live.connected(sessionId);
+        status('idle', 'site', live);
+        await pass(60 * MINUTE);
+        expect(pushes.length).toBe(1);
+        close();
+        await pass(MINUTE);
+        expect(told().at(-1)?.widgets?.projects).toEqual([]);
+    });
+
+    test('goes out in quiet hours and with a person at a desktop, which hold alerts only', async () => {
+        await auth.setPush(sessionId, {
+            ...subscription,
+            followAll: true,
+            widgets: true,
+            quietHours: { days: [1, 2, 3, 4, 5, 6, 7], start: '00:00', end: '00:00', timeZone: 'UTC' }
+        });
+        live.reportPresence('desk', true);
+        status('needs-you', 'node', live);
+        await pass(5_000, 5_000);
+        expect(told().map(({ type }) => type)).toEqual(['background']);
+    });
+
+    test('a snoozed wait is left out', async () => {
+        const snoozes = new SnoozeStore({ clock });
+        live = open({ snoozes });
+        status('needs-you', 'node', live);
+        status('running', 'site', live);
+        await live.settled();
+        snoozes.set('app', 'node', clock.now() + 60 * MINUTE);
+        await pass(30 * MINUTE);
+        expect(
+            told()
+                .at(-1)
+                ?.widgets?.projects.map((project) => project.id)
+        ).toEqual(['site']);
+    });
+
+    test('an alert that leaves no room goes out whole, and the state follows alone', async () => {
+        const many = Array.from({ length: 18 }, (_, index) => `chat-05F283A7-312E-40A5-9264-E24AE09158${10 + index}`);
+
+        live = open({
+            placeOf: (nodeId) => (many.includes(nodeId) ? { nodeId, projectId: 'app', viewId: nodeId } : null),
+            titleFor: () => 'A long title '.repeat(10)
+        });
+
+        for (const nodeId of many) {
+            status('running', nodeId, live);
+        }
+
+        live.notify('chat', many[0]!, 'Title', 'words '.repeat(80), { projectId: 'app', viewId: many[0]! });
+        await live.settled();
+        expect(told()).toEqual([{ type: 'alert', widgets: undefined }]);
+        expect(alertBodies()).toEqual(['words '.repeat(80)]);
+        await pass(5_000, 5_000);
+        expect(told()[1]?.widgets?.projects[0]?.working.length).toBe(18);
     });
 });

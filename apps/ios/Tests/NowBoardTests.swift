@@ -679,6 +679,30 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(answered.working, 1)
     }
 
+    func testTheWidgetsKeepSinceWhenAnAgentWorksOnlyWhileItGoesOn() {
+        let busy = NowMachineInput(
+            machineID: "mac", machineName: "MacBook Pro",
+            projects: [
+                project("app", name: "App", opened: 1, views: [view("busy", kind: "chat"), view("done", kind: "chat")])
+            ], attention: NowAttention(statuses: ["busy": .running, "done": .idle]))
+        let since = Date(timeIntervalSince1970: 60)
+        let before = NeedsYouWidgetSnapshot(
+            items: [], workingByMachine: ["mac": ["app": 2]],
+            workingSince: ["mac": ["busy": since, "done": .distantPast], "away": ["old": since]], told: ["mac": 7],
+            updatedAt: .distantPast)
+        let snapshot = NeedsYouWidgetRecorder.snapshot(NowBoard.build([busy]), unheard: ["away"], before: before)
+        XCTAssertEqual(snapshot.workingSince, ["mac": ["busy": since], "away": ["old": since]])
+        XCTAssertEqual(snapshot.told, ["mac": 7])
+
+        let known = ProjectWidgetProject(
+            machineID: "mac", projectID: "app", name: "App", machineName: "MacBook Pro",
+            views: ["busy", "done"].map {
+                ProjectWidgetView(id: $0, title: $0, icon: "message-square", state: .working, since: since)
+            })
+        let views = ProjectWidgetRecorder.snapshot(NowBoard.entries([busy]), before: [known]).projects[0].views
+        XCTAssertEqual(views.map(\.since), [since, nil])
+    }
+
     func testTheNeedsYouWidgetKeepsARunUntilTheRoutinesOfItsMachineAreRead() {
         func item(_ id: String) -> NeedsYouWidgetItem {
             NeedsYouWidgetItem(

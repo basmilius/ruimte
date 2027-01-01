@@ -76310,6 +76310,9 @@
       "followAll": {
         "type": "boolean"
       },
+      "widgets": {
+        "type": "boolean"
+      },
       "activityScope": {
         "type": "string",
         "const": "machine"
