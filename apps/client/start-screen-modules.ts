@@ -175,6 +175,7 @@ export const START_SCREEN_MODULES: readonly string[] = [
     'endpoint/handshake.ts',
     'endpoint/indexed-db.ts',
     'extensions/SlotSurfaces.tsx',
+    'extensions/ToolResult.tsx',
     'extensions/action-runs.ts',
     'extensions/action-shortcuts.ts',
     'extensions/activation.ts',

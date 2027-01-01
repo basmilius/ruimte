@@ -67,7 +67,8 @@ struct NotificationSessionPage: View {
             guard let session, session.connected, target == "unknown" else { return }
             // Nothing here is on screen yet, so the page draws its own spinner and this read shows none.
             await work.read(loaded: true) { stillTheLatest in
-                let chats = try await session.rpc.request(.chatList).decoded(as: ChatListResult.self).chats
+                let chats = try await session.rpc.request(.chatList, payload: .object(["omitCommands": .bool(true)]))
+                    .decoded(as: ChatListResult.self).chats
                 try stillTheLatest()
                 if chats.contains(where: { $0.chatId == destination.nodeID }) {
                     target = "chat"

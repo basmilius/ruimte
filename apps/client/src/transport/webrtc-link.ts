@@ -5,17 +5,19 @@ import {
     ChannelLiveness,
     channelBinding,
     decodeStreamPayload,
+    decodeWindowPayload,
     DeflatedFrameAssembler,
     DIRECT_BULK,
     DIRECT_BULK_CHANNEL_LABEL,
     DIRECT_CHANNEL_LABEL,
     DIRECT_CLIENT_DEFLATE_MIN_BYTES,
     DIRECT_COMPRESSION,
+    DIRECT_COMPRESSION_OFFERED,
     DIRECT_DEFLATE_MAX_BYTES,
     DIRECT_PING_TICK_MS,
     DIRECT_RESTART,
-    DIRECT_STREAM_COMPRESSION,
     DIRECT_STREAM_PAYLOAD_MAX_BYTES,
+    DIRECT_WINDOWS_COMPRESSION,
     directPingFrame,
     FrameAssembler,
     ICE_GATHER_TIMEOUT_MS,
@@ -141,7 +143,7 @@ async function deflateFrame(utf8: Uint8Array<ArrayBuffer>): Promise<Uint8Array<A
 }
 
 /*
- * The reading end of the machine's deflate stream, one `DecompressionStream('deflate-raw')` for the life
+ * The reading end of one deflate stream of the machine, one `DecompressionStream('deflate-raw')` for the life
  * of the link, since the frames of a terminal or a chat are deflated against the ones before them. A
  * stream frame holds one or more text frames and declares their lengths, at most `DIRECT_STREAM_MAX_BYTES`
  * together; one that inflates to anything else ends the stream.
@@ -270,7 +272,8 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
         const binaryAssembler = new BinaryFrameAssembler();
         const deflatedAssembler = new DeflatedFrameAssembler();
         const streamAssembler = new StreamFrameAssembler();
-        let streamInflater: StreamInflater | null = null;
+        // One per stream of the machine; a machine from before `DIRECT_WINDOWS_COMPRESSION` has one.
+        const streamInflaters = new Map<number, StreamInflater>();
         let ended = false;
         let authenticated = false;
         let compression: DirectCompression | null = null;
@@ -339,8 +342,10 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
             if (lateTimer !== null) {
                 clearTimeout(lateTimer);
             }
-            streamInflater?.close();
-            streamInflater = null;
+            for (const inflater of streamInflaters.values()) {
+                inflater.close();
+            }
+            streamInflaters.clear();
             clearTimeout(timer);
             if (livenessTimer !== null) {
                 clearInterval(livenessTimer);
@@ -549,7 +554,8 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
 
             const shouldCheckCompress =
                 authenticated &&
-                compression === DIRECT_STREAM_COMPRESSION &&
+                compression !== null &&
+                compression !== DIRECT_COMPRESSION &&
                 typeof CompressionStream === 'function' &&
                 data.length * 3 >= DIRECT_CLIENT_DEFLATE_MIN_BYTES;
 
@@ -645,14 +651,7 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
                 }
                 const proof = await options.prove(frame, binding);
                 const canDecompress = typeof DecompressionStream === 'function';
-
-                if (canDecompress && frame.compression?.includes(DIRECT_STREAM_COMPRESSION) === true) {
-                    compression = DIRECT_STREAM_COMPRESSION;
-                } else if (canDecompress && frame.compression?.includes(DIRECT_COMPRESSION) === true) {
-                    compression = DIRECT_COMPRESSION;
-                } else {
-                    compression = null;
-                }
+                compression = canDecompress ? (DIRECT_COMPRESSION_OFFERED.find((known) => frame.compression?.includes(known)) ?? null) : null;
 
                 abilities = frame.abilities ?? [];
 
@@ -713,15 +712,16 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
             events.open();
         };
 
-        const deliver = (frame: string | Uint8Array | Promise<string | string[]>): void => {
-            if (backlog === 0 && !(frame instanceof Promise)) {
+        const deliver = (frame: string | Uint8Array | (() => Promise<string | string[]>)): void => {
+            if (backlog === 0 && typeof frame !== 'function') {
                 events.message(frame);
                 return;
             }
             backlog += 1;
             delivered = delivered.then(async () => {
                 try {
-                    const ready = await frame;
+                    // Inflated only in its turn, so a failure always has this to catch it.
+                    const ready = typeof frame === 'function' ? await frame() : frame;
                     // A stream frame brings every text frame the machine deflated in one pass.
                     for (const message of Array.isArray(ready) ? ready : [ready]) {
                         if (ended) {
@@ -769,24 +769,31 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
                 return;
             }
             if (result.kind === 'frame') {
-                deliver(inflateFrame(result.frame));
+                deliver(() => inflateFrame(result.frame));
             }
         };
 
-        // Only a machine this client chose stream deflate with sends these, and only once it let the client in.
+        // Only a machine this client chose a stream mode with sends these, and only once it let the client in.
         const onStreamPiece = (piece: Uint8Array): void => {
             const result =
-                authenticated && compression === DIRECT_STREAM_COMPRESSION
+                authenticated && compression !== null && compression !== DIRECT_COMPRESSION
                     ? streamAssembler.push(piece, DIRECT_STREAM_PAYLOAD_MAX_BYTES)
                     : ({ kind: 'invalid' } as const);
             if (result.kind === 'invalid') {
                 end(i18next.t('machines:direct.badFrame'));
                 return;
             }
-            if (result.kind === 'frame') {
-                streamInflater ??= new StreamInflater();
-                deliver(streamInflater.inflate(result.frame));
+            if (result.kind !== 'frame') {
+                return;
             }
+            const named = compression === DIRECT_WINDOWS_COMPRESSION ? decodeWindowPayload(result.frame) : { window: 0, payload: result.frame };
+            if (named === null) {
+                end(i18next.t('machines:direct.badFrame'));
+                return;
+            }
+            const inflater = streamInflaters.get(named.window) ?? new StreamInflater();
+            streamInflaters.set(named.window, inflater);
+            deliver(() => inflater.inflate(named.payload));
         };
 
         const onPiece = (data: unknown): void => {

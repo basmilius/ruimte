@@ -18,8 +18,9 @@ import type {
     ChatMoveResult,
     ChatSummarizeResult
 } from '@ruimte/contracts';
-import type { Area } from '../area.ts';
+import type { Area, EventSource } from '../area.ts';
 import { lastLineOf } from '../chat/last-line.ts';
+import { leanAttach, leanChatEvent, leanHistory } from '../chat/lean-events.ts';
 import type { Dispatcher } from '../dispatcher.ts';
 import { refuseBoundNode, type MachineOfNode } from '../peer/giver/bound-nodes.ts';
 import type { ProviderRegistry } from '../providers/registry.ts';
@@ -51,6 +52,15 @@ export interface ChatDeps {
     storedHidden(): Promise<ChatInfo[]>;
     /* Whether another machine's task still has this chat to start, which only the daemon may do: a window would start it in the wrong folder. */
     starting(chatId: string): boolean;
+    /* Whether this client asks for the rest of an output it got the beginning of. */
+    readsLeanChats(clientId: string): boolean;
+}
+
+/* The events of every chat, cut for a client that reads lean ones. A client says so after it is subscribed, so each event asks. */
+function chatEvents({ manager, readsLeanChats }: ChatDeps): EventSource {
+    return {
+        subscribe: (clientId, sink) => manager.subscribe(clientId, (event) => sink(readsLeanChats(clientId) ? leanChatEvent(event) : event))
+    };
 }
 
 export function chatArea(deps: ChatDeps): Area {
@@ -58,7 +68,7 @@ export function chatArea(deps: ChatDeps): Area {
 
     return {
         name: 'chat',
-        sources: [manager],
+        sources: [chatEvents(deps)],
         holders: [manager],
         handlers: (dispatcher) => registerRequests(dispatcher, deps),
         stop: [
@@ -71,7 +81,7 @@ export function chatArea(deps: ChatDeps): Area {
 
 function registerRequests(
     dispatcher: Dispatcher,
-    { manager, providers, beforeKill, stopNode, forks, moves, machineOf, storedHidden, starting }: ChatDeps
+    { manager, providers, beforeKill, stopNode, forks, moves, machineOf, storedHidden, starting, readsLeanChats }: ChatDeps
 ): void {
     // What the daemon answers differently from a host of chats alone: a task's row stops its node, a stop or a
     // removal first owes the end of the agents a chat opened, and a fork lands on the canvas.
@@ -111,7 +121,21 @@ function registerRequests(
             return { ...answer, chats: [...answer.chats, ...stored.filter((info) => !listed.has(info.chatId))] };
         },
         'chat.create': unlessBound(unlessStarting(shared['chat.create'], () => true)),
-        'chat.attach': unlessBound(unlessStarting(shared['chat.attach'], (payload) => payload.create !== undefined)),
+        'chat.attach': unlessBound(
+            unlessStarting(
+                async (payload, clientId) => {
+                    const result = await shared['chat.attach'](payload, clientId);
+
+                    return readsLeanChats(clientId) ? leanAttach(result) : result;
+                },
+                (payload) => payload.create !== undefined
+            )
+        ),
+        'chat.history': async (payload, clientId) => {
+            const result = await shared['chat.history'](payload, clientId);
+
+            return readsLeanChats(clientId) ? leanHistory(result) : result;
+        },
         'chat.toolOutput': unlessBound(shared['chat.toolOutput']),
         'chat.backgroundOutput': unlessBound(shared['chat.backgroundOutput'])
     });

@@ -1,4 +1,12 @@
-import { ANSWER_TIMEOUT_MS, encodeLiveFrame, type DeviceFrame, type LiveFrame, type ServerFrame, type SessionOutputEvent } from '@ruimte/contracts';
+import {
+    ANSWER_TIMEOUT_MS,
+    encodeLiveFrame,
+    type DeviceFrame,
+    type LiveFrame,
+    type RequestType,
+    type ServerFrame,
+    type SessionOutputEvent
+} from '@ruimte/contracts';
 import type { Timers } from './timers.ts';
 
 // A client that is this far behind is not going to catch up by having more frames queued for it;
@@ -15,7 +23,7 @@ export const SOCKET_BACKPRESSURE_LIMIT = 16 * 1_048_576;
 
 export interface BackpressuredSocket {
     // Bun answers 0 when the frame was dropped, -1 when it was queued under backpressure, else the byte count.
-    send(data: string | Uint8Array): number;
+    send(data: string | Uint8Array, repeats?: RequestType): number;
     getBufferedAmount(): number;
 }
 
@@ -153,7 +161,7 @@ export class OutputGate {
         return [...this.queues.keys()];
     }
 
-    send(frame: ServerFrame): void {
+    send(frame: ServerFrame, repeats?: RequestType): void {
         const device = deviceFrameOf(frame);
         if (device !== null) {
             this.sendDeviceFrame(device, () => frame);
@@ -186,7 +194,7 @@ export class OutputGate {
             queue.entries.push({ kind: 'event', frame: JSON.stringify(frame) });
             return;
         }
-        this.write(frame, sessionId);
+        this.write(frame, sessionId, repeats);
     }
 
     /* A screen was taken for this session; the output still waiting for it is in that screen. */
@@ -385,8 +393,8 @@ export class OutputGate {
         return this.stale.values().next().value;
     }
 
-    private write(frame: ServerFrame | Uint8Array | string, sessionId: string | null): number {
-        const status = this.socket.send(frame instanceof Uint8Array || typeof frame === 'string' ? frame : JSON.stringify(frame));
+    private write(frame: ServerFrame | Uint8Array | string, sessionId: string | null, repeats?: RequestType): number {
+        const status = this.socket.send(frame instanceof Uint8Array || typeof frame === 'string' ? frame : JSON.stringify(frame), repeats);
         if (status === 0 && sessionId !== null) {
             // Dropped rather than queued, so this session has a hole again whatever the queue does next.
             this.markStale(sessionId);

@@ -1,4 +1,4 @@
-import { TOLERANT_WIRE_FEATURE, type EndpointInfoPayload } from '@ruimte/contracts';
+import { LEAN_CHATS_FEATURE, TOLERANT_WIRE_FEATURE, type EndpointInfoPayload } from '@ruimte/contracts';
 import { systemOf } from '@/endpoint/client-label';
 import { IS_STATION } from '@/station';
 
@@ -74,8 +74,8 @@ function browserSystemVersion(os: string | undefined, userAgent: string): string
     return match[2] === undefined ? match[1] : `${match[1]}.${match[2]}`;
 }
 
-// Every build reads replies and events with `readFromMachine` (`link-transport.ts`).
-const CLIENT_FEATURES = [TOLERANT_WIRE_FEATURE];
+// Every build reads replies and events with `readFromMachine` (`link-transport.ts`), and the chats of ADE CORE read a cut output and a lean status.
+const CLIENT_FEATURES = [TOLERANT_WIRE_FEATURE, LEAN_CHATS_FEATURE];
 
 /*
  * What this app tells a machine of itself in `endpoint.info`: `client` is the kind its anonymous usage
