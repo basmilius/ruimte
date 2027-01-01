@@ -81,7 +81,8 @@ import RuimteWatchLink
             guard feed.loaded else { return }
             let shells = try await session.rpc.request(.sessionList, payload: .object([:]))
                 .decoded(as: SessionListResult.self)
-            let chats = try await session.rpc.request(.chatList, payload: .object([:])).decoded(as: ChatListResult.self)
+            let chats = try await session.rpc.request(.chatList, payload: .object(["omitCommands": .bool(true)]))
+                .decoded(as: ChatListResult.self)
             // The attention store reads these by itself and never says when, so its answers are awaited here.
             for shell in shells.sessions {
                 session.attention.read(shell.sessionId) {

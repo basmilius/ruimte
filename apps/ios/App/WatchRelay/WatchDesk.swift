@@ -192,8 +192,10 @@ enum WatchMachineError: Error {
 
     /// Nil for an id that is no chat, which is how a terminal is told apart.
     private func chat(_ id: String, _ client: any MachineRequesting) async throws -> ChatInfo? {
-        try await client.request(.chatList, payload: .object([:])).decoded(as: ChatListResult.self)
-            .chats.first { $0.chatId == id }
+        try await client.request(.chatList, payload: .object(["omitCommands": .bool(true)])).decoded(
+            as: ChatListResult.self
+        )
+        .chats.first { $0.chatId == id }
     }
 
     private func write(

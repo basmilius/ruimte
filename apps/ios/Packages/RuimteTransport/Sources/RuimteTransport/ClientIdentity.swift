@@ -43,9 +43,11 @@ public struct ClientIdentity: Equatable, Sendable {
     }
 
     var payload: JSONValue {
-        // This app keeps what a newer machine sends that it does not know in its place (`WireSchema`).
+        // This app keeps what a newer machine sends that it does not know in its place (`WireSchema`), and asks for the
+        // rest of a tool output that came as its beginning (`ChatWholeReads`).
         var fields: [String: JSONValue] = [
-            "client": .string("ios"), "clientFeatures": .array([.string("tolerantWire")]),
+            "client": .string("ios"),
+            "clientFeatures": .array([.string("tolerantWire"), .string(WireConstants.leanChatsFeature)]),
         ]
         for (key, value) in [
             ("clientVersion", version), ("clientOs", os), ("clientOsVersion", osVersion), ("clientDevice", device),

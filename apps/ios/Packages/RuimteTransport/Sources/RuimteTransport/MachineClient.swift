@@ -297,13 +297,25 @@ public enum MachineClientError: Error, LocalizedError, Sendable, Equatable {
     public func readBytes(_ payload: JSONValue) async throws -> BytesPiece {
         guard case .object(var fields) = payload else { throw MachineClientError.invalid("Invalid bytes request") }
         fields["binary"] = .bool(true)
+        fields["acceptEncoding"] = .string(Self.bytesEncoding)
         let id = UUID().uuidString
         let result = try await routedRequest(
             .bytesRead, payload: .object(fields), onResult: nil, id: id, binary: true)
         guard let data = binaryBodies.removeValue(forKey: id) else {
             throw MachineClientError.invalid(TransportWords.unreadablePiece)
         }
-        return try BytesPiece(header: result, data: data)
+        guard let encoding = result["encoding"]?.stringValue else { return try BytesPiece(header: result, data: data) }
+        guard encoding == Self.bytesEncoding, let inflated = await Self.inflated(data) else {
+            throw MachineClientError.invalid(TransportWords.unreadablePiece)
+        }
+        return try BytesPiece(header: result, data: inflated)
+    }
+
+    private static let bytesEncoding = "deflate-raw"
+
+    /// Off the main actor, since a document asks for many pieces after each other.
+    @concurrent private static func inflated(_ data: Data) async -> Data? {
+        try? DirectFraming.inflateBytes(data, maxBytes: Int(WireConstants.bytesChunkMax))
     }
 
     private func routedRequest(

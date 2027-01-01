@@ -1,4 +1,4 @@
-import type { EventMap, EventType, ServerFrame } from '@ruimte/contracts';
+import type { EventMap, EventType, RequestType, ServerFrame } from '@ruimte/contracts';
 import type { OutputShare } from './backpressure.ts';
 
 export type SessionEvent = { [E in EventType]: { event: E; payload: EventMap[E] } }[EventType];
@@ -30,7 +30,8 @@ export interface ClientConnection {
     readonly access?: ClientAccess;
     /* True once the channel went. Its cleanup already ran, so state a handler leaves for it after an await would outlive it. */
     readonly closed?: boolean;
-    send(frame: ServerFrame): void;
+    /* `repeats` names a request whose answers are much alike, so a channel can send one against the one before it. */
+    send(frame: ServerFrame, repeats?: RequestType): void;
     // A channel that carries binary frames; a reply that asked for one goes out this way.
     sendBinary?(frame: Uint8Array): void;
     /* Whether a binary reply waits behind every other frame, so many of them hold nothing up. */
@@ -47,7 +48,7 @@ export function sendEvent<E extends EventType>(client: ClientConnection, event: 
 /* What a connected client needs from whatever carries its frames, a Bun WebSocket or a WebRTC DataChannel. */
 export interface ClientChannel {
     // Answers like Bun's `ServerWebSocket.send`: 0 when the frame was dropped, -1 when it was queued under backpressure, else the byte count.
-    send(data: string | Uint8Array): number;
+    send(data: string | Uint8Array, repeats?: RequestType): number;
     /* Sends a binary frame that waits while the channel has anything else to send, and that `bufferedAmount` leaves out. */
     sendYielding?(data: Uint8Array): void;
     // Bytes written but not yet on the wire; the output gate pauses a client above its high-water mark.

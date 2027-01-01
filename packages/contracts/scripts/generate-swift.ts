@@ -14,6 +14,7 @@ import * as push from '../../pulsar/src/push.ts';
 import * as signaling from '../../pulsar/src/signaling.ts';
 import * as signing from '../../pulsar/src/signing.ts';
 import * as agent from '../src/agent.ts';
+import { LEAN_CHATS_FEATURE } from '../src/auth.ts';
 import { BYTES_CHUNK_MAX, BYTES_READ_MAX_BYTES, BYTES_REPLY_KIND, BYTES_REPLY_MAX_BYTES, CHAT_MODEL_MAX_BYTES } from '../src/bytes.ts';
 import * as liveness from '../src/direct-liveness.ts';
 import * as direct from '../src/direct.ts';
@@ -368,10 +369,15 @@ const INT_CONSTANTS = new Set([
     'chatRequestsPerChat',
     'chatAttachmentsMaxCount',
     'chatAttachmentsMaxBytes',
-    'toolOutputTail'
+    'toolOutputTail',
+    'directWindows',
+    'directStreamMaxBytes',
+    'directStreamPayloadMaxBytes',
+    'directClientDeflateMinBytes'
 ]);
 const constants = {
     protocolVersion: PROTOCOL_VERSION,
+    leanChatsFeature: LEAN_CHATS_FEATURE,
     bytesChunkMax: BYTES_CHUNK_MAX,
     pushMaxAgeMs: push.PUSH_MAX_AGE_MS,
     pushMaxClockSkewMs: push.PUSH_MAX_CLOCK_SKEW_MS,
@@ -392,6 +398,12 @@ const constants = {
     directRestart: direct.DIRECT_RESTART,
     directPieceChars: direct.DIRECT_PIECE_CHARS,
     directCompression: direct.DIRECT_COMPRESSION,
+    directStreamCompression: direct.DIRECT_STREAM_COMPRESSION,
+    directWindowsCompression: direct.DIRECT_WINDOWS_COMPRESSION,
+    directWindows: direct.DIRECT_WINDOWS,
+    directStreamMaxBytes: direct.DIRECT_STREAM_MAX_BYTES,
+    directStreamPayloadMaxBytes: direct.DIRECT_STREAM_PAYLOAD_MAX_BYTES,
+    directClientDeflateMinBytes: direct.DIRECT_CLIENT_DEFLATE_MIN_BYTES,
     directPingIdleMs: liveness.DIRECT_PING_IDLE_MS,
     directPingTimeoutMs: liveness.DIRECT_PING_TIMEOUT_MS,
     directPingTickMs: liveness.DIRECT_PING_TICK_MS,

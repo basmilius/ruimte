@@ -1,5 +1,5 @@
 import { WatchedSinks } from '@adecore/agents/host';
-import { TOLERANT_WIRE_FEATURE, type ConnectedClient, type EndpointInfoPayload } from '@ruimte/contracts';
+import { LEAN_CHATS_FEATURE, TOLERANT_WIRE_FEATURE, type ConnectedClient, type EndpointInfoPayload } from '@ruimte/contracts';
 import { isOwner } from '../auth/access.ts';
 import type { ClientAccess, SessionEvent } from '../wire.ts';
 
@@ -23,8 +23,8 @@ function accessOf(access: ClientAccess): string {
 
 /*
  * The channels open on this machine now and what each client told of itself, in memory only. What a
- * client says is shown, and grants nothing: no check or limit reads it, and only `readsNewerWire` says
- * what a client can read. Who may get in is `auth.sessions`.
+ * client says is shown, and grants nothing: no check or limit reads it, and only `readsNewerWire` and
+ * `readsLeanChats` say what a client can read. Who may get in is `auth.sessions`.
  */
 export class ConnectedClients extends WatchedSinks<SessionEvent> {
     private readonly entries = new Map<string, Entry>();
@@ -80,13 +80,12 @@ export class ConnectedClients extends WatchedSinks<SessionEvent> {
      * answer with the request's own schema (`peer/giver/peer-reply.ts`), whatever it reported.
      */
     readsNewerWire(clientId: string): boolean {
-        const entry = this.entries.get(clientId);
+        return this.claims(clientId, TOLERANT_WIRE_FEATURE);
+    }
 
-        if (entry === undefined || entry.access.peer !== undefined) {
-            return false;
-        }
-
-        return entry.features.includes(TOLERANT_WIRE_FEATURE);
+    /* Whether this client asks for the rest of an output or a diff it got the beginning of, and for the commands of a chat it opens. */
+    readsLeanChats(clientId: string): boolean {
+        return this.claims(clientId, LEAN_CHATS_FEATURE);
     }
 
     list(currentClientId: string, labelOf: (sessionId: string) => string | undefined): ConnectedClient[] {
@@ -108,6 +107,12 @@ export class ConnectedClients extends WatchedSinks<SessionEvent> {
 
     changed(): void {
         this.emit({ event: 'client.changed', payload: {} });
+    }
+
+    private claims(clientId: string, feature: string): boolean {
+        const entry = this.entries.get(clientId);
+
+        return entry !== undefined && entry.access.peer === undefined && entry.features.includes(feature);
     }
 
     /* External MCP clients are on the owner's list only, so a change among them reaches only the owner's watches. */
