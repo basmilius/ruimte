@@ -7,6 +7,7 @@ import {
     type IceServer,
     type BrokerRateLimited,
     type BrokerRelayed,
+    type Signal,
     type SignalAccess,
     type SignalEnvelope
 } from '@ruimte/pulsar';
