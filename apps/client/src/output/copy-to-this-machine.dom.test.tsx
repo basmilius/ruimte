@@ -110,7 +110,7 @@ describe('Output on a linked machine', () => {
         await clickOn(([...document.querySelectorAll('button')] as HTMLElement[]).find((button) => button.textContent?.includes('Release notes')) ?? null);
         await openMore();
         // What the window cannot write into on the other machine is not offered there.
-        expect(menuLabels()).toEqual(['Copy to this machine']);
+        expect(menuLabels()).toEqual(['Copy to this machine', 'Download']);
         await clickOn(menuItemNamed('Copy to this machine'));
         await until(() => everything().includes('Copied to this machine'));
         expect(here.requests('artifact.importFrom')).toEqual([
@@ -121,13 +121,13 @@ describe('Output on a linked machine', () => {
         await until(() => everything().includes('Copied from'));
     });
 
-    test('a right click on its row offers only Open and Copy to this machine', async () => {
+    test('a right click on its row offers only what reads it there', async () => {
         await openAllProjects();
         await until(() => everything().includes('Release notes'));
         const row = ([...document.querySelectorAll('section button')] as HTMLElement[]).find((button) => button.textContent?.startsWith('Release notes'))!;
         await openContextMenu(row, { x: 10, y: 10 });
         const items = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')] as HTMLElement[];
-        expect(items.map((item) => item.textContent?.trim())).toEqual(['Open', 'Copy to this machine']);
+        expect(items.map((item) => item.textContent?.trim())).toEqual(['Open', 'Copy to this machine', 'Download']);
     });
 
     test('a link made while the panel is open is read, and the links are read again when this machine comes back', async () => {
@@ -160,7 +160,8 @@ describe('Output on a linked machine', () => {
         links = [];
         await act(async () => openArtifact('art-remote', 'Release notes', null, REMOTE));
         await until(() => button('Versions') !== null);
-        expect(button('More')).toBeNull();
+        await openMore();
+        expect(menuLabels()).toEqual(['Download']);
         expect(here.requests('artifact.importFrom')).toHaveLength(0);
     });
 });

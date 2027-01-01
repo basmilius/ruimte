@@ -137,6 +137,66 @@ import Testing
         #expect(OutputContext.chatName(ProjectWire.stored(views), chatID: "chat-3") == nil)
     }
 
+    @Test func aVersionOpensOnItsOneFileItsImagesOrTheListOfItsFiles() {
+        #expect(OutputLayout(Self.files(["app.zip"]), kind: "build") == .file(0))
+        #expect(OutputLayout(Self.files(["a.png", "b.jpg"]), kind: "screenshots") == .images)
+        #expect(OutputLayout(Self.files(["report.md", "data.json"]), kind: "report") == .file(0))
+        #expect(OutputLayout(Self.files(["data.json", "report.md"]), kind: "report") == .file(1))
+        #expect(OutputLayout(Self.files(["appendix.md", "assets/a.png", "report.md"]), kind: "report") == .file(2))
+        #expect(OutputLayout(Self.files(["data.json", "table.csv"]), kind: "report") == .list)
+        #expect(OutputLayout(Self.files(["CHANGELOG.md", "app.zip"]), kind: "build") == .list)
+    }
+
+    @Test func theFilesStandInTheirFoldersWithTheOnesAtTheTopFirst() {
+        let folders = OutputFolder.folders(Self.files(["src/a.ts", "app.bin", "assets/b.png", "src/c.ts"]).files)
+        #expect(folders.map(\.path) == ["", "assets", "src"])
+        #expect(folders.map(\.files) == [[1], [2], [0, 3]])
+    }
+
+    @Test func noFileOfAZipLeavesItsFolderOrTakesThePlaceOfAnother() {
+        let files = Self.files(["../../evil.sh", "docs/a.md", "docs/A.md", "/top.txt"]).files
+        #expect(OutputFiles.places(files) == ["evil.sh", "docs/a.md", "docs/A (2).md", "top.txt"])
+    }
+
+    @Test func aZipIsNamedAfterItsTitleAndVersion() {
+        #expect(OutputFiles.zipName(title: "Atlas 2.4: a/b", version: Self.files(["a.txt"])) == "Atlas 2.4 a b v2.zip")
+        #expect(OutputFiles.zipName(title: "..", version: Self.files(["a.txt"])).hasSuffix(" v2.zip"))
+    }
+
+    @Test func aVersionIsWrittenAsOneZipWithEveryFileInIt() async throws {
+        let version = Self.files(["a.txt", "docs/b.txt"])
+        var read: [Int] = []
+        let url = try await OutputArchive.write(version, name: "Atlas v2.zip") { index in
+            read.append(index)
+            return Data("file \(index)".utf8)
+        }
+        let zip = try Data(contentsOf: url)
+        #expect(read == [0, 1])
+        #expect(url.lastPathComponent == "Atlas v2.zip")
+        #expect(zip.starts(with: Data("PK".utf8)))
+        #expect(zip.range(of: Data("Atlas v2/a.txt".utf8)) != nil)
+        #expect(zip.range(of: Data("Atlas v2/docs/b.txt".utf8)) != nil)
+    }
+
+    @Test func aFileThatCannotBeReadLeavesNoZip() async {
+        await #expect(throws: MachineClientError.self) {
+            _ = try await OutputArchive.write(Self.files(["a.txt"]), name: "Atlas v2.zip") { _ in
+                throw MachineClientError.server(code: "not-found", message: "Not found")
+            }
+        }
+    }
+
+    private static func files(_ names: [String]) -> OutputVersion {
+        let mimes = ["md": "text/markdown", "png": "image/png", "jpg": "image/jpeg", "json": "application/json"]
+        return OutputWire.version(
+            "v2", number: 2,
+            files: names.map { name in
+                let ending = (name as NSString).pathExtension
+                return OutputWire.file(name, mime: mimes[ending] ?? "application/octet-stream")
+            }
+        ).outputVersion
+    }
+
     private func item(_ id: String, at date: Date) -> OutputItem {
         Self.summary(id, title: id, at: date.timeIntervalSince1970 * 1000).outputItem
     }

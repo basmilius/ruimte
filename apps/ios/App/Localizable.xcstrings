@@ -24215,6 +24215,16 @@
         }
       }
     },
+    "Share all as zip" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles als zip delen"
+          }
+        }
+      }
+    },
     "Share PNG" : {
       "localizations" : {
         "nl" : {

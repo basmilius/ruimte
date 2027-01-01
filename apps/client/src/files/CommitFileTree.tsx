@@ -20,6 +20,9 @@ interface CommitFileTreeProps {
     marks?(file: GitDiffFile): DecorationPart[];
     /* Where the paths count from, and the commit they are part of, or the rows of a menu of its own; without it a row has no menu. */
     menu?: { cwd: string; commit?: string } | ((file: GitDiffFile) => ReactNode);
+    /* What the tree is called for a screen reader; the changes of a commit when absent. */
+    label?: string;
+
     /* Where the caret of the shown file's diff stands in the file, which its row's menu opens it at. */
     caret?: DiffSourceLine;
 }
@@ -29,7 +32,7 @@ interface CommitFileTreeProps {
  * A commit is read, not staged, so a row has no box and its menu only reads: selecting it is what
  * shows its diff, by the pointer or by the arrow keys, and the keyboard stays here while it does.
  */
-export function CommitFileTree({ files, shown, onPick, marks = diffFileParts, menu, caret }: CommitFileTreeProps) {
+export function CommitFileTree({ files, shown, onPick, marks = diffFileParts, menu, label, caret }: CommitFileTreeProps) {
     const { t } = useTranslation('panels');
     const [menuPath, setMenuPath] = useState<string | null>(null);
     const filesRef = useRef(files);
@@ -111,7 +114,7 @@ export function CommitFileTree({ files, shown, onPick, marks = diffFileParts, me
         <FileTree.Root
             model={model}
             className="min-h-0 grow overflow-hidden"
-            label={t('git.list.openChanges')}
+            label={label ?? t('git.list.openChanges')}
             onActivate={(path) => selectOnly(model, path)}
             renderDecoration={decorate}
         />

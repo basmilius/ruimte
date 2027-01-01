@@ -1,17 +1,17 @@
-import CoreTransferable
 import QuickLook
 import RuimtePulsar
 import RuimteShared
 import RuimteTransport
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// One item of Output: the version on screen as its kind draws it, a button with its versions, and where it came from.
-/// A report reads as Markdown, a page in the sandbox a chat's visual runs in, images in Quick Look, and anything else
-/// as its files to share.
+/// One file draws as what it is, pictures stand together, and any other set is a list of files that each open.
 struct OutputItemPage: View {
     @State private var model: OutputItemModel
     @State private var showingOrigin = false
+    @State private var openedFile: OutputFilePlace?
+    /// The version whose files stand on a page of their own, at the file it opened on.
+    @State private var listing: OutputFilePlace?
     private let context: OutputContext
     private let title: String
 
@@ -47,6 +47,8 @@ struct OutputItemPage: View {
                 }
             }
         }
+        .navigationDestination(item: $openedFile) { OutputFilePage(model: model, place: $0) }
+        .navigationDestination(item: $listing) { OutputFilesPage(model: model, version: $0.version) }
         .onAppear { model.start() }
         .onDisappear { model.stop() }
     }
@@ -60,7 +62,10 @@ struct OutputItemPage: View {
         } else if model.gone {
             ContentUnavailableView(String(localized: "No longer in Output."), lucideIcon: "package")
         } else if let version = model.version {
-            OutputVersionBody(model: model, version: version, title: model.title ?? title).id(version.id)
+            OutputVersionBody(model: model, version: version, title: model.title ?? title) { file in
+                openedFile = OutputFilePlace(version: version, file: file)
+            }
+            .id(version.id)
         } else if model.loaded {
             ContentUnavailableView {
                 Label(String(localized: "This version was removed."), lucideIcon: "package", iconSize: 48)
@@ -90,6 +95,16 @@ struct OutputItemPage: View {
     private var topRow: some View {
         HStack(spacing: MobileSpacing.small) {
             versionsButton
+            if let version = model.version, case .file = OutputLayout(version, kind: model.kind),
+                version.files.count > 1
+            {
+                Button {
+                    listing = OutputFilePlace(version: version, file: 0)
+                } label: {
+                    Text("\(version.files.count) files")
+                }
+                .buttonStyle(MobileCapsuleButtonStyle())
+            }
             Spacer(minLength: 0)
             Button {
                 showingOrigin = true
@@ -104,15 +119,22 @@ struct OutputItemPage: View {
         .padding(.vertical, MobileSpacing.small)
     }
 
-    /// Share for the first file of the version, which the machine reads only once a person picks where it goes.
+    /// Share for the version on screen: its one file, or every file in a zip. The machine reads it only once a person
+    /// picks where it goes.
     @ViewBuilder private var shareButton: some View {
-        if let version = model.version, let file = version.files.first, file.readable {
-            let name = OutputFiles.safeName(file.shortName)
-            ShareLink(
-                item: MachineSharedFile(name: name) { [model, version] in try await model.read(version, file: 0) },
-                preview: SharePreview(name)
-            ) {
-                Label(String(localized: "Share"), lucideIcon: "share")
+        if let version = model.version {
+            if version.files.count == 1 {
+                OutputFileShare(model: model, version: version, file: 0)
+            } else if version.files.allSatisfy(\.readable) {
+                let name = OutputFiles.zipName(title: model.title ?? title, version: version)
+                ShareLink(
+                    item: OutputArchive(name: name) { [model, version] in
+                        try await OutputArchive.write(version, name: name) { try await model.read(version, file: $0) }
+                    },
+                    preview: SharePreview(name)
+                ) {
+                    Label(String(localized: "Share all as zip"), lucideIcon: "share")
+                }
             }
             Spacer(minLength: 0)
         }
@@ -143,83 +165,48 @@ struct OutputItemPage: View {
     }
 }
 
-/// A version as its kind draws it; a kind whose files do not fit how it draws falls back to the list of files.
+/// What an item opens on, by what its files are. The kind only says whether a set is read from one of its files, as
+/// a report with its data or a page with its images is.
+enum OutputLayout: Equatable {
+    case file(Int)
+    case images, list
+
+    init(_ version: OutputVersion, kind: String) {
+        if version.files.count == 1 {
+            self = .file(0)
+        } else if !version.files.isEmpty, version.files.allSatisfy({ OutputFileView($0) == .image }) {
+            self = .images
+        } else if let read = Self.read(version, kind: kind) {
+            self = .file(read)
+        } else {
+            self = .list
+        }
+    }
+
+    /// A folder comes in by name, so the page may stand behind its data or its images.
+    private static func read(_ version: OutputVersion, kind: String) -> Int? {
+        guard ["report", "page"].contains(kind) else { return nil }
+        let pages = version.files.indices.filter { [.page, .markdown].contains(OutputFileView(version.files[$0])) }
+        return pages.first { ["index", "report", "readme"].contains(stem(version.files[$0])) } ?? pages.first
+    }
+
+    private static func stem(_ file: OutputFile) -> String {
+        (file.shortName as NSString).deletingPathExtension.lowercased()
+    }
+}
+
 private struct OutputVersionBody: View {
     let model: OutputItemModel
     let version: OutputVersion
     let title: String
+    let open: (Int) -> Void
 
     var body: some View {
-        let kind = OutputKind.drawn(model.kind)
-        let first = version.files.first
-        if kind == "report", let first, first.isText {
-            OutputReportBody(model: model, version: version, file: first)
-        } else if kind == "page", let first, first.mime == "text/html" {
-            OutputPageBody(model: model, version: version, title: title)
-        } else if kind == "image", version.files.contains(where: \.isImage) {
-            OutputImagesBody(model: model, version: version)
-        } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("No preview.").font(.callout).foregroundStyle(MobileStyle.muted)
-                    OutputFileRows(model: model, version: version)
-                }
-                .padding(20)
-            }
+        switch OutputLayout(version, kind: model.kind) {
+        case .file(let index): OutputFileBody(model: model, version: version, index: index, title: title)
+        case .images: OutputImagesBody(model: model, version: version)
+        case .list: OutputFileList(model: model, version: version, open: open)
         }
-    }
-}
-
-private struct OutputReportBody: View {
-    let model: OutputItemModel
-    let version: OutputVersion
-    let file: OutputFile
-    @State private var text: String?
-    @State private var failed = false
-
-    var body: some View {
-        Group {
-            if let text {
-                ScrollView {
-                    Group {
-                        if file.mime == "text/markdown" {
-                            MarkdownMessage(text: text)
-                        } else {
-                            Text(verbatim: text).font(.callout.monospaced()).textSelection(.enabled)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 72)
-                }
-            } else if failed || !file.readable {
-                ContentUnavailableView(String(localized: "Could not read this file"), lucideIcon: "circle-alert")
-            } else {
-                MobileLoadingRow(String(localized: "Loading"))
-            }
-        }
-        .task {
-            guard file.readable else { return }
-            do {
-                text = String(decoding: try await model.read(version, file: 0), as: UTF8.self)
-            } catch is CancellationError {
-            } catch {
-                failed = true
-            }
-        }
-    }
-}
-
-/// A page in the same sandboxed web view a chat draws a visual in, never as a file the system opens.
-private struct OutputPageBody: View {
-    let model: OutputItemModel
-    let version: OutputVersion
-    let title: String
-    @State private var failed = false
-
-    var body: some View {
-        ChatVisualContent(
-            visual: ChatVisual(id: "output-\(version.id)", title: title, at: version.created), failed: $failed,
-            read: { [model, version] in try await model.read(version, file: 0) }, fill: true)
     }
 }
 
@@ -317,41 +304,33 @@ enum OutputFiles {
         let last = URL(fileURLWithPath: name).lastPathComponent
         return last.isEmpty || last == "." || last == ".." || last == "/" ? String(localized: "File") : last
     }
-}
 
-/// The files of a version with their sizes; Share reads a file only once a person picks where it goes, and only one
-/// the machine hands over whole.
-struct OutputFileRows: View {
-    let model: OutputItemModel
-    let version: OutputVersion
+    /// What a whole version is shared as.
+    static func zipName(title: String, version: OutputVersion) -> String {
+        let plain = title.components(separatedBy: CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters))
+            .joined(separator: " ").split(separator: " ").joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        return "\(plain.isEmpty ? String(localized: "Output") : String(plain.prefix(120))) v\(version.number).zip"
+    }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(version.files.enumerated()), id: \.offset) { index, file in
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: file.name).lineLimit(1).truncationMode(.middle)
-                        Text(Format.bytes(file.bytes)).font(.caption).monospacedDigit()
-                            .foregroundStyle(MobileStyle.muted)
-                    }
-                    Spacer(minLength: 8)
-                    if file.readable {
-                        let name = OutputFiles.safeName(file.shortName)
-                        ShareLink(
-                            item: MachineSharedFile(name: name) { [model, version] in
-                                try await model.read(version, file: index)
-                            },
-                            preview: SharePreview(name)
-                        ) {
-                            Image(lucide: "share", size: 18).accessibilityLabel("Share")
-                        }
-                        .frame(minWidth: 44, minHeight: 44)
-                    } else {
-                        Text("Too large for this phone").font(.caption).foregroundStyle(MobileStyle.faint)
-                    }
-                }
-                .frame(minHeight: 52)
+    /// Where each file of a version stands in a folder of it, by its place. A name the machine gave that leaves the
+    /// folder is cut to its last part, and the later of two that share a name gets a number.
+    static func places(_ files: [OutputFile]) -> [String] {
+        var taken = Set<String>()
+        return files.map { file in
+            let parts = file.name.split(separator: "/").map(String.init)
+            let inside = !parts.isEmpty && !parts.contains { $0 == "." || $0 == ".." }
+            let name = inside ? parts.joined(separator: "/") : safeName(file.shortName)
+            let stem = (name as NSString).deletingPathExtension
+            let ending = (name as NSString).pathExtension
+            var place = name
+            var count = 2
+            // The phone's file system takes two names that differ only in case for one.
+            while !taken.insert(place.lowercased()).inserted {
+                place = "\(stem) (\(count))" + (ending.isEmpty ? "" : ".\(ending)")
+                count += 1
             }
+            return place
         }
     }
 }
@@ -384,9 +363,6 @@ private struct OutputOriginPage: View {
                     String(localized: "Recorded by Ruimte. Agents cannot change it."), lucideIcon: "lock", iconSize: 14
                 )
                 .font(.caption).foregroundStyle(MobileStyle.muted)
-            }
-            MobileSection("Files") {
-                OutputFileRows(model: model, version: version)
             }
         }
         .navigationTitle(Text(verbatim: version.label))
