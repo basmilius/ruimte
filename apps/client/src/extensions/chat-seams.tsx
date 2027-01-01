@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { SlotRow } from '@/extensions/SlotSurfaces';
-import { ToolResult, type DrawnTool } from '@/extensions/ToolResult';
+import { ToolActions, ToolResult, type DrawnTool } from '@/extensions/ToolResult';
 import { useContributions } from '@/state/extension-registry';
 
 export function useExpandingCommands() {
@@ -18,14 +18,8 @@ export function renderEmptyThread(chatId: string): ReactNode {
     return <SlotRow place="emptyThread" context={{ chat: { id: chatId } }} words />;
 }
 
-export function renderToolActions(tool: { name: string; input: unknown; output: string | null; state: string }, chatId: string | undefined): ReactNode {
-    return (
-        <SlotRow
-            place="toolActions"
-            context={{ chat: { id: chatId ?? '' }, tool: { name: tool.name, input: tool.input, output: tool.output, state: tool.state } }}
-            wrap={(row) => <div className="flex items-center justify-end gap-1">{row}</div>}
-        />
-    );
+export function renderToolActions(tool: DrawnTool, chatId: string | undefined): ReactNode {
+    return <ToolActions tool={tool} chatId={chatId} />;
 }
 
 export function renderMessageActions({ chatId, id, kind, text }: { chatId: string; id: string; kind: 'user' | 'assistant'; text: string }): ReactNode {

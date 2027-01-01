@@ -712,15 +712,16 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
             events.open();
         };
 
-        const deliver = (frame: string | Uint8Array | Promise<string | string[]>): void => {
-            if (backlog === 0 && !(frame instanceof Promise)) {
+        const deliver = (frame: string | Uint8Array | (() => Promise<string | string[]>)): void => {
+            if (backlog === 0 && typeof frame !== 'function') {
                 events.message(frame);
                 return;
             }
             backlog += 1;
             delivered = delivered.then(async () => {
                 try {
-                    const ready = await frame;
+                    // Inflated only in its turn, so a failure always has this to catch it.
+                    const ready = typeof frame === 'function' ? await frame() : frame;
                     // A stream frame brings every text frame the machine deflated in one pass.
                     for (const message of Array.isArray(ready) ? ready : [ready]) {
                         if (ended) {
@@ -768,7 +769,7 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
                 return;
             }
             if (result.kind === 'frame') {
-                deliver(inflateFrame(result.frame));
+                deliver(() => inflateFrame(result.frame));
             }
         };
 
@@ -792,7 +793,7 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
             }
             const inflater = streamInflaters.get(named.window) ?? new StreamInflater();
             streamInflaters.set(named.window, inflater);
-            deliver(inflater.inflate(named.payload));
+            deliver(() => inflater.inflate(named.payload));
         };
 
         const onPiece = (data: unknown): void => {

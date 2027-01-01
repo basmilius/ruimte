@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { ChatHostProvider, type ChatActions } from '@adecore/agents-react';
-import { renderMessageActions, renderToolResult } from '@/extensions/chat-seams';
+import { renderMessageActions, renderToolActions, renderToolResult } from '@/extensions/chat-seams';
 import { contribute } from '@/state/extension-registry';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 
@@ -47,6 +47,31 @@ describe('what an extension draws in a chat', () => {
         await clickOn(mounted.host.querySelector('button'));
         reads[1]!.resolve('text and the rest');
         await until(() => mounted!.host.textContent === 'Drawn: text and the rest');
+    });
+
+    test('hands an action on a call the whole output, never the beginning', async () => {
+        const outputs: unknown[] = [];
+        disposers.push(
+            contribute('slotEntries', {
+                id: 'a/copy',
+                kind: 'action',
+                title: 'Copy',
+                slots: {
+                    toolActions: (context) => {
+                        outputs.push((context as { tool: { output: string } }).tool.output);
+                        return true;
+                    }
+                },
+                run: () => undefined
+            })
+        );
+        const host = { actions: { toolOutput: async () => 'text and the rest' } as unknown as ChatActions };
+        const cut = { ...READ, id: 'tool-1', outputRef: { id: 'hash', bytes: 9000 } };
+        mounted = mount();
+        await mounted.render(<ChatHostProvider host={host}>{renderToolActions(cut, 'chat')}</ChatHostProvider>);
+        await until(() => mounted!.host.querySelector('button') !== null);
+
+        expect(new Set(outputs)).toEqual(new Set(['text and the rest']));
     });
 
     test('adds to a message what asks for that message', async () => {
