@@ -90,6 +90,65 @@ final class IntelligentUIPresentationTests: XCTestCase {
         XCTAssertEqual(UiLinkFace(block, label: nil).name, "total.ts")
     }
 
+    @MainActor func testARefIsAChipOnlyWhenItsAddressOpens() throws {
+        let block = JSONValue.object(["id": .string("b"), "complete": .bool(true)])
+        let context = UiRenderContext(
+            model: UiBlockModel(chatID: "chat", itemID: "item", block: block) { _, _ in .object([:]) },
+            local: UiBlockLocal(), host: UiHost(), written: [], layout: UiBlockLayout([]), catalogVersion: 1)
+        let state = { (url: String) in
+            UiLinkState.of(
+                try self.node(#"{"id":"r","type":"Ref","props":{"url":"\#(url)"}}"#), context: context)
+        }
+        XCTAssertEqual(try state("https://ruimte.app/docs"), .chip(label: nil))
+        XCTAssertEqual(try state("javascript:alert(1)"), .plain(reason: nil))
+        XCTAssertEqual(try state(""), .plain(reason: nil))
+        XCTAssertEqual(try state("https://:8888/docs"), .plain(reason: nil))
+    }
+
+    @MainActor func testABlockThatMayNotAskKeepsTheInputsOfItsQueriesClosed() throws {
+        let block = try JSONValue.decode(
+            Data(
+                #"""
+                {"id":"b","revision":"1","complete":true,
+                 "queries":{"$git":{"source":"git.status","args":{},"expression":{"kind":"object",
+                    "fields":{"repo":{"kind":"reference","name":"$repo"}}}}},
+                 "nodes":[
+                    {"id":"repo","type":"Select","complete":true,"bindings":{"value":"$repo"}},
+                    {"id":"name","type":"Input","complete":true,"bindings":{"value":"$name"}},
+                    {"id":"set","type":"Button","complete":true,"expressions":{"action":{"kind":"call","name":"Set",
+                        "args":[{"kind":"reference","name":"$repo"},{"kind":"literal","value":"b"}]}}},
+                    {"id":"resetName","type":"Button","complete":true,"expressions":{"action":{"kind":"call",
+                        "name":"Reset","args":[{"kind":"reference","name":"$name"}]}}},
+                    {"id":"resetAll","type":"Button","complete":true,"expressions":{"action":{"kind":"call",
+                        "name":"Reset","args":[]}}}]}
+                """#.utf8))
+        let context = { (asks: Bool) in
+            var host = UiHost()
+            host.asks = asks
+            return UiRenderContext(
+                model: UiBlockModel(chatID: "chat", itemID: "item", block: block) { _, _ in .object([:]) },
+                local: UiBlockLocal(), host: host, written: [], layout: UiBlockLayout([]), catalogVersion: 1)
+        }
+        let input = { (id: String) in
+            try self.node(#"{"id":"\#(id)","type":"Select","complete":true,"bindings":{"value":"a"}}"#)
+        }
+        let button = { (id: String) in try self.node(#"{"id":"\#(id)","type":"Button","complete":true}"#) }
+
+        let closed = context(false)
+        XCTAssertFalse(closed.editable(try input("repo")))
+        XCTAssertTrue(closed.editable(try input("name")))
+        XCTAssertFalse(closed.runnable(try button("set")))
+        XCTAssertTrue(closed.runnable(try button("resetName")))
+        XCTAssertFalse(closed.runnable(try button("resetAll")))
+        XCTAssertFalse(closed.live)
+
+        let open = context(true)
+        XCTAssertTrue(open.editable(try input("repo")))
+        XCTAssertTrue(open.runnable(try button("set")))
+        XCTAssertTrue(open.runnable(try button("resetAll")))
+        XCTAssertTrue(open.live)
+    }
+
     func testKeyCapsPrintAsThePlatformDoes() {
         XCTAssertEqual(UiKeyCaps.caps("mod+K"), ["⌘", "K"])
         XCTAssertEqual(UiKeyCaps.caps("Mod + shift + p"), ["⇧", "⌘", "P"])
@@ -388,6 +447,13 @@ final class IntelligentUIPresentationTests: XCTestCase {
         XCTAssertEqual(derived.map(\.kind), [.text, .number])
     }
 
+    func testAMarkReadsAnExplanationOfMoreThanOneLine() {
+        let mark = UiTableMark.of(.string("Partly: on the phone\nnot on the desktop\n"))
+        XCTAssertEqual(mark?.mark, .partly)
+        XCTAssertEqual(mark?.text, "on the phone\nnot on the desktop")
+        XCTAssertNil(UiTableMark.of(.string("Partly\nnot on the desktop")))
+    }
+
     func testChartsKeepSixSeriesAndSixtyRows() throws {
         let rows = (0..<70).map { #"{"label":"r\#($0)","a":1,"b":2,"c":3,"d":4,"e":5,"f":6,"g":7}"# }
         let chart = try XCTUnwrap(
@@ -439,6 +505,14 @@ final class IntelligentUIPresentationTests: XCTestCase {
         }
         let text = { (value: String) in #"{"id":"t","type":"$text","props":{"text":"\#(value)"},"complete":true}"# }
         XCTAssertEqual(try choice(text(" Run   checks ")).choiceLabel, "Run checks")
+        // What `uiChoiceLabel` makes of the characters JavaScript and Foundation do not agree on.
+        for (written, sent) in [
+            ("\u{FEFF}Run\u{FEFF}checks", "Run checks"), ("\u{200B}Run checks\u{200B}", "\u{200B}Run checks\u{200B}"),
+            ("Run\u{85}checks", "Run\u{85}checks"),
+        ] {
+            let label = try choice(text(written)).choiceLabel
+            XCTAssertEqual(label.map { Array($0.unicodeScalars) }, Array(sent.unicodeScalars))
+        }
         XCTAssertNil(
             try choice(
                 text("Run ") + "," + #"{"id":"e","type":"$text","props":{},"complete":true,"error":"unknown_variable"}"#

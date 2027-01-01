@@ -148,6 +148,13 @@ import XCTest
         XCTAssertEqual(commit?.cwd, "/moved")
         XCTAssertFalse(links.gone)
 
+        machine.knows = false
+        let asked = machine.asked.count
+        commit = await links.open("30e7316e3", cwd: "/work", folder: nil, client: machine)
+        XCTAssertEqual(commit?.cwd, "/moved", "A machine that no longer knows the request says nothing either")
+        XCTAssertEqual(machine.asked.count, asked)
+        machine.knows = true
+
         machine.fails = false
         machine.place = nil
         commit = await links.open("30e7316e3", cwd: "/work", folder: nil, client: machine)

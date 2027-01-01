@@ -33,8 +33,6 @@
 [data-theme='light'] {
     --eclipse-core: color-mix(in srgb, var(--surface-raised) 92%, #000);
     --eclipse-deep: color-mix(in srgb, var(--surface-raised) 94%, #000);
-    /* The outer sky behind a pane, which runs out into the pane's surface. */
-    --eclipse-fade-deep: color-mix(in srgb, var(--surface-raised) 97%, #000);
     --eclipse-glint: rgb(255 217 163 / 0.75);
     --eclipse-glow-warm: rgb(255 184 100 / 0.22);
     --eclipse-glow-white: rgb(255 176 80 / 0.18);
@@ -46,7 +44,6 @@
 [data-theme='dark'] {
     --eclipse-core: color-mix(in srgb, var(--surface-raised) 80%, #000);
     --eclipse-deep: color-mix(in srgb, var(--surface-raised) 35%, #000);
-    --eclipse-fade-deep: color-mix(in srgb, var(--surface-raised) 45%, #000);
     --eclipse-glint: rgb(200 220 255 / 0.75);
     --eclipse-glow-warm: rgb(255 214 150 / 0.22);
     --eclipse-glow-white: rgb(255 255 255 / 0.18);
@@ -379,29 +376,30 @@
         outline-offset: 2px;
     }
     /* Zoomed out the frame grows inward over the edge of the content, which nobody reads there, and stays 2 to 3 pixels on
-       screen (`boldFrameStep`, `BOLD_FRAME_INSETS_PX`). A strip under the header narrows along with it. The content is clipped and never resized; the color of the node lies behind it. */
+       screen (`boldFrameStep`, `BOLD_FRAME_INSETS_PX`). A strip under the header (`data-node-strip`) narrows along with it; by its own attribute, since a selector
+       that ends in `:not()` has the browser visit every element of every node at each step. The content is clipped and never resized; the color of the node lies behind it. */
     [data-frame-step='1'] > .node-bold > [data-node-body] {
         clip-path: inset(0 2px 2px);
     }
-    [data-frame-step='1'] > .node-bold > header + :not([data-node-body]) {
+    [data-frame-step='1'] > .node-bold > [data-node-strip] {
         clip-path: inset(0 2px);
     }
     [data-frame-step='2'] > .node-bold > [data-node-body] {
         clip-path: inset(0 5px 5px);
     }
-    [data-frame-step='2'] > .node-bold > header + :not([data-node-body]) {
+    [data-frame-step='2'] > .node-bold > [data-node-strip] {
         clip-path: inset(0 5px);
     }
     [data-frame-step='3'] > .node-bold > [data-node-body] {
         clip-path: inset(0 10px 10px);
     }
-    [data-frame-step='3'] > .node-bold > header + :not([data-node-body]) {
+    [data-frame-step='3'] > .node-bold > [data-node-strip] {
         clip-path: inset(0 10px);
     }
     [data-frame-step='4'] > .node-bold > [data-node-body] {
         clip-path: inset(0 17px 17px);
     }
-    [data-frame-step='4'] > .node-bold > header + :not([data-node-body]) {
+    [data-frame-step='4'] > .node-bold > [data-node-strip] {
         clip-path: inset(0 17px);
     }
     [data-frame-step='2'] > .node-bold.node-selected {
@@ -412,6 +410,13 @@
     }
     [data-frame-step='4'] > .node-bold.node-selected {
         outline-offset: 13px;
+    }
+
+    /* A chat's composer blurs the thread behind it, and a pan moves every one of them on every frame. On a
+       canvas it is a solid card. */
+    [data-node-body] {
+        --composer-backdrop: none;
+        --composer-ground: var(--surface-raised);
     }
 
     /* The wheel over a body nobody works in pans the canvas, so its scroller only moves from code
@@ -920,11 +925,6 @@
     .eclipse-sky {
         background: radial-gradient(70% 80% at 50% 30%, var(--eclipse-core) 0%, var(--eclipse-deep) 72%);
     }
-    /* The sky over a pane, which runs out into the surface of the dialog it sits in. */
-    .eclipse-sky-fade {
-        background: radial-gradient(70% 90% at 50% var(--eclipse-center), var(--eclipse-core) 0%, var(--eclipse-fade-deep) 60%, var(--surface-raised) 100%);
-        mask-image: linear-gradient(#000 52%, transparent);
-    }
     .eclipse-part {
         position: absolute;
         left: 50%;
@@ -933,6 +933,51 @@
     .eclipse-stars {
         position: absolute;
         inset: 0;
+    }
+    /* The sky behind the About pane, which stands still while the rows scroll over it. In light it stays night and the
+       rows lie on a sheet; in dark it runs out into the surface of the dialog. */
+    .about-sky {
+        --about-ground: var(--surface-raised);
+        position: absolute;
+        inset: 0;
+    }
+    [data-theme='light'] .about-sky {
+        --about-ground: #000;
+        /* The rows scroll past their end over the surface they lie on. */
+        background: linear-gradient(#000 60%, var(--surface-raised) 60%);
+    }
+    .about-sky-art {
+        position: absolute;
+        inset: 0;
+        /* Its own ground, since a fading element blends with nothing outside itself. */
+        background: var(--about-ground);
+        opacity: pow(1 - min(1, var(--settings-scroll, 0) / 330), 2);
+    }
+    .about-sky-galaxy {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: top;
+        mix-blend-mode: screen;
+    }
+    /* Calm under the title bar and behind the words, and out into the ground under them. */
+    .about-sky-shade {
+        position: absolute;
+        inset: 0;
+        background:
+            linear-gradient(rgb(0 0 0 / 0.6), transparent 110px),
+            radial-gradient(330px 62px at 120px 48px, rgb(0 0 0 / 0.72) 40%, transparent),
+            radial-gradient(400px 110px at 50% 304px, rgb(0 0 0 / 0.74), rgb(0 0 0 / 0.5) 45%, transparent),
+            linear-gradient(transparent 270px, var(--about-ground) 580px);
+    }
+    /* The word goes out before it reaches the title bar. */
+    .about-hero {
+        opacity: calc(1 - clamp(0, (var(--settings-scroll, 0) - 60) / 70, 1));
+    }
+    [data-theme='light'] .about-sheet {
+        padding-top: 28px;
+        border-radius: 14px 14px 0 0;
+        background: var(--surface-raised);
     }
     .galaxy-container {
         position: relative;
@@ -1146,6 +1191,7 @@
     transition: min-width 200ms cubic-bezier(0, 0, 0.2, 1);
 }
 
-.workspace:has(> .ade-workspace-sidebar > .sliding-column:is([data-resizing], [data-instant])) .title-bar-lead {
+/* `:has` stands on the bar and not on the workspace: Chromium then restyled every element of the window on each change in the sidebar or the panel. */
+.ade-workspace-edge:has(~ .ade-workspace-sidebar > .sliding-column:is([data-resizing], [data-instant])) .title-bar-lead {
     transition: none;
 }

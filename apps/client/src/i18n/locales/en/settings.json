@@ -745,6 +745,10 @@
                     "far": "Far",
                     "unlimited": "Unlimited"
                 }
+            },
+            "chatsOnSight": {
+                "label": "Connect chats when you see them",
+                "description": "A chat you have not looked at yet connects once it comes into view, so a large canvas opens faster. One that waits for you connects at once."
             }
         },
         "drawing": {
@@ -1275,7 +1279,7 @@
         "useBrowsers": {
             "label": "Agents can use browsers",
             "rowLabel": "Agents on {{machine}} can use browsers",
-            "description": "Agents can open pages in an empty Chrome of their own, which you watch in the chat. Turning this off closes the ones that are open."
+            "description": "Agents can open pages in empty browsers of their own, which you watch in the chat. Turning this off closes the ones that are open."
         },
         "deleteAnyView": {
             "label": "Agents may delete any view or node",

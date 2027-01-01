@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util';
 import { BUILD_FILE } from '@ruimte/service/runtime';
 import { downloadScrcpyServer } from '../src/devices/scrcpy-server.ts';
 import { placeDatabaseHelper } from './database-helper.ts';
+import { placeRipgrep } from './ripgrep.ts';
 
 /*
  * Compiles the daemon into one executable per platform, under `dist/<os>-<arch>/`. The folder names
@@ -135,6 +136,9 @@ if (values.os === 'mac') {
     await placeExecutable(join(dirname(middleware), 'simcam', 'serve-sim-camera-helper'));
     await copyFile(join(dirname(middleware), 'simcam', 'libSimCameraInjector.dylib'), join(nativeDir, 'libSimCameraInjector.dylib'));
 
+    // The pages an agent opens in WebKit; any other system has no WebKit to run them in.
+    builds.push(run(['bun', resolve(root, '../webkit-pages/scripts/build.ts'), '--arch', values.arch, '--outfile', join(nativeDir, 'webkit-pages')], root));
+
     // Apple Speech exists only on macOS, so a Linux or Windows build has no helper and reports Speech to Text as unavailable.
     const speechRoot = join(root, '../speech-bridge');
     const speechSwift = ['swift', 'build', '-c', 'release', '--arch', values.arch === 'arm64' ? 'arm64' : 'x86_64', '--product', 'speech-bridge'];
@@ -181,6 +185,13 @@ try {
     await placeDatabaseHelper(root, nativeDir, nodePlatform[values.os]!, values.arch);
 } catch (e) {
     console.error(`The database helper could not be placed: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(1);
+}
+
+try {
+    await placeRipgrep(nativeDir, nodePlatform[values.os]!, values.arch);
+} catch (e) {
+    console.error(`ripgrep could not be placed: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
 }
 

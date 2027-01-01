@@ -255,12 +255,29 @@ for (const key of [SIDEBAR_PROJECTS_STORAGE_KEY, SIDEBAR_FOLDED_CHATS_STORAGE_KE
     followOtherWindows(key, () => useSidebarProjects.getState().reload());
 }
 
-export function useSidebarMachines(enabled: boolean, endpointIds: readonly string[], holdsLink = true): Record<string, SidebarMachineSnapshot> {
+/* What this window already observes of these machines, so a list that comes back does not start out as loading. */
+function observedSnapshots(endpointIds: readonly string[]): Record<string, SidebarMachineSnapshot> {
+    const observed: Record<string, SidebarMachineSnapshot> = {};
+
+    for (const id of endpointIds) {
+        const snapshot = sidebarMachineSnapshot(id);
+
+        if (snapshot !== null) {
+            observed[id] = snapshot;
+        }
+    }
+
+    return observed;
+}
+
+/* Watches these machines without drawing again on what they say, for whoever only has to keep them observed. */
+export function useSidebarMachineWatch(enabled: boolean, endpointIds: readonly string[], holdsLink = true) {
     const ids = [...endpointIds].sort().join('\0');
-    const [store] = useState(() => createStore<{ snapshots: Record<string, SidebarMachineSnapshot> }>(() => ({ snapshots: {} })));
+    const [store] = useState(() =>
+        createStore<{ snapshots: Record<string, SidebarMachineSnapshot> }>(() => ({ snapshots: enabled ? observedSnapshots(endpointIds) : {} }))
+    );
     // Kept per machine across changes of the set, so a machine joining the sidebar does not make every other one ask again.
     const [watched] = useState(() => new Map<string, () => void>());
-    const snapshots = useStore(store, (state) => state.snapshots);
     useEffect(() => {
         if (!enabled) {
             return;
@@ -292,7 +309,13 @@ export function useSidebarMachines(enabled: boolean, endpointIds: readonly strin
             }
         }
     }, [enabled, ids, holdsLink, store, watched]);
-    return snapshots;
+    return store;
+}
+
+export function useSidebarMachines(enabled: boolean, endpointIds: readonly string[], holdsLink = true): Record<string, SidebarMachineSnapshot> {
+    const store = useSidebarMachineWatch(enabled, endpointIds, holdsLink);
+
+    return useStore(store, (state) => state.snapshots);
 }
 
 const machineWatches = new Map<string, { watcher: SidebarWatch; release: (() => void) | null; readers: number; holders: number }>();

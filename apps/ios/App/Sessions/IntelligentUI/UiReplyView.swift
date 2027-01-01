@@ -66,6 +66,8 @@ struct UiReplyView: View {
                             localKey: "\(chat?.scopeID ?? "")\n\(chat?.chatID ?? "")\n\(item.id)\n\(id)",
                             streaming: streaming
                         )
+                        // Another model starts without the block, its answer and the connection this one was told of.
+                        .id(ObjectIdentifier(model))
                         .environment(\.markdownTableBleed, 0)
                     }
                 }

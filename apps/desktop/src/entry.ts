@@ -55,7 +55,7 @@ const { app, BrowserWindow, dialog, ipcMain, nativeTheme, powerMonitor, protocol
 const defaultPort = app.isPackaged ? DEFAULT_PORT : DEV_PORT;
 if (!app.isPackaged) {
     app.setName('Ruimte Dev');
-    app.setPath('userData', join(app.getPath('appData'), 'Ruimte Dev'));
+    app.setPath('userData', process.env.RUIMTE_DEV_PROFILE ?? join(app.getPath('appData'), 'Ruimte Dev'));
 }
 // Before the app is ready, so the crash handler watches every process from the first one on.
 startTelemetry();
@@ -173,8 +173,12 @@ const captureHolds = installCaptureHolds(ipc, {
 const windowClosing = installWindowClosing(ipc, { window: (id) => windows.all().find((window) => window.id === id) });
 
 /* Before anything closes the windows: what they record and what they did not save yet. False keeps the app open. */
-async function settleWindows(): Promise<boolean> {
-    return (await captureHolds.settle()) && (await windowClosing.settle(windows.all().map((window) => window.id)));
+function settleWindows(asker?: number): Promise<boolean> {
+    return windowClosing.settle(
+        () => windows.all().map((window) => window.id),
+        asker,
+        () => captureHolds.settle()
+    );
 }
 
 const interfaceLanguage = installLanguage(ipc);
@@ -266,7 +270,7 @@ installMachineMode(ipc, {
     machine,
     store: machineModeStore,
     settleWindows,
-    calledOff: () => windowClosing.calledOff(),
+    calledOff: (asker) => (asker === undefined ? windowClosing.calledOff() : windowClosing.gaveUp(asker)),
     relaunch: () => void relaunchApp()
 });
 installSafeMode(ipc, { argv: process.argv, relaunch: (args) => void relaunchApp(args), askBeforeQuit: () => askBeforeQuit().catch(() => true) });
@@ -364,7 +368,7 @@ function createWindow(
             menu.setStatic();
         }
     });
-    quit.watch(contents);
+    quit.watch(window);
     let recoveredAt = 0;
     // Without a page nobody answers a command, but Quit still has to be there.
     contents.on('render-process-gone', (_event, details) => {

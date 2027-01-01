@@ -34,7 +34,7 @@ export function RoutineMenuItems({ endpointId, entry, run = true, onRemove }: Ro
                     <Icon icon={Play} size={14} /> {t('actions.runNow')}
                 </Menu.Item>
             )}
-            <Menu.Item onClick={() => openRoutineForm({ projectId: entry.projectId, editing: entry })}>
+            <Menu.Item onClick={() => openRoutineForm({ endpointId, projectId: entry.projectId, editing: entry })}>
                 <Icon icon={Pencil} size={14} /> {t('actions.edit')}
             </Menu.Item>
             <Menu.Separator />

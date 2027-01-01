@@ -32,11 +32,13 @@ final class ChatModel {
         var selection: ChatTurnItemSelection?
     }
     @ObservationIgnored private var turn: Turn?
+    /// Whether the running turn waits for its agent to start. Kept apart from `items` like `hasSubagentRows`.
+    private(set) var turnStarts = false
     var items: [ChatItem] = []
     private(set) var messageCount = 0
     private(set) var pending: [ChatItem] = []
-    /// Whether the thread holds a subagent row; kept apart from `items` so the screen does not observe every
-    /// streamed delta.
+    /// Whether the thread holds a subagent row, or may before the loaded messages; kept apart from `items` so the
+    /// screen does not observe every streamed delta.
     private(set) var hasSubagentRows = false
     /// Moves only when a subagent row or the work under one changes, unlike `revision`, which moves on every streamed
     /// word.
@@ -115,7 +117,9 @@ final class ChatModel {
     var recalled: ChatRecalledPrompt?
     /// The message a send held back for its open questions, which the next send lets go.
     private var heldText: String?
-    var sendProblem: String?
+    var sendProblem: String? { didSet { failedDelivery = nil } }
+    /// How a person asked to send the message `sendProblem` is about; nil where they left it to the machine's setting.
+    private var failedDelivery: ChatDelivery?
     var sendUncertain: Bool {
         get { composition.deliveryUncertain }
         set { composition.deliveryUncertain = newValue }
@@ -217,19 +221,9 @@ final class ChatModel {
     init(client: any MachineRequesting, chatID: String, machineID: String = "local", draftRoot: URL? = nil) {
         self.client = client
         self.chatID = chatID
-        uiModels = ChatUiModels(
-            scopeID: machineID,
-            chatID: chatID,
-            cache: UiBlockModelCache { [presentation] itemID, block in
-                UiBlockModel(chatID: chatID, itemID: itemID, block: block) { type, payload in
-                    let answer = try await client.request(type, payload: payload)
-                    if type == .chatUiChoice { presentation.sent(answer) }
-                    return answer
-                }
-            },
-            imageSave: ImageSaveCoordinator(chatID: chatID) { type, payload in
-                try await client.request(type, payload: payload)
-            })
+        uiModels = ChatUiModels(scopeID: machineID, chatID: chatID, client: client) { [presentation] in
+            presentation.sent($0)
+        }
         self.machineID = machineID
         composition = ChatDraftInbox.shared(machineID: machineID, chatID: chatID, root: draftRoot)
         if composition.deliveryUncertain { sendProblem = Self.uncertainSendMessage }
@@ -298,14 +292,18 @@ final class ChatModel {
     private func refreshPending() {
         refreshResume()
         messageCount = items.count
-        let next = items.contains { $0.subagentItem.map { !$0.toolUseId.isEmpty } ?? false }
+        // Of the messages not loaded the machine names only the agents at work; the list looks further back for the rest.
+        let next =
+            history.cursor != nil
+            || (history.subagents + items).contains { $0.subagentItem.map { !$0.toolUseId.isEmpty } ?? false }
         if next != hasSubagentRows { hasSubagentRows = next }
         let visibleIDs = Set(items.map(\.id))
-        let requests =
-            // `isPending` holds only what this app can answer; a request it cannot read stays a row in the thread.
-            history.pending.values.filter { !visibleIDs.contains($0.id) && $0.isPending }.sorted { $0.id < $1.id }
-            + items.filter(\.isPending)
+        // `isPending` holds only what this app can answer; a request it cannot read stays a row in the thread.
+        let before = history.pending.values.filter { !visibleIDs.contains($0.id) && $0.isPending }
+            .sorted { $0.id < $1.id }
+        let requests = before + items.filter(\.isPending)
         if requests != pending { pending = requests }
+        presentation.setRequestsBefore(before)
     }
 
     /// The machine's entry for the chat's CLI in `provider.list`.
@@ -336,6 +334,7 @@ final class ChatModel {
         }
         presentation.agentSources?.workspace = workspace
         presentation.computer = session?.computer
+        presentation.browsers = session?.browsers
         presentation.chatModels = { [weak self] in self?.models ?? [] }
     }
 
@@ -507,6 +506,7 @@ final class ChatModel {
                 items.append(item)
             }
             refreshPending()
+            if turnStarts || item.turnItem != nil { refreshTurn() }
             presentation.upsert(item)
             if Self.concernsSubagent(item) { subagentRevision += 1 }
             if Self.isWorkflow(item) { workflowRevision += 1 }
@@ -535,7 +535,9 @@ final class ChatModel {
     /// Finds the forks after each turn among the chats the machine has loaded; a machine that cannot say leaves
     /// the turns unmarked.
     func refreshForks() async {
-        guard let chats = try? await client.request(.chatList, payload: .object([:])) else { return }
+        guard let chats = try? await client.request(.chatList, payload: .object(["omitCommands": .bool(true)])) else {
+            return
+        }
         presentation.setForks(ChatForking.forks(chats: chats.list("chats"), chatID: chatID))
     }
 
@@ -604,13 +606,36 @@ final class ChatModel {
     private func refreshTurn() {
         guard let info, let id = info.activeTurnId else {
             turn = nil
+            if turnStarts { turnStarts = false }
             return
         }
         if turn?.id != id { turn = Turn(id: id, mode: info.runtimeMode, account: info.account) }
-        guard turn?.selection == nil, let index = positions[id], items.indices.contains(index),
-            case .turn(let item) = items[index], item.id == id
-        else { return }
-        turn?.selection = item.selection
+        var item: ChatTurnItem?
+        if let index = positions[id], items.indices.contains(index), case .turn(let found) = items[index],
+            found.id == id
+        {
+            item = found
+        }
+        let starts = Self.starts(item, info: info, items: items)
+        if starts != turnStarts { turnStarts = starts }
+        if turn?.selection == nil { turn?.selection = item?.selection }
+    }
+
+    /// Whether the running turn still waits for its agent. A CLI does not say it took a slash command, so work in the turn
+    /// shows that too. A compaction and a turn from before the loaded messages carry no mark here. For those a process
+    /// that has not reported its permissions yet counts, since every start clears them.
+    private static func starts(_ turn: ChatTurnItem?, info: ChatInfo, items: [ChatItem]) -> Bool {
+        let unreported = info.permissionMode == nil && info.effectiveRuntimeMode == nil
+        guard let turn else { return unreported }
+        if turn.resumePending == true { return true }
+        guard turn.deliveryPending == true || unreported else { return false }
+        return !items.reversed().contains { item in
+            guard item.turnId == turn.id else { return false }
+            return switch item {
+            case .assistant, .thinking, .tool, .subagent: true
+            default: false
+            }
+        }
     }
 
     private static func concernsSubagent(_ item: ChatItem) -> Bool {
@@ -668,13 +693,14 @@ final class ChatModel {
     /// `sendDestination`.
     func destination(_ asked: ChatDelivery? = nil) -> (delivery: ChatDelivery, listed: Bool) {
         if working {
-            let joins = (asked ?? sendDelivery) == .steer && joinsTurn(draft)
+            let joins = (asked ?? sendDelivery) == .steer && joinsTurn(composition.outgoingText)
             return joins ? (.steer, false) : (.queue, true)
         }
         guard tasksWait else { return (canSteer ? asked ?? sendDelivery : .queue, false) }
+        if asked == .queue { return (.queue, true) }
         // The list waits for the person, so what they write is their answer and no task.
         if info?.queueAsked != nil || info?.queueStops == true { return (.steer, false) }
-        return ordersQueue && steersByDefault() ? (.steer, false) : (.queue, true)
+        return ordersQueue && (asked == .steer || steersByDefault()) ? (.steer, false) : (.queue, true)
     }
 
     /// The messages for the running turn the agent did not get, which only the person sends again.
@@ -689,14 +715,17 @@ final class ChatModel {
         return ran.model != info.selection.model || ran.options != info.selection.options
     }
 
-    /// Whether Send now on a queued message ends the turn in its way rather than join it.
+    /// Whether Send now on a queued message ends the turn in its way rather than join it. The machine joins none that
+    /// still starts.
     func sendNowStops(_ message: ChatInfoQueueItem) -> Bool {
-        working && !(ordersQueue && joinsTurn(message.text) && !turnIsClosed)
+        working && !(ordersQueue && joinsTurn(message.text) && !turnIsClosed && !turnStarts)
     }
 
     /// The `@`, `$`, `/` or `#` word the caret is in, unless it is already a chip or `#` has nothing to offer.
     var draftQuery: ChatDraftQuery? {
-        guard let query = ChatDraftSyntax.query(in: draft, selection: composition.selection),
+        guard
+            let query = ChatDraftSyntax.query(
+                in: draft, selection: composition.selection, outside: composition.quotes),
             !composition.tokens.contains(where: { $0.range.location == query.range.location }),
             !composition.quotes.contains(where: { NSIntersectionRange($0.question, query.range).length > 0 })
         else { return nil }
@@ -769,7 +798,8 @@ final class ChatModel {
             await saveQueueEdit(editing.messageID)
             return
         }
-        let (delivery, listed) = destination(delivery)
+        let asked = delivery
+        let (delivery, listed) = destination(asked)
         sending = true
         sendProblem = nil
         defer { sending = false }
@@ -800,9 +830,13 @@ final class ChatModel {
                 if error is MachineClientError { sendUncertain = false }
                 sendProblem = error.localizedDescription
             }
+            failedDelivery = asked
             await composition.flush()
         }
     }
+
+    /// Sends the message that did not go out the way it was asked the first time.
+    func sendAgain() async { await send(failedDelivery) }
 
     // MARK: What the composer offers
 
@@ -857,7 +891,9 @@ final class ChatModel {
         let skills = ruimteSkills().map(\.name) + (listed?.skills.map(\.name) ?? [])
         let spelled = ChatDraftSyntax.tokens(in: text, mentions: [], skills: skills).map(\.value)
         // The message may have left while the machine answered.
-        let held = ChatDraftSyntax.tokens(in: draft, mentions: [], skills: spelled).map(\.value)
+        let held = ChatDraftSyntax.tokens(
+            in: draft, mentions: [], skills: spelled, outside: composition.quotes
+        ).map(\.value)
         if !held.isEmpty { composition.pick(skills: held) }
     }
 
@@ -898,7 +934,7 @@ final class ChatModel {
     }
 
     func queueAction(_ message: ChatInfoQueueItem, edit: Bool = false, sendNow: Bool = false) async {
-        guard connected, !queueBusy, !sending, !composition.importing else { return }
+        guard connected, !queueBusy, !sending, !composition.importing, editingQueued != message.id else { return }
         queueBusy = true
         queueProblem = nil
         defer { queueBusy = false }
@@ -1076,7 +1112,9 @@ final class ChatModel {
                 await refreshReachedProjects()
                 // Only what is still in the text: a pick a person deleted would stay out of the list for good.
                 let exclude =
-                    [chatID] + ChatDraftSyntax.presentReferences(in: composition.text, references: composition.picked)
+                    [chatID]
+                    + ChatDraftSyntax.presentReferences(
+                        in: composition.text, references: composition.picked, outside: composition.quotes)
                 found = ChatReferables.suggestions(referables, chatsOnly: chatsOnly, query: query, exclude: exclude)
                     .map {
                         ChatSuggestion(
@@ -1172,7 +1210,8 @@ final class ChatModel {
             spelled = RuimteSkillNames.spelled(suggestion.value)
         }
         let insertion = ChatDraftSyntax.insertion(
-            text: draft, selection: composition.selection, kind: suggestion.kind, value: spelled)
+            text: draft, selection: composition.selection, kind: suggestion.kind, value: spelled,
+            outside: composition.quotes)
         draft = insertion.text
         composition.selection = insertion.selection
     }

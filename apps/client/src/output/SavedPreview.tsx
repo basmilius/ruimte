@@ -13,6 +13,7 @@ import { ArtifactPage } from '@/output/ArtifactFileBody';
 import { artifactBinaryRead, artifactSource, languageOfName } from '@/output/file-view';
 import type { SavedPreviewOf } from '@/output/saved-preview';
 import type { Saved } from '@/output/SavedCard';
+import { ImageMenu } from '@/surface/CopyImage';
 import { FileToolbarSlotProvider, fixedSlot } from '@/surface/panels/file-toolbar-slot';
 import { useMachineUrl } from '@/transport/machine-url';
 
@@ -165,14 +166,16 @@ function SavedImage({ endpointId, entry, reference, file }: { endpointId: string
         return null;
     }
     return (
-        <button
-            type="button"
-            className="overflow-hidden rounded-lg"
-            onClick={() =>
-                open(entry.artifact.artifactId, entry.artifact.title, entry.latest ? null : entry.version.versionId, entry.version.versionId, machineId)
-            }
-        >
-            <img src={bytes.url} alt={file.name} className="block max-h-80 max-w-full object-contain" />
-        </button>
+        <ImageMenu url={bytes.url}>
+            <button
+                type="button"
+                className="overflow-hidden rounded-lg"
+                onClick={() =>
+                    open(entry.artifact.artifactId, entry.artifact.title, entry.latest ? null : entry.version.versionId, entry.version.versionId, machineId)
+                }
+            >
+                <img src={bytes.url} alt={file.name} className="block max-h-80 max-w-full object-contain" />
+            </button>
+        </ImageMenu>
     );
 }

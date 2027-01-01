@@ -49,6 +49,7 @@ export function DeviceOperatedStrip({ id }: { id: string }) {
     return (
         // One row with the header's own height and insets, so the two read as one toolbar.
         <div
+            data-node-strip
             className="flex h-[39px] shrink-0 items-center gap-2 border-b border-border bg-surface-raised pr-1 pl-2.5 text-xs"
             role="group"
             aria-label={t('device.operated.strip', { name: device.name })}

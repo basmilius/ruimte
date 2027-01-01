@@ -21,6 +21,8 @@ export function StopMachineRow() {
     const [leave, setLeave] = useState(false);
     // A retry after `choose` failed must not ask the account to let go of a machine that already left.
     const left = useRef(false);
+    // Moves on when the person cancels, and what still runs for an earlier number leaves the dialog and the shell alone.
+    const attempt = useRef(0);
     const local = useEndpoints((s) => s.endpoints.find((endpoint) => endpoint.id === LOCAL_ENDPOINT_ID));
     const label = local?.label ?? '';
     const accountId = useServers((s) => s.byEndpoint[LOCAL_ENDPOINT_ID]?.accountId);
@@ -55,11 +57,15 @@ export function StopMachineRow() {
         setOpen(true);
     };
 
-    const close = (next: boolean): void => {
-        setOpen(next);
-        if (!next) {
-            setLeave(false);
-        }
+    const close = (): void => {
+        setOpen(false);
+        setLeave(false);
+    };
+
+    const cancel = (): void => {
+        attempt.current += 1;
+        desktop()?.machine?.calledOff?.();
+        close();
     };
 
     const confirm = async (): Promise<void> => {
@@ -67,9 +73,16 @@ export function StopMachineRow() {
         if (machine === undefined) {
             throw new Error(t('backgroundService.confirmStopRunning.failed'));
         }
+        const current = attempt.current;
         // Before the machine leaves the account, which a restart that is called off would not take back.
-        if ((await machine.settleWindows?.()) === false) {
-            close(false);
+        const settled = await machine.settleWindows?.();
+
+        if (attempt.current !== current) {
+            return;
+        }
+
+        if (settled === false) {
+            close();
 
             return;
         }
@@ -78,11 +91,18 @@ export function StopMachineRow() {
             try {
                 await leaveAccount(LOCAL_ENDPOINT_ID, local?.daemonId ?? LOCAL_ENDPOINT_ID);
             } catch (e) {
-                machine.calledOff?.();
+                if (attempt.current === current) {
+                    machine.calledOff?.();
+                }
+
                 throw e;
             }
 
             left.current = true;
+
+            if (attempt.current !== current) {
+                return;
+            }
         }
 
         try {
@@ -114,7 +134,7 @@ export function StopMachineRow() {
                 confirmBusyLabel={t('backgroundService.confirmStopRunning.busy')}
                 confirmDisabled={preview === null}
                 onConfirm={confirm}
-                onOpenChange={close}
+                onOpenChange={cancel}
             >
                 {typeof accountId === 'string' && (
                     <div className="flex flex-col gap-1.5">

@@ -1,18 +1,16 @@
-import { useChats } from '@adecore/agents-react/state';
 import { PromptDialog } from '@adecore/ui';
 import { ActionRefusal } from '@ruimte/actions';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { perform } from '@/action-port/perform';
-import { useProjectNodes } from '@/controllers/worktrees';
 import { worktreeLists } from '@/controllers/worktrees';
 import { nodeWorking } from '@/state/agent-work';
 import { useEndpointId } from '@/state/current-endpoint';
-import { useSessions } from '@/state/sessions';
 import { useToasts } from '@/state/toasts';
-import { nodesInWorktree, removeAllQuestion, removedToast, worktreeSessionsOf } from '@/worktree-rules/worktree-rows';
+import { hasWork, nodesInWorktree, removeAllQuestion, removedToast } from '@/worktree-rules/worktree-rows';
 import { worktreeMergeDialog, worktreeRemovalDialog } from '@/worktrees/dialogs';
 import { showRemoveFailure } from '@/worktrees/merge-toasts';
+import { useWorktreeAgents } from '@/worktrees/worktree-agents';
 import { useWorktreeReading } from '@/worktrees/worktree-inspection';
 import { StoppingNote } from '@/worktrees/WorktreeDialogParts';
 
@@ -26,9 +24,7 @@ export function RemoveWorktreeDialog() {
     const removal = worktreeRemovalDialog.useRequest();
     const endpointId = useEndpointId();
     // Per chat of a design, so the one working in a worktree is the one stopped.
-    const nodes = worktreeSessionsOf(useProjectNodes());
-    const sessions = useSessions((s) => s.byKey);
-    const chats = useChats((s) => s.statusByKey);
+    const { nodes, sessions, chats } = useWorktreeAgents(removal !== null);
     const [busy, setBusy] = useState(false);
     // Goes up to count again after a refusal, with the dialog still open on the same worktrees.
     const [attempt, setAttempt] = useState(0);
@@ -67,7 +63,8 @@ export function RemoveWorktreeDialog() {
                 const result = await perform('worktree.remove', {
                     path: worktree.path,
                     branch: worktree.branch,
-                    force: question.force,
+                    // Per worktree: one shown without work may have gained some since, and the machine then refuses.
+                    force: hasWork(worktree.work),
                     stopAgent: stopping
                 }).catch((error: unknown) => {
                     // Its folder is the person's to deal with, which says nothing about the others.

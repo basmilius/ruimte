@@ -10,7 +10,12 @@ interface Rig {
     choose(next: unknown): Promise<unknown>;
     settleWindows(): Promise<unknown>;
     runLater(): void;
-    /* Whether a window that the restart asked closes now without being asked again. */
+    /* The window of the page that asks, 1, closes. */
+    closeAsking(): void;
+    /* That page says it does not go on. */
+    giveUp(): void;
+    quit(): Promise<boolean>;
+    /* Whether the other window that the restart asked, 2, closes now without being asked again. */
     closesUnasked(): boolean;
 }
 
@@ -18,8 +23,18 @@ function rig(mode: MachineMode, options: { writeFails?: boolean; removeFails?: b
     const events: string[] = [];
     const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
     const later: Array<() => void> = [];
-    const ipc = { handle: (channel: string, handler: unknown) => void handlers.set(channel, handler as never), on: () => undefined } as unknown as DesktopIpc;
-    const closing = new WindowClosing({ tell: () => undefined, show: () => undefined, later: () => () => undefined });
+    const ipc = {
+        handle: (channel: string, handler: unknown) => void handlers.set(channel, handler as never),
+        on: (channel: string, handler: unknown) => void handlers.set(channel, handler as never),
+        senderWindow: () => ({ id: 1 })
+    } as unknown as DesktopIpc;
+    const closing: WindowClosing = new WindowClosing({
+        tell: (windowId) => queueMicrotask(() => closing.take(windowId, options.staysOpen ? 'stay' : 'close')),
+        show: () => undefined,
+        later: () => () => undefined
+    });
+    closing.take(1, 'ready');
+    closing.take(2, 'ready');
     const store: MachineModeFile = {
         read: () => null,
         write(next) {
@@ -42,14 +57,8 @@ function rig(mode: MachineMode, options: { writeFails?: boolean; removeFails?: b
                 }
             }
         },
-        settleWindows: async () => {
-            closing.take(1, 'ready');
-            const settled = closing.settle([1]);
-            closing.take(1, options.staysOpen ? 'stay' : 'close');
-
-            return settled;
-        },
-        calledOff: () => closing.calledOff(),
+        settleWindows: (asker) => closing.settle(() => [1, 2], asker),
+        calledOff: (asker) => (asker === undefined ? closing.calledOff() : closing.gaveUp(asker)),
         relaunch: () => void events.push('relaunch'),
         later: (run) => void later.push(run)
     });
@@ -58,7 +67,10 @@ function rig(mode: MachineMode, options: { writeFails?: boolean; removeFails?: b
         settleWindows: () => handlers.get('machine:settle-windows')!({}) as Promise<unknown>,
         choose: (next) => handlers.get('machine:choose')!({}, next) as Promise<unknown>,
         runLater: () => later.splice(0).forEach((run) => run()),
-        closesUnasked: () => closing.mayClose(1, () => undefined)
+        closeAsking: () => closing.drop(1),
+        giveUp: () => void handlers.get('machine:called-off')!({}),
+        quit: () => closing.settle(() => [1, 2]),
+        closesUnasked: () => closing.mayClose(2, () => undefined)
     };
 }
 
@@ -114,6 +126,34 @@ describe('machine:choose', () => {
 
         expect(await shell.settleWindows()).toBe(false);
         expect(shell.events).toEqual([]);
+    });
+
+    test('the other window asks again when the page that asked for the restart goes before it chose', async () => {
+        const shell = rig('local');
+
+        expect(await shell.settleWindows()).toBe(true);
+        shell.closeAsking();
+
+        expect(shell.closesUnasked()).toBe(false);
+    });
+
+    test('a page that does not go on after all leaves a quit that started meanwhile alone', async () => {
+        const shell = rig('local');
+        await shell.settleWindows();
+        await shell.quit();
+
+        shell.giveUp();
+
+        expect(shell.closesUnasked()).toBe(true);
+    });
+
+    test('a choice that was made holds for the other window while the page that made it goes', async () => {
+        const shell = rig('local');
+        await shell.settleWindows();
+        await shell.choose('none');
+        shell.closeAsking();
+
+        expect(shell.closesUnasked()).toBe(true);
     });
 
     test.each([

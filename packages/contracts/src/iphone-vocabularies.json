@@ -14,7 +14,6 @@
         "idle",
         "missing",
         "starting",
-        "unsupported",
         "working"
     ],
     "event.chat.event #/properties/event/oneOf/0/properties/item/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/links/additionalProperties/properties/state": [
@@ -650,6 +649,12 @@
         "routine"
     ],
     "request.artifact.list.result #/properties/artifacts/items/properties/latest/properties/provenance/properties/maker": ["agent", "person", "routine"],
+    "request.artifact.list.result #/properties/elsewhere/items/properties/latest/properties/origin/properties/provenance/properties/maker": [
+        "agent",
+        "person",
+        "routine"
+    ],
+    "request.artifact.list.result #/properties/elsewhere/items/properties/latest/properties/provenance/properties/maker": ["agent", "person", "routine"],
     "request.auth.sessions.result #/properties/sessions/items/properties/origin": ["link", "statement"],
     "request.browser.errors.result #/properties/pageErrors/anyOf/0/properties/entries/items/properties/level": ["error", "warning"],
     "request.browserRun.control.result #/properties/sessions/items/properties/pages/items/properties/state": [
@@ -657,7 +662,6 @@
         "idle",
         "missing",
         "starting",
-        "unsupported",
         "working"
     ],
     "request.browserRun.status.result #/properties/sessions/items/properties/pages/items/properties/state": [
@@ -665,7 +669,6 @@
         "idle",
         "missing",
         "starting",
-        "unsupported",
         "working"
     ],
     "request.chat.attach.result #/properties/events/items/oneOf/0/properties/item/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/links/additionalProperties/properties/state": [
@@ -1944,6 +1947,10 @@
     "request.task.list.result #/properties/tasks/items/properties/result/anyOf/0/properties/source": ["done", "exit", "turn"],
     "request.task.list.result #/properties/tasks/items/properties/status": ["cancelled", "done", "failed", "open"],
     "request.task.list.result #/properties/tasks/items/properties/wake": ["none", "pending", "sent"],
+    "request.task.read.result #/properties/task/anyOf/0/properties/paused/properties/kind": ["overload", "usage"],
+    "request.task.read.result #/properties/task/anyOf/0/properties/result/anyOf/0/properties/source": ["done", "exit", "turn"],
+    "request.task.read.result #/properties/task/anyOf/0/properties/status": ["cancelled", "done", "failed", "open"],
+    "request.task.read.result #/properties/task/anyOf/0/properties/wake": ["none", "pending", "sent"],
     "request.template.list.result #/properties/personal/properties/postfix/items/properties/expression": ["any", "statement"],
     "request.template.list.result #/properties/project/anyOf/0/properties/postfix/items/properties/expression": ["any", "statement"],
     "request.template.save.result #/oneOf/1/properties/template/properties/expression": ["any", "statement"],

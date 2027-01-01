@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { projectSidebarViews, type ProjectView } from '@ruimte/contracts';
-import { useSidebarProjects } from '@/project/sidebar-projects';
+import { act } from 'react';
+import { sidebarMachineSnapshot, useSidebarProjects } from '@/project/sidebar-projects';
+import { useProject } from '@/state/project';
 import { useSettings } from '@/state/settings';
+import { useUi } from '@/state/ui';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -43,6 +46,20 @@ afterEach(async () => {
     await page.unmount();
     useSettings.setState({ sidebarScope: previousScope });
     workspace.close();
+});
+
+describe('a sidebar that closes and opens again', () => {
+    test('stays linked to every machine meanwhile, and has its rows at once', async () => {
+        const asked = () => machine.sent.filter((request) => request.type === 'project.sidebar').length;
+        const before = asked();
+
+        await act(async () => useUi.setState({ sidebarOpen: false }));
+        await until(() => row('launch') === null);
+        expect(sidebarMachineSnapshot(useProject.getState().currentEndpointId!)?.state).toBe('ready');
+        await act(async () => useUi.setState({ sidebarOpen: true }));
+        expect(row('launch')).not.toBeNull();
+        expect(asked()).toBe(before);
+    });
 });
 
 describe('a canvas with nodes in a project that is not on screen', () => {

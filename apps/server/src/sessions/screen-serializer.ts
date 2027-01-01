@@ -32,14 +32,14 @@ interface CoreLine {
     readonly _extendedAttrs: Record<number, { readonly underlineStyle: number } | undefined>;
 }
 
-interface CoreBuffer {
+export interface CoreBuffer {
     readonly lines: { readonly length: number; get(index: number): CoreLine | undefined };
     readonly ybase: number;
     readonly x: number;
     readonly y: number;
 }
 
-interface CoreTerminal {
+export interface CoreTerminal {
     readonly buffers: { readonly normal: CoreBuffer; readonly alt: CoreBuffer; readonly active: CoreBuffer };
     readonly _inputHandler: { readonly _curAttrData: { readonly fg: number; readonly bg: number; isUnderline(): number } };
 }
@@ -305,6 +305,77 @@ function serializeBuffer(core: CoreTerminal, buffer: CoreBuffer, rows: number, c
     const codes = styleCodes(style, { fg: writing.fg, bg: writing.bg, underline: writing.isUnderline() });
 
     return codes.length > 0 ? `${screen}\u001b[${codes.join(';')}m` : screen;
+}
+
+/* Two styles the text above writes the same, which names no link and gives every underline one look. */
+function sameStyle(one: Style, other: Style): boolean {
+    const fgFlags = (one.fg ^ other.fg) & ~COLOR & ~FG_UNDERLINE;
+    const bgFlags = (one.bg ^ other.bg) & ~COLOR & ~BG_EXTENDED;
+    const underline = (one.underline !== 0) === (other.underline !== 0);
+
+    return fgFlags === 0 && bgFlags === 0 && underline && sameColor(one.fg, other.fg) && sameColor(one.bg, other.bg);
+}
+
+function sameLine(one: CoreLine, other: CoreLine): boolean {
+    if (one.length !== other.length || one.isWrapped !== other.isWrapped) {
+        return false;
+    }
+
+    const cells = one._data;
+    const others = other._data;
+
+    for (let column = 0, at = 0; column < one.length; column++, at += CELL_SIZE) {
+        const content = cells[at]!;
+
+        if (content !== others[at]! || ((content & COMBINED) !== 0 && one._combined[column] !== other._combined[column])) {
+            return false;
+        }
+
+        const fg = cells[at + 1]!;
+        const bg = cells[at + 2]!;
+        const otherFg = others[at + 1]!;
+        const otherBg = others[at + 2]!;
+
+        if (fg === otherFg && bg === otherBg && (bg & BG_EXTENDED) === 0) {
+            continue;
+        }
+
+        const style: Style = { fg, bg, underline: underlineOf(one, column, fg, bg) };
+        const otherStyle: Style = { fg: otherFg, bg: otherBg, underline: underlineOf(other, column, otherFg, otherBg) };
+
+        // An empty cell shows only its background.
+        if ((content & (CODE_POINT | COMBINED)) === 0) {
+            style.fg = otherStyle.fg = style.underline = otherStyle.underline = 0;
+        }
+
+        if (!sameStyle(style, otherStyle)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/*
+ * Whether the normal buffers of two terminals hold the same rows.
+ * The bytes of `serialize` cannot always bring a row back: a wrap whose text was erased is lost, and so
+ * is the background of an empty row under the last text.
+ */
+export function sameScreen(one: CoreTerminal, other: CoreTerminal): boolean {
+    const { normal } = one.buffers;
+    const { normal: otherNormal } = other.buffers;
+
+    if (normal.lines.length !== otherNormal.lines.length || normal.ybase !== otherNormal.ybase) {
+        return false;
+    }
+
+    for (let row = 0; row < normal.lines.length; row++) {
+        if (!sameLine(normal.lines.get(row)!, otherNormal.lines.get(row)!)) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 const MOUSE_MODES: Record<Terminal['modes']['mouseTrackingMode'], string> = {

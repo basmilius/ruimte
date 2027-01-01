@@ -19,6 +19,7 @@ pathIgnorePatterns = [
     "apps/server/src/chat/account.test.ts",
     "apps/server/src/chat/agent-chat-search.test.ts",
     "apps/server/src/chat/agent-images.test.ts",
+    "apps/server/src/chat/continue-on.test.ts",
     "apps/server/src/chat/fork.test.ts",
     "apps/server/src/chat/move-chat.test.ts",
     "apps/server/src/chat/move-repair.test.ts",
@@ -55,4 +56,4 @@ pathIgnorePatterns = [
     "apps/server/src/wiring/projects.test.ts",
     "apps/server/src/wiring/routine-resume.test.ts",
 ]
-preload = ["./apps/client/node_modules/@adecore/ui/src/testing/dedupe.ts", "./apps/client/testing/built-in-preload.ts", "./apps/client/test-preload.ts", "./scripts/no-process-preload.ts"]
+preload = ["./apps/client/node_modules/@adecore/ui/src/testing/dedupe.ts", "./apps/client/testing/built-in-preload.ts", "./apps/client/test-preload.ts", "./scripts/no-process-preload.ts", "./scripts/no-fsync-preload.ts"]

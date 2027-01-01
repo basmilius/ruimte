@@ -118,8 +118,8 @@ public enum DirectIdentity {
             "type": .string("direct.key"), "protocol": .number(Double(WireConstants.protocolVersion)),
             "challenge": .string(nonce), "publicKey": .string(signer.publicKey), "signature": .string(signature),
         ]
-        if challenge["compression"]?.arrayValue?.contains(.string(WireConstants.directCompression)) == true {
-            fields["compression"] = .string(WireConstants.directCompression)
+        if let compression = DirectCompression.chosen(from: challenge["compression"]) {
+            fields["compression"] = .string(compression.name)
         }
         return try WireSchema.validate("DirectProofFrameSchema", .object(fields))
     }

@@ -20,6 +20,7 @@ import { z } from 'zod';
 import { bestEffort } from '../best-effort.ts';
 import type { FileDigest } from '../disk/hash.ts';
 import { SNIFF_HEAD_BYTES } from '../disk/sniff.ts';
+import { mapLimited } from '../map-limited.ts';
 import { isDiskFull, NODE_ARTIFACT_FS, type ArtifactFs } from './artifact-fs.ts';
 import { ArtifactError, checkFileName, checkKey, kindOf, mimeOf } from './artifact-names.ts';
 
@@ -28,6 +29,9 @@ const STAGING_FOLDER = '.staging';
 const ARTIFACT_FILE = 'artifact.json';
 const MANIFEST_FILE = 'manifest.json';
 const FILES_FOLDER = 'files';
+
+// Artifacts read at once at the start, which waits for all of them.
+const PARALLEL_READS = 8;
 
 // Room the disk keeps past a save, so a full Output never leaves the machine itself without space.
 export const DISK_MARGIN_BYTES = 64 * 1024 * 1024;
@@ -153,11 +157,10 @@ export class ArtifactStore {
         await this.fs.mkdir(this.root);
         await this.fs.remove(join(this.root, STAGING_FOLDER));
         this.entries.clear();
-        for (const name of await this.fs.list(this.root)) {
-            if (!/^art-[a-z0-9]{8,32}$/.test(name)) {
-                continue;
-            }
-            const entry = await this.readEntry(name);
+        const names = (await this.fs.list(this.root)).filter((name) => /^art-[a-z0-9]{8,32}$/.test(name));
+        const entries = await mapLimited(names, PARALLEL_READS, (name) => this.readEntry(name));
+        for (const [i, name] of names.entries()) {
+            const entry = entries[i]!;
             if (entry === null) {
                 const folder = join(this.root, name);
 
@@ -594,7 +597,15 @@ export class ArtifactStore {
     }
 
     private summaryOf(entry: Entry): ArtifactSummary {
-        return { ...entry.artifact, latest: publicVersion(entry.versions.at(-1)!), versionCount: entry.versions.length, totalBytes: totalOf(entry.versions) };
+        const chatIds = entry.versions.flatMap(({ provenance }) => (provenance.chatId === undefined ? [] : [provenance.chatId]));
+
+        return {
+            ...entry.artifact,
+            latest: publicVersion(entry.versions.at(-1)!),
+            versionCount: entry.versions.length,
+            totalBytes: totalOf(entry.versions),
+            chatIds: [...new Set(chatIds)]
+        };
     }
 
     /* An artifact as its folder holds it, its versions whole only; null for one without any and for one that does not read. */

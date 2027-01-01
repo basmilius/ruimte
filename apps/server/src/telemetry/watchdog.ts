@@ -4,6 +4,7 @@ import { daemonState } from './daemon-state.ts';
 import { LagMeter, SAMPLE_MS } from './loop-lag.ts';
 import { recordLoopLag, type TelemetrySettings } from './reporter.ts';
 import type { WatchdogBeat, WatchdogLag, WatchdogStart } from './watchdog-worker.ts';
+import { daemonWork } from './work-board.ts';
 
 // A worker is a module of its own in the binary, beside `main.ts`; see `scripts/compile.ts`.
 const WORKER_URL = COMPILED ? './telemetry/watchdog-worker.ts' : new URL('./watchdog-worker.ts', import.meta.url).href;
@@ -17,7 +18,7 @@ export function startWatchdog(telemetry: TelemetrySettings | null): void {
     const worker = new Worker(WORKER_URL, { ref: false });
     // Recorded here and not in the worker, so the last quarter of an hour goes out with the flush at shutdown.
     worker.onmessage = (event: MessageEvent<WatchdogLag>) => recordLoopLag(event.data.lagMs);
-    worker.postMessage({ telemetry } satisfies WatchdogStart);
+    worker.postMessage({ telemetry, work: daemonWork.buffer } satisfies WatchdogStart);
 
     // The heartbeat rides on the sample timer, so the lag of a wake from sleep arrives in the beat the worker sees the sleep in.
     const meter = new LagMeter(performance.now());

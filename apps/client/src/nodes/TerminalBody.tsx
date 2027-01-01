@@ -76,11 +76,16 @@ export function TerminalBody({ id, focused }: { id: string; focused: boolean }) 
     const [failure, setFailure] = useState<string | null>(null);
     const [selected, setSelected] = useState(false);
     const fileHover = useRef<TerminalFileLink | null>(null);
+    const urlHover = useRef<string | null>(null);
     const [menuLink, setMenuLink] = useState<TerminalFileLink | null>(null);
+    const [menuUrl, setMenuUrl] = useState<string | null>(null);
     const [dropping, setDropping] = useState(false);
     const onCanvas = useCanvas((s) => s.nodes[id] !== undefined);
     const onFileLinkHover = (link: TerminalFileLink | null) => {
         fileHover.current = link;
+    };
+    const onUrlHover = (url: string | null) => {
+        urlHover.current = url;
     };
     const status = useTransportStatus();
     const endpointId = useEndpointId();
@@ -195,6 +200,7 @@ export function TerminalBody({ id, focused }: { id: string; focused: boolean }) 
                 setSelected(open && (viewRef.current?.selection() ?? '') !== '');
                 if (open) {
                     setMenuLink(fileHover.current);
+                    setMenuUrl(urlHover.current);
                 }
             }}
         >
@@ -213,6 +219,7 @@ export function TerminalBody({ id, focused }: { id: string; focused: boolean }) 
                             endpointId={endpointId}
                             viewRef={viewRef}
                             onFileLinkHover={onFileLinkHover}
+                            onUrlHover={onUrlHover}
                             onFailure={setFailure}
                         />
                         <ConnectionNotice status={status} />
@@ -257,7 +264,7 @@ export function TerminalBody({ id, focused }: { id: string; focused: boolean }) 
                         <ContextMenu.Separator />
                     </>
                 )}
-                <TerminalMenuItems view={viewRef} selected={selected} onClear={() => clearTerminalAction(id)} onAddToChat={addToChat} />
+                <TerminalMenuItems view={viewRef} selected={selected} link={menuUrl} onClear={() => clearTerminalAction(id)} onAddToChat={addToChat} />
                 <SlotMenuItems place="terminalMenu" context={{ node: nodeInfoOf(id) }} />
             </ContextMenu.Popup>
             {/* Outside the trigger, so a right click in the field is the field's own menu and not the terminal's. */}
@@ -330,11 +337,12 @@ interface TerminalSessionProps {
     endpointId: string;
     viewRef: RefObject<TerminalViewHandle | null>;
     onFileLinkHover(link: TerminalFileLink | null): void;
+    onUrlHover(url: string | null): void;
     onFailure(message: string): void;
 }
 
 /* The terminal and its session, keyed as one: React cleans a removed tree up from the top, so the screen is read before the terminal is disposed. */
-function TerminalSession({ id, endpointId, viewRef, onFileLinkHover, onFailure }: TerminalSessionProps) {
+function TerminalSession({ id, endpointId, viewRef, onFileLinkHover, onUrlHover, onFailure }: TerminalSessionProps) {
     // Taken once, so a node that leaves after the window moved to another machine still detaches from its own.
     const [sessions] = useState(() => sessionClientFor(endpointId));
     const [spec] = useState(() => readNodeHost(id));
@@ -413,6 +421,7 @@ function TerminalSession({ id, endpointId, viewRef, onFileLinkHover, onFailure }
             endpointId={endpointId}
             sourceId={id}
             onFileLinkHover={onFileLinkHover}
+            onUrlHover={onUrlHover}
             className="absolute inset-0"
             fontSize={fontSize}
             lineHeight={lineHeight}

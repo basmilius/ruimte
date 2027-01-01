@@ -236,7 +236,7 @@ extension AdecorePortTests {
         case .forks: words = ["forks", entry.id]
         case .selectionSwitch: words = ["selection-switch", entry.id]
         case .limit: words = ["limit", entry.id] + limitWords(entry)
-        case .visual, .output, .computer: words = ["\(entry.kind)", entry.id]
+        case .visual, .output, .computer, .browser: words = ["\(entry.kind)", entry.id]
         }
         if let start = entry.start?.item.turnItem {
             words.append("start=\"\(ChatPresentation.agentTurnLabel(start))\"")
@@ -394,10 +394,15 @@ extension AdecorePortTests {
                 let before = piece.text("before")
                 let after = piece.text("after")
                 XCTAssertEqual(change.path, edit.text("path"), "\(name) \(input)")
-                XCTAssertEqual(
-                    change.deleted, before.isEmpty ? 0 : before.components(separatedBy: "\n").count, "\(name) \(input)")
-                XCTAssertEqual(
-                    change.added, after.isEmpty ? 0 : after.components(separatedBy: "\n").count, "\(name) \(input)")
+                let lines = change.diff.components(separatedBy: "\n").dropFirst()
+                let side = { (sign: Character) in
+                    lines.filter { $0.first == " " || $0.first == sign }.map { String($0.dropFirst()) }
+                        .joined(separator: "\n")
+                }
+                // Lines say nothing of an end both sides have.
+                let ends = { (text: String) in text.hasSuffix("\n") ? String(text.dropLast()) : text }
+                XCTAssertEqual(ends(side("-")), ends(before), "\(name) \(input)")
+                XCTAssertEqual(ends(side("+")), ends(after), "\(name) \(input)")
             }
         }
     }

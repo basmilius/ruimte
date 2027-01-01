@@ -33,6 +33,7 @@ function holdExactly(held: Map<string, () => void>, machines: readonly string[])
 
         if (endpoint && !held.has(id)) {
             held.set(id, pool.hold(endpoint));
+            pool.retry(id, 'person');
         }
     }
 }

@@ -1,9 +1,10 @@
-import { EmptyState, ScrollArea, TextMenu } from '@adecore/ui';
+import { EmptyState, ScrollArea } from '@adecore/ui';
 import { injectVisualBootstrap, type ArtifactFile } from '@ruimte/contracts';
 import { CircleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CodeText } from '@/files/CodeFile';
+import { DocumentTextMenu } from '@/files/DocumentTextMenu';
 import { FileActionsContext } from '@/files/file-actions';
 import { FileMarkdown } from '@/files/FileMarkdown';
 import { ImageFile } from '@/files/ImageFile';
@@ -24,7 +25,7 @@ interface ArtifactFileProps {
     /* A version never changes, so its time pins the bytes the way a file's mtime does. */
     createdAt: number;
 
-    /* What the artifact can be asked, under Copy and Select all on a right-click in its text: `ContextMenu.Item`s. */
+    /* What the artifact can be asked, on a right-click in its text or on its picture: `ContextMenu.Item`s. */
     menu?: ReactNode;
 }
 
@@ -46,7 +47,7 @@ export function ArtifactFileBody(props: ArtifactFileProps) {
             case 'code':
                 return <ArtifactText {...props} markdown={view === 'markdown'} />;
             case 'image':
-                return <ImageFile source={source} name={file.name} read={read} />;
+                return <ImageFile source={source} name={file.name} read={read} menu={props.menu} />;
             case 'video':
                 return <MediaFile kind="video" source={source} name={file.name} read={read} />;
             case 'audio':
@@ -98,9 +99,9 @@ function ArtifactText({ endpointId, reference, file, markdown, menu }: ArtifactF
         menu === undefined ? (
             body
         ) : (
-            <TextMenu className="flex min-h-0 min-w-0 grow flex-col" items={menu}>
+            <DocumentTextMenu className="flex min-h-0 min-w-0 grow flex-col" items={menu}>
                 {body}
-            </TextMenu>
+            </DocumentTextMenu>
         );
 
     if (text.status !== 'ready') {

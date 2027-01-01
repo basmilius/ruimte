@@ -95,6 +95,9 @@ export const APP_SETTINGS_SECTIONS: readonly SettingsSectionDefinition[] = [
         description: () => i18next.t('settings:sections.about.description'),
         pane: lazyNamed(() => import('@/settings/panes/AboutPane'), 'AboutPane'),
         hero: lazyNamed(() => import('@/settings/panes/AboutPane'), 'AboutHero'),
+        // The words of the bar are light until the word Ruimte has gone under it, since the sky is night in both themes.
+        heroBar: { from: 260, over: 46, theme: 'dark' },
+        backdrop: lazyNamed(() => import('@/settings/panes/AboutSky'), 'AboutSky'),
         rows: rowsOf('about')
     }
 ];

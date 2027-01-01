@@ -297,7 +297,7 @@ struct ChatTurnCounts: Equatable {
 
     // A generated image is a call but reads as the turn's result, so it stays.
     private static func isToolLine(_ row: ChatTimelineEntry) -> Bool {
-        row.kind == .call || row.kind == .tools || row.kind == .computer
+        row.kind == .call || row.kind == .tools || row.kind == .computer || row.kind == .browser
     }
 
     /// The rows without the tool lines while they are hidden.
@@ -420,16 +420,16 @@ struct ChatTurnCounts: Equatable {
         return [group] + calls.map { callRow($0, nested: true, holds: $0.id == holder ? id : nil) }
     }
 
-    /// A stretch of Computer Use as one card. Thoughts between two calls are steps of it, and anything else between them
+    /// A stretch of Computer Use, or of work in browsers of its own, as one card. Thoughts between two calls are steps of it, and anything else between them
     /// is the rows it would be outside.
-    private func computerRow(
-        _ items: ArraySlice<ChatItemState>, stretch: ChatComputerStretch, refusals: ChatLimitRefusals
+    private func runRow(
+        _ kind: ChatRunKind, _ items: ArraySlice<ChatItemState>, stretch: ChatRunStretch, refusals: ChatLimitRefusals
     ) -> ChatTimelineEntry {
         var steps: [ChatItemState] = []
-        var asides: [ChatComputerAside] = []
+        var asides: [ChatRunAside] = []
         var passed: [ChatItemState] = []
         for item in items where !stretch.drawsNothing(item) {
-            guard stretch.operates(item) else {
+            guard stretch.kind(of: item) != nil else {
                 passed.append(item)
                 continue
             }
@@ -445,14 +445,14 @@ struct ChatTurnCounts: Equatable {
                     passed.filter { !blank.contains($0.id) }, todos: nil, children: [:], refusals: refusals,
                     settled: true)
             if let last = steps.last, !rows.isEmpty {
-                asides.append(ChatComputerAside(after: last.id, rows: rows))
+                asides.append(ChatRunAside(after: last.id, rows: rows))
             } else {
                 steps += thoughts
             }
             steps.append(item)
             passed = []
         }
-        var row = ChatTimelineEntry(id: ChatComputerRun.rowID(steps.first?.id ?? ""), kind: .computer, items: steps)
+        var row = ChatTimelineEntry(id: kind.rowID(steps.first?.id ?? ""), kind: kind.row, items: steps)
         row.asides = asides
         row.expanded = expandedGroups.contains(row.id)
         guard !row.expanded else { return row }
@@ -485,7 +485,7 @@ struct ChatTurnCounts: Equatable {
         }
         let own = items.filter { $0.item.parentToolUseID == nil && !refusals.repeated.contains($0.id) }
         // Without tool lines there is no card either.
-        let stretch = ChatComputerStretch(
+        let stretch = ChatRunStretch(
             hidesToolCalls ? [] : own, listID: todos?.id, limited: Set(refusals.runs.keys), settled: settled)
         var next = 0
         while next < own.count {
@@ -505,10 +505,10 @@ struct ChatTurnCounts: Equatable {
                 }
                 continue
             }
-            if stretch.operates(item) {
+            if let kind = stretch.kind(of: item) {
                 flush()
                 let end = stretch.end(from: index)
-                rows.append(computerRow(own[index...end], stretch: stretch, refusals: refusals))
+                rows.append(runRow(kind, own[index...end], stretch: stretch, refusals: refusals))
                 next = end + 1
                 continue
             }
@@ -556,8 +556,8 @@ struct ChatTurnCounts: Equatable {
     }
 }
 
-/// What an agent did between two steps of a stretch of Computer Use, such as a command it ran or a few words it said.
-struct ChatComputerAside: Equatable {
+/// What an agent did between two steps of a card that gathers, such as a command it ran or a few words it said.
+struct ChatRunAside: Equatable {
     /// The step it follows.
     let after: String
     /// The rows as the thread draws them anywhere else.
@@ -576,14 +576,14 @@ struct ChatComputerAside: Equatable {
     }
 }
 
-/// How far the card of a run of Computer Use goes on: over other calls, thoughts, short replies and requests a person
-/// allowed, once another call of it follows. Anything a person has to see, such as an error, a refusal or an answer of
-/// some length, stands by itself. The rules are those of a card that gathers in `chat/logic/timeline.ts` of
+/// How far the card of a run goes on: over other calls, thoughts, short replies and requests a person allowed, once
+/// another call of its kind follows. Anything a person has to see, such as an error, a refusal or an answer of some
+/// length, stands by itself. The rules are those of a card that gathers in `chat/logic/timeline.ts` of
 /// `@adecore/agents-react`.
-@MainActor private struct ChatComputerStretch {
+@MainActor private struct ChatRunStretch {
     private let items: [ChatItemState]
-    /// The calls of Computer Use, by tool use id.
-    private let operated: Set<String>
+    /// The calls a card gathers, by tool use id.
+    private let gathered: [String: ChatRunKind]
     /// The call that began the turn's to-do list, which has a card of its own.
     private let listID: String?
     private let limited: Set<String>
@@ -595,11 +595,11 @@ struct ChatComputerAside: Equatable {
         self.items = items
         self.listID = listID
         self.limited = limited
-        operated = Set(
+        gathered = Dictionary(
             items.compactMap { record in
-                record.item.toolItem.flatMap { ChatComputerRun.takes($0) ? $0.toolUseId : nil }
-            })
-        guard !operated.isEmpty else { return }
+                record.item.toolItem.flatMap { tool in ChatRunKind.of(tool).map { (tool.toolUseId, $0) } }
+            }, uniquingKeysWith: { first, _ in first })
+        guard !gathered.isEmpty else { return }
         var last: String?
         var lastAnswer: String?
         for record in items {
@@ -617,22 +617,24 @@ struct ChatComputerAside: Equatable {
         if settled { standing.formUnion([last, lastAnswer].compactMap { $0 }) }
     }
 
-    func operates(_ record: ChatItemState) -> Bool {
-        record.item.toolItem.map { operated.contains($0.toolUseId) } ?? false
+    func kind(of record: ChatItemState) -> ChatRunKind? {
+        record.item.toolItem.flatMap { gathered[$0.toolUseId] }
     }
 
     /// An answered request to run one of its calls says nothing the card does not.
     func drawsNothing(_ record: ChatItemState) -> Bool {
         guard case .approval(let approval) = record.item, let toolUseID = approval.toolUseId else { return false }
-        return operated.contains(toolUseID)
+        return gathered[toolUseID] != nil
     }
 
     /// The place of the last call of the run that starts at `start`. What follows that call stands under the card until
-    /// another one comes.
+    /// another one comes. A call of another kind has a card of its own.
     func end(from start: Int) -> Int {
+        let kind = kind(of: items[start])
         var end = start
         for index in items.indices.dropFirst(start + 1) {
-            if operates(items[index]) {
+            if let other = self.kind(of: items[index]) {
+                guard other == kind else { break }
                 end = index
             } else if !drawsNothing(items[index]), !passes(items[index]) {
                 break

@@ -4,6 +4,9 @@ export const HANG_THRESHOLD_MS = 5000;
 export const STARTING_THRESHOLD_MS = 20_000;
 export const HEARTBEAT_MS = 1000;
 
+/* A computer that wakes is busy with everything that slept, so the first moments after it say nothing of the daemon. */
+const JUST_WOKE_MS = 10_000;
+
 type LoopVerdict = { state: 'blocked'; sinceMs: number } | { state: 'recovered'; blockedMs: number } | null;
 
 /*
@@ -58,6 +61,11 @@ export class LoopWatch {
     /* Whether the worker was suspended at some point after `at`, so a lag the main thread measured since then is no stall. */
     pausedSince(at: number): boolean {
         return this.lastPauseEnd >= at;
+    }
+
+    /* Whether this silence began with a wake from sleep, or the first moments after one. */
+    justWoke(): boolean {
+        return this.lastPauseEnd >= this.lastBeat - JUST_WOKE_MS;
     }
 
     /* How long ago the process came back from its last suspension; null when it had none. */

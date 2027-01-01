@@ -8,7 +8,7 @@ import { AgentsSettingsFrame } from './SettingsFrame.tsx';
 const ROWS = [
     {
         label: 'Agents can use browsers',
-        description: 'Agents can open pages in an empty Chrome of their own, which you watch in the chat. Turning this off closes the ones that are open.',
+        description: 'Agents can open pages in empty browsers of their own, which you watch in the chat. Turning this off closes the ones that are open.',
         on: true
     },
     { label: 'Agents may delete any view or node', description: 'When off, an agent deletes only views and nodes it made.', on: false },

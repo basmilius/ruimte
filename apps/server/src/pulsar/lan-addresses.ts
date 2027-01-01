@@ -15,6 +15,15 @@ function isSharedAddressSpace(first: number, second: number): boolean {
     return first === 100 && second >= 64 && second <= 127;
 }
 
+/* Every address a connection of this machine may leave from. Link-local ones stay out, since macOS changes those of AirDrop all the time. */
+export function outboundAddresses(interfaces: NodeJS.Dict<NetworkInterfaceInfo[]> = networkInterfaces()): string[] {
+    return Object.entries(interfaces)
+        .filter(([name]) => !VIRTUAL_INTERFACE.test(name))
+        .flatMap(([, entries]) => entries ?? [])
+        .filter((entry) => !entry.internal && !/^(fe80:|169\.254\.)/i.test(entry.address))
+        .map((entry) => entry.address);
+}
+
 /*
  * The IPv4 addresses a client on the same network or the same tailnet may reach this machine at, the
  * local network first. Read when asked, so a new address after a network change needs no timer. IPv6

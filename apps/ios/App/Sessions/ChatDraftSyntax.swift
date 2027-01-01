@@ -20,7 +20,8 @@ enum ChatDraftSyntax {
     /// The punctuation that ends a token, as the shared composer's `TOKEN_END`: "open @a.ts." mentions a.ts.
     private static let tokenEnd = #"[.,;:!?)\]}"'\x{201D}\x{2019}]"#
 
-    static func query(in text: String, selection: NSRange) -> ChatDraftQuery? {
+    static func query(in written: String, selection: NSRange, outside quotes: [ChatQuote] = []) -> ChatDraftQuery? {
+        let text = hiding(quotes.map(\.question), in: written)
         let source = text as NSString
         guard selection.length == 0, selection.location > 0, selection.location <= source.length else { return nil }
         let prefix = source.substring(to: selection.location)
@@ -58,6 +59,18 @@ enum ChatDraftSyntax {
         return expression.matches(in: text, range: NSRange(location: 0, length: (text as NSString).length))
     }
 
+    /// `text` with every question of a draft as plain letters, each place where it was. A question leaves as a blockquote,
+    /// so a code fence it leaves open says nothing about the lines under it.
+    static func hiding(_ questions: [NSRange], in text: String) -> String {
+        guard !questions.isEmpty else { return text }
+        let hidden = NSMutableString(string: text)
+        let whole = NSRange(location: 0, length: hidden.length)
+        for question in questions.map({ NSIntersectionRange($0, whole) }) {
+            hidden.replaceCharacters(in: question, with: String(repeating: "x", count: question.length))
+        }
+        return hidden as String
+    }
+
     static func codeRanges(in text: String) -> [NSRange] {
         matches(#"(?m)^\s*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^\s*\1\s*$|\z)|(`+)[^`\n]*?\2"#, in: text).map(\.range)
     }
@@ -79,7 +92,8 @@ enum ChatDraftSyntax {
         outside quotes: [ChatQuote] = [], skillsByName: Bool = false
     ) -> [ChatDraftToken] {
         guard !mentions.isEmpty || !skills.isEmpty || !references.isEmpty else { return [] }
-        let closed = codeRanges(in: text) + quotes.map(\.question)
+        let questions = quotes.map(\.question)
+        let closed = codeRanges(in: hiding(questions, in: text)) + questions
         let choices =
             mentions.map { ("@", $0, $0) }
             + skills.map { ("$", skillsByName ? $0 : RuimteSkillNames.spelled($0), $0) }
@@ -119,9 +133,10 @@ enum ChatDraftSyntax {
     /// `@account:<cli>/<id>`, as the shared composer's `namedChipRanges` finds them: by the pattern alone, so a draft
     /// keeps no list of them. The value is what follows the kind, and punctuation after the id ends the sentence,
     /// except a `]` that closes a `[` in the id.
-    static func namedTokens(in text: String) -> [ChatDraftToken] {
+    static func namedTokens(in text: String, outside quotes: [ChatQuote] = []) -> [ChatDraftToken] {
         let source = text as NSString
-        let code = codeRanges(in: text)
+        let questions = quotes.map(\.question)
+        let closed = codeRanges(in: hiding(questions, in: text)) + questions
         // An account runs on no other account.
         let head = #"@(model(?=:)|account(?=:[^:/]*/)):([a-z0-9][a-z0-9-]*(?::[a-z][a-z0-9_-]{0,63})?)"#
         return matches(#"(?<![^\s(\[{"'\x{201C}\x{2018}])"# + head + #"/([^\s`]+)"#, in: text)
@@ -135,7 +150,7 @@ enum ChatDraftSyntax {
                 guard !id.isEmpty else { return nil }
                 let trimmed = match.range(at: 3).length - (id as NSString).length
                 let range = NSRange(location: match.range.location, length: match.range.length - trimmed)
-                guard !code.contains(where: { NSIntersectionRange($0, range).length > 0 }) else { return nil }
+                guard !closed.contains(where: { NSIntersectionRange($0, range).length > 0 }) else { return nil }
                 let cli = source.substring(with: match.range(at: 2))
                 return ChatDraftToken(
                     range: range, value: cli + "/" + id, kind: source.substring(with: match.range(at: 1)))
@@ -143,8 +158,10 @@ enum ChatDraftSyntax {
     }
 
     /// The picked tokens and the named ones together, in text order; a named token over a picked one is left out.
-    static func allTokens(in text: String, picked: [ChatDraftToken]) -> [ChatDraftToken] {
-        let named = namedTokens(in: text).filter { token in
+    static func allTokens(
+        in text: String, picked: [ChatDraftToken], outside quotes: [ChatQuote] = []
+    ) -> [ChatDraftToken] {
+        let named = namedTokens(in: text, outside: quotes).filter { token in
             !picked.contains { NSIntersectionRange($0.range, token.range).length > 0 }
         }
         return (picked + named).sorted { $0.range.location < $1.range.location }
@@ -238,11 +255,15 @@ enum ChatDraftSyntax {
             quotes: lead.place(body.quotes))
     }
 
-    static func insertion(text: String, selection: NSRange, kind: String, value: String) -> (
+    static func insertion(
+        text: String, selection: NSRange, kind: String, value: String, outside quotes: [ChatQuote] = []
+    ) -> (
         text: String, selection: NSRange
     ) {
         let source = text as NSString
-        let replacing = query(in: text, selection: selection).flatMap { $0.kind == kind ? $0.range : nil } ?? selection
+        let replacing =
+            query(in: text, selection: selection, outside: quotes).flatMap { $0.kind == kind ? $0.range : nil }
+            ?? selection
         let location = min(max(0, replacing.location), source.length)
         let length = min(max(0, replacing.length), source.length - location)
         let prefix = source.substring(to: location)

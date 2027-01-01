@@ -23,8 +23,8 @@ import { useMachineAnswers } from '@/transport/features';
 const TILE_PICTURE_PX = 640;
 
 /* What stands instead of the count under a page that runs no steps. */
-function tileNote(page: RunPage): 'missing' | 'unsupported' | 'starting' | null {
-    return page.state === 'missing' || page.state === 'unsupported' || (page.state === 'starting' && page.live) ? page.state : null;
+function tileNote(page: RunPage): 'missing' | 'starting' | null {
+    return page.state === 'missing' || (page.state === 'starting' && page.live) ? page.state : null;
 }
 
 interface PageProps {
@@ -33,13 +33,15 @@ interface PageProps {
     view: BrowserRunView;
     page: RunPage;
     watching: boolean;
+    /* A page of this run is open large. */
+    covered: boolean;
 }
 
 /* The picture of a page, which opens large on a click. */
-function PageButton({ endpointId, run, view, page, watching, className }: PageProps & { className: string }) {
+function PageButton({ endpointId, run, view, page, watching, covered, className }: PageProps & { className: string }) {
     const { t } = useTranslation('browser-runs');
 
-    if (page.state === 'missing' || page.state === 'unsupported') {
+    if (page.state === 'missing') {
         return <PagePicture endpointId={endpointId} run={run} sessionId={null} page={page.id} width={TILE_PICTURE_PX} watching={false} className={className} />;
     }
 
@@ -65,6 +67,7 @@ function PageButton({ endpointId, run, view, page, watching, className }: PagePr
                 page={page.id}
                 width={TILE_PICTURE_PX}
                 watching={watching && page.live && !page.loading}
+                covered={covered}
                 className="size-full"
             />
         </button>
@@ -225,7 +228,7 @@ export function BrowserRunCard({ scopeId: endpointId, chatId, steps, latest, wen
     const others = asides.reduce((sum, aside) => sum + aside.calls, 0);
     const failed = view.failed + asides.reduce((sum, aside) => sum + aside.failed, 0);
     const single = pages.length === 1 ? pages[0]! : null;
-    const props = { endpointId, run, view, watching };
+    const props = { endpointId, run, view, watching, covered: enlarged };
 
     const pictures =
         single !== null ? null : (
@@ -235,10 +238,12 @@ export function BrowserRunCard({ scopeId: endpointId, chatId, steps, latest, wen
                 ))}
             </div>
         );
-    const picture = single !== null && <PageButton {...props} page={single} className="h-20 w-32 shrink-0 rounded-md" />;
+    const picture = single !== null && <PageButton key={pageKey(single)} {...props} page={single} className="h-20 w-32 shrink-0 rounded-md" />;
     const count =
         single === null || single.total === 0 || tileNote(single) !== null ? null : <span className="tabular-nums">{`${single.done}/${single.total}`}</span>;
     const absent = pages.length > 0 && pages.every((page) => page.state === 'missing');
+    // WebKit comes with Ruimte itself, so a person has nothing to install for it.
+    const installable = [...new Set(pages.map((page) => page.id.split('@', 1)[0]!))].filter((browser) => browser !== 'webkit').map(pageLabel);
 
     if (!atWork) {
         const counts = [t('card.count', { count: lines.length }), ...(others === 0 ? [] : [t('card.others', { count: others })])].join(', ');
@@ -253,7 +258,8 @@ export function BrowserRunCard({ scopeId: endpointId, chatId, steps, latest, wen
                 onToggle={lines.length > 1 || steps.length > 1 ? onToggle : null}
             >
                 {pictures}
-                {absent && <p>{t('card.missing', { machine })}</p>}
+                {absent && installable.length > 0 && <p>{t('card.missing', { machine, browsers: installable.join(', ') })}</p>}
+                {absent && installable.length === 0 && <p>{t('card.missingWebkit')}</p>}
                 <LineList steps={steps} lines={view.lines} first={expanded ? 0 : lines.length - 1} expanded={expanded} />
                 {inTurn && <Controls endpointId={endpointId} open={open} />}
             </RunCard>
@@ -286,7 +292,7 @@ export function BrowserRunCard({ scopeId: endpointId, chatId, steps, latest, wen
             {pictures}
             {!films ? <p>{t('card.older', { machine })}</p> : !streams && <p>{t('card.off', { machine })}</p>}
             {first > 0 && <p className="text-text-faint tabular-nums">{t('card.earlier', { count: first })}</p>}
-            {lines.length > 0 && <LineList steps={steps} lines={view.lines} first={first} expanded={expanded} />}
+            {(lines.length > 0 || (expanded && asides.length > 0)) && <LineList steps={steps} lines={view.lines} first={first} expanded={expanded} />}
             {open.length > 0 && <Controls endpointId={endpointId} open={open} />}
         </RunCard>
     );

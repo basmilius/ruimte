@@ -114,7 +114,8 @@ function start(): void {
         }
 
         for (const [key, row] of Object.entries(state.statusByKey)) {
-            if (!inThisWorkspace(key)) {
+            // Compared first: a list of statuses changes the store once per chat, and the lookup walks the project.
+            if (row === previous.statusByKey[key] || !inThisWorkspace(key)) {
                 continue;
             }
 

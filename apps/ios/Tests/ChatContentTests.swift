@@ -143,6 +143,18 @@ final class ChatContentTests: XCTestCase {
         XCTAssertEqual(replaced.map(\.text), ["Replacement"])
     }
 
+    func testWindowsLineEndingsReadAsAnyOther() async {
+        let source =
+            "# Title\n\nFirst\nline\n\n- One\n- Two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```sh\nmake\n```\n\n> Quote\n\n"
+            + "See [guide][ref].\n\n[ref]: https://example.com"
+        let windows = source.replacingOccurrences(of: "\n", with: "\r\n")
+        XCTAssertEqual(MarkdownBlock.parse(windows), MarkdownBlock.parse(source))
+        XCTAssertEqual(MarkdownInline.references(windows), MarkdownInline.references(source))
+        let blocks = await MarkdownBlockCache().parse(windows)
+        XCTAssertEqual(blocks, MarkdownBlock.parse(source))
+        XCTAssertEqual(MarkdownSegments.settled("One\r\n\r\nTwo\r\n\r\nThree"), ["One\n\n", "Two\n\n"])
+    }
+
     func testFileReferencesResolveOnTheMachineAndKeepLineNumbers() {
         XCTAssertEqual(
             ChatFileReference.parse("src/App.swift:42:7", cwd: "/project"),
@@ -288,6 +300,20 @@ final class ChatContentTests: XCTestCase {
         XCTAssertEqual(
             ChatReferables.namedRanges(in: "#Twin", items: items, referenced: ["twin-b", "twin-a"]).map(\.value),
             ["twin-a"])
+    }
+
+    func testAModelInTheNameOfAViewIsPartOfItsOneChip() {
+        let name = "Try @model:claude/opus today"
+        let lookup = ChatReferenceLookup(
+            items: [ChatReferable(id: "try", name: name, kind: "note", group: .canvas)], known: true)
+        for text in ["See #\(name).", "See [it](#try)."] {
+            let marked = ChatInlineMarks.marked(
+                MarkdownInline.parse(text, references: ""), font: nil, mentions: [], skills: [], cwd: nil,
+                references: ChatInlineReferences(named: true, lookup: lookup))
+            let pad = String(ChatInlineMarks.padding)
+            XCTAssertEqual(String(marked.characters), "See \(pad)#\(name)\(pad).")
+            XCTAssertEqual(marked.runs[ChatPillAttribute.self].compactMap { $0.0?.kind }, [.reference("sticky-note")])
+        }
     }
 
     func testAReplyLinksToAnIdUnderItsCurrentNameAndAnUnknownIdKeepsOnlyItsWords() {

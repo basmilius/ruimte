@@ -22,6 +22,8 @@ module.exports = async (context) => {
     const native = join(bin, 'native');
     const daemon = join(bin, platform === 'win32' ? 'ruimte.exe' : 'ruimte');
     expectFiles([daemon], `No daemon at ${daemon}; run \`bun run --cwd apps/server compile\` for this os and arch first`);
+    const ripgrep = join(native, platform === 'win32' ? 'rg.exe' : 'rg');
+    expectFiles([ripgrep, join(native, 'ripgrep.LICENSE')], `No ripgrep at ${ripgrep}; ${COMPILE_HINT}`);
     if (platform === 'win32') {
         const database = join(native, 'adecore-database.exe');
         expectFiles([database], `No database helper at ${database}; run \`bun run --cwd apps/server compile -- --os win --arch x64\` first`);
@@ -29,6 +31,7 @@ module.exports = async (context) => {
     if (platform === 'darwin') {
         // Speech to Text ships on macOS only; see `apps/speech-bridge/README.md`.
         expectFiles([join(native, 'speech-bridge')], `No speech helper; ${COMPILE_HINT}`);
+        expectFiles([join(native, 'webkit-pages')], `No WebKit helper; ${COMPILE_HINT}`);
         expectFiles([join(native, 'serve-sim-duo-hid')], `No iPhone Duo guest helper; ${COMPILE_HINT}`);
         expectFiles([join(native, 'serve-sim-camera-helper'), join(native, 'libSimCameraInjector.dylib')], `No simulator camera helper; ${COMPILE_HINT}`);
         expectFiles(

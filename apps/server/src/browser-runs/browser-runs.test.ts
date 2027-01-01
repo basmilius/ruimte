@@ -113,7 +113,7 @@ describe('a run', () => {
         for (const page of browsers.pages) {
             expect(page.navigated).toEqual([LOCAL]);
             expect(page.inputs).toContainEqual({ kind: 'text', text: 'a@b.co' });
-            expect(page.inputs.at(-1)).toEqual({ kind: 'release', x: 10, y: 20, button: 'left', count: 1 });
+            expect(page.inputs.at(-1)).toEqual({ kind: 'click', x: 10, y: 20, button: 'left', count: 1 });
         }
     });
 
@@ -131,6 +131,14 @@ describe('a run', () => {
             }
         ]);
         expect(published).toBeGreaterThan(3);
+    });
+
+    test('follows the address when a page goes elsewhere by itself in the middle of a step', async () => {
+        const waiting = call({ url: LOCAL, steps: [CLICK, { do: 'wait', seconds: 20 }] });
+        await until(() => runs.status().sessions[0]?.pages[0]?.done === 1);
+        browsers.pages[0]!.events.moved('http://localhost:3000/carts?id=1');
+        expect(runs.status().sessions[0]).toMatchObject({ address: 'localhost:3000/carts', busy: true });
+        await passing(waiting);
     });
 
     test('goes on in the page of an earlier call, with only the pages it names', async () => {
@@ -156,15 +164,22 @@ describe('a run', () => {
         expect(runs.status().sessions[0]!.pages[1]).toMatchObject({ state: 'failed', done: 0, code: 'covered' });
     });
 
-    test('firefox and webkit answer a row and the rest goes on', async () => {
-        const answer = await run({ url: LOCAL, browsers: ['webkit', 'chrome', 'firefox@390x844'] });
+    test('every browser gets one process of its own, and one that is not here leaves the others going', async () => {
+        const answer = await run({ url: LOCAL, browsers: ['webkit', 'chrome', 'firefox', 'firefox@390x844'], steps: [CLICK] });
 
-        expect(answer.pages.map((page) => page.state)).toEqual(['unsupported', 'done', 'unsupported']);
+        expect(answer.pages.map((page) => page.state)).toEqual(['missing', 'done', 'done', 'done']);
         expect(answer.ended).toBe(false);
+        expect(browsers.launched.map(({ engine, pages }) => [engine, pages.length])).toEqual([
+            ['chrome', 1],
+            ['firefox', 2]
+        ]);
+        expect(new Set(browsers.launched.map(({ options }) => options.profile)).size).toBe(2);
+        await run({ session: answer.session, steps: [{ do: 'close' }] });
+        expect(browsers.launched.every(({ closed }) => closed)).toBe(true);
     });
 
     test('a machine without a Chrome says so and keeps no session', async () => {
-        browsers.installed = false;
+        browsers.installed.clear();
         const answer = await run({ url: LOCAL });
 
         expect(answer).toMatchObject({ ended: true, pages: [{ state: 'missing' }] });
@@ -510,6 +525,16 @@ describe('the end', () => {
         expect(runs.status().sessions).toEqual([]);
     });
 
+    test('a browser that crashes beside another takes only its own pages along, and starts again on the next call', async () => {
+        const { session } = await run({ url: LOCAL, browsers: ['chrome', 'firefox'] });
+        browsers.launched.find(({ engine }) => engine === 'firefox')!.options.crashed();
+        expect(runs.status().sessions[0]?.pages.map(({ state, code }) => code ?? state)).toEqual(['idle', 'crashed']);
+
+        const again = await run({ session, url: LOCAL, steps: [CLICK] });
+        expect(again.pages.map((page) => page.state)).toEqual(['done', 'done']);
+        expect(browsers.launched.map(({ engine }) => engine)).toEqual(['chrome', 'firefox', 'firefox']);
+    });
+
     test('the switch ends every session and refuses the next', async () => {
         await run({ url: LOCAL });
         enabled = false;
@@ -555,6 +580,20 @@ describe('the live picture', () => {
         await settle();
         expect(page!.filming.size).toBe(0);
         expect(page!.captures).toEqual([]);
+    });
+
+    test('a page that is watched stays for its last picture after a close step, and the answer still says it ended', async () => {
+        const { session } = await run({ url: LOCAL });
+        await runs.watch('desk', { watchId: 'w1', sessionId: session, page: 'chrome', width: 640 });
+        await settle();
+        const closing = call({ session, steps: [CLICK, { do: 'close' }] });
+        await until(() => runs.status().sessions[0]?.pages[0]?.done === 2 && !runs.status().sessions[0]!.busy);
+        expect(browsers.pages[0]!.filming.size).toBe(1);
+
+        expect(await passing(closing)).toMatchObject({ ended: true });
+        await settle();
+        expect(browsers.pages[0]!.filming.size).toBe(0);
+        expect(browsers.launched[0]!.closed).toBe(true);
     });
 
     test('a stop ends the film, and a page that is over has none', async () => {

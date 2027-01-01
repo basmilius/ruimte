@@ -228,7 +228,7 @@ final class ChatComputerRunTests: XCTestCase {
             for item in items { presentation.upsert(item.setting("turnId", .string("turn")).chatItem) }
         }
         func toggle() {
-            presentation.toggleComputer(presentation.entries[0], open: !presentation.entries[0].expanded)
+            presentation.toggleRun(presentation.entries[0], open: !presentation.entries[0].expanded)
         }
         presentation.toggleCall("one")
         come(call("b", "computer_act"))
@@ -258,7 +258,7 @@ final class ChatComputerRunTests: XCTestCase {
         presentation.toggleCall("open")
         XCTAssertEqual(presentation.entries[0].openAfter, "s20", "folding the command leaves the card as it is")
 
-        presentation.toggleComputer(presentation.entries[0], open: true)
+        presentation.toggleRun(presentation.entries[0], open: true)
         XCTAssertEqual(shown().whole.count, 22)
         XCTAssertFalse(shown().folds)
     }

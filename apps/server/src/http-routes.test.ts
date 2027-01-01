@@ -1,6 +1,7 @@
 import type { Server } from 'bun';
 import { describe, expect, test } from 'bun:test';
 import { answerRoute, routeFor, type Route } from './http-routes.ts';
+import { daemonWork } from './telemetry/work-board.ts';
 
 function answer(): Response {
     return new Response('ok');
@@ -49,6 +50,24 @@ describe('answerRoute', () => {
     function post(path: string, length: number): Request {
         return new Request(`http://localhost${path}`, { method: 'POST', headers: { 'content-length': String(length) } });
     }
+
+    test('names the work after the path of the table that answers, and never after the one asked for below a prefix', async () => {
+        const named: string[] = [];
+        const routes = table().map((route) => ({
+            ...route,
+            handle: () => {
+                named.push(daemonWork.open()[0]!.label);
+
+                return answer();
+            }
+        }));
+
+        for (const path of ['/machine/link', '/machine/registration', '/hooks/claude']) {
+            await answerRoute(routes, post(path, 0), server, 10);
+        }
+
+        expect(named).toEqual(['http machine link', 'http machine registration', 'http hooks']);
+    });
 
     test('refuses a body declared past what its route takes before the route reads it', async () => {
         let answered = 0;

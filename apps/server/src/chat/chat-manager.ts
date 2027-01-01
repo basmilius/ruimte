@@ -198,6 +198,13 @@ class ContextNotes implements PromptNotes {
     }
 }
 
+/* The queue goes on after the turn that takes a limited one up, as after a resume at the reset, unless a person paused it. */
+function letQueueGo(session: ChatSession): void {
+    if (session.info.queueStops !== true) {
+        session.stopQueue(false);
+    }
+}
+
 function noteDigest(note: string): string {
     return createHash('sha256').update(note).digest('hex').slice(0, 16);
 }
@@ -213,6 +220,7 @@ export class ChatManager {
     private readonly facts: ChatFacts;
     private readonly contextUrl: string | null;
     private readonly plans: ChatPlans | null;
+    private readonly attachments: ChatManagerOptions['attachments'];
     private readonly agentImages: AgentImages;
     private readonly visuals: VisualStore | null;
     private readonly tokens = new Map<string, string>();
@@ -227,6 +235,7 @@ export class ChatManager {
         this.facts = facts;
         this.contextUrl = contextUrl ?? null;
         this.plans = plans ?? null;
+        this.attachments = options.attachments;
         this.agentImages = new AgentImages(options.attachments);
         this.visuals = options.visuals ?? null;
         this.core = new ChatCore({
@@ -307,6 +316,11 @@ export class ChatManager {
         return this.agentImages.save(chatId, upload);
     }
 
+    /* A copy of an attachment under another chat, whose files go with that chat. */
+    copyAttachment(chatId: string, attachment: ChatAttachment): Promise<ChatAttachment> {
+        return this.attachments.copy(chatId, attachment);
+    }
+
     /* Opens the turn a fork writes its summary in, loading the fork when nobody has; null while a turn is in the way. */
     async openSummaryTurn(chatId: string, wake: { text: string; label: string; note: string; summaryFor: string }): Promise<string | null> {
         if (!(await this.loadStored(chatId))) {
@@ -315,7 +329,8 @@ export class ChatManager {
         return this.core.require(chatId).wake({ ...wake, taskIds: [] });
     }
 
-    private async loadStored(chatId: string): Promise<boolean> {
+    /* Whether the machine has this chat, which is loaded then. */
+    async loadStored(chatId: string): Promise<boolean> {
         await this.core.loaded(chatId);
         if (this.core.get(chatId)) {
             return true;
@@ -412,12 +427,41 @@ export class ChatManager {
             taskIds: turn.taskIds ?? [],
             ...(turn.messageFrom === undefined ? {} : { messageFrom: turn.messageFrom })
         });
+        letQueueGo(session);
     }
 
-    /* Opens the fork's first turn, which answers the tasks the original handed over to it. */
-    async continueInFork(forkId: string, limit: ChatTurnLimit['kind'], taskIds: readonly string[]): Promise<void> {
+    /*
+     * Opens the fork's first turn, which answers the tasks the original handed over to it and hears what a restart
+     * took from the original (`lostWork`, notes in its thread). What waits in the queue the fork was made with goes out after it.
+     */
+    async continueInFork(
+        originalId: string,
+        forkId: string,
+        work: { limit: ChatTurnLimit['kind']; taskIds: readonly string[]; results: string | null; lostWork: readonly string[] }
+    ): Promise<void> {
+        const original = (await this.loadStored(originalId)) ? this.core.require(originalId) : null;
         const info = await this.core.create({ chatId: forkId });
-        this.core.require(forkId).wake({ ...continueOnWake(limit, this.core.accountLabel(info.provider, info.account), true), taskIds: [...taskIds] });
+        const fork = this.core.require(forkId);
+
+        for (const noteId of work.lostWork) {
+            const note = original?.thread.get(noteId);
+
+            if (note?.kind === 'note') {
+                fork.deliverNote({ noteId, note: note.text, preamble: note.text });
+            }
+        }
+
+        if (original !== null) {
+            // A message the original no longer holds went out there or was taken back while the fork was made.
+            for (const { id } of info.queue ?? []) {
+                if (original.unqueue(id) === null) {
+                    fork.unqueue(id);
+                }
+            }
+        }
+
+        fork.wake({ ...continueOnWake(work.limit, this.core.accountLabel(info.provider, info.account), true, work.results), taskIds: [...work.taskIds] });
+        letQueueGo(fork);
     }
 
     /* The limited turn of the chat went on in a fork under `account`, so the chat itself never takes it up. */

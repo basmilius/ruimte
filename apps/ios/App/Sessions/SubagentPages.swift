@@ -268,7 +268,7 @@ struct SubagentConversationPage: View {
         self.root = root ?? model.presentation
         _conversation = State(
             initialValue: SubagentConversation(
-                client: model.client, chatID: model.chatID, toolUseID: crumb.toolUseID))
+                client: model.client, chatID: model.chatID, toolUseID: crumb.toolUseID, machineID: model.machineID))
         _prompts = State(
             initialValue: ChatPromptState(machineID: model.machineID, chatID: model.chatID, drafts: .shared))
     }
@@ -276,8 +276,8 @@ struct SubagentConversationPage: View {
     var body: some View {
         MobileScrollViewport(edges: .vertical) { insets in
             ChatTimeline(
-                presentation: presentation, client: client, chatID: chatID, workspace: workspace, topInset: insets.top,
-                bottomInset: insets.bottom,
+                presentation: presentation, client: client, chatID: chatID, uiModels: conversation.uiModels,
+                workspace: workspace, topInset: insets.top, bottomInset: insets.bottom,
                 onNearTop: { if conversation.status == .ready { conversation.loadEarlier() } }
             )
             // The timeline keeps the chat it was made for, which is only known once the machine answered.
@@ -285,7 +285,12 @@ struct SubagentConversationPage: View {
             .modifier(ChatToolCallsSetting(presentation: presentation))
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if let record { SubagentInfoBar(item: record, task: task) }
+            VStack(spacing: 0) {
+                if let record { SubagentInfoBar(item: record, task: task) }
+                if let failure = conversation.earlierFailure {
+                    SessionErrorBanner(message: failure, retry: conversation.retryEarlier)
+                }
+            }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             SubagentComposerDock(
@@ -304,9 +309,13 @@ struct SubagentConversationPage: View {
         .onChange(of: delegatedPrompts) { _, others in
             prompts.update(model.pending, others: others, loaded: model.isAttached)
         }
+        .task(id: conversation.status == .failed ? task?.id : nil) {
+            guard conversation.status == .failed, let id = task?.id else { return }
+            await root.agentSources?.tasks?.readResult(id)
+        }
         .overlay {
             switch conversation.status {
-            case .loading:
+            case .loading where conversation.items.isEmpty:
                 MobileLoadingRow(String(localized: "Loading conversation…")).allowsHitTesting(false)
             case .failed where conversation.items.isEmpty && model.loading:
                 MobileLoadingRow(String(localized: "Loading conversation…")).allowsHitTesting(false)
@@ -355,8 +364,11 @@ struct SubagentConversationPage: View {
         }
         .onAppear {
             presentation.isReadBack = true
+            // The machine answers what a block asks only for a chat this device attached to.
+            presentation.blocksReady = false
             presentation.agentSources = root.agentSources
             presentation.computer = root.computer
+            presentation.browsers = root.browsers
             conversation.onChange = { [presentation] change in
                 switch change {
                 case .replaced(let items): presentation.replace(items, info: nil)
@@ -376,12 +388,22 @@ struct SubagentConversationPage: View {
         .onChange(of: model.connected, initial: true) { _, connected in presentation.setConnected(connected) }
         .onChange(of: conversation.cwd ?? model.info?.cwd ?? "", initial: true) { _, cwd in presentation.setCwd(cwd) }
         .onChange(of: conversation.live, initial: true) { _, live in presentation.setLive(live) }
-        .onChange(of: model.loading) { _, loading in
+        .onChange(of: conversation.delegatedChat?.provider ?? model.info?.provider, initial: true) { _, provider in
+            presentation.readBackProvider = provider
+        }
+        .onChange(of: model.loading, initial: true) { _, loading in
             if loading { askedAgain = false } else { askAgain() }
         }
         .onChange(of: conversation.status) { _, _ in askAgain() }
         .onDisappear { conversation.stop() }
         .modifier(HoldsChat(model: model, session: session))
+        .modifier(
+            SubagentStopButton(model: model, crumb: crumb, offered: offersStop, tasks: root.agentSources?.tasks))
+    }
+
+    /// A fork that led to the chat of its original may not stop the agent there.
+    private var offersStop: Bool {
+        crumb.chatID.map { $0 == model.chatID } ?? (root === model.presentation)
     }
 
     private var savedReport: some View {
@@ -403,14 +425,14 @@ struct SubagentConversationPage: View {
 
     /// The machine finds the agent only in a chat it has, so a chat that did not load goes first.
     private func retry() {
-        if model.isAttached || !model.connected { conversation.refresh() } else if !model.loading { model.attach() }
+        if model.isAttached || !model.connected { conversation.retry() } else if !model.loading { model.attach() }
     }
 
     /// The machine may have been asked before it had the chat again. Once, since the next failure is a real one.
     private func askAgain() {
         guard conversation.status == .failed, model.isAttached, !askedAgain else { return }
         askedAgain = true
-        conversation.refresh()
+        conversation.retry()
     }
 }
 
@@ -482,8 +504,8 @@ private struct SubagentComposerDock: View {
     }
 }
 
-/// A sub-agent over its chat on an iPad: its conversation with Stop, and Open as view, which shows it in the content on
-/// this iPad only, as the desktop does.
+/// A sub-agent over its chat on an iPad: its conversation, and Open as view, which shows it in the content on this iPad
+/// only, as the desktop does.
 struct SubagentSheet: View {
     let model: ChatModel
     let crumb: SubagentCrumb
@@ -495,10 +517,6 @@ struct SubagentSheet: View {
         NavigationStack {
             SubagentOpener(model: model, crumb: crumb, session: session) { opener in
                 SubagentConversationPage(model: opener, crumb: crumb, session: session, root: model.presentation)
-                    .modifier(
-                        SubagentStopButton(
-                            model: opener, crumb: crumb, openedIn: crumb.chatID ?? model.chatID,
-                            tasks: model.presentation.agentSources?.tasks))
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { CloseButton(action: close) }
@@ -515,8 +533,7 @@ private struct SubagentStopButton: ViewModifier {
     /// The chat that started the agent.
     let model: ChatModel
     let crumb: SubagentCrumb
-    /// The chat it was opened from. A fork that led to the chat of its original may not stop the agent there.
-    let openedIn: String
+    let offered: Bool
     let tasks: TaskStore?
     @State private var ending: EndingAgents?
     @State private var failure: String?
@@ -547,7 +564,7 @@ private struct SubagentStopButton: ViewModifier {
     private var record: ChatSubagentItem? { model.subagentRow(toolUseID: crumb.toolUseID) }
     private var task: AgentTask? { record.flatMap(ChatSubagents.taskID).flatMap { tasks?.task($0) } }
     private var stop: SubagentStop? {
-        guard model.chatID == openedIn else { return nil }
+        guard offered else { return nil }
         return record.flatMap {
             ChatSubagents.stop(
                 AgentCall($0), task: task, in: model.chatID, forkedAt: model.info?.forkOf?.at,

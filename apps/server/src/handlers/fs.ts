@@ -11,7 +11,8 @@ import { planByteWrite, publishBytes, type ByteWrite } from '../fs/byte-uploads.
 import { createEntry, planCreate } from '../fs/create.ts';
 import { planDelete } from '../fs/delete.ts';
 import { findInFile } from '../fs/find-in-file.ts';
-import { grepFiles } from '../fs/grep.ts';
+import { GrepSearches } from '../fs/grep-searches.ts';
+import type { grepFiles } from '../fs/grep.ts';
 import { indexLines } from '../fs/line-index.ts';
 import { listDirectory } from '../fs/list.ts';
 import { locateFile } from '../fs/locate.ts';
@@ -54,6 +55,8 @@ function editsOf(boundary: WriteBoundary): Omit<FileMove, 'move'> {
 
 export interface FsDeps {
     watcher: FolderWatcher;
+    /* Searches the text of the files, until the signal in its options says nobody waits any more. */
+    grep: typeof grepFiles;
     boundaryOf(clientId: string): Promise<WriteBoundary>;
     machineHome: Pick<MachineHome, 'refuse' | 'policy'>;
     language: Pick<LanguageHost, 'renameFiles' | 'createFiles' | 'deleteFiles' | 'saved'>;
@@ -68,15 +71,17 @@ export function fsArea(deps: FsDeps): Area {
     const reads = new ReplyTurns(deps.timers);
     // Text from the editor and bytes from an extension each have a budget of their own, so neither pushes out the other.
     const uploads = new Uploads<UploadTarget>(deps.timers, (target) => target.kind);
+    const searches = new GrepSearches();
 
     return {
         name: 'fs',
         sources: [watcher],
         holders: [watcher],
-        handlers: (dispatcher) => registerRequests(dispatcher, deps, reads, uploads),
+        handlers: (dispatcher) => registerRequests(dispatcher, deps, reads, uploads, searches),
         closed: (clientId) => {
             reads.drop(clientId);
             uploads.drop(clientId);
+            searches.drop(clientId);
         }
     };
 }
@@ -90,9 +95,10 @@ function refuseClosed(client: ClientConnection): void {
 
 function registerRequests(
     dispatcher: Dispatcher,
-    { watcher, boundaryOf, machineHome, language }: FsDeps,
+    { watcher, grep, boundaryOf, machineHome, language }: FsDeps,
     reads: ReplyTurns,
-    uploads: Uploads<UploadTarget>
+    uploads: Uploads<UploadTarget>,
+    searches: GrepSearches
 ): void {
     dispatcher.register('fs.browse', async (payload) => {
         if (payload.cwd) {
@@ -109,15 +115,25 @@ function registerRequests(
         return searchFiles(payload.cwd, payload.query, payload.limit, await machineHome.policy());
     });
 
-    dispatcher.register('fs.grep', async (payload) => {
-        await machineHome.refuse(payload.cwd);
-        return grepFiles(payload.cwd, payload.query, {
-            regex: payload.regex,
-            caseSensitive: payload.caseSensitive,
-            wholeWord: payload.wholeWord,
-            limit: payload.limit,
-            policy: await machineHome.policy()
-        });
+    dispatcher.register('fs.grep', (payload, client) =>
+        searches.run(client.id, payload.searchId, async (signal) => {
+            await machineHome.refuse(payload.cwd);
+
+            return grep(payload.cwd, payload.query, {
+                regex: payload.regex,
+                caseSensitive: payload.caseSensitive,
+                wholeWord: payload.wholeWord,
+                limit: payload.limit,
+                policy: await machineHome.policy(),
+                signal
+            });
+        })
+    );
+
+    dispatcher.register('fs.grepCancel', (payload, client) => {
+        searches.cancel(client.id, payload.searchId);
+
+        return {};
     });
 
     dispatcher.register('fs.lineIndex', async (payload) => {

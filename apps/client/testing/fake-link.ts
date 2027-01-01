@@ -1,7 +1,7 @@
 import type { EventMap, EventType, RequestMap, RequestType } from '@ruimte/contracts';
 import type { Endpoint } from '@/state/endpoints';
 import type { ConnectionState, TransportStatus } from '@/transport-api/transport';
-import type { PooledTransport } from '@/transport/pool';
+import type { PooledTransport, RetryReason } from '@/transport/pool';
 
 /* A machine of the account by its daemon id, with what a test needs different on top. */
 export function endpoint(id: string, overrides: Partial<Endpoint> = {}): Endpoint {
@@ -56,6 +56,8 @@ export class FakeLink implements PooledTransport {
     }
 
     reconnect(): void {}
+
+    retry(_reason?: RetryReason): void {}
 
     dispose(): void {}
 }

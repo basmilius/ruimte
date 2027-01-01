@@ -55,3 +55,19 @@ test('the nodes a project still places reach every leaving listener before any p
 
     expect(seen).toEqual(['leaving project-1 a,b', 'placed project-1 a,b']);
 });
+
+test('settled waits for the listeners that work on after a node left', async () => {
+    const lifecycle = new NodeLifecycle();
+    const cleaning = Promise.withResolvers<void>();
+    const done: string[] = [];
+    lifecycle.on('placed', async () => {
+        await cleaning.promise;
+        done.push('cleaned');
+    });
+    void lifecycle.places('project-1', new Set());
+    const settled = lifecycle.settled().then(() => done.push('settled'));
+    cleaning.resolve();
+    await settled;
+
+    expect(done).toEqual(['cleaned', 'settled']);
+});

@@ -30,11 +30,11 @@ let clock: number;
 let store: ProjectStore;
 let projectId: string;
 
-/* A disk with no room for the intent every project write begins with. */
+/* A disk with no room for what a project write begins with: its intent, or the private file when only that one changes. */
 const FULL_DISK_IO: ProjectWriteIO = {
     ...PROJECT_WRITE_IO,
     write: async (path, ...rest) => {
-        if (path === pendingWritePathOf(documentPath)) {
+        if (path === pendingWritePathOf(documentPath) || path === privatePathOf(documentPath)) {
             throw new Error('the disk is full');
         }
         return PROJECT_WRITE_IO.write(path, ...rest);

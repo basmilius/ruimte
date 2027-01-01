@@ -448,7 +448,8 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
         renderBody: immediate ? renderBody : deferredRenderBody,
         focused: takesKeyboard,
         active,
-        sessionLive: immediate ? sessionLive : deferredSessionLive
+        sessionLive: immediate ? sessionLive : deferredSessionLive,
+        sessionWanted: sessionLive
     };
     const headerProps = { id, chatId, narrow: node.w < MACHINE_PILL_MIN_WIDTH, renaming };
     const collapsed = isGroup && node.collapsed === true;
@@ -650,6 +651,9 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
                         className={clsx(
                             // isolate: a body's own z-indexes, like a chat's composer at z-10, stay under the size readout.
                             'relative isolate min-h-0 contain-[layout_style_paint]',
+                            /* Out of sight the browser leaves a mounted body out of its layers, which a pan works out
+                               again every frame. A body with a page in it stays: Chromium never captures a hidden guest. */
+                            'not-has-[webview]:[content-visibility:auto]',
                             folded ? 'shrink-0' : 'grow',
                             kind?.bodyClass
                         )}

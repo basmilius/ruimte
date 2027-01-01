@@ -45,6 +45,8 @@ class FakeWindow extends EventEmitter {
     readonly webContents = Object.assign(new EventEmitter(), { id: 0 });
     readonly id: number;
     refuses = false;
+    /* Its page is asked first, as `WindowClosing.mayClose` does. */
+    held = false;
     private readonly app: FakeApp;
     private destroyed = false;
 
@@ -53,6 +55,7 @@ class FakeWindow extends EventEmitter {
         this.id = id;
         this.app = app;
         app.windows.push(this);
+        this.on('close', (event: ReturnType<typeof quitEvent>) => this.held && event.preventDefault());
     }
 
     getNormalBounds() {
@@ -64,7 +67,14 @@ class FakeWindow extends EventEmitter {
     }
 
     close(): void {
-        this.emit('close', quitEvent());
+        const event = quitEvent();
+        this.emit('close', event);
+
+        if (event.defaultPrevented) {
+            this.app.quitting = false;
+
+            return;
+        }
 
         if (this.refuses) {
             this.webContents.emit('will-prevent-unload', quitEvent());
@@ -140,6 +150,7 @@ interface RigOptions {
     keepRunning?: boolean;
     switchedOff?: boolean;
     settle?: () => Promise<void>;
+    settleWindows?: () => Promise<boolean>;
     stop?: () => Promise<void>;
     sendReports?: (ms: number) => Promise<void>;
 }
@@ -169,7 +180,7 @@ function rig(options: RigOptions = {}) {
         },
         sendReports: options.sendReports ?? (() => Promise.resolve()),
         ask: async () => options.ask?.() ?? true,
-        settleWindows: () => Promise.resolve(true),
+        settleWindows: options.settleWindows ?? (() => Promise.resolve(true)),
         switchedOff: () => options.switchedOff === true,
         calledOff: () => void app.events.push('called off'),
         later: timers.later
@@ -177,7 +188,7 @@ function rig(options: RigOptions = {}) {
 
     const open = (): BrowserWindow => {
         const window = new FakeWindow(++created, app);
-        quit.watch(window.webContents as never);
+        quit.watch(window as never);
 
         return window as never;
     };
@@ -319,6 +330,50 @@ describe('a window that refuses to close', () => {
         await settle();
 
         expect(app.events.slice(-3)).toEqual(['closed 2', 'stopped', 'ended']);
+    });
+});
+
+describe('a close that is held back', () => {
+    test('calls the quit off that it stopped, so the next quit asks again', async () => {
+        let asked = 0;
+
+        const { app, settle } = rig({
+            ask: () => {
+                asked++;
+
+                return true;
+            }
+        });
+
+        const last = app.windows[1]!;
+        last.held = true;
+        app.quit();
+        await settle();
+
+        expect(app.events).toEqual(['closed 1', 'called off']);
+
+        last.held = false;
+        app.quit();
+        await settle();
+
+        expect(asked).toBe(2);
+        expect(app.ended).toBe(true);
+    });
+
+    test('while a restart still asks the windows leaves that restart alone', async () => {
+        const settled = Promise.withResolvers<boolean>();
+        const { app, quit, settle } = rig({ settleWindows: () => settled.promise });
+        const last = app.windows[1]!;
+        quit.now({});
+        await settle();
+        last.held = true;
+        last.close();
+        last.held = false;
+
+        settled.resolve(true);
+        await settle();
+
+        expect(app.events).toEqual(['closed 1', 'closed 2', 'stopped', 'relaunch', 'ended']);
     });
 });
 

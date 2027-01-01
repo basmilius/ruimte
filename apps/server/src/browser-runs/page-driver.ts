@@ -1,6 +1,9 @@
 import type { BrowserInput, LiveStreamFrame } from '@ruimte/contracts';
 import type { AddressRefusal, NetworkGate } from './address-gate.ts';
 
+export const ENGINES = ['chrome', 'firefox', 'webkit'] as const;
+export type EngineName = (typeof ENGINES)[number];
+
 export interface PageSize {
     width: number;
     height: number;
@@ -10,7 +13,8 @@ export type MouseButton = 'left' | 'right' | 'middle';
 
 export type PageInput =
     | { kind: 'move'; x: number; y: number }
-    | { kind: 'press' | 'release'; x: number; y: number; button: MouseButton; count: number }
+    /* Pressed and released `count` times in a row, since a browser counts a double click by itself. */
+    | { kind: 'click'; x: number; y: number; button: MouseButton; count: number }
     | { kind: 'wheel'; x: number; y: number; deltaY: number }
     | Extract<BrowserInput, { kind: 'key' }>
     | { kind: 'text'; text: string };
@@ -26,6 +30,8 @@ export interface PageEvents {
     console(level: 'error' | 'warning', text: string): void;
     /* A dialog of the page, which the driver answered at once so no step waits on it. */
     dialog(kind: string, text: string): void;
+    /* The page stands on another address, whether a step, a script or a link brought it there. */
+    moved(url: string): void;
     /* A request the page made by itself did not leave the browser. */
     blocked(url: string, why: AddressRefusal): void;
     /* The page is gone and takes no command any more. */
@@ -34,7 +40,7 @@ export interface PageEvents {
 
 /* One page of one browser. It only translates: locators, waiting and limits sit above it, once for every browser. */
 export interface PageDriver {
-    /* Resolves once the page answers from the new address, before everything on it loaded. Throws a `StepProblem` when it does not. */
+    /* Resolves once the page answers from the new address, before everything on it loaded. Throws a `StepProblem` when it does not, also for an address that gives no page. */
     navigate(url: string): Promise<void>;
     /* The value of a script in the page, a promise waited for. Throws a `ScriptError` for one that threw. */
     evaluate<T>(expression: string): Promise<T>;
@@ -70,7 +76,7 @@ export interface BrowserEngine {
 
 /* What the sessions stand on that a test replaces: the browsers, the name lookup and the disk. */
 export interface BrowserRunSeam {
-    chrome: BrowserEngine;
+    engines: Readonly<Record<EngineName, BrowserEngine>>;
     resolve(host: string): Promise<string[]>;
     isLocal(address: string): boolean;
     /* Where the picture was put, among those of this home. */
@@ -87,6 +93,11 @@ export class StepProblem extends Error {
         super(message);
         this.code = code;
     }
+}
+
+/* An address that answered with a download or with nothing, which leaves the page where it was. */
+export function noPage(): StepProblem {
+    return new StepProblem('no-page', 'That address gives no page but a download or an empty answer, so the page stayed where it was');
 }
 
 /* A script of the page or the agent that threw, apart from a page that went away under it. */

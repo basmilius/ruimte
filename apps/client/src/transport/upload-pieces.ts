@@ -1,7 +1,6 @@
-import { FS_WRITE_PIECE_BYTES } from '@ruimte/contracts';
+import { FS_WRITE_PIECE_BYTES, PieceWindow } from '@ruimte/contracts';
 import { base64Of } from '@/base64';
 import { fireAndForget, type Transport } from '@/transport-api/transport';
-import { PieceWindow } from './piece-window';
 
 // Enough to fill a slow line, and never a queue that what a person types waits behind.
 const FIRST_IN_FLIGHT = 2;

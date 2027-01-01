@@ -1,8 +1,5 @@
 import { ToolRefusal } from '@adecore/agents/context';
-import type { PageSize } from './page-driver.ts';
-
-const ENGINES = ['chrome', 'firefox', 'webkit'] as const;
-export type EngineName = (typeof ENGINES)[number];
+import { ENGINES, type EngineName, type PageSize } from './page-driver.ts';
 
 export const DEFAULT_SIZE: PageSize = { width: 1280, height: 800 };
 const MIN_SIDE = 200;

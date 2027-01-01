@@ -195,6 +195,15 @@ describe('an auxiliary window stays in its project', () => {
     });
 });
 
+test('an auxiliary window whose machine does not answer offers another try and no other project', async () => {
+    await openAuxWindow('talk');
+
+    await act(async () => machine.lose());
+    await until(() => buttonWithText('Try again') !== null);
+
+    expect(buttonWithText('Open another project')).toBeNull();
+});
+
 describe('the key of a command the auxiliary window leaves to the other one', () => {
     test('goes there', async () => {
         await openAuxWindow('talk');

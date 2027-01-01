@@ -3,7 +3,7 @@ import { EVENT_SCHEMAS, REQUEST_SCHEMAS, readFromMachine, type EventMap, type Ev
 import { LOCAL_ENDPOINT_ID, endpointById, type Endpoint } from '@/state/endpoints';
 import { pool } from '@/transport';
 import { TransportError, type ConnectionState, type TransportStatus } from '@/transport-api/transport';
-import type { PooledTransport } from '@/transport/pool';
+import type { PooledTransport, RetryReason } from '@/transport/pool';
 import { dropMachine } from '@/workspace/connections';
 
 const OPEN: ConnectionState = { status: 'open', attempts: 0, retryAt: null, features: Object.keys(REQUEST_SCHEMAS) };
@@ -104,6 +104,7 @@ export class FakeMachine implements PooledTransport {
     }
 
     reconnects = 0;
+    readonly retries: RetryReason[] = [];
 
     /* A machine that names only these requests, the way an older release does; every other request stays answerable but `machineAnswers` says no. */
     answersOnly(types: readonly RequestType[]): void {
@@ -195,6 +196,10 @@ export class FakeMachine implements PooledTransport {
 
     reconnect(): void {
         this.reconnects += 1;
+    }
+
+    retry(reason: RetryReason): void {
+        this.retries.push(reason);
     }
 
     dispose(): void {}

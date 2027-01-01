@@ -8,10 +8,15 @@ const IDLE_CLOSE_MS = 30_000;
 /* One object for "there is no socket", so a React store reading the pool gets a stable snapshot. */
 const NO_SOCKET: ConnectionState = { status: 'closed', attempts: 0, retryAt: null, noLink: true };
 
+/* Why a machine that is away is worth a try now: a person looks at it, or the way to it may have changed. */
+export type RetryReason = 'person' | 'network';
+
 /* What the pool needs of a socket on top of `Transport`: a way to connect it again and a way to end it. */
 export interface PooledTransport extends Transport {
     /* Drops the connection and opens a new one now; what a machine switched to or from a direct connection gets. */
     reconnect(): void;
+    /* Cuts short the pause before the next attempt, and leaves an open link or a running attempt alone. */
+    retry(reason: RetryReason): void;
     dispose(): void;
 }
 
@@ -82,6 +87,10 @@ export class TransportPool {
 
     reconnect(endpointId: string): void {
         this.byId.get(endpointId)?.transport.reconnect();
+    }
+
+    retry(endpointId: string, reason: RetryReason): void {
+        this.byId.get(endpointId)?.transport.retry(reason);
     }
 
     /* Closes the socket and forgets it; what a forgotten or revoked endpoint gets. */

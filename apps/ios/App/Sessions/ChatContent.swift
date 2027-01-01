@@ -75,6 +75,29 @@ struct ChatUiModels {
     let chatID: String
     let cache: UiBlockModelCache
     let imageSave: ImageSaveCoordinator
+
+    /// `sent` hears the machine's answer to a choice, which goes out as a message. Without `rereads` the chat is one
+    /// this device cannot attach to, whose blocks keep the readings of the reply.
+    @MainActor init(
+        scopeID: String, chatID: String, client: any MachineRequesting, rereads: Bool = true,
+        sent: @escaping @MainActor (JSONValue) -> Void = { _ in }
+    ) {
+        self.scopeID = scopeID
+        self.chatID = chatID
+        cache = UiBlockModelCache { itemID, block in
+            UiBlockModel(
+                chatID: chatID, itemID: itemID, block: block, rereads: rereads,
+                refuses: { if case .server? = $0 as? MachineClientError { true } else { false } }
+            ) { type, payload in
+                let answer = try await client.request(type, payload: payload)
+                if type == .chatUiChoice { sent(answer) }
+                return answer
+            }
+        }
+        imageSave = ImageSaveCoordinator(chatID: chatID) { type, payload in
+            try await client.request(type, payload: payload)
+        }
+    }
 }
 
 struct ChatImageSaveRouting: ViewModifier {
@@ -95,6 +118,10 @@ struct ChatImageSaveRouting: ViewModifier {
 extension EnvironmentValues {
     @Entry var chatContent: ChatContentContext?
     @Entry var chatUiModels: ChatUiModels?
+    /// Set while the cell of a row that scrolled away keeps its view, which then never disappears.
+    @Entry var chatRowIsAway = false
+    /// The timeline a row stands in.
+    @Entry var chatTimelineID: UUID?
     @Entry var chatMentions: [String] = []
     @Entry var chatSkills: [String] = []
     /// Set by a user message that carries files, whose labels `[Image #N]` and `[File #N]` become pills.
@@ -282,8 +309,10 @@ struct ChatLinkRouting: ViewModifier {
         var host = UiHost(
             projectID: context.workspace?.projectID ?? context.home?.projectID(), nodesAnywhere: context.home != nil,
             connected: context.connected && context.blocksReady)
-        host.readsDiffs = context.client.machineAnswers(.uiDiff)
-        if context.workspace != nil || context.home != nil {
+        host.asks = context.blocksReady
+        host.readsDiffs = context.blocksReady && context.client.machineAnswers(.uiDiff)
+        // The machine resolves a link again at the tap, so without an answer from it none opens.
+        if context.blocksReady, context.workspace != nil || context.home != nil {
             host.open = { destination in
                 if let home = context.home, case .node(let projectID, let viewID, let nodeID) = destination {
                     home.openNode(projectID, viewID, nodeID)
@@ -536,7 +565,6 @@ enum ChatInlineMarks {
             pills.append((span, .code, codeFont, nil, ""))
         }
         let plain = String(value.characters)
-        let code = pills.map(\.range)
         // A link already leads somewhere of its own, so a reply's `#Name` inside one stays text.
         let links = value.runs[\.link].filter { $0.0 != nil }.map { offsets($0.1, in: value) }
         let lookup = references.lookup
@@ -546,19 +574,21 @@ enum ChatInlineMarks {
                 pills.append(reference(id, at: offsets(range, in: value), font: chipFont, lookup: lookup))
             }
         }
-        var tokens = ChatDraftSyntax.allTokens(
-            in: plain,
-            picked: ChatDraftSyntax.tokens(
-                in: plain, mentions: mentions, skills: skills, references: references.picked, skillsByName: true))
-        if references.named {
-            tokens += ChatReferables.namedRanges(
-                in: plain, items: lookup.items, referenced: lookup.referenced.map(\.id))
-        }
+        // Before the models, since the name of a view may spell one.
+        let named =
+            references.named
+            ? ChatReferables.namedRanges(in: plain, items: lookup.items, referenced: lookup.referenced.map(\.id)) : []
+        let tokens =
+            named
+            + ChatDraftSyntax.allTokens(
+                in: plain,
+                picked: ChatDraftSyntax.tokens(
+                    in: plain, mentions: mentions, skills: skills, references: references.picked, skillsByName: true))
         for token in tokens {
             guard let range = Range(token.range, in: plain) else { continue }
             let lower = plain.distance(from: plain.startIndex, to: range.lowerBound)
             let span = lower..<(lower + plain[range].count)
-            guard !code.contains(where: { $0.overlaps(span) }) else { continue }
+            guard !pills.contains(where: { $0.range.overlaps(span) }) else { continue }
             switch token.kind {
             case "#":
                 guard !references.named || !links.contains(where: { $0.overlaps(span) }) else { continue }

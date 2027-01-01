@@ -107,7 +107,9 @@ export const GitWorktreesEventSchema = z.object({
 
 export const WorktreeSetsPayloadSchema = z.object({
     // The project folder whose sets are asked for.
-    folder: z.string().min(1)
+    folder: z.string().min(1),
+    // Counts the files beside the repositories of each set too, which walks its folder; for the question before a removal.
+    loose: z.boolean().optional()
 });
 
 export const WorktreeSetMemberSchema = z.object({
@@ -123,6 +125,14 @@ export const WorktreeSetMemberSchema = z.object({
 });
 export type WorktreeSetMember = z.infer<typeof WorktreeSetMemberSchema>;
 
+// What sits in the folder of a set outside every repository and goes with it.
+export const WorktreeSetLooseSchema = z.object({
+    files: z.number().int().nonnegative(),
+    // The folders that could not be read, so they may hold more.
+    unreadable: z.array(z.string())
+});
+export type WorktreeSetLoose = z.infer<typeof WorktreeSetLooseSchema>;
+
 // One worktree folder that branches every repository of a project folder on one branch; an agent of it starts in `path`.
 export const WorktreeSetSchema = z.object({
     path: z.string(),
@@ -131,7 +141,9 @@ export const WorktreeSetSchema = z.object({
     projectId: z.string().optional(),
     members: z.array(WorktreeSetMemberSchema),
     // The repositories left out, by label, such as one without a commit.
-    skipped: z.array(z.string())
+    skipped: z.array(z.string()),
+    // Only in the answer to a request that set `loose`.
+    loose: WorktreeSetLooseSchema.optional()
 });
 export type WorktreeSet = z.infer<typeof WorktreeSetSchema>;
 

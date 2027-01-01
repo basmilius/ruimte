@@ -257,7 +257,7 @@ describe('the Output panel', () => {
         await openPanel();
         await until(() => text().includes('Dependency report'));
         await rightClick(panelRow('Dependency report'));
-        expect(menuLabels()).toEqual(['Open', 'Copy to project…', 'Pin to canvas', 'Add to sidebar', 'Remove…']);
+        expect(menuLabels()).toEqual(['Open', 'Copy to project…', 'Pin to canvas', 'Add to sidebar', 'Download', 'Remove…']);
 
         await clickOn(menuItemNamed('Remove…'));
         await until(() => (document.querySelector('[role="dialog"]')?.textContent ?? '').includes('Remove Dependency report?'));
@@ -489,7 +489,7 @@ describe('the artifact view', () => {
         await act(async () => machine.answersOnly(all.filter((type) => type !== 'artifact.remove')));
         await openDependencies();
         await openMore();
-        expect(menuLabels()).toEqual(['Copy to project…', 'Pin to canvas', 'Add to sidebar']);
+        expect(menuLabels()).toEqual(['Copy to project…', 'Pin to canvas', 'Add to sidebar', 'Download']);
     });
 
     test('a right click in the text offers Copy and Select all over what the artifact can be asked', async () => {
@@ -585,7 +585,7 @@ describe('a version drawn by what its files are', () => {
             await openWith('report', [{ name: 'rapport.html', mime: 'text/html', size: html.length, sha256: 'h' }], { 0: html });
             await until(() => page.host.querySelector('iframe[title="Dependency report"]') !== null);
             expect(page.host.querySelector('iframe[title="Dependency report"]')!.getAttribute('sandbox')).toBe('allow-scripts allow-forms');
-            expect(text()).not.toContain('No preview.');
+            expect(text()).not.toContain('No preview');
         });
 
         test('whose read failed says why, and reading it again shows the page', async () => {
@@ -682,6 +682,58 @@ describe('a version drawn by what its files are', () => {
         });
     });
 
+    test('going to a version with other files and back shows the first file of each', async () => {
+        machine.answer('artifact.get', () => ({
+            ...DEPENDENCIES,
+            versions: [
+                version('v-new', 2, NOW, {
+                    files: [
+                        { name: 'c.md', mime: 'text/markdown', size: 5, sha256: 'x' },
+                        { name: 'd.md', mime: 'text/markdown', size: 5, sha256: 'x' }
+                    ]
+                }),
+                version('v-old', 1, NOW - DAY, {
+                    files: [
+                        { name: 'a.md', mime: 'text/markdown', size: 5, sha256: 'x' },
+                        { name: 'b.md', mime: 'text/markdown', size: 5, sha256: 'x' }
+                    ]
+                })
+            ]
+        }));
+        machine.answer('bytes.read', ({ offset }) => ({ mime: 'text/markdown', size: 5, version: 'v', offset, data: btoa('hello'.slice(offset)) }));
+        await openPanel();
+        await until(() => text().includes('Dependency report'));
+        await clickOn(panelRow('Dependency report') ?? null);
+        await until(() => treeRow('c.md') !== null);
+
+        await pickVersion('v1');
+        await until(() => treeRow('a.md')?.getAttribute('aria-selected') === 'true');
+        await pickVersion('v2');
+        await until(() => treeRow('c.md')?.getAttribute('aria-selected') === 'true');
+
+        expect(text()).not.toContain('Could not show this');
+        expect(text()).toContain('hello');
+    });
+
+    test('a file with the name of a folder beside it keeps both in the tree', async () => {
+        await openWith(
+            'export',
+            [
+                { name: 'data', mime: 'text/markdown', size: 5, sha256: 'x' },
+                { name: 'data/a.md', mime: 'text/markdown', size: 5, sha256: 'x' }
+            ],
+            { 0: 'hello' }
+        );
+        await until(() => treeRow('data (2)') !== null);
+        expect(treeRow('data/a.md')).not.toBeNull();
+    });
+
+    test('an item of one file names it under Origin', async () => {
+        await openWith('report', [{ ...{ name: 'weekly.md', mime: 'text/markdown', size: 5, sha256: 'x' }, size: 2048 }], { 0: 'hello' });
+        await openOrigin();
+        expect(infoRow('File')).toBe('weekly.md2 KB');
+    });
+
     test('a text file of a build reads as code, and a file without a preview is a pick away', async () => {
         const log = 'compiled 42 modules\n';
         await openWith(
@@ -693,11 +745,14 @@ describe('a version drawn by what its files are', () => {
             { 1: log }
         );
         await until(() => page.host.querySelector('.file-code')?.textContent?.includes('compiled 42 modules') === true);
-        expect(buttonWithText('build.log')!.getAttribute('aria-pressed')).toBe('true');
+        expect(treeRow('build.log')!.getAttribute('aria-selected')).toBe('true');
+        // The arrow keys go on from the file on screen, and the tree takes the focus from nothing.
+        expect(treeRow('build.log')!.getAttribute('tabindex')).toBe('0');
+        expect(document.activeElement?.closest('.adecore-file-tree-host') ?? null).toBeNull();
         expect(machine.requests('bytes.read')[0]!.resource).toEqual({ kind: 'artifact', artifactId: 'deps', versionId: 'v-new', file: 1 });
 
-        await clickOn(buttonWithText('app.zip'));
-        await until(() => text().includes('No preview.'));
+        await clickOn(treeRow('app.zip'));
+        await until(() => text().includes('No preview, 2 KB'));
         expect(page.host.querySelector('.file-code')).toBeNull();
     });
 });

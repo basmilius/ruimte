@@ -65,6 +65,32 @@ describe('the problems panel', () => {
         expect(everything()).toContain('closed.ts');
     });
 
+    test('counts every problem of a long list and draws the rest once a person scrolls to it', async () => {
+        await openPanel();
+        await until(() => checkButton() !== null);
+        await act(async () => {
+            for (let i = 0; i < 250; i++) {
+                machine.emit('language.diagnostics', {
+                    projectId: PROJECT_ID,
+                    path: `src/file-${String(i).padStart(3, '0')}.ts`,
+                    server: 'typescript',
+                    diagnostics: [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } }, severity: 1, message: `Problem ${i}` }]
+                });
+            }
+        });
+        await until(() => everything().includes('Problem 199'));
+
+        expect(document.querySelector('[aria-label="250 errors"]')).not.toBeNull();
+        expect(everything()).not.toContain('Problem 200');
+
+        await act(async () => {
+            const list = [...document.querySelectorAll('.ade-scroll-viewport')].find((viewport) => viewport.textContent?.includes('Problem 199'))!;
+            list.dispatchEvent(new Event('scroll'));
+        });
+
+        expect(everything()).toContain('Problem 249');
+    });
+
     test('adds a problem to a chat from its menu, with the file and the line', async () => {
         await openPanel();
         await until(() => checkButton() !== null);

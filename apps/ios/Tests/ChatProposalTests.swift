@@ -42,8 +42,8 @@ final class ChatProposalTests: XCTestCase {
         let store = ProposalStore(client: machine)
         store.start()
         defer { store.stop() }
-        let read = await waitUntil(timeout: .seconds(1)) { !store.tunnels.isEmpty }
-        XCTAssertTrue(read, "The tunnel list reaches the store")
+        let read = await waitUntil(timeout: .seconds(1)) { !store.projects.isEmpty && !store.tunnels.isEmpty }
+        XCTAssertTrue(read, "Both lists reach the store")
 
         XCTAssertEqual(Set(machine.sent.map(\.0)), [.chatProposals, .tunnelProposals])
         XCTAssertEqual(store.tunnels.map(\.proposalId), ["t1", "t2"], "a card that does not decode stays out alone")
@@ -64,8 +64,8 @@ final class ChatProposalTests: XCTestCase {
         let store = ProposalStore(client: machine)
         store.start()
         defer { store.stop() }
-        let failed = await waitUntil(timeout: .seconds(1)) { !store.unread.isEmpty }
-        XCTAssertTrue(failed, "The failed reads reach the store")
+        let failed = await waitUntil(timeout: .seconds(1)) { store.unread == [.chatProposals, .tunnelProposals] }
+        XCTAssertTrue(failed, "Both failed reads reach the store")
         await store.readAgainIfFailed()
         XCTAssertTrue(store.cards(for: "chat").isEmpty)
 
@@ -98,6 +98,20 @@ final class ChatProposalTests: XCTestCase {
 
         XCTAssertEqual(store.cards(for: "chat").map(\.id).first, "project:p1")
         XCTAssertFalse(store.unread.contains(.chatProposals))
+    }
+
+    func testACardShowsWhileTheListsBeforeItAreStillOnTheirWay() async {
+        let machine = ProposalMachine(answering: [.chatProposals, .tunnelProposals])
+        machine.lists[.tunnelProposals] = .object(["proposals": .array([tunnel("t1")])])
+        machine.suspended = [.chatProposals]
+        let store = ProposalStore(client: machine)
+        store.start()
+        defer {
+            machine.resume(.chatProposals)
+            store.stop()
+        }
+        let shown = await waitUntil(timeout: .seconds(1)) { !store.tunnels.isEmpty }
+        XCTAssertTrue(shown, "The tunnel card waited on the list of projects")
     }
 
     func testAListAnEventBringsIsNoLongerUnread() async {
@@ -437,6 +451,37 @@ final class ChatProposalTests: XCTestCase {
         XCTAssertEqual(
             machine.sent.filter { $0.0 == .computerAnswer }.map { $0.1["choice"]?.stringValue },
             ["once", "always", "deny"])
+        XCTAssertTrue(store.cards(for: "chat").isEmpty)
+    }
+
+    func testAnAddressAnAgentWantsIsAllowedOrNot() async throws {
+        func approval(_ id: String) -> JSONValue {
+            .object([
+                "requestId": .string(id), "sessionId": .string("s-\(id)"), "nodeId": .string("chat"),
+                "nodeTitle": .string("Bugs"), "projectId": .string("p"), "projectName": .string("Ruimte"),
+                "host": .string("example.com"), "createdAt": .number(1), "expiresAt": .number(600),
+            ])
+        }
+        let machine = ProposalMachine(answering: [.browserRunStatus, .browserRunAnswer])
+        machine.lists[.browserRunStatus] = .object([
+            "sessions": .array([]),
+            "approvals": .array([approval("a1"), approval("a2"), .object(["requestId": .string("broken")])]),
+        ])
+        machine.replies[.browserRunAnswer] = .object(["accepted": .bool(true)])
+        let store = ProposalStore(client: machine)
+        store.start()
+        defer { store.stop() }
+        let read = await waitUntil(timeout: .seconds(1)) { !store.browsers.isEmpty }
+        XCTAssertTrue(read, "The browser cards reach the store")
+        let cards = store.cards(for: "chat")
+        XCTAssertEqual(cards.map(\.id), ["browser:a1", "browser:a2"])
+        XCTAssertTrue(cards[0].heading.contains("example.com"))
+
+        await store.proposalAnswers.answer(cards[0], .confirm, client: machine)
+        await store.proposalAnswers.answer(cards[1], .decline, client: machine)
+        let sent = machine.sent.filter { $0.0 == .browserRunAnswer }.map(\.1)
+        XCTAssertEqual(sent.map { $0["requestId"]?.stringValue }, ["a1", "a2"])
+        XCTAssertEqual(sent.map { $0["allow"]?.boolValue }, [true, false])
         XCTAssertTrue(store.cards(for: "chat").isEmpty)
     }
 }

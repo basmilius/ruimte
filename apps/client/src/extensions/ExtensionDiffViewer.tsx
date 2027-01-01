@@ -13,7 +13,7 @@ export function ExtensionDiffViewer({ path, view, children }: { path: string; vi
     const info = fileInfoOf(path);
     const viewer = useContributions((state) => state.diffViewers.find((each) => each.extensions.includes(info.extension)));
     const transport = useTransport();
-    const signal = useGitSignal(viewer === undefined ? null : view.cwd);
+    const signal = useGitSignal(viewer === undefined ? null : view.cwd, path);
     const relative = relativeTo(view.cwd, path);
     const [own, setOwn] = useState(false);
     const [diff, setDiff] = useState<string | null>('');

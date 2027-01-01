@@ -14,6 +14,8 @@ import {
     type ArtifactFile,
     type ArtifactGetResult,
     type ArtifactKind,
+    type ArtifactListPayload,
+    type ArtifactListResult,
     type ArtifactProjectStorage,
     type ArtifactProvenance,
     type ArtifactRemoveManyPayload,
@@ -59,6 +61,8 @@ interface ArtifactReading {
 interface ArtifactProjects {
     known(): Promise<Array<{ projectId: string; name: string; folder: string }>>;
     projectOf(id: string): string | null;
+    /* Every project that has the chat, since a copy of a canvas has the same one. */
+    placing(chatId: string): readonly string[];
 }
 
 interface ArtifactChats {
@@ -154,9 +158,33 @@ export class Artifacts {
         this.sinks.unwatch(clientId);
     }
 
-    async list(filter: { projectId?: string; chatId?: string }): Promise<ArtifactSummary[]> {
+    async list(filter: ArtifactListPayload): Promise<ArtifactSummary[]> {
         const names = await this.projectNames();
         return this.store.list(filter).map((summary) => this.named(names, summary));
+    }
+
+    /* The list as a client reads it, which finds what every chat of a project made in the one list of that project. */
+    async listFor({ projectId, chatId }: ArtifactListPayload): Promise<ArtifactListResult> {
+        if (projectId === undefined || chatId !== undefined) {
+            return { artifacts: await this.list({ projectId, chatId }) };
+        }
+
+        const names = await this.projectNames();
+
+        return {
+            artifacts: this.store.list({ projectId }).map((summary) => this.named(names, summary)),
+            elsewhere: this.madeElsewhere(projectId).map((summary) => this.named(names, summary))
+        };
+    }
+
+    /* A chat came into its project from another one: its project's list now has what it made before, and nothing in the store changed to say so. */
+    chatMoved(chatId: string): void {
+        const [made] = this.deps.projects.placing(chatId).flatMap((projectId) => this.madeElsewhere(projectId));
+
+        // A client reads its whole lists again on each change, so one says it for all of them.
+        if (made !== undefined) {
+            this.changed({ artifactId: made.artifactId, projectId: made.projectId });
+        }
     }
 
     async get(artifactId: string): Promise<ArtifactGetResult> {
@@ -524,6 +552,19 @@ export class Artifacts {
             throw new ArtifactError('not-found', 'No such project on this machine');
         }
         return project;
+    }
+
+    /* What the chats of a project made that another project keeps. */
+    private madeElsewhere(projectId: string): ArtifactSummary[] {
+        const placed = new Map<string, boolean>();
+        const isHere = (chatId: string): boolean => {
+            const known = placed.get(chatId) ?? this.deps.projects.placing(chatId).includes(projectId);
+            placed.set(chatId, known);
+
+            return known;
+        };
+
+        return this.store.list().filter((summary) => summary.projectId !== projectId && summary.chatIds?.some(isHere) === true);
     }
 
     /* The name each project has now; one an artifact outlived keeps the name it had. */

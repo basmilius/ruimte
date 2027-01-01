@@ -173,7 +173,8 @@ afterEach(async () => {
     });
 });
 
-test('a chat outside the opening viewport attaches but builds its thread only on first sight', async () => {
+/* Puts a chat on the canvas far outside what the camera shows. */
+async function addFarChat(): Promise<string> {
     const far = { ...CHAT, id: 'later', x: 10000 };
     const state = canvasOfNode(CHAT.id)!.getState();
 
@@ -188,14 +189,59 @@ test('a chat outside the opening viewport attaches but builds its thread only on
         })
     );
     await advance(1000);
-    expect(machine.requests('chat.attach').some((request) => request.chatId === far.id)).toBe(true);
-    expect(frame(far.id).querySelectorAll('.chat-scroll')).toHaveLength(0);
+
+    return far.id;
+}
+
+function attachesOf(chatId: string): number {
+    return machine.requests('chat.attach').filter((request) => request.chatId === chatId).length;
+}
+
+test('a chat outside the opening viewport attaches and builds its thread once, on first sight', async () => {
+    const far = await addFarChat();
+    expect(attachesOf(far)).toBe(0);
+    expect(frame(far).querySelectorAll('.chat-scroll')).toHaveLength(0);
 
     await camera(1, -10000);
     await advance(1000);
-    expect(frame(far.id).textContent).toContain('Original answer');
-    expect(frame(far.id).querySelectorAll('.chat-scroll')).toHaveLength(1);
-    expect(machine.requests('chat.attach').filter((request) => request.chatId === far.id)).toHaveLength(1);
+    expect(frame(far).textContent).toContain('Original answer');
+    expect(frame(far).querySelectorAll('.chat-scroll')).toHaveLength(1);
+
+    await camera(1);
+    await advance(11000);
+    await camera(1, -10000);
+    await advance(1000);
+    expect(attachesOf(far)).toBe(1);
+    expect(machine.requests('chat.detach')).toHaveLength(0);
+});
+
+test('a chat out of sight attaches once it waits for the person, without building its thread', async () => {
+    const far = await addFarChat();
+
+    await act(async () => machine.emit('chat.status', { chatId: far, info: chatInfoOf(far, { status: 'needs-you' }) }));
+    await advance(1000);
+    expect(attachesOf(far)).toBe(1);
+    expect(frame(far).querySelectorAll('.chat-scroll')).toHaveLength(0);
+});
+
+test('a chat out of sight attaches once it is selected', async () => {
+    const far = await addFarChat();
+
+    await act(async () => canvasOfNode(CHAT.id)!.getState().select([far]));
+    await advance(1000);
+    expect(attachesOf(far)).toBe(1);
+});
+
+test('without the setting a chat out of sight attaches at once, without building its thread', async () => {
+    await act(async () => useSettings.setState({ canvasChatsConnectOnSight: false }));
+
+    try {
+        const far = await addFarChat();
+        expect(attachesOf(far)).toBe(1);
+        expect(frame(far).querySelectorAll('.chat-scroll')).toHaveLength(0);
+    } finally {
+        await act(async () => useSettings.setState({ canvasChatsConnectOnSight: true }));
+    }
 });
 
 test('a small chat pauses its surface after the grace period without detaching and restores the latest answer and draft', async () => {

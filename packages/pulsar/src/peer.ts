@@ -11,6 +11,8 @@ import type { SignalEnvelope } from './signaling.ts';
 import { brokerHelloMessage, signalMessage } from './signing.ts';
 
 export interface BrokerPeerEvents {
+    /* The signature is on its way. The broker reads in order, so `ice` can be asked from here. */
+    proved?(): void;
     /* The broker took the signature; relays go out from here. */
     ready(): void;
     /* A signal for this key. The broker only says who sent it: checking the signature is the receiver's job. */
@@ -63,6 +65,7 @@ export function brokerHostOf(url: string): string {
 export class BrokerPeer {
     private readonly options: BrokerPeerOptions;
     private state: 'idle' | 'announced' | 'ready' | 'failed' = 'idle';
+    private proved = false;
     private nextId = 1;
 
     constructor(options: BrokerPeerOptions) {
@@ -113,6 +116,8 @@ export class BrokerPeer {
 
                 if (this.state === 'announced') {
                     this.write({ type: 'prove', signature });
+                    this.proved = true;
+                    this.options.events.proved?.();
                 }
 
                 return;
@@ -159,9 +164,9 @@ export class BrokerPeer {
         return id;
     }
 
-    /* Asks for the ICE servers this key may use; answers the frame id the answer or a refusal will name, or null before `ready`. */
+    /* Asks for the ICE servers this key may use; answers the frame id the answer or a refusal will name, or null before the proof went out. */
     ice(): string | null {
-        if (this.state !== 'ready') {
+        if (!this.proved || this.state === 'failed') {
             return null;
         }
         const id = `ice-${this.nextId++}`;

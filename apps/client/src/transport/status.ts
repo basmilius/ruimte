@@ -43,7 +43,16 @@ export function useEndpointConnection(endpointId: string): ConnectionState {
  * never holds, or opening settings would connect to all of them. Home is the one exception (`home/home-machine.ts`).
  */
 export function useMachineHold(endpoint: Endpoint | null): void {
+    const endpointId = endpoint?.id;
+
     useEffect(() => (endpoint === null ? undefined : pool.hold(endpoint)), [endpoint]);
+
+    // By id, since a failed attempt may change the row and must not be a reason for the next one.
+    useEffect(() => {
+        if (endpointId !== undefined) {
+            pool.retry(endpointId, 'person');
+        }
+    }, [endpointId]);
 }
 
 /* When a machine last had an open link on this client, or null when it never had one. */

@@ -35,6 +35,7 @@ jobs:
           paths: |
             apps/site
             packages/extension
+            packages/galaxy
             bun.lock
             .github/workflows/site.yml
 

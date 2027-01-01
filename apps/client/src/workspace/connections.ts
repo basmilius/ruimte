@@ -26,7 +26,7 @@ import { textDrafts } from '@/state/text-drafts';
 import { nodesOfView, subscribeViewNodes } from '@/state/view-nodes';
 import { auxWindowId } from '@/state/window-target';
 import { defaultWorkspaceStores } from '@/state/workspace';
-import { workspaceOpening } from '@/telemetry/workspace-load';
+import { workspaceAnswered, workspaceOpening } from '@/telemetry/workspace-load';
 import type { Transport } from '@/transport-api/transport';
 import { fireAndForget } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
@@ -421,6 +421,7 @@ export async function enterWorkspace(endpointId: string, request: OpenRequest): 
             disposeConnection(shown);
         }
         shownOpen = ticket;
+        workspaceAnswered();
         useEndpoints.getState().setActive(opened.endpointId);
         useWindow.getState().show({ kind: 'workspace', workspace: { connection: opened } });
     });

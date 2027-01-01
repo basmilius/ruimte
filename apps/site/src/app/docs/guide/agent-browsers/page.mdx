@@ -4,19 +4,25 @@ export const metadata = { title: 'Browsers for agents' };
 
 # Browsers for agents
 
-<p className="lead">An agent in an AI chat can open pages in a Chrome of its own, click and type in them, and check what it built. You watch the pages in the chat.</p>
+<p className="lead">An agent in an AI chat can open pages in Chrome, Firefox and WebKit, click and type in them, and check what it built. You watch the pages in the chat.</p>
 
 <BrowserRunVignette />
 
 ## What you need
 
-Chrome on the machine the chat runs on. Edge, Brave or Chromium work too. There is nothing to turn on: ask the agent to try a page, such as "check that signing in still works on localhost:3000, also on a phone".
+A browser on the machine the chat runs on. There is nothing to turn on: ask the agent to try a page, such as "check that signing in still works on localhost:3000, also on a phone". It uses Chrome unless you name another, as in "try it in Firefox and WebKit too".
 
-The browser starts empty, without your sign-ins and without your history. It opens no window, and what it stored is gone once it closes.
+| Browser | What the machine needs |
+| --- | --- |
+| Chrome | Chrome, Edge, Brave or Chromium |
+| Firefox | Firefox. On Ubuntu, the snap version cannot open the empty profile the agent gets, so install the `.deb` from Mozilla |
+| WebKit | A Mac. WebKit is what Safari draws its pages with, and it comes with macOS |
+
+Every browser starts empty, without your sign-ins and without your history. It opens no window, and what it stored is gone once it closes. Your own Firefox or Chrome can stay open.
 
 ## Watch it work
 
-The chat shows the work as one card. It has a picture of each page, the step the agent is at and how long it has been going. When the agent tries a page at more than one size, the card shows one picture for each, with its size and its own count of steps.
+The chat shows the work as one card. It has a picture of each page, the step the agent is at and how long it has been going. When the agent tries a page in more than one browser or at more than one size, the card shows one picture for each, with its own count of steps.
 
 Click a picture to see the page larger. The other pages stand beside it as tabs.
 
@@ -30,7 +36,7 @@ If the card says that live pages are turned off, turn on **Browser and device st
 
 An agent opens a page on the machine or your local network without asking. For an address on the internet, Ruimte asks **Let an agent open example.com?** first, unless the chat has Full access.
 
-Your answer holds for every public address until that browser closes. It also covers a page that sends the browser on to another site. After **Don't allow** the agent can go on with local pages.
+Your answer holds for every public address until the agent's browsers close. It also covers a page that sends the browser on to another site. After **Don't allow** the agent can go on with local pages.
 
 <Note>An agent never opens Ruimte's own ports.</Note>
 

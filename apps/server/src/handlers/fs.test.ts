@@ -4,8 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
 import { BYTES_READ_MAX_BYTES, FS_WRITE_PIECE_BYTES, type FsListResult, type ServerFrame } from '@ruimte/contracts';
-import { MachineHome } from '../disk/machine-home.ts';
+import type { Area } from '../area.ts';
+import { MachineHome, NO_MACHINE_HOME } from '../disk/machine-home.ts';
 import { Dispatcher } from '../dispatcher.ts';
+import { grepFiles } from '../fs/grep.ts';
 import { readServedFile } from '../fs/read.ts';
 import { FolderWatcher } from '../fs/watch.ts';
 import { realTimers } from '../timers.ts';
@@ -44,6 +46,7 @@ beforeEach(async () => {
     const machineHome = new MachineHome(home);
     fsArea({
         watcher: folders,
+        grep: grepFiles,
         boundaryOf: async () => ({ folders: [root], worktreesOf: async () => [], worktreesRoot: join(home, 'worktrees') }),
         machineHome,
         language: NO_LANGUAGE_SERVERS,
@@ -323,6 +326,7 @@ describe('files that go past the language servers', () => {
         dispatcher = new Dispatcher();
         fsArea({
             watcher: new FolderWatcher('linux', new FakeWatch(), 0),
+            grep: grepFiles,
             boundaryOf: async () => ({ folders: [root], worktreesOf: async () => [], worktreesRoot: join(home, 'worktrees') }),
             machineHome: new MachineHome(home),
             language: language as never,
@@ -663,6 +667,7 @@ describe('bytes within a project', () => {
         const own = new Dispatcher();
         const area = fsArea({
             watcher: folders,
+            grep: grepFiles,
             boundaryOf: async () => ({ folders: [root], worktreesOf: async () => [], worktreesRoot: join(home, 'worktrees') }),
             machineHome: new MachineHome(home),
             language: NO_LANGUAGE_SERVERS,
@@ -682,5 +687,67 @@ describe('bytes within a project', () => {
             ok: false,
             error: { code: 'upload-gone' }
         });
+    });
+});
+
+describe('ending a search in files', () => {
+    /* The signal of every search by its query; none answers before its signal ends it. */
+    let signals: Map<string, AbortSignal>;
+    let area: Area;
+    let own: Dispatcher;
+
+    beforeEach(() => {
+        signals = new Map();
+        own = new Dispatcher();
+        area = fsArea({
+            watcher: folders,
+            grep: (_cwd, query, options) => {
+                const signal = options!.signal!;
+                signals.set(query, signal);
+
+                return new Promise((resolve) => {
+                    signal.addEventListener('abort', () => resolve({ matches: [], files: 0, truncated: true }));
+                });
+            },
+            boundaryOf: async () => ({ folders: [root], worktreesOf: async () => [], worktreesRoot: join(home, 'worktrees') }),
+            machineHome: { refuse: async () => undefined, policy: async () => NO_MACHINE_HOME },
+            language: NO_LANGUAGE_SERVERS,
+            timers: realTimers
+        });
+        area.handlers?.(own);
+    });
+
+    async function start(client: string, query: string, searchId?: string): Promise<{ answer: Promise<ServerFrame> }> {
+        const answer = askOnce(own, { id: client }, 'fs.grep', { cwd: root, query, searchId });
+
+        while (!signals.has(query)) {
+            await Promise.resolve();
+        }
+
+        return { answer };
+    }
+
+    function running(): string[] {
+        return [...signals].filter(([, signal]) => !signal.aborted).map(([query]) => query);
+    }
+
+    test('a canceled search ends, and one of another surface or another client lives on', async () => {
+        const { answer } = await start('window', 'old', 'palette-1');
+        await start('window', 'beside', 'panel-1');
+        await start('other window', 'elsewhere', 'palette-1');
+
+        expect(await askOnce(own, { id: 'window' }, 'fs.grepCancel', { searchId: 'palette-1' })).toMatchObject({ ok: true });
+        expect(await answer).toMatchObject({ ok: true, result: { matches: [], truncated: true } });
+        expect(running()).toEqual(['beside', 'elsewhere']);
+    });
+
+    test('a client that goes away takes all its searches with it, and no other', async () => {
+        await start('window', 'named', 'palette-1');
+        await start('window', 'unnamed');
+        await start('other window', 'elsewhere', 'palette-1');
+
+        await area.closed?.('window', {} as never);
+
+        expect(running()).toEqual(['elsewhere']);
     });
 });

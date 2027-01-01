@@ -1,4 +1,4 @@
-import { nodeChats } from '@ruimte/contracts';
+import { nodeChats, type ProjectNode } from '@ruimte/contracts';
 import type { CanvasNode } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 import { endpointOfNode } from '@/state/keys';
@@ -24,10 +24,14 @@ export function useMachineOfNodeId(nodeId: string): string | undefined {
     return useViewNodes(() => machineOfNodeId(nodeId));
 }
 
-/* A later chat of a design has no node of its own, and runs where the design does. */
+/* A later chat of a design has no node of its own, and runs where the design does. Asked for every chat of a canvas that opens, so no other node lists its chats here. */
+function holdsChat(node: ProjectNode, chatId: string): boolean {
+    return node.id === chatId || (node.kind === 'design' && nodeChats(node).some((chat) => chat.id === chatId));
+}
+
 function nodeOfId(nodeId: string): CanvasNode | undefined {
     for (const view of useDocument.getState().views) {
-        const node = nodesOfView(view).find((candidate) => candidate.id === nodeId || nodeChats(candidate).some((chat) => chat.id === nodeId));
+        const node = nodesOfView(view).find((candidate) => holdsChat(candidate, nodeId));
         if (node !== undefined) {
             return node;
         }

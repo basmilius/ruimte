@@ -27,7 +27,9 @@
             "ready": "Actueel",
             "loading": "Laden…",
             "offline": "Niet verbonden",
-            "error": "Kon projectoverzicht niet laden"
+            "error": "Kon projectoverzicht niet laden",
+            "failed": "Kon niet laden",
+            "outdated": "Heeft een update nodig"
         },
         "unsavedFile": "Niet-opgeslagen wijzigingen",
         "moveUp": "Omhoog",

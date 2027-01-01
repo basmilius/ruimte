@@ -5,7 +5,7 @@ import { windowWorkspace } from '@/workspace/window';
 import { mount, until, type Mounted } from '../../../testing/dom';
 import { FakeMachine } from '../../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../../testing/fake-workspace';
-import { useFileBranch } from './use-git-root';
+import { useFileBranch, useGitRoot } from './use-git-root';
 
 const STATUS = {
     repo: true,
@@ -24,6 +24,10 @@ const STATUS = {
 
 function Reader() {
     return <output>{useFileBranch('/repo/src/file.txt')}</output>;
+}
+
+function Root({ path }: { path: string }) {
+    return <output>{useGitRoot(path)}</output>;
 }
 
 let machine: FakeMachine;
@@ -53,4 +57,24 @@ test('a file opened while the link is down learns its branch once the link is ba
 
     await act(async () => machine.reopen());
     await until(() => page.host.querySelector('output')?.textContent === 'main');
+});
+
+test('files of one folder that open together ask for its status once', async () => {
+    let asked = 0;
+    machine.answer('git.status', () => {
+        asked++;
+
+        return { ...STATUS, files: [] };
+    });
+
+    await page.render(
+        <ConnectionProvider connection={windowWorkspace()!.connection}>
+            <Root path="/repo/src/one.html" />
+            <Root path="/repo/src/two.html" />
+            <Root path="/repo/docs/three.html" />
+        </ConnectionProvider>
+    );
+    await until(() => page.host.textContent === '/repo/repo/repo');
+
+    expect(asked).toBe(2);
 });

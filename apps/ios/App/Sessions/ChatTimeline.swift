@@ -43,7 +43,7 @@ struct ChatTimeline: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: ChatTimelineController, context: Context) {
-        controller.bind(presentation)
+        controller.bind(presentation, uiModels: uiModels)
         controller.dismissKeyboard = dismissKeyboard
         controller.onMessagesBelowChanged = onMessagesBelowChanged
         controller.onReadsBackChanged = onReadsBackChanged
@@ -565,7 +565,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
     private var foldedHeight: CGFloat = 0
     private let client: any MachineRequesting
     private let chatID: String
-    private let uiModels: ChatUiModels?
+    private var uiModels: ChatUiModels?
     private let workspace: MobileWorkspace?
     private var presentation: ChatPresentation
     init(
@@ -587,6 +587,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
     private var collection: ChatTimelineCollection!
     private var source: UICollectionViewDiffableDataSource<Int, String>!
     private var items: [String: ChatTimelineEntry] = [:]
+    private var shownRows = ChatShownRows()
     private var paddings: [String: ChatRowPadding] = [:]
     private var lastRevision = -1
     private var messagesShown = 0
@@ -668,12 +669,14 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
             [weak self] cell, _, id in
             guard let self, let item = self.items[id] else { return }
             cell.entryID = id
+            self.shownRows.build(item)
             cell.host(in: self) {
                 ChatEntryView(
                     entry: item, presentation: self.presentation, client: self.client, chatID: self.chatID,
                     workspace: self.workspace
                 )
                 .environment(\.chatUiModels, self.uiModels)
+                .environment(\.chatTimelineID, self.shownRows.timeline)
                 .environment(
                     \.chatPictureWillDraw, ChatPictureWillDrawAction { [weak cell] in cell?.pictureWillDraw(top: $0) }
                 )
@@ -718,9 +721,10 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         }
     }
 
-    func bind(_ presentation: ChatPresentation) {
+    func bind(_ presentation: ChatPresentation, uiModels: ChatUiModels?) {
         guard self.presentation !== presentation else { return }
         self.presentation = presentation
+        self.uiModels = uiModels
         collection?.jumpToEnd(for: ChatTimelineCollection.settling)
         lastItemScrollCommand = presentation.scrollRequest
         lastScrollCommand = presentation.latestRequest
@@ -1237,8 +1241,12 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
 
     /// Told from here, since the view in a cell that left the screen is kept for the next row and does not disappear.
     private func rowShows(_ shows: Bool, in cell: UICollectionViewCell) {
-        guard let id = (cell as? ChatHostingCell)?.entryID, let entry = items[id] else { return }
-        for record in entry.items { record.rowShows(shows) }
+        guard let id = (cell as? ChatHostingCell)?.entryID else { return }
+        if !shows {
+            shownRows.leave(id)
+        } else if let entry = items[id] {
+            shownRows.enter(entry)
+        }
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { collection.beginUserScroll() }
@@ -1548,7 +1556,7 @@ struct ChatEntryView: View {
             case .selectionSwitch:
                 if let from = entry.switchedFrom, let to = entry.items.first?.item.turnItem?.selection {
                     ChatSelectionSwitchRow(
-                        from: from, to: to, models: presentation.chatModels(), provider: presentation.info?.provider)
+                        from: from, to: to, models: presentation.chatModels(), provider: presentation.provider)
                 }
             case .changedFiles:
                 if let turn = entry.items.first {
@@ -1580,6 +1588,9 @@ struct ChatEntryView: View {
                 if let list = entry.todos { ChatTodosRow(list: list, presentation: presentation) }
             case .computer:
                 ChatComputerCard(
+                    entry: entry, presentation: presentation, client: client, chatID: chatID, workspace: workspace)
+            case .browser:
+                ChatBrowserCard(
                     entry: entry, presentation: presentation, client: client, chatID: chatID, workspace: workspace)
             case .limit:
                 if let run = entry.limit {
@@ -1680,16 +1691,20 @@ private struct ChatTimelineRow: View {
     let presentation: ChatPresentation
     @Environment(\.chatUiModels) private var uiModels
     @Environment(\.chatContent) private var context
+    @Environment(\.chatTimelineID) private var timelineID
     var body: some View {
         content
             .frame(maxWidth: MobileMetrics.chatColumn, alignment: record.item.userItem != nil ? .trailing : .leading)
             .frame(maxWidth: .infinity)
     }
 
+    private var isAway: Bool { timelineID.map { !record.shownIn.contains($0) } ?? false }
+
     private var imageSave: (@MainActor (JSONValue) async throws -> String?)? {
-        guard let uiModels, uiModels.chatID == chatID, context?.workspace != nil, context?.connected == true else {
-            return nil
-        }
+        // The sheet that saves stands over the chat's own screen.
+        guard !presentation.isReadBack, let uiModels, uiModels.chatID == chatID, context?.workspace != nil,
+            context?.connected == true
+        else { return nil }
         return { attachment in
             try await uiModels.imageSave.open(attachmentID: attachment.text("id"))
         }
@@ -1717,6 +1732,8 @@ private struct ChatTimelineRow: View {
                 }
                 .environment(\.markdownTableBleed, ChatTimeline.rowInset)
                 .environment(\.chatNamesReferences, true)
+                // Asked only for a reply with blocks, so scrolling draws no other row again.
+                .environment(\.chatRowIsAway, trees != nil && isAway)
                 // A message sent since changes no older reply.
                 .transformEnvironment(\.chatReferenceLookup) { lookup in
                     lookup.referenced.removeAll { $0.at > reply.createdAt }

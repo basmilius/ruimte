@@ -5,6 +5,7 @@ import { FolderOpen, RotateCw } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { openableRows, recentProjects, type ProjectMenuRow } from '@/clients/project/list';
+import { OtherMachine } from '@/machines/OtherMachine';
 import { openProject } from '@/project/open';
 import { openProjectAction, openProjectClickAction } from '@/project/open-actions';
 import { ProjectPlaceActions } from '@/project/ProjectActions';
@@ -17,7 +18,6 @@ import { useEndpointConnection, useOpenEndpoints } from '@/transport/status';
 import { useWindow, type BootFailure } from '@/workspace/window';
 import { onFirstTry } from './first-try';
 import { FoldingSection } from './FoldingSection';
-import { OtherMachine } from './OtherMachine';
 import { ROW } from './row-style';
 
 const SHOWN_ROWS = 8;

@@ -1,21 +1,8 @@
-import {
-    keepTerminalRows,
-    trackTerminalCwd,
-    terminalCwdScreenSize,
-    type TerminalCwd,
-    type AgentInfo,
-    type AgentLaunch,
-    type RuntimeMode
-} from '@ruimte/contracts';
-import { Unicode11Addon } from '@xterm/addon-unicode11';
-import { Terminal } from '@xterm/headless';
+import { SENT_SCROLLBACK_LINES, terminalCwdScreenSize, type AgentInfo, type AgentLaunch, type RuntimeMode } from '@ruimte/contracts';
 import { shellName, type PtyAdapter, type PtyProcess } from '../pty/pty.ts';
-import { fitScreen } from './fit-screen.ts';
-import { ScreenSerializer } from './screen-serializer.ts';
+import { KEPT_SCROLLBACK_LINES, LiveScreen, type PackedScreen } from './live-screen.ts';
 import { openShellEditor } from './shell-editor.ts';
 import { ShellPrompt } from './shell-prompt.ts';
-
-const SCROLLBACK_LINES = 10_000;
 
 // Bundle sustained output into roughly one frame per animation frame; idle output goes immediately.
 const OUTPUT_TICK_MS = 16;
@@ -26,6 +13,11 @@ const KILL_ESCALATION_MS = 2000;
 // A screen that keeps changing waits for a snapshot pass that finds it quiet, but never more passes than
 // this: a busy screen still reaches the disk every third pass of 10 seconds, so a crash loses at most 30.
 const SNAPSHOT_BUSY_PASSES = 2;
+
+// Snapshot passes, one every 10 seconds, a terminal rests before its screen is packed: a minute once its shell
+// ended, and five while it runs, so one that prints now and then is rebuilt at most once in that time.
+const PACK_ENDED_PASSES = 6;
+const PACK_RUNNING_PASSES = 30;
 
 /*
  * A line typed before the shell reads input sits in the tty's canonical queue, which macOS caps at
@@ -113,9 +105,8 @@ export class Session {
     heldCommand: string | null = null;
     // On Windows: a line typed in Git Bash ended in the shell of the person, so this session no longer reads POSIX.
     handedBack = false;
-    private readonly terminal: Terminal;
-    private readonly serializer: ScreenSerializer;
-    private readonly outputCwd: TerminalCwd;
+    // Cells while anybody uses this terminal, text once nobody has for a while. Everything reaches it through `screen`.
+    private held: LiveScreen | PackedScreen;
     private readonly pty: PtyProcess;
     private readonly deliver: (clientId: string, data: string) => void;
     private readonly screenTaken: (clientId: string) => void;
@@ -133,8 +124,14 @@ export class Session {
     private seenChanges = -1;
     private busyPasses = 0;
     // The last screen serialized, kept only while another marker may still ask for it.
-    private lastScreen: { changes: number; screen: string } | null = null;
+    private lastScreen: { changes: number; scrollback: number; screen: string } | null = null;
     private screensAsked = 0;
+    // Every use of the cells, counted; what the previous pass found, and how many passes in a row found no other.
+    private uses = 0;
+    private seenUses = -1;
+    private restingPasses = 0;
+    // `uses` when the cells turned out not to fit in text, which stays so until they are used again.
+    private unpackable = -1;
     private restoring = false;
     private flushTimer: ReturnType<typeof setTimeout> | null = null;
     private lastOutputAt: number | null = null;
@@ -159,28 +156,19 @@ export class Session {
 
         const restoredSize = options.restoredScreen === undefined ? null : terminalCwdScreenSize(options.restoredScreen);
         this.restoring = restoredSize !== null;
-        this.terminal = new Terminal({
-            cols: restoredSize?.cols ?? options.cols,
-            rows: restoredSize?.rows ?? options.rows,
-            scrollback: SCROLLBACK_LINES,
-            allowProposedApi: true
-        });
-        // The clients measure with Unicode 11 too (`matchDaemonWidths`), so a screen lands on the cells of the live stream.
-        this.terminal.loadAddon(new Unicode11Addon());
-        this.terminal.unicode.activeVersion = '11';
-        keepTerminalRows(this.terminal);
-        this.serializer = new ScreenSerializer(this.terminal);
-        this.outputCwd = trackTerminalCwd(this.terminal, process.platform);
+        const screen = new LiveScreen(restoredSize?.cols ?? options.cols, restoredSize?.rows ?? options.rows);
+        const { terminal } = screen;
+        this.held = screen;
         if (options.restoredScreen !== undefined) {
-            this.terminal.write(options.restoredScreen + '\r\n\x1b]7;unknown\x07' + RESTORED_MARKER, () => {
+            terminal.write(options.restoredScreen + '\r\n\x1b]7;unknown\x07' + RESTORED_MARKER, () => {
                 this.restoring = false;
-                this.terminal.resize(this.cols, this.rows);
+                terminal.resize(this.cols, this.rows);
                 this.reshaped();
             });
         }
         if (options.motd) {
             // Written to the screen only, never to the PTY: the shell has not read a byte yet and must not.
-            this.terminal.write(dimmed(options.motd));
+            terminal.write(dimmed(options.motd));
         }
 
         const command = options.command;
@@ -225,9 +213,15 @@ export class Session {
         return [...this.clients.keys()];
     }
 
-    /* The screen once the emulator has parsed everything fed so far. A screen for a client comes from `snapshotFor` only. */
+    /*
+     * The screen with all its scrollback, once the emulator has parsed everything fed so far. A screen
+     * for a client comes from `snapshotFor` only.
+     */
     serializeScreen(): Promise<string> {
-        const asked = this.askScreen();
+        if (!(this.held instanceof LiveScreen)) {
+            return Promise.resolve(new TextDecoder().decode(this.held.text));
+        }
+        const asked = this.askScreen(KEPT_SCROLLBACK_LINES);
         return new Promise((resolve) => this.whenParsed(() => resolve(asked.take())));
     }
 
@@ -259,15 +253,35 @@ export class Session {
     /* The screen and scrollback as text, for an agent that was linked to this session. */
     async plainText(): Promise<string> {
         await new Promise<void>((resolve) => this.whenParsed(resolve));
-        const buffer = this.terminal.buffer.active;
-        const lines: string[] = [];
-        for (let i = 0; i < buffer.length; i++) {
-            lines.push(buffer.getLine(i)?.translateToString(true) ?? '');
+        return this.screen().plainText();
+    }
+
+    /*
+     * Trades the cells of a terminal nobody looks at for the text that draws them again; true when it
+     * did. Asked once per snapshot pass, and the passes are the only clock: no client, no output, no
+     * resize and no reader since the previous one is a pass at rest.
+     */
+    packAtRest(): boolean {
+        if (!(this.held instanceof LiveScreen) || this.unpackable === this.uses) {
+            return false;
         }
-        while (lines.length > 0 && lines[lines.length - 1] === '') {
-            lines.pop();
+        if (this.clients.size > 0 || this.restoring || this.uses !== this.seenUses) {
+            this.seenUses = this.uses;
+            this.restingPasses = 0;
+            return false;
         }
-        return lines.join('\n');
+        this.restingPasses += 1;
+        if (this.restingPasses < (this.exited ? PACK_ENDED_PASSES : PACK_RUNNING_PASSES)) {
+            return false;
+        }
+        const packed = this.held.pack();
+        if (packed === null) {
+            this.unpackable = this.uses;
+            return false;
+        }
+        this.held.dispose();
+        this.held = packed;
+        return true;
     }
 
     /*
@@ -288,7 +302,7 @@ export class Session {
         snapshot.markers += 1;
         snapshot.waiters.push(onScreen);
         const owner = stream;
-        const asked = this.askScreen();
+        const asked = this.askScreen(SENT_SCROLLBACK_LINES);
         this.whenParsed(() => {
             snapshot.markers -= 1;
             if (snapshot.markers > 0) {
@@ -352,8 +366,9 @@ export class Session {
         this.flush();
         return new Promise((resolve) => {
             this.whenParsed(() => {
-                this.outputCwd.clear();
-                this.terminal.clear();
+                const { cwd, terminal } = this.screen();
+                cwd.clear();
+                terminal.clear();
                 this.reshaped();
                 const clientIds = this.attachedClients();
                 let open = clientIds.length;
@@ -420,7 +435,7 @@ export class Session {
         this.rows = rows;
         this.reshaped();
         if (!this.restoring) {
-            this.terminal.resize(cols, rows);
+            this.screen().terminal.resize(cols, rows);
         }
         if (!this.exited) {
             this.pty.resize(cols, rows);
@@ -460,8 +475,9 @@ export class Session {
         for (const run of [...this.parsedWaiters]) {
             run();
         }
-        this.outputCwd.dispose();
-        this.terminal.dispose();
+        if (this.held instanceof LiveScreen) {
+            this.held.dispose();
+        }
     }
 
     private clearTimers(): void {
@@ -495,15 +511,20 @@ export class Session {
         }
     }
 
-    private serialize(): string {
-        return fitScreen((scrollback) => this.serializer.serialize(scrollback) + this.outputCwd.snapshot(scrollback), SCROLLBACK_LINES);
+    /* The cells, built again when they were packed. Text and cells hold the same bytes, so this changes nothing a client sees. */
+    private screen(): LiveScreen {
+        this.uses += 1;
+        if (!(this.held instanceof LiveScreen)) {
+            this.held = LiveScreen.unpack(this.held);
+        }
+        return this.held;
     }
 
     /*
      * A screen to take once a marker written now is parsed. Two markers with no write between them see
      * the same bytes, so the later one gets the screen the first one serialized, whichever client asked.
      */
-    private askScreen(): AskedScreen {
+    private askScreen(scrollback: number): AskedScreen {
         const changes = this.changes;
         this.screensAsked += 1;
         const drop = (): void => {
@@ -514,8 +535,8 @@ export class Session {
         };
         return {
             take: () => {
-                if (this.lastScreen?.changes !== changes) {
-                    this.lastScreen = { changes, screen: this.serialize() };
+                if (this.lastScreen?.changes !== changes || this.lastScreen.scrollback !== scrollback) {
+                    this.lastScreen = { changes, scrollback, screen: this.screen().serialize(scrollback) };
                 }
                 const screen = this.lastScreen.screen;
                 drop();
@@ -539,7 +560,7 @@ export class Session {
             }
         };
         this.parsedWaiters.add(run);
-        this.terminal.write('', run);
+        this.screen().terminal.write('', run);
     }
 
     private scheduleFlush(defer = false): void {
@@ -556,7 +577,7 @@ export class Session {
 
     private append(text: string): void {
         this.changes += 1;
-        this.terminal.write(text);
+        this.screen().terminal.write(text);
         for (const stream of this.clients.values()) {
             stream.buffered += text;
         }

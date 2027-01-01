@@ -745,6 +745,10 @@
                     "far": "Ver",
                     "unlimited": "Onbeperkt"
                 }
+            },
+            "chatsOnSight": {
+                "label": "Chats verbinden zodra je ze ziet",
+                "description": "Een chat die je nog niet hebt bekeken verbindt pas als hij in beeld komt, zodat een groot canvas sneller opent. Een chat die op je wacht verbindt meteen."
             }
         },
         "drawing": {
@@ -1275,7 +1279,7 @@
         "useBrowsers": {
             "label": "Agents mogen browsers gebruiken",
             "rowLabel": "Agents op {{machine}} mogen browsers gebruiken",
-            "description": "Agents kunnen pagina's openen in een eigen, lege Chrome, die je in de chat ziet. Zet je dit uit, dan sluiten de browsers die openstaan."
+            "description": "Agents kunnen pagina's openen in eigen, lege browsers, die je in de chat ziet. Zet je dit uit, dan sluiten de browsers die openstaan."
         },
         "deleteAnyView": {
             "label": "Agents mogen elke weergave of node verwijderen",

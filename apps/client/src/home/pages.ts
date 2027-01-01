@@ -288,8 +288,13 @@ export async function forgetHomeDevice(machineId: string, deviceId: string): Pro
     await transport.request('home.forget', { deviceId });
 }
 
+interface MetMachine {
+    endpointId: string;
+    transport: Transport;
+}
+
 /* The link to the machine, once it knows which device this is: whose chat it is about would be unknown otherwise. */
-async function metMachine(machineId: string): Promise<{ endpointId: string; transport: Transport }> {
+async function metMachine(machineId: string): Promise<MetMachine> {
     const { endpointId, transport } = await connectedTransport(machineId);
     await whenMet(endpointId);
 
@@ -299,9 +304,7 @@ async function metMachine(machineId: string): Promise<{ endpointId: string; tran
 type ReadyChat = HomeChat & { endpointId: string };
 
 /* The empty chat for the next question. A quiet one leaves the memory of its machine, so this goes before every question. */
-async function nextChat(machineId: string, payload: HomePreparePayload = {}): Promise<ReadyChat> {
-    const { endpointId, transport } = await metMachine(machineId);
-
+async function nextChat({ endpointId, transport }: MetMachine, payload: HomePreparePayload = {}): Promise<ReadyChat> {
     return { ...(await transport.request('home.prepare', payload)), endpointId };
 }
 
@@ -322,17 +325,45 @@ async function lastChat(machineId: string, chatId: string): Promise<ReadyChat> {
  * the start. This sends the agent nothing. Where it fails the box still takes a question, which tries again and says why.
  */
 export function prepareHomeChat(machineId: string): void {
-    void fireAndForget('home.prepare', nextChat(machineId));
+    void fireAndForget(
+        'home.prepare',
+        metMachine(machineId).then((machine) => nextChat(machine))
+    );
+}
+
+/* The last question or switch of this window on each machine. */
+const turns = new Map<string, Promise<void>>();
+
+/*
+ * Does what a person does with the empty chat of a machine in the order they did it, whether what came before failed or
+ * not. The empty chat is taken only once the machine has the question, so one asked before that would get the same chat,
+ * and a switch to another CLI would take a question along that was asked before it. The machine is met before the wait,
+ * in which a person may have Home on another one.
+ */
+function inTurn(machineId: string, work: (met: Promise<MetMachine>) => Promise<void>): Promise<void> {
+    const met = metMachine(machineId);
+    const turn = Promise.allSettled([turns.get(machineId), met]).then(() => work(met));
+    turns.set(machineId, turn);
+
+    return turn;
 }
 
 /* Has the next question go to another CLI, which takes another chat. */
-export async function switchHomeChat(machineId: string, choice: Required<HomePreparePayload>): Promise<void> {
-    await nextChat(machineId, choice);
+export function switchHomeChat(machineId: string, choice: Required<HomePreparePayload>): Promise<void> {
+    return inTurn(machineId, async (met) => {
+        await nextChat(await met, choice);
+    });
 }
 
 /* Asks something from the prompt box, which a new chat answers. */
-export async function askHome(machineId: string, text: string, extras?: ChatSendExtras): Promise<void> {
-    await sendTo(nextChat(machineId), text, extras);
+export function askHome(machineId: string, text: string, extras?: ChatSendExtras): Promise<void> {
+    return inTurn(machineId, (met) =>
+        sendTo(
+            met.then((machine) => nextChat(machine)),
+            text,
+            extras
+        )
+    );
 }
 
 /* Goes on in the chat of the last question, the one the person has in front of them. */
