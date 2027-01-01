@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { useChats, type ChatThreadItem } from '@adecore/agents-react/state';
 import i18next from 'i18next';
 import { chatSinkFor } from '@/state/chats';
+import { endpointKey } from '@/state/keys';
 import { chatInfoOf } from '../../testing/chat-info';
 import '../../testing/dom';
 
@@ -31,7 +32,7 @@ test('a note of an extension that set the chat is worded by the client, however 
     sink.apply('c1', { type: 'item', item: note('c', said) });
     sink.replay?.('c1', [{ type: 'item', item: note('d', said) }]);
 
-    const chat = Object.values(useChats.getState().byKey)[0]!;
+    const chat = useChats.getState().byKey[endpointKey('fake-machine', 'c1')]!;
     const texts = chat.order.map((id) => {
         const item = chat.items[id];
 
