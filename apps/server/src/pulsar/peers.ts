@@ -18,6 +18,7 @@ import { readTheLine } from './congestion.ts';
 import { directChannel, fromWerift, type DirectChannel } from './data-channel.ts';
 import { preferDirect, routeSearch, type RouteChange } from './prefer-direct.ts';
 import { closePeer } from './relay-release.ts';
+import { checkWhenHeard } from './triggered-checks.ts';
 
 // Attempts that have not opened their channel yet, over every caller together.
 const MAX_OPEN_ATTEMPTS = 32;
@@ -230,6 +231,7 @@ export class DirectPeers {
         try {
             await peer.setRemoteDescription({ type: 'offer', sdp: offerSdp });
             readTheLine(peer);
+            checkWhenHeard(peer);
             const answerSdp = await describeRoutes(peer, current);
 
             if (answerSdp === null) {

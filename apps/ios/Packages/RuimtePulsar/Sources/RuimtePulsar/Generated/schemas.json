@@ -80672,6 +80672,9 @@
       "projectId": {
         "type": "string",
         "minLength": 1
+      },
+      "brief": {
+        "type": "boolean"
       }
     },
     "required": [
@@ -80869,6 +80872,190 @@
     },
     "required": [
       "tasks"
+    ]
+  },
+  "request.task.read.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "taskId": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "taskId"
+    ]
+  },
+  "request.task.read.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "task": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "projectId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "parentId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "childId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "title": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "string"
+              },
+              "batchId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "requiresTaskTurn": {
+                "type": "boolean"
+              },
+              "background": {
+                "type": "object",
+                "properties": {
+                  "turnId": {
+                    "type": "string"
+                  },
+                  "itemIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "commands": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "turnId",
+                  "itemIds",
+                  "commands"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "done",
+                  "failed",
+                  "cancelled"
+                ],
+                "x-open-values": true
+              },
+              "result": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "done",
+                          "turn",
+                          "exit"
+                        ],
+                        "x-open-values": true
+                      },
+                      "at": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "text",
+                      "source",
+                      "at"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "createdAt": {
+                "type": "number"
+              },
+              "settledAt": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "wake": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "sent",
+                  "none"
+                ],
+                "x-open-values": true
+              },
+              "paused": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "usage",
+                      "overload"
+                    ],
+                    "x-open-values": true
+                  },
+                  "until": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              },
+              "machine": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id",
+              "projectId",
+              "parentId",
+              "childId",
+              "title",
+              "prompt",
+              "status",
+              "result",
+              "createdAt",
+              "settledAt",
+              "wake"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "task"
     ]
   },
   "request.template.configure.payload": {

@@ -172,6 +172,11 @@ final class AttentionStore {
     func blur(_ id: String) { focused[id] = max(0, focused[id, default: 0] - 1) }
     func needsYou(_ id: String) -> Bool { statuses[id] == .needsYou }
 
+    /// What came in for an open page behind another app was not read until now.
+    func returned() {
+        for (id, pages) in focused where pages > 0 { markSeen(id) }
+    }
+
     /// When a session last stopped running, in epoch milliseconds. The machine's end of a turn outranks what was seen
     /// here, except while the session waits: that stop is later than the last turn.
     var finishedAt: [String: Double] {

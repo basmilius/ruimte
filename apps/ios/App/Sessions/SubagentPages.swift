@@ -309,6 +309,10 @@ struct SubagentConversationPage: View {
         .onChange(of: delegatedPrompts) { _, others in
             prompts.update(model.pending, others: others, loaded: model.isAttached)
         }
+        .task(id: conversation.status == .failed ? task?.id : nil) {
+            guard conversation.status == .failed, let id = task?.id else { return }
+            await root.agentSources?.tasks?.readResult(id)
+        }
         .overlay {
             switch conversation.status {
             case .loading where conversation.items.isEmpty:

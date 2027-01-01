@@ -15,7 +15,10 @@ function setup(statuses: Record<string, TransportStatus>) {
         retry: (endpointId, reason) => calls.push(`${reason} ${endpointId}`)
     };
 
-    const stop = startWakeReconnect(pool, { document: page, window: frame } as unknown as WakePage);
+    const stop = startWakeReconnect(pool, {
+        page: { document: page, window: frame } as unknown as WakePage,
+        networkChanged: () => calls.push('forget')
+    });
 
     return { calls, page, frame, stop };
 }
@@ -46,7 +49,7 @@ describe('waking up', () => {
         expect(calls.splice(0)).toEqual(['person studio', 'person attic']);
 
         frame.dispatchEvent(new Event('online'));
-        expect(calls).toEqual(['network studio', 'network attic']);
+        expect(calls).toEqual(['forget', 'network studio', 'network attic']);
     });
 
     test('nothing is tried once it stopped', () => {

@@ -109,11 +109,22 @@ final class TaskStore {
 
     private func ask(_ projectID: String) async {
         guard
-            let result = try? await client.request(.taskList, payload: .object(["projectId": .string(projectID)]))
-                .decoded(as: TaskListResult.self),
+            let result = try? await client.request(
+                .taskList, payload: .object(["projectId": .string(projectID), "brief": .bool(true)])
+            )
+            .decoded(as: TaskListResult.self),
             projects[projectID] != nil
         else { return }
         setProjectTasks(projectID, result.tasks)
+    }
+
+    /// Reads a task with its result, which the list of a project leaves out for one that is done.
+    func readResult(_ id: String) async {
+        guard let task = heard[id], task.status == .done, task.result == nil, client.machineAnswers(.taskRead),
+            let answer = try? await client.request(.taskRead, payload: .object(["taskId": .string(id)])),
+            let read = try? answer["task"]?.decoded(as: AgentTask.self)
+        else { return }
+        put(read)
     }
 }
 

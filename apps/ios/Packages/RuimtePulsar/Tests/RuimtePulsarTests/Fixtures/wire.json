@@ -507,6 +507,7 @@
     "snooze.list",
     "snooze.set",
     "task.list",
+    "task.read",
     "template.configure",
     "template.list",
     "template.remove",

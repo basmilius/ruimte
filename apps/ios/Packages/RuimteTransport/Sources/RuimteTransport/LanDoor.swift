@@ -206,6 +206,17 @@ public struct LanDoorPeer {
         skippedUntil[machineID] = now() + Self.skipMilliseconds
     }
 
+    /// A door is skipped only while the broker gets through: without internet, or for a machine that lost it, the door
+    /// is the only way left.
+    public func unskip(machineID: String) {
+        skippedUntil.removeValue(forKey: machineID)
+    }
+
+    /// Another network may well have a door that works.
+    public func networkChanged() {
+        skippedUntil.removeAll()
+    }
+
     public func forget(machineID: String) {
         skippedUntil.removeValue(forKey: machineID)
         defaults.removeObject(forKey: key(machineID))
