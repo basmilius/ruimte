@@ -13,9 +13,10 @@ import phpRelease from './php-native-release.json' with { type: 'json' };
 import sqlRelease from './sql-native-release.json' with { type: 'json' };
 import tomlRelease from './toml-native-release.json' with { type: 'json' };
 import { cargoBin } from './toolchain.ts';
+import wgslRelease from './wgsl-native-release.json' with { type: 'json' };
 
 /* A kind whose server is a program of its own, downloaded or built once, and not an npm package. */
-export type NativeKind = 'php-native' | 'sql-native' | 'markdown' | 'toml' | 'lua';
+export type NativeKind = 'php-native' | 'sql-native' | 'markdown' | 'toml' | 'lua' | 'wgsl';
 
 export function isNativeKind(kind: LanguageServerKind): kind is NativeKind {
     return Object.hasOwn(NATIVE_SPECS, kind);
@@ -78,7 +79,8 @@ const NATIVE_RELEASES: Partial<Record<NativeKind, NativeRelease>> = Object.fromE
             ['sql-native', pinnedRelease(sqlRelease)],
             ['markdown', pinnedRelease(markdownRelease)],
             ['toml', pinnedRelease(tomlRelease)],
-            ['lua', pinnedRelease(luaRelease)]
+            ['lua', pinnedRelease(luaRelease)],
+            ['wgsl', pinnedRelease(wgslRelease)]
         ] as const
     ).filter(([, release]) => release !== undefined)
 );
@@ -162,7 +164,8 @@ const NATIVE_SPECS: Record<NativeKind, NativeSpec> = {
     },
     markdown: { program: 'marksman', title: 'Markdown', stubs: false },
     toml: { program: 'taplo', title: 'TOML', stubs: false },
-    lua: { program: 'lua-language-server', title: 'Lua', stubs: false }
+    lua: { program: 'lua-language-server', title: 'Lua', stubs: false },
+    wgsl: { program: 'wgsl-analyzer', title: 'WGSL', stubs: false }
 };
 
 /* The name of the program a native kind runs, which is also the name its version is pinned under. */

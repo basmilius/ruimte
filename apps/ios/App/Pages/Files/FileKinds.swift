@@ -4,9 +4,10 @@ import UniformTypeIdentifiers
 
 enum FileKinds {
     private static let codeExtensions: Set<String> = [
-        "astro", "c", "cc", "cjs", "cpp", "cs", "css", "cts", "dart", "ex", "exs", "go", "graphql", "h", "hpp", "htm",
-        "html", "java", "js", "jsx", "kt", "kts", "less", "lua", "m", "mjs", "mm", "mts", "php", "pl", "prisma", "py",
-        "r", "rb", "rs", "scala", "scss", "sql", "svelte", "swift", "ts", "tsx", "vue", "zig",
+        "astro", "c", "cc", "cjs", "comp", "cpp", "cs", "css", "cts", "dart", "ex", "exs", "frag", "fsh", "fx", "geom",
+        "glsl", "go", "graphql", "h", "hlsl", "hpp", "htm", "html", "java", "js", "jsx", "kt", "kts", "less", "lua",
+        "m", "metal", "mjs", "mm", "mts", "php", "pl", "prisma", "py", "r", "rb", "rs", "scala", "scss", "sql",
+        "svelte", "swift", "tesc", "tese", "ts", "tsx", "vert", "vsh", "vue", "wesl", "wgsl", "zig",
     ]
 
     /// The Lucide mark of a file or folder known by its name alone. The system's type table knows the media formats,
@@ -47,6 +48,9 @@ enum FileKinds {
         case "json5": return "json"
         case "mdx": return "markdown"
         case "ignore": return "plaintext"
+        case "wgsl", "wesl": return "rust"
+        case "hlsl", "fx", "metal": return "cpp"
+        case "vert", "frag", "comp", "geom", "tesc", "tese", "vsh", "fsh": return "glsl"
         default: return language
         }
     }
