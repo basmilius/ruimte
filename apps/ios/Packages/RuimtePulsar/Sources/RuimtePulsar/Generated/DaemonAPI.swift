@@ -428,6 +428,7 @@ public enum WireRequest: String, CaseIterable, Sendable {
     case `snoozeList` = "snooze.list"
     case `snoozeSet` = "snooze.set"
     case `taskList` = "task.list"
+    case `taskRead` = "task.read"
     case `templateConfigure` = "template.configure"
     case `templateList` = "template.list"
     case `templateRemove` = "template.remove"

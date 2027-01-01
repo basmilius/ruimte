@@ -395,7 +395,12 @@ function useOpenAgent(agent: TreeAgent, above: SubagentTrail, chatId: string, li
         return () => focusChat(agent.id);
     }
 
-    return task?.result == null ? null : () => foundTextDialog.set({ kind: 'result', endpointId: agent.openerMachine, taskId: task.id });
+    // A task that is done may be listed without its result, which the dialog then asks for.
+    if (task === null || (task.result === null && task.status !== 'done')) {
+        return null;
+    }
+
+    return () => foundTextDialog.set({ kind: 'result', endpointId: agent.openerMachine, taskId: task.id });
 }
 
 interface AgentStop {
