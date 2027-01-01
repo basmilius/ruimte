@@ -11,6 +11,7 @@ import {
 import type { Relay } from '../auth/relay.ts';
 import { errorText } from '../error-text.ts';
 import { SLEPT_AFTER_MS } from '../timers.ts';
+import { outboundAddresses } from './lan-addresses.ts';
 import type { SignalGate } from './signal-gate.ts';
 
 // The first retry after a lost broker, doubling up to the second; a broker that is down is not hammered.
@@ -50,6 +51,8 @@ interface BrokerRelayOptions {
     backoffMaxMs?: number;
     log?: Pick<Console, 'log' | 'warn'>;
     now?(): number;
+    /* The addresses this machine has now, read at every check of the socket. */
+    addresses?(): string[];
     /* The broker took this machine and answered whether it has ICE servers for it: the moment to check how others reach it. */
     onSettled?(): void;
 }
@@ -72,6 +75,8 @@ export class BrokerRelay implements Relay {
     // The last check, or the last sign of the broker if that came later, since a sleep before it is no part of the silence.
     private checkedAt = 0;
     private sleptMs = 0;
+    // What the machine had when the socket opened. Which one the socket leaves from is not ours to read.
+    private openedFrom: string[] = [];
     private stopped = false;
     // Said once per outage rather than on every retry.
     private announcedFailure = false;
@@ -129,6 +134,7 @@ export class BrokerRelay implements Relay {
             return;
         }
         this.socket = socket;
+        this.openedFrom = this.addresses();
         const peer = new BrokerPeer({
             role: 'machine',
             publicKey: this.options.publicKey,
@@ -186,6 +192,15 @@ export class BrokerRelay implements Relay {
             this.sleptMs += lateMs;
         }
 
+        // A connection dies with the address it left from, and nobody reaches this machine until the silence says so.
+        const held = new Set(this.addresses());
+
+        if (this.openedFrom.some((address) => !held.has(address))) {
+            this.lost('This machine changed networks', true);
+
+            return;
+        }
+
         const silentMs = now - this.lastHeardAt;
 
         if (silentMs <= SILENCE_MS) {
@@ -197,6 +212,10 @@ export class BrokerRelay implements Relay {
         } else {
             this.lost('The broker went silent');
         }
+    }
+
+    private addresses(): string[] {
+        return (this.options.addresses ?? outboundAddresses)();
     }
 
     private refused(frame: BrokerError | BrokerRateLimited): void {
@@ -221,7 +240,7 @@ export class BrokerRelay implements Relay {
         this.lost(`The broker refused this machine: ${frame.message}`);
     }
 
-    private lost(reason: string, slept = false): void {
+    private lost(reason: string, expected = false): void {
         if (!this.socket && !this.peer) {
             return;
         }
@@ -229,15 +248,15 @@ export class BrokerRelay implements Relay {
         if (this.stopped) {
             return;
         }
-        this.retryLater(reason, slept);
+        this.retryLater(reason, expected);
     }
 
-    private retryLater(reason: string, slept = false): void {
+    private retryLater(reason: string, expected = false): void {
         if (!this.announcedFailure) {
             const line = `${reason}; reconnecting to ${this.options.url}`;
 
-            if (slept) {
-                // A sleep is no failure to announce, so a reconnect that fails after it still warns.
+            if (expected) {
+                // A sleep or another network is no failure to announce, so a reconnect that fails after it still warns.
                 this.log.log(line);
             } else {
                 this.announcedFailure = true;

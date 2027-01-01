@@ -229,13 +229,14 @@ describe('BrokerRelay and a silent broker', () => {
     /* The wall clock moves on and no timer runs, as on a machine that sleeps. */
     const sleep = (ms: number) => jest.setSystemTime(Date.now() + ms);
 
-    const connectLogged = async () => {
+    const connectLogged = async (addresses: () => string[] = () => []) => {
         const logs: string[] = [];
         const warnings: string[] = [];
         const machine = generateKeyPair();
         const gate = new SignalGate({ publicKey: machine.publicKey, isPaired: async () => true, receive: () => undefined });
 
         const connected = await connect(machine, gate, {
+            addresses,
             log: { log: (line: string) => logs.push(line), warn: (line: string) => warnings.push(line) }
         });
         logs.length = 0;
@@ -270,6 +271,24 @@ describe('BrokerRelay and a silent broker', () => {
         expect(logs).toEqual([SLEPT]);
         expect(warnings).toEqual([]);
         await waitUntil(() => sockets.length === 2);
+        await relay.stop();
+    });
+
+    test('a machine that lost an address announces itself again at the next check, and one that gained an address stays', async () => {
+        let addresses = ['192.168.1.20'];
+        const { relay, socket, sockets, logs, warnings } = await connectLogged(() => addresses);
+        addresses = ['192.168.1.20', '100.64.0.2'];
+        awake(15_000);
+        expect(socket.closed).toBe(false);
+        addresses = ['10.0.0.7'];
+        awake(15_000);
+        expect(socket.closed).toBe(true);
+        expect(logs).toEqual([`This machine changed networks; reconnecting to ${BROKER_URL}`]);
+        expect(warnings).toEqual([]);
+        await waitUntil(() => sockets.length === 2);
+        // The second socket opened on the new network, so nothing is wrong with it.
+        awake(15_000);
+        expect(sockets[1]!.closed).toBe(false);
         await relay.stop();
     });
 
