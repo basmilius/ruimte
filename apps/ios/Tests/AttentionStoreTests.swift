@@ -159,7 +159,7 @@ final class AttentionStoreTests: XCTestCase {
 
     /// The refresh is over once every list it asked for is, or the one still on its way writes into a store that stopped.
     @MainActor func testARefreshWaitsForTheChatsWhenTheSessionsCannotBeRead() async {
-        let machine = ScriptedMachine.attention()
+        let machine = ScriptedMachine.attention(.object(["entries": .array([])]))
         machine.refusals[.sessionList] = "internal"
         machine.hold(.chatList)
         let store = AttentionStore(client: machine)
