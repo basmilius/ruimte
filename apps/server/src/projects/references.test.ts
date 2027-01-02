@@ -289,7 +289,7 @@ describe('a reference sent from the iPhone', () => {
         expect(attached).toEqual({
             chats: fixture.send.chats,
             references: fixture.send.references,
-            names: { standalone: 'Release notes', research: 'Research', sketch: 'Sketch' },
+            names: { standalone: 'Release notes', research: 'Research', sketch: 'Sketch', 'old-research': 'Research' },
             note: fixture.note
         });
     });

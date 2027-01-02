@@ -39,6 +39,29 @@
       "node": { "provider": "claude" },
       "chats": [{ "id": "landing-later", "name": "Second pass", "node": { "provider": "claude" } }]
     },
+    {
+      "id": "archive",
+      "kind": "canvas",
+      "name": "Archive",
+      "nodes": [
+        { "id": "old-research", "kind": "note", "title": "Research", "body": "Measured last year.", "x": 0, "y": 0, "w": 300, "h": 200 },
+        { "id": "old-sketch-node", "kind": "drawing", "title": "Sketch", "viewId": "sketch", "x": 400, "y": 0, "w": 400, "h": 300 },
+        {
+          "id": "flyer",
+          "kind": "design",
+          "title": "Flyer",
+          "path": "flyer",
+          "x": 900,
+          "y": 0,
+          "w": 400,
+          "h": 300,
+          "chats": [{ "id": "flyer-later", "name": "Lighter", "node": { "provider": "claude" } }]
+        }
+      ],
+      "texts": [{ "id": "old-label", "text": "Done", "x": 0, "y": 400, "size": 16 }],
+      "edges": [],
+      "layouts": []
+    },
     { "id": "line", "kind": "separator" }
   ],
   "referables": [
@@ -63,17 +86,47 @@
       "kind": "chat",
       "group": "views",
       "trail": [{ "id": "landing", "name": "Landing", "kind": "design" }]
+    },
+    { "id": "archive", "name": "Archive", "kind": "canvas", "group": "views" },
+    {
+      "id": "old-research",
+      "name": "Research",
+      "kind": "note",
+      "group": "views",
+      "trail": [{ "id": "archive", "name": "Archive", "kind": "canvas" }],
+      "searchOnly": true
+    },
+    {
+      "id": "flyer",
+      "name": "Flyer",
+      "kind": "design",
+      "group": "views",
+      "trail": [{ "id": "archive", "name": "Archive", "kind": "canvas" }],
+      "searchOnly": true
+    },
+    {
+      "id": "flyer-later",
+      "name": "Lighter",
+      "kind": "chat",
+      "group": "views",
+      "trail": [
+        { "id": "archive", "name": "Archive", "kind": "canvas" },
+        { "id": "flyer", "name": "Flyer", "kind": "design" }
+      ],
+      "searchOnly": true
     }
   ],
   "picks": [
     { "typed": "Compare #Res", "id": "research" },
     { "typed": "with #Ske", "id": "sketch" },
-    { "typed": "then ask #Release", "id": "standalone" }
+    { "typed": "then ask #Release", "id": "standalone" },
+    { "typed": "and #Res", "id": "old-research" }
   ],
   "send": {
-    "text": "Compare #Research with #Sketch then ask #Release notes",
+    "text": "Compare #Research with #Sketch then ask #Release notes and #Research 2",
     "chats": ["standalone"],
-    "references": ["research", "sketch"]
+    "references": ["research", "sketch", "old-research"],
+    "names": { "standalone": "Release notes", "research": "Research", "sketch": "Sketch", "old-research": "Research 2" }
   },
-  "note": "The person referenced views and nodes of this project in this message. Read each with the tool call beside it before you answer.\n- \"Release notes\" (chat): `context_read standalone` · message it with `notify standalone`\n- \"Research\" (note on \"Planning\"): `context_read research` · write with `node_edit research`\n- \"Sketch\" (drawing): `context_read sketch` · see its elements with `context_read sketch form elements` · write with `view_drawing sketch revision R`\nWhen you refer back to one of them, write a link to its id, such as `[Release notes](#standalone)`: the person sees its current name and can open it from your answer."
+  "note": "The person referenced views and nodes of this project in this message. Read each with the tool call beside it before you answer.\n- \"Release notes\" (chat): `context_read standalone` · message it with `notify standalone`\n- \"Research\" (note on \"Planning\"): `context_read research` · write with `node_edit research`\n- \"Sketch\" (drawing): `context_read sketch` · see its elements with `context_read sketch form elements` · write with `view_drawing sketch revision R`\n- \"Research\" (note on \"Archive\"): `context_read old-research` · write with `node_edit old-research` · written as \"#Research 2\" in the message\nWhen you refer back to one of them, write a link to its id, such as `[Release notes](#standalone)`: the person sees its current name and can open it from your answer."
 }

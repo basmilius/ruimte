@@ -7,7 +7,7 @@ import { chatInfoOf } from '../../testing/chat-info';
 import { composerMachine, openComposerPage, type ComposerPage } from '../../testing/chat-page';
 import { clickOn, layOutChat, pressKey, until, type Mounted } from '../../testing/dom';
 import type { FakeMachine } from '../../testing/fake-machine';
-import { chatView } from '../../testing/project-fixtures';
+import { canvasOf, chatView } from '../../testing/project-fixtures';
 
 // Named apart from the other chat tests, so no draft of theirs is in this composer.
 const LEAD = chatView('chat-refs-lead', 'Lead');
@@ -74,6 +74,47 @@ describe('a # in the composer', () => {
         const sent = machine.requests('chat.send')[0]!;
         expect(sent).toMatchObject({ text: 'Ask #Planner', chats: [PLANNER.id] });
         expect(sent.references).toBeUndefined();
+    });
+});
+
+describe('a # in a chat on a canvas', () => {
+    let restoreLayout: () => void;
+
+    beforeEach(() => {
+        restoreLayout = layOutChat();
+    });
+
+    afterEach(() => restoreLayout());
+
+    test('lists a node of another canvas under that canvas, once a person types', async () => {
+        const planning = canvasOf(
+            'canvas-planning',
+            [
+                { id: 'chat-refs-node', kind: 'chat', title: 'Launch plan', x: 0, y: 0, w: 600, h: 500, provider: 'claude' },
+                { id: 'note-refs-own', kind: 'note', title: 'Research', body: '', x: 700, y: 0, w: 300, h: 200 }
+            ],
+            { name: 'Planning' }
+        );
+        const archive = canvasOf('canvas-archive', [{ id: 'note-refs-old', kind: 'note', title: 'Research', body: '', x: 0, y: 0, w: 300, h: 200 }], {
+            name: 'Archive'
+        });
+        machine = composerMachine({ viewReferences: true });
+        chat = await openComposerPage(machine, [planning, archive]);
+        page = chat.page;
+        const names = (): (string | null)[] => options().map((row) => row.textContent);
+
+        await chat.type('#');
+        await until(() => options().length > 0);
+        expect(names()).toEqual(['Research', 'Planning', 'Archive']);
+
+        await chat.type('Res');
+        await until(() => options().length === 3 && !names().includes('Planning'));
+        expect(names()).toEqual(['Research', 'Archive', 'Research']);
+
+        await clickOn(options()[2]!);
+        await pressKey(chat.composer()!.contentDOM, 'Enter');
+        await until(() => machine.requests('chat.send').length === 1);
+        expect(machine.requests('chat.send')[0]).toMatchObject({ text: '#Research', references: ['note-refs-old'] });
     });
 });
 

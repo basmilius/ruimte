@@ -1191,12 +1191,15 @@ final class ChatModel {
     func chooseSuggestion(_ suggestion: ChatSuggestion) {
         var spelled = suggestion.value
         if let item = suggestion.referable {
-            spelled = item.name
-            let pick = ChatDraftReference(id: item.id, title: item.name)
+            spelled = ChatDraftSyntax.title(
+                of: item.id, named: item.name, beside: composition.picked, in: draft, at: composition.selection,
+                mentions: mentions, skills: skills, outside: composition.quotes)
+            let pick = ChatDraftReference(id: item.id, title: spelled)
+            // One picked before may come back under another title.
             if item.kind == "chat" {
-                if !composition.chats.contains(where: { $0.id == item.id }) { composition.chats.append(pick) }
-            } else if !composition.references.contains(where: { $0.id == item.id }) {
-                composition.references.append(pick)
+                composition.chats = composition.chats.filter { $0.id != item.id } + [pick]
+            } else {
+                composition.references = composition.references.filter { $0.id != item.id } + [pick]
             }
         }
         // A model or an account is found again by its pattern, so it adds no mention.

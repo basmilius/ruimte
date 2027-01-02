@@ -47,20 +47,22 @@ function listAlone(views: readonly ProjectView[], chatId: string, drawer?: (exte
     const taken = new Set([chatId, ...onCanvas.map((item) => item.id)]);
 
     const nodesUnder = (view: ProjectView): Referable[] =>
-        canvas !== undefined || chatId === '' || !isCanvasView(view) || isUnlistedView(view)
+        view === canvas || chatId === '' || !isCanvasView(view) || isUnlistedView(view)
             ? []
-            : nodesOf(view).flatMap((node) => nodeReferables(node, 'views', [{ id: view.id, name: view.name, kind: 'canvas' }]));
+            : nodesOf(view)
+                  .flatMap((node) => nodeReferables(node, 'views', [{ id: view.id, name: view.name, kind: 'canvas' }]))
+                  .map((item) => (canvas === undefined ? item : { ...item, searchOnly: true }));
 
-    const offered = views.flatMap((view) => {
+    const offered = views.flatMap((view): Referable[] => {
         const own = viewReferable(view, drawer);
 
         return own === null ? nodesUnder(view) : [own, ...(view.kind === 'design' ? laterDesignChats(view, 'views') : []), ...nodesUnder(view)];
     });
 
     const viewIds = new Set(views.map((view) => view.id));
-    const items = [...onCanvas, ...offered.filter((item) => !taken.has(item.id) && (item.trail === undefined || !viewIds.has(item.id)))];
+    const items: Referable[] = [...onCanvas, ...offered.filter((item) => !taken.has(item.id) && (item.trail === undefined || !viewIds.has(item.id)))];
     const isTwin = (item: Referable): boolean =>
-        items.filter((other) => other.kind === item.kind && other.name.toLowerCase() === item.name.toLowerCase()).length > 1;
+        items.filter((other) => other.searchOnly !== true && other.kind === item.kind && other.name.toLowerCase() === item.name.toLowerCase()).length > 1;
 
     return canvas === undefined ? items : items.map((item) => (item.group === 'canvas' && isTwin(item) ? { ...item, detail: canvas.name } : item));
 }

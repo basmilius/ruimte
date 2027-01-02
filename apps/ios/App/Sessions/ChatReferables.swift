@@ -25,6 +25,8 @@ struct ChatReferable: Equatable, Identifiable, Sendable {
     var section: ChatReferenceSection?
     /// The image the view wears over `icon`, where it can be read; nil shows `mark`.
     var artwork: ViewArtworkReference?
+    /// Kept out of the list until a person types after the `#`.
+    var searchOnly = false
 
     var mark: String { icon ?? ChatReferables.icon(kind) }
 }
@@ -58,9 +60,9 @@ func isExternalActor(_ id: String) -> Bool { id.hasPrefix("external-") }
 enum ChatReferables {
     static let results = 20
 
-    /// The nodes and texts of the canvas `chatID` is a node of, then the views in sidebar order, never the chat
-    /// itself. Two of one name and kind on the canvas are told apart by the canvas's name. `place` is where the views
-    /// live, so a view with an image wears it here as in its list.
+    /// The nodes and texts of the canvas `chatID` is a node of, then the views in sidebar order with the nodes of each
+    /// other canvas under it, never the chat itself. Two of one name and kind on the canvas are told apart by the
+    /// canvas's name. `place` is where the views live, so a view with an image wears it here as in its list.
     static func project(views: [StoredView], chatID: String, place: ViewArtworkPlace? = nil) -> [ChatReferable] {
         // A later chat of a design node is no node of its own, so the canvas is the one its design stands on.
         let canvas = views.first { view in
@@ -75,34 +77,34 @@ enum ChatReferables {
             }
         }
         let taken = Set([chatID] + onCanvas.map(\.id))
-        guard let canvas else { return standing(views: views, chatID: chatID, taken: taken, place: place) }
-        let items = onCanvas + views.flatMap { viewReferables($0, place: place) }.filter { !taken.contains($0.id) }
-        return items.enumerated().map { index, item in
-            let twin = items.enumerated().contains { other, candidate in
-                other != index && candidate.kind == item.kind && candidate.name.lowercased() == item.name.lowercased()
-            }
-            guard item.group == .canvas, twin else { return item }
-            var told = item
-            told.detail = canvas.name
-            return told
-        }
-    }
-
-    /// A chat view stands on no canvas, so it reaches a node through the canvas that node stands on. A node showing
-    /// a drawing or a diagram has the id of that view, which is offered once, as a view.
-    private static func standing(
-        views: [StoredView], chatID: String, taken: Set<String>, place: ViewArtworkPlace?
-    ) -> [ChatReferable] {
+        // A node showing a drawing or a diagram has the id of that view, which is offered once, as a view.
         let viewIDs = Set(views.map(\.id))
-        return views.flatMap { view -> [ChatReferable] in
+        let offered = views.flatMap { view -> [ChatReferable] in
             let own = viewReferables(view, place: place)
-            guard !chatID.isEmpty, view.canvas != nil, !unlisted(view) else { return own }
+            guard !chatID.isEmpty, view.canvas != nil, view.id != canvas?.id, !unlisted(view) else { return own }
             let step = ChatReferenceStep(id: view.id, name: view.name, kind: "canvas")
             let nodes = view.nodes.flatMap {
                 nodeReferables($0, views: views, place: place, group: .views, above: [step])
             }
             return own + nodes.filter { !viewIDs.contains($0.id) }
         }.filter { !taken.contains($0.id) }
+        guard let canvas else { return offered }
+        // What stands on another canvas has that canvas in its trail already.
+        let twins = (onCanvas + offered).filter { item in !item.trail.contains { $0.kind == "canvas" } }
+        let told = onCanvas.map { item in
+            let named = twins.filter { $0.kind == item.kind && $0.name.lowercased() == item.name.lowercased() }
+            guard named.count > 1 else { return item }
+            var told = item
+            told.detail = canvas.name
+            return told
+        }
+        // Large canvases would push the views out of the list of a chat that has a canvas of its own to start from.
+        let found = offered.map { item in
+            var found = item
+            found.searchOnly = item.trail.contains { $0.kind == "canvas" }
+            return found
+        }
+        return told + found
     }
 
     /// The other open projects under a heading each, behind the chat's own project. Nothing changes while there is
@@ -182,23 +184,31 @@ enum ChatReferables {
         let found = items.filter { item in
             !item.name.isEmpty && (!chatsOnly || item.kind == "chat") && !exclude.contains(item.id)
                 && (needle.isEmpty
-                    || ([item.name] + item.trail.map(\.name)).contains { $0.lowercased().contains(needle) })
+                    ? !item.searchOnly
+                    : ([item.name] + item.trail.map(\.name)).contains { $0.lowercased().contains(needle) })
         }
         // A node or a chat of a design never stands in the list without its parent above it, even one that does not
         // match or is picked. A machine that takes only chats would drop a picked parent, so it is offered none.
         let foundIDs = Set(found.map(\.id))
         let parentIDs = chatsOnly ? [] : Set(found.flatMap { parents(of: $0) })
         let matches = items.filter { foundIDs.contains($0.id) || parentIDs.contains($0.id) }
-        var taken: [String: Int] = [:]
         // The Output of the chat's own project comes before what other projects have.
         let own = matches.filter { $0.group == .views && $0.section?.current != false }
         let others = matches.filter { $0.group == .views && $0.section?.current == false }
         let ordered = matches.filter { $0.group == .canvas } + own + matches.filter { $0.group == .output } + others
-        return ordered.filter { item in
-            let section = item.group == .output ? "output" : item.section?.id ?? ""
-            taken[section, default: 0] += 1
-            return taken[section, default: 0] <= limit
+        func section(_ item: ChatReferable) -> String {
+            item.group == .output ? "output" : item.section?.id ?? ""
         }
+        // An item's own name goes before a name on the way, or everything on a canvas named like one of its nodes could
+        // push that node out. An item takes a place for each parent that has none yet.
+        let named = ordered.filter { $0.name.lowercased().contains(needle) }
+        let matchIDs = Set(matches.map(\.id))
+        var kept: [String: Set<String>] = [:]
+        for item in named + ordered where foundIDs.contains(item.id) {
+            let rows = kept[section(item), default: []].union([item.id] + parents(of: item).filter(matchIDs.contains))
+            if rows.count <= limit { kept[section(item)] = rows }
+        }
+        return ordered.filter { kept[section($0)]?.contains($0.id) == true }
     }
 
     /// What a reference stands under in the menu, outermost first: a canvas, a design, or a design on a canvas.

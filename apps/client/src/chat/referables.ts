@@ -185,9 +185,9 @@ function offerWithout({ items, labelCounts }: Offer, chatId: string): readonly R
 
 /*
  * What the messages of a project may point at with `#`: the nodes and texts of the canvas the chat is a node of,
- * then the views in sidebar order, never the chat itself. Two of one name and kind are told apart by the canvas the
- * node stands on. The list of a canvas is put together once, for the first chat that asks, and each chat only takes
- * itself out.
+ * then the views in sidebar order with the nodes of each other canvas under it, never the chat itself. Two of one name
+ * and kind are told apart by the canvas the node stands on. The list of a canvas is put together once, for the first
+ * chat that asks, and each chat only takes itself out.
  */
 export class ProjectReferables {
     private readonly views: readonly ProjectView[];
@@ -253,23 +253,23 @@ export class ProjectReferables {
                   ];
         const taken = new Set(onCanvas.map((item) => item.id));
 
-        const offered = this.views.flatMap((view) => {
+        const offered = this.views.flatMap((view): Referable[] => {
             const own = viewReferable(view, this.draws);
-            // A chat view stands on no canvas, so it reaches a node through the canvas that node stands on.
-            const under = place === 'no-canvas' ? this.nodesUnder(view) : [];
+            const under = this.nodesUnder(view, place);
 
             return own === null ? under : [own, ...(view.kind === 'design' ? laterDesignChats(view, 'views') : []), ...under];
         });
 
         // A node showing a drawing or a diagram has the id of that view, which is offered once, as a view.
         const viewIds = new Set(this.views.map((view) => view.id));
-        const items = [...onCanvas, ...offered.filter((item) => !taken.has(item.id) && (item.trail === undefined || !viewIds.has(item.id)))];
+        const items: Referable[] = [...onCanvas, ...offered.filter((item) => !taken.has(item.id) && (item.trail === undefined || !viewIds.has(item.id)))];
 
         if (canvas === null) {
             return { items, labelCounts: new Map() };
         }
 
-        const labelCounts = countLabels(items);
+        // What stands on another canvas has that canvas in its trail already.
+        const labelCounts = countLabels(items.filter(({ searchOnly }) => searchOnly !== true));
 
         return {
             items: items.map((item) => (item.group === 'canvas' && (labelCounts.get(labelOf(item)) ?? 0) > 1 ? { ...item, detail: canvas.name } : item)),
@@ -277,14 +277,16 @@ export class ProjectReferables {
         };
     }
 
-    private nodesUnder(view: ProjectView): Referable[] {
-        if (!isCanvasView(view) || isUnlistedView(view)) {
+    private nodesUnder(view: ProjectView, place: Place): Referable[] {
+        if (place === 'no-chat' || view === place || !isCanvasView(view) || isUnlistedView(view)) {
             return [];
         }
 
         const trail = [{ id: view.id, name: view.name, kind: 'canvas' as const }];
+        const nodes = this.nodesOf(view).flatMap((node) => nodeReferables(node, 'views', trail));
 
-        return this.nodesOf(view).flatMap((node) => nodeReferables(node, 'views', trail));
+        // Large canvases would push the views out of the menu of a chat that has a canvas of its own to start from.
+        return place === 'no-canvas' ? nodes : nodes.map((item) => ({ ...item, searchOnly: true }));
     }
 }
 
@@ -369,6 +371,7 @@ function sameReferables(before: readonly Referable[], next: readonly Referable[]
                 item.kind === other.kind &&
                 item.group === other.group &&
                 item.detail === other.detail &&
+                item.searchOnly === other.searchOnly &&
                 item.trail?.map((step) => step.name).join() === other.trail?.map((step) => step.name).join()
             );
         })
