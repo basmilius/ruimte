@@ -60,6 +60,7 @@ export async function openBrokerLine(options: BrokerLineOptions): Promise<Signal
     const socket = new WebSocket(options.url);
     const listeners = new Set<(envelope: SignalEnvelope) => void>();
     const refusals = new Set<(reason: string) => void>();
+    let answered = false;
     let iceId: string | null = null;
     const ready = Promise.withResolvers<void>();
     const ice = Promise.withResolvers<IceServer[]>();
@@ -82,6 +83,7 @@ export async function openBrokerLine(options: BrokerLineOptions): Promise<Signal
                 ) {
                     return;
                 }
+                answered = true;
                 for (const listener of listeners) {
                     listener(frame.envelope);
                 }
@@ -92,6 +94,10 @@ export async function openBrokerLine(options: BrokerLineOptions): Promise<Signal
                 }
             },
             refused: (frame) => {
+                // The machine has the offer, so this is about a later route, and the attempt may well open over another.
+                if (answered) {
+                    return;
+                }
                 const reason =
                     frame.type === 'error' && frame.code === 'not-connected'
                         ? 'That machine is not online'
