@@ -11,7 +11,6 @@ interface PanelEntry {
     readonly kind: string;
     readonly icon: LucideIcon;
     readonly minWidth: number;
-    readonly width?: number;
     readonly toolbar: boolean;
     readonly group: PanelGroup;
     readonly togglesElsewhere: boolean;
@@ -26,7 +25,6 @@ function entryOfDefinition(definition: PanelDefinition): PanelEntry {
         kind: definition.id,
         icon: definition.icon,
         minWidth: definition.minWidth,
-        width: definition.width,
         toolbar: definition.toolbar,
         group: definition.group,
         togglesElsewhere: definition.togglesElsewhere === true,
@@ -37,6 +35,9 @@ function entryOfDefinition(definition: PanelDefinition): PanelEntry {
 function entryOfContribution(contribution: PanelContribution): PanelEntry {
     return { ...contribution, togglesElsewhere: false };
 }
+
+/* The width of a side panel nobody dragged, in a project and on Home. */
+export const DEFAULT_PANEL_WIDTH = 372;
 
 /*
  * The panels, in the order their buttons sit in the toolbar: the features' in the order they registered,

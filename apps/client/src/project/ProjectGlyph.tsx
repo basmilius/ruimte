@@ -83,6 +83,8 @@ export function ProjectGlyph({ projectId, endpointId, icon, color, size = 16, cl
             className={clsx('flex shrink-0 items-center justify-center leading-none font-semibold', className)}
             style={{
                 ...box,
+                // As round at every size, from a row of a list to the start screen.
+                borderRadius: Math.round(size * 0.22),
                 ...(mono ? {} : { background: `color-mix(in oklab, ${color} 20%, transparent)` }),
                 color,
                 fontSize: Math.max(12, Math.round(size * 0.68))

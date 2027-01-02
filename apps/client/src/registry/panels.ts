@@ -11,8 +11,6 @@ export interface PanelDefinition {
     readonly icon: LucideIcon;
     /* The width it clamps the shared stored width to on screen only. */
     readonly minWidth: number;
-    /* The one width of a panel a person cannot resize, which leaves the shared stored width alone. */
-    readonly width?: number;
     /* Has a button in the rail. One without opens from a menu and closes from its own header. */
     readonly toolbar: boolean;
     readonly group: PanelGroup;

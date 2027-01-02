@@ -4,6 +4,7 @@ import { createElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { HOME_PANELS } from '@/shell/home-panels';
 import { PanelFrame } from '@/shell/PanelFrame';
+import { DEFAULT_PANEL_WIDTH } from '@/shell/panels';
 import { toggleHomePanel, useHomePanel } from '@/state/home-panel';
 
 export function HomeOutputButton() {
@@ -21,7 +22,7 @@ export function HomePanel({ over, room }: { over: boolean; room: number }) {
     const open = useHomePanel((state) => state.open);
     const kind = useHomePanel((state) => state.kind);
     const stored = useHomePanel((state) => state.width);
-    const { minWidth, width: fixed, component } = HOME_PANELS[kind];
+    const { minWidth, component } = HOME_PANELS[kind];
     const bounds = { min: minWidth, max: () => Math.max(minWidth, room) };
 
     const column = (
@@ -29,10 +30,10 @@ export function HomePanel({ over, room }: { over: boolean; room: number }) {
             ref={(element) => element?.setAttribute('data-surface', 'panel')}
             open={open}
             edge={over}
-            width={fixed ?? clampColumnSize(bounds, stored)}
+            width={clampColumnSize(bounds, stored ?? DEFAULT_PANEL_WIDTH)}
             bounds={bounds}
             className={clsx(over && 'shadow-float')}
-            onWidthChange={fixed === undefined ? (width) => useHomePanel.setState({ width }) : undefined}
+            onWidthChange={(width) => useHomePanel.setState({ width })}
         >
             <PanelFrame title={t(`panel.names.${kind}`)} resetKeys={[kind]}>
                 {createElement(component)}

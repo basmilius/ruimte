@@ -4,13 +4,11 @@ import { createElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SlotRow } from '@/extensions/SlotSurfaces';
 import { PanelFrame } from '@/shell/PanelFrame';
-import { closesFromRail, panelLabel, usePanelEntries } from '@/shell/panels';
+import { closesFromRail, DEFAULT_PANEL_WIDTH, panelLabel, usePanelEntries } from '@/shell/panels';
 import { useShownPanel, useUi } from '@/state/ui';
 import { useKeyOf } from '@/surface/shortcut-overrides';
 import { useInstantWidth } from '@/surface/useInstantWidth';
 import { MIN_CANVAS_WIDTH, useWindowWidth } from '@/surface/useWindowWidth';
-
-const DEFAULT_WIDTH = 540;
 
 /* Keep the inner column at its stored width while the outer split animates, avoiding content reflow. */
 export function Panel() {
@@ -25,7 +23,7 @@ export function Panel() {
     const windowWidth = useWindowWidth();
     const bounds = { min: entry?.minWidth ?? 240, max: () => windowWidth - MIN_CANVAS_WIDTH };
     // The project may have been on a wider window than this one, so its width is clamped on the way in.
-    const width = entry?.width ?? clampColumnSize(bounds, stored ?? DEFAULT_WIDTH);
+    const width = clampColumnSize(bounds, stored ?? DEFAULT_PANEL_WIDTH);
 
     const instant = useInstantWidth();
 
@@ -41,7 +39,7 @@ export function Panel() {
             width={width}
             bounds={bounds}
             instant={instant}
-            onWidthChange={entry?.width === undefined ? (next) => useUi.getState().setPanelWidth(next) : undefined}
+            onWidthChange={(next) => useUi.getState().setPanelWidth(next)}
         >
             <PanelFrame
                 title={label}

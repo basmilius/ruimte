@@ -1,6 +1,8 @@
+import { z } from 'zod';
 import { create } from 'zustand';
 import { toggleHomePanel, useHomePanel } from '@/state/home-panel';
 import { currentProjectKey, useCurrentProjectKey, useProject } from '@/state/project';
+import { storedJson } from '@/state/stored-json';
 import { useShownPanel, useUi } from '@/state/ui';
 
 export const ROUTINES_PANEL_KIND = 'routines';
@@ -12,7 +14,8 @@ export interface RoutineRef {
     routineId: string;
 }
 
-export type RoutinesView = 'next' | 'week' | 'results';
+const RoutinesViewSchema = z.enum(['next', 'week', 'results']);
+export type RoutinesView = z.infer<typeof RoutinesViewSchema>;
 
 export type RoutinesScope = 'project' | 'all';
 
@@ -36,14 +39,20 @@ export interface RoutineCard extends RoutineRef {
 
 interface RoutinesPanel {
     view: RoutinesView;
+    /* The view a person picked last, which the panel opens on, also after a reload. */
+    picked: RoutinesView;
     /* The day of the week a person looks at, `YYYY-MM-DD`; null is today. */
     day: string | null;
     scope: RoutinesScope;
     card: RoutineCard | null;
 }
 
+const storedView = storedJson('ruimte.routines.view', RoutinesViewSchema);
+
+const picked = storedView.read() ?? 'next';
+
 /* The Routines panel, one per window: what this client shows, never written to a project file. */
-export const useRoutinesPanel = create<RoutinesPanel>(() => ({ view: 'next', day: null, scope: 'project', card: null }));
+export const useRoutinesPanel = create<RoutinesPanel>(() => ({ view: picked, picked, day: null, scope: 'project', card: null }));
 
 function panelOpen(): boolean {
     if (currentProjectKey() === null) {
@@ -81,10 +90,10 @@ export function openRoutinesPanel(): void {
     }
 }
 
-/* Opens at the start: what comes next, with nothing open beside it. The scope stays. */
+/* Opens on the view a person picked last, at today and with nothing open beside it. The scope stays. */
 export function toggleRoutines(): void {
     if (!panelOpen()) {
-        useRoutinesPanel.setState({ view: 'next', day: null, card: null });
+        useRoutinesPanel.setState((state) => ({ view: state.picked, day: null, card: null }));
     }
 
     if (currentProjectKey() === null) {
@@ -109,7 +118,7 @@ export function changeRoutineCard(change: Partial<Pick<RoutineCard, 'moment' | '
     useRoutinesPanel.setState(({ card }) => (card === null ? {} : { card: { ...card, ...change } }));
 }
 
-/* Shows a routine from anywhere: in the panel, on what comes next, with its card open. */
+/* Shows a routine from anywhere: in the panel, on what comes next, with its card open. The view a person picked stays picked. */
 export function showRoutine(routine: RoutineRef, moment: RoutineMoment = 'newest'): void {
     const { scope } = useRoutinesPanel.getState();
     const own = useProject.getState().current?.projectId === routine.projectId;
@@ -125,7 +134,8 @@ export function showRoutineRun({ runId, ...routine }: RoutineRef & { runId: stri
 
 /* Another view, day or scope has other rows, so the card of a row goes with the old ones. */
 export function setRoutinesView(view: RoutinesView): void {
-    useRoutinesPanel.setState({ view, card: null });
+    storedView.write(view);
+    useRoutinesPanel.setState({ view, picked: view, card: null });
 }
 
 export function setRoutinesDay(day: string | null): void {

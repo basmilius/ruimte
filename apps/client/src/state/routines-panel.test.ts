@@ -19,7 +19,7 @@ function openCard(): void {
 }
 
 describe('the Routines panel', () => {
-    test('opens at what comes next with nothing beside it, whatever it showed when it closed, and keeps the scope', () => {
+    test('opens on the view picked last, at today with nothing beside it, and keeps the scope', () => {
         toggleRoutines();
         setRoutinesScope('all');
         setRoutinesView('week');
@@ -30,7 +30,7 @@ describe('the Routines panel', () => {
 
         toggleRoutines();
         expect(useHomePanel.getState()).toMatchObject({ open: true, kind: 'routines' });
-        expect(useRoutinesPanel.getState()).toEqual({ view: 'next', day: null, scope: 'all', card: null });
+        expect(useRoutinesPanel.getState()).toEqual({ view: 'week', picked: 'week', day: null, scope: 'all', card: null });
     });
 
     test('closes the card with another view, day or scope, whose rows are others', () => {
@@ -46,6 +46,10 @@ describe('the Routines panel', () => {
         showRoutineRun({ ...MORNING, runId: 'run-1' });
         expect(useHomePanel.getState()).toMatchObject({ open: true, kind: 'routines' });
         expect(useRoutinesPanel.getState()).toMatchObject({ view: 'next', scope: 'all', card: { ...MORNING, moment: { runId: 'run-1' }, expanded: false } });
+
+        toggleRoutines();
+        toggleRoutines();
+        expect(useRoutinesPanel.getState()).toMatchObject({ view: 'results', card: null });
     });
 
     test('another run keeps the size of the card, and another routine starts small', () => {
