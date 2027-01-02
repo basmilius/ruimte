@@ -637,6 +637,52 @@ describe('the client API', () => {
         ]);
     });
 
+    test('answers each call of a frame under its own id with a Result, and one of another shape with what is wrong', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded();
+        const answers = new Map<string, () => void>();
+
+        machine.answer(
+            'extension.call',
+            ({ method, args }) =>
+                new Promise((resolve, reject) =>
+                    answers.set(method, () =>
+                        method === 'fails' ? reject(new TransportError('conflict', 'It changed')) : resolve({ result: `${method} ${args.join()}` })
+                    )
+                )
+        );
+        disconnect = connectFakeMachine(machine);
+        useProject.setState({ current: PROJECT });
+        api.defineView({ id: 'report', title: 'Report', frame: 'views/report.html' });
+
+        const view = useContributions.getState().extensionViews.find((each) => each.id === 'acme.probe/report')!;
+
+        mounted = mount();
+        await mounted.render(createElement(view.component, { params: undefined }));
+
+        const posted: unknown[] = [];
+        const frame = { postMessage: (message: unknown) => posted.push(message) };
+        const ask = (data: unknown, source: unknown = frame): void => void window.dispatchEvent(new MessageEvent('message', { source: source as never, data }));
+
+        Object.defineProperty(mounted.host.querySelector('iframe')!, 'contentWindow', { value: frame });
+        ask({ ruimte: 1, id: 'a', method: 'slow', args: [1, 2] });
+        ask({ ruimte: 1, id: 7, method: 'fails' });
+        ask({ ruimte: 2, id: 'b', method: 'slow' });
+        ask({ ruimte: 1, method: 'nobody' });
+        ask({ ruimte: 1, id: 'c', method: 'elsewhere' }, window);
+        await until(() => answers.size === 2);
+        answers.get('fails')!();
+        await until(() => posted.length === 2);
+        answers.get('slow')!();
+        await until(() => posted.length === 3);
+
+        expect(posted).toEqual([
+            { ruimte: 1, id: 'b', ok: false, error: { code: 'failed', message: 'A frame asks with ruimte: 1' } },
+            { ruimte: 1, id: 7, ok: false, error: { code: 'conflict', message: 'It changed' } },
+            { ruimte: 1, id: 'a', ok: true, value: 'slow 1,2' }
+        ]);
+    });
+
     test('finds files through the machine, and answers unavailable on a machine that does not', async () => {
         const machine = new FakeMachine();
         const { api } = loaded({ 'files.read': 'Reads' });

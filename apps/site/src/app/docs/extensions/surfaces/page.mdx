@@ -24,24 +24,44 @@ definePanel({
 });
 ```
 
-The frame calls your server part by posting a message to its parent, and gets the answer the same way:
+The frame calls your server part by posting a message to its parent, and gets the answer the same way. `ruimte` is the version of these messages and always `1`. `id` is yours to pick, a number or a string, and comes back with the answer, so calls can run side by side:
 
-```ts
-parent.postMessage(
-    {
-        ruimte: 1,
-        method: 'summary',
-        args: []
-    },
-    '*'
-);
+```js
+const waiting = new Map();
 
-window.addEventListener('message', (event) => {
-    if (event.data?.ruimte === 1) {
-        console.log(event.data.error ?? event.data.result);
+window.addEventListener('message', ({ data }) => {
+    if (data?.ruimte === 1) {
+        waiting.get(data.id)?.(data);
+        waiting.delete(data.id);
     }
 });
+
+function call(method, ...args) {
+    const id = crypto.randomUUID();
+
+    return new Promise((resolve) => {
+        waiting.set(id, resolve);
+        parent.postMessage(
+            {
+                ruimte: 1,
+                id,
+                method,
+                args
+            },
+            '*'
+        );
+    });
+}
+
+const [summary, authors] = await Promise.all([
+    call('summary'),
+    call('authors', 2026)
+]);
+
+document.body.textContent = summary.ok ? summary.value : summary.error.message;
 ```
+
+The answer holds what a component gets: `ok: true` with the `value`, or `ok: false` with an `error` of a `code` and a `message` ([When a call fails](/docs/extensions/project#when-a-call-fails)). A message of another shape answers `failed`, and says what is wrong with it. One without an `id` gets no answer.
 
 ## Panels
 

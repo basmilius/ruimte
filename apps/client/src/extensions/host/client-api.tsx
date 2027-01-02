@@ -231,7 +231,34 @@ function useReader(fallback: LoadedExtension): LoadedExtension {
     return useContext(ExtensionContext) ?? fallback;
 }
 
-function frameHostFor(extension: LoadedExtension, path: string): ComponentType {
+/* Calls a method of `server/` for a frame, on the machine it shows. */
+type CallForFrame = (transport: Pick<Transport, 'request' | 'connection'>, method: string, args: unknown[]) => Promise<ExtensionResult<unknown>>;
+
+/* The version of what a frame and Ruimte say to each other, which every message carries under `ruimte`. */
+const FRAME_PROTOCOL = 1;
+
+/* The answer to one message of a frame: a Result, as a call from a component gets. */
+async function answerFrame(message: Record<string, unknown>, call: (method: string, args: unknown[]) => Promise<ExtensionResult<unknown>>) {
+    const { ruimte, method, args = [] } = message;
+    const invalid = (text: string) => ({ ok: false, error: { code: 'failed', message: text } }) as const;
+
+    if (ruimte !== FRAME_PROTOCOL) {
+        return invalid(`A frame asks with ruimte: ${FRAME_PROTOCOL}`);
+    }
+
+    if (typeof method !== 'string' || !Array.isArray(args)) {
+        return invalid('A frame asks with a method by its name and args as a list');
+    }
+
+    try {
+        return await call(method, args);
+    } catch (e) {
+        // What a component reads as a throw: an argument that is no JSON.
+        return invalid(e instanceof Error ? e.message : String(e));
+    }
+}
+
+function frameHostFor(extension: LoadedExtension, path: string, call: CallForFrame): ComponentType {
     // oxlint-disable-next-line react/only-export-components -- Made per extension, and never hot-reloaded.
     return function ExtensionFrame() {
         const { t } = useTranslation('settings');
@@ -240,17 +267,15 @@ function frameHostFor(extension: LoadedExtension, path: string): ComponentType {
 
         // The one way out of a frame: it asks, and this answers with what a client of this machine may do.
         useEffect(() => {
-            const listen = (event: MessageEvent<{ ruimte?: number; method?: string; args?: unknown[] }>) => {
-                if (event.source !== frame.current?.contentWindow || event.data.ruimte === undefined || event.data.method === undefined) {
+            const listen = ({ source, data }: MessageEvent<Record<string, unknown> | null>) => {
+                // Without an `id` nothing could be told apart as its answer, so it is no question.
+                if (source !== frame.current?.contentWindow || typeof data !== 'object' || data === null || !('ruimte' in data) || data.id === undefined) {
                     return;
                 }
 
-                const { ruimte: callId, method, args = [] } = event.data;
-
-                void serverLinkOf(extension.manifest.id, transport)
-                    .then((link) => extensionRequest(link, 'extension.call', serverCallOf(extension.manifest.id, method, args)))
-                    .then(({ result }) => frame.current?.contentWindow?.postMessage({ ruimte: callId, result }, '*'))
-                    .catch((e: unknown) => frame.current?.contentWindow?.postMessage({ ruimte: callId, error: String(e) }, '*'));
+                void answerFrame(data, (method, args) => call(transport, method, args)).then((result) =>
+                    frame.current?.contentWindow?.postMessage({ ruimte: FRAME_PROTOCOL, id: data.id, ...result }, '*')
+                );
             };
 
             window.addEventListener('message', listen);
@@ -275,10 +300,14 @@ function frameHostFor(extension: LoadedExtension, path: string): ComponentType {
 }
 
 /* What every surface of an extension sits in: its own name for the hooks, and a boundary of its own so a failure stays in its rectangle. */
-function surfaceOf<Props extends object>(extension: LoadedExtension, surface: Surface<Props>): ComponentType<Props & ExtensionSurfaceProps> {
+function surfaceFor<Props extends object>(
+    extension: LoadedExtension,
+    surface: Surface<Props>,
+    callForFrame: CallForFrame
+): ComponentType<Props & ExtensionSurfaceProps> {
     const Body =
         'frame' in surface
-            ? (frameHostFor(extension, surface.frame) as unknown as ComponentType<Props>)
+            ? (frameHostFor(extension, surface.frame, callForFrame) as unknown as ComponentType<Props>)
             : (lazy(surface.component) as unknown as ComponentType<Props>);
 
     // oxlint-disable-next-line react/only-export-components -- Made per extension, and never hot-reloaded.
@@ -1115,6 +1144,8 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             return refusalOf(what, e);
         }
     };
+    const surfaceOf = <Props extends object>(surface: Surface<Props>): ComponentType<Props & ExtensionSurfaceProps> =>
+        surfaceFor(extension, surface, (transport, method, args) => callServer(extension, transport, settle, method, args));
     /*
      * A target drawn on the stage of this window, on the machine and project the call began on, or painted by its kind,
      * and taken as one document of `format` that `delivery` hands on. What the target and its kind read is asked first,
@@ -1529,7 +1560,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             assertLazy(panel, `definePanel ${panel.id}`);
 
             const kind = `extension:${id}/${panel.id}` as const;
-            const Body = surfaceOf(extension, panel) as ComponentType<{ params: Params | undefined }>;
+            const Body = surfaceOf(panel) as ComponentType<{ params: Params | undefined }>;
             let title: ExtensionText = panel.title;
             let badge: string | null = null;
             const ExtensionPanel = (): ReactElement => <PanelWithParams kind={kind} Body={Body as ComponentType<{ params: unknown }>} />;
@@ -1574,7 +1605,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         defineSidebarCard(card: { id: string; title: ExtensionText; component: LazyComponent }) {
             assertLazy(card, `defineSidebarCard ${card.id}`);
 
-            const component = surfaceOf(extension, card) as ComponentType;
+            const component = surfaceOf(card) as ComponentType;
 
             add('sidebarCards', () => ({ id: `${id}/${card.id}`, title: say(card.title), component }));
         },
@@ -1586,7 +1617,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             });
 
             const icon = iconOf(view.icon, extension);
-            const component = surfaceOf(extension, view) as ComponentType<{ params: unknown }>;
+            const component = surfaceOf(view) as ComponentType<{ params: unknown }>;
 
             add('extensionViews', () => ({ id: `${id}/${view.id}`, title: say(view.title), icon, component, open: () => open() }));
             add('commands', () => ({
@@ -1619,7 +1650,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             const size = node.size ?? NEW_NODE_SIZE;
             const initialData = (): unknown => startingData(node.initialData);
             const icon = iconOf(node.icon, extension);
-            const component = surfaceOf(extension, surface);
+            const component = surfaceOf(surface);
             const slots = slotsOf(node.addFrom ?? { canvasMenu: true, commandPalette: true });
 
             add('extensionNodes', () => ({
@@ -1658,7 +1689,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             assertLazy(overlay, `defineCanvasOverlay ${overlay.id}`);
 
             // The props are those of its space, which the canvas hands it: `node` for a node's layer, none otherwise.
-            const Body = surfaceOf(extension, overlay as Surface<object>) as ComponentType;
+            const Body = surfaceOf(overlay as Surface<object>) as ComponentType;
             const space = overlay.space ?? 'screen';
 
             if (space !== 'screen' && space !== 'canvas' && space !== 'node') {
@@ -1696,7 +1727,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             assertLazy(viewer, `defineFileViewer ${viewer.id}`);
             assertFileExtensions(`defineFileViewer ${viewer.id}`, viewer.extensions);
 
-            const component = surfaceOf(extension, viewer) as ComponentType<{ file: PublicClient.FileInfo & { text: string | null } }>;
+            const component = surfaceOf(viewer) as ComponentType<{ file: PublicClient.FileInfo & { text: string | null } }>;
 
             add('fileViewers', () => ({
                 id: `${id}/${viewer.id}`,
@@ -1716,7 +1747,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             add('markdownBlocks', {
                 id: `${id}/${block.language}`,
                 language: block.language,
-                component: surfaceOf(extension, block) as ComponentType<{ source: string }>
+                component: surfaceOf(block) as ComponentType<{ source: string }>
             });
         },
         defineOverlay<Params, Result>(overlay: {
@@ -1727,7 +1758,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         }) {
             assertLazy(overlay, `defineOverlay ${overlay.id}`);
 
-            const component = surfaceOf(extension, overlay) as unknown as OpenOverlay['component'];
+            const component = surfaceOf(overlay) as unknown as OpenOverlay['component'];
             const closers = new Set<(result?: unknown) => void>();
 
             hold(() => closers.forEach((close) => close()));
@@ -1752,7 +1783,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             add('toolResults', {
                 id: `${id}/${result.id}`,
                 tools: result.tools,
-                component: surfaceOf(extension, result) as ComponentType<{ call: { name: string; input: unknown; output: string | null; state: string } }>
+                component: surfaceOf(result) as ComponentType<{ call: { name: string; input: unknown; output: string | null; state: string } }>
             });
         },
         definePaletteSource(source: {
@@ -1785,7 +1816,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             assertLazy(viewer, `defineDiffViewer ${viewer.id}`);
             assertFileExtensions(`defineDiffViewer ${viewer.id}`, viewer.extensions);
 
-            const component = surfaceOf(extension, viewer) as ComponentType<{ file: PublicClient.FileInfo; diff: string }>;
+            const component = surfaceOf(viewer) as ComponentType<{ file: PublicClient.FileInfo; diff: string }>;
 
             add('diffViewers', () => ({
                 id: `${id}/${viewer.id}`,
@@ -1909,7 +1940,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     if ('component' in tab) {
                         assertLazy(tab, `defineExtensionSettings ${id}, tab ${tab.id}`);
 
-                        return { tab, groupsSaid: () => [], component: surfaceOf(extension, tab) as ComponentType };
+                        return { tab, groupsSaid: () => [], component: surfaceOf(tab) as ComponentType };
                     }
 
                     const groups = 'groups' in tab ? tab.groups : [{ fields: tab.fields }];
@@ -1945,7 +1976,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
             assertLazy(settings, `defineExtensionSettings ${id}`);
 
-            const component = surfaceOf(extension, settings) as ComponentType;
+            const component = surfaceOf(settings) as ComponentType;
             const { section } = settings;
 
             if (section !== undefined && section.group !== 'workspace' && section.group !== 'ai') {
@@ -2068,7 +2099,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         }) {
             assertLazy(widget, `defineWidget ${widget.id}`);
 
-            const Body = surfaceOf(extension, widget) as ComponentType<{ context: object; nodeId?: string | undefined }>;
+            const Body = surfaceOf(widget) as ComponentType<{ context: object; nodeId?: string | undefined }>;
 
             add('slotEntries', {
                 id: `${id}/${widget.id}`,

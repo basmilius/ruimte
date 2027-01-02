@@ -46,6 +46,8 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 - `.use()` asks again when a component reads what none had on screen for more than a second, so a panel that opens again no longer stays on an old answer. Drop a `reload()` you called on mount for that. See [An answer that stays](/docs/extensions/server#an-answer-that-stays).
 
+- A `frame` asks with `{ ruimte: 1, id, method, args }` and gets `{ ruimte: 1, id, ok, value }` or `{ ruimte: 1, id, ok, error }`, with the same `code` and `message` as elsewhere. `ruimte` was the id of the call, and a failure came back as a string. See [Surfaces](/docs/extensions/surfaces).
+
 ### One set of events
 
 - Both sides hear the same events with the same names and payloads. In the server part each also names its `project`. See [the events](/docs/extensions/events#the-events).

@@ -14,11 +14,11 @@ fetch('https://example.com').then(
 
 let nextCall = 1;
 
-window.addEventListener('message', (event) => {
-    if (event.data?.ruimte !== undefined) {
-        document.getElementById('answer').textContent = event.data.error ?? event.data.result;
+window.addEventListener('message', ({ data }) => {
+    if (data?.ruimte === 1) {
+        document.getElementById('answer').textContent = data.ok ? data.value : data.error.message;
     }
 });
 document.getElementById('ask').addEventListener('click', () => {
-    parent.postMessage({ ruimte: nextCall++, method: 'now', args: [] }, '*');
+    parent.postMessage({ ruimte: 1, id: nextCall++, method: 'now', args: [] }, '*');
 });

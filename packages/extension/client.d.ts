@@ -51,6 +51,11 @@ export type Returned<Value> = Value extends undefined | void ? null : Value;
 
 /** A component is always handed over as a lazy import: `() => import('./Panel')`. */
 export type LazyComponent<Props = {}> = () => Promise<{ default: ComponentType<Props> }>;
+/**
+ * What draws a surface. A `frame` is an HTML file of the pack, sandboxed on its own. It calls a method of `server/` with
+ * `parent.postMessage({ ruimte: 1, id, method, args }, '*')` and gets `{ ruimte: 1, id, ...Result }` as a message, so several calls
+ * run side by side, each told by the `id` the frame gave it.
+ */
 export type Surface<Props = {}> = { component: LazyComponent<Props> } | { frame: string };
 
 export interface PanelHandle<Params = void> {
