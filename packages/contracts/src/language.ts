@@ -40,7 +40,9 @@ export const LanguageServerKindSchema = z.enum([
     // lua-language-server, a pinned release of someone else's server.
     'lua',
     // zls as the Zig installation brings it; found, never installed.
-    'zig'
+    'zig',
+    // wgsl-analyzer, a pinned release of someone else's server.
+    'wgsl'
 ]);
 export type LanguageServerKind = z.infer<typeof LanguageServerKindSchema>;
 

@@ -7,7 +7,8 @@ const ui = packageDirectory('@adecore/ui', resolve(root, '../client/package.json
 const seti = await import(resolve(ui, 'src/seti-icons.ts'));
 const { FILE_TREE_ICONS, fileIconFor } = await import(resolve(ui, 'src/file-icon.ts'));
 
-const sheet: string = seti.SETI_SPRITE_SHEET;
+// A glyph is only ever filled, and a fill closes its contours itself, so the Swift reader needs no `Z`.
+const sheet: string = seti.SETI_SPRITE_SHEET.replace(/ d="[^"]+"/g, (path: string) => path.replaceAll('Z', ''));
 const glyphs = [...sheet.matchAll(/<symbol id="seti-glyph-([^"]+)" viewBox="([^"]+)"><path fill="currentColor" d="([^"]+)"\/><\/symbol>/g)];
 const symbols = [...sheet.matchAll(/<symbol id="seti-(?!glyph-)([a-z]+)-([^"]+)" viewBox="0 0 16 16"><use href="#seti-glyph-([^"]+)"\/><\/symbol>/g)];
 if (glyphs.length === 0 || symbols.length === 0) {

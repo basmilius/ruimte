@@ -397,6 +397,30 @@ export const KIND_PROFILES: Record<CatalogKind, KindProfile> = {
             }
         ]
     },
+    /*
+     * wgsl-analyzer, from a pinned release; it runs nothing of the project. It reads every file as a whole
+     * program, and an engine often joins its shaders while it builds, so a name from another file would be
+     * an error. Only the syntax is checked: naga and the semantic checks both resolve names. A type hint
+     * that hangs on such a name reads `[error]`, so those are off too.
+     */
+    wgsl: {
+        kind: 'wgsl',
+        components: [
+            {
+                name: 'wgsl',
+                title: 'wgsl-analyzer',
+                languages: ['wgsl'],
+                entry: 'wgsl-analyzer',
+                program: (context) => context.native?.executable ?? '',
+                args: () => [],
+                initializationOptions: () => ({
+                    diagnostics: { semanticErrors: false, external: { naga: { parsing: false, validation: { errors: false } } } },
+                    inlayHints: { typeHints: false }
+                }),
+                pullDiagnostics: true
+            }
+        ]
+    },
     css: {
         kind: 'css',
         components: [
