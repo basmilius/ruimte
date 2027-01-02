@@ -40,6 +40,8 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - Without a `mode`, `agents.start` in the server part starts in the mode the person picked for new chats, as the client did. It took the default of the CLI.
 - A chat goes to one place. `agents.start` with `folder` and `hidden` together, or either of them with `view` or `beside`, throws, where it left out what did not fit.
 
+- An option a call or a `define*` function does not have throws and names the one that comes close. It was left out without a word. See [When a call fails](/docs/extensions/project#when-a-call-fails).
+
 ### One set of events
 
 - Both sides hear the same events with the same names and payloads. In the server part each also names its `project`. See [the events](/docs/extensions/events#the-events).

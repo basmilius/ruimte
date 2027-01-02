@@ -41,6 +41,7 @@ import {
     missingPermissionMessage,
     settingsTabsProblem,
     unwrapExtensionResult,
+    withKnownOptions,
     pickFileProblem,
     printProblem,
     renderKindPermissions,
@@ -1507,7 +1508,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         may: (permission) => hasPermission(extension, permission)
     };
 
-    return {
+    const api = {
         definePanel<Params>(panel: { id: string; title: ExtensionText; icon?: string; minWidth?: number } & Surface<{ params: Params }>) {
             assertLazy(panel, `definePanel ${panel.id}`);
 
@@ -2556,4 +2557,6 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         ...projectAreas(callHost)
         // Held to the public types, so a change to one side breaks the check rather than an extension.
     } satisfies typeof PublicClient;
+
+    return withKnownOptions('client', api);
 }

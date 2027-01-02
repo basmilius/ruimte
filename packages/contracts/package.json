@@ -14,6 +14,7 @@
         "./extension-inventory": "./src/extension-inventory.ts",
         "./extension-answers": "./src/extension-answers.ts",
         "./extension-ui": "./src/extension-ui.ts",
+        "./extension-options": "./src/extension-options.ts",
         "./extension-permissions": "./src/extension-permissions.ts",
         "./extension-problems": "./src/extension-problems.ts",
         "./extension-project-calls": "./src/extension-project-calls.ts",

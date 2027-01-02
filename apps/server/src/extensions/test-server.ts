@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { textInLanguage } from '@ruimte/contracts/extension-client';
+import { assertOptions } from '@ruimte/contracts/extension-options';
 import { EXTENSION_PROBLEM_FILES, EXTENSION_PROBLEMS_PER_FILE } from '@ruimte/contracts/extension-problems';
 import {
     EXTENSION_SERVER_PROJECT_CALLS,
@@ -814,7 +815,33 @@ function projectShown(machine: TestMachine): PublicTesting.TestServerProject {
     };
 }
 
+const PROJECT_OPTIONS = {
+    id: true,
+    name: true,
+    folder: true,
+    views: true,
+    nodes: true,
+    files: true,
+    answers: true
+} as const satisfies Record<keyof PublicTesting.TestProjectOptions, true>;
+const SERVER_OPTIONS = {
+    manifest: true,
+    provenance: true,
+    project: PROJECT_OPTIONS,
+    projects: [PROJECT_OPTIONS],
+    terminals: true,
+    files: true,
+    nodes: true,
+    entry: true,
+    storage: true,
+    secrets: true,
+    answers: true,
+    language: true
+} as const satisfies Record<keyof PublicTesting.TestServerOptions, unknown>;
+
 export async function createTestServer<Api>(options: PublicTesting.TestServerOptions = {}): Promise<PublicTesting.TestServer<Api>> {
+    assertOptions('createTestServer', options, SERVER_OPTIONS);
+
     const folder = process.cwd();
     const machine = new TestMachine(options, folder);
 

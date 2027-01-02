@@ -1520,6 +1520,28 @@ export function clientContract(open: OpenClientWorld): void {
             expect(screen.text()).toBe('1280x800 1 none true false');
         });
 
+        test('throws for a key a define or a call of host does not have, and takes an object of a class as it is', async () => {
+            const { api } = await open({});
+            const lazy = async () => ({ default: () => null });
+            const typo = <Options>(options: object): Options => options as Options;
+
+            class Loads {
+                readonly id = 'loads';
+                readonly title = 'Loads';
+                readonly component = lazy;
+                readonly seen = new Set<string>();
+            }
+
+            expect(() => api.definePanel(typo({ id: 'list', titel: 'List', component: lazy }))).toThrow(
+                'definePanel list has no option "titel", did you mean "title"?'
+            );
+            expect(() => api.defineNode(typo({ id: 'list', title: 'List', component: lazy, size: { width: 1, depth: 2 } }))).toThrow(
+                'defineNode list has no option "size.depth"'
+            );
+            expect(() => api.host.notify('Done', typo({ tones: 'error' }))).toThrow('host.notify has no option "tones", did you mean "tone"?');
+            expect(() => api.definePanel(new Loads())).not.toThrow();
+        });
+
         test('takes extensions without the dot wherever it takes them, and throws for one written with it', async () => {
             const world = await open({ 'files.read': 'Finds' });
             const { api } = world;

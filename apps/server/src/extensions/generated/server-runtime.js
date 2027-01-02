@@ -274,7 +274,7 @@ var CALL_ACTIONS = {
   "devices.list": { action: "device.list", input: () => ({}), answer: "devices" },
   "devices.inspect": { action: "device.inspect", input: onNode },
   "devices.screenshot": { action: "device.screenshot", input: onNode, answer: ["png", "width", "height"] },
-  "devices.tap": { action: "device.tap", input: (node, at) => ({ ...at, node }), answer: NOTHING },
+  "devices.tap": { action: "device.tap", input: (node, at) => ({ node, x: at?.x, y: at?.y }), answer: NOTHING },
   "devices.record": { action: "device.record", input: (node, seconds) => ({ node, seconds }), answer: "mp4" },
   "devices.start": { action: "device.start", input: onNode, answer: ["state", "ready"] },
   "devices.swipe": {
@@ -513,6 +513,202 @@ function runListener(listener, failed) {
 var FILE_NAME_BYTES = new TextEncoder;
 var EXTENSION_IMAGE_MAX_PIXELS = 32 * 1000 * 1000;
 
+// packages/contracts/src/extension-options.ts
+function optionsOf(keys) {
+  return keys;
+}
+function isPlainObject(value) {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === null || Object.getPrototypeOf(proto) === null;
+}
+function distance(one, other) {
+  const rows = [Array.from({ length: other.length + 1 }, (_, index) => index)];
+  for (let x = 1;x <= one.length; x += 1) {
+    const row = [x];
+    for (let y = 1;y <= other.length; y += 1) {
+      const same = one[x - 1] === other[y - 1];
+      const swapped = x > 1 && y > 1 && one[x - 1] === other[y - 2] && one[x - 2] === other[y - 1];
+      row.push(Math.min(rows[x - 1][y] + 1, row[y - 1] + 1, rows[x - 1][y - 1] + (same ? 0 : 1), swapped ? rows[x - 2][y - 2] + 1 : Number.POSITIVE_INFINITY));
+    }
+    rows.push(row);
+  }
+  return rows[one.length][other.length];
+}
+function closestOption(key, known) {
+  const sought = key.toLowerCase();
+  const near = known.map((option) => ({ option, off: distance(sought, option.toLowerCase()) })).filter(({ option, off }) => off <= Math.max(1, Math.floor(Math.min(key.length, option.length) / 3))).sort((a, b) => a.off - b.off);
+  return near[0]?.option ?? null;
+}
+function unknownOptionMessage(what, at, key, known) {
+  const meant = closestOption(key, known);
+  const named = (option) => `"${[...at, option].join(".")}"`;
+  return `${what} has no option ${named(key)}${meant === null ? "" : `, did you mean ${named(meant)}?`}`;
+}
+function optionProblem(what, given, known, at = []) {
+  if (!isPlainObject(given)) {
+    return null;
+  }
+  for (const [key, value] of Object.entries(given)) {
+    if (value === undefined) {
+      continue;
+    }
+    const nested = Object.hasOwn(known, key) ? known[key] : undefined;
+    if (nested === undefined) {
+      return unknownOptionMessage(what, at, key, Object.keys(known));
+    }
+    if (nested === true) {
+      continue;
+    }
+    const problem = isListOf(nested) ? (Array.isArray(value) ? value : []).map((each, index) => optionProblem(what, each, nested[0], [...at, key, String(index)])).find((found) => found !== null) : optionProblem(what, value, nested, [...at, key]);
+    if (problem !== null && problem !== undefined) {
+      return problem;
+    }
+  }
+  return null;
+}
+function isListOf(nested) {
+  return Array.isArray(nested);
+}
+function assertOptions(what, given, known) {
+  const problem = optionProblem(what, given, known);
+  if (problem !== null) {
+    throw new TypeError(problem);
+  }
+}
+var settingOption = optionsOf({ value: true, label: true });
+var settingField = {
+  key: true,
+  label: true,
+  description: true,
+  type: true,
+  default: true,
+  options: [settingOption],
+  min: true,
+  max: true,
+  step: true
+};
+var projectField = optionsOf(settingField);
+var extensionField = optionsOf({ ...settingField, scope: true });
+var settingGroup = { title: true, description: true };
+var projectGroup = optionsOf({ ...settingGroup, fields: [projectField] });
+var extensionGroup = optionsOf({ ...settingGroup, fields: [extensionField] });
+var printOptions = {
+  theme: true,
+  page: optionsOf({ size: true, orientation: true, margins: true }),
+  css: true,
+  title: true
+};
+var renderTarget = optionsOf({ file: true, component: true, props: true, html: true, node: true, nodes: true, view: true });
+var title = { id: true, title: true };
+var CLIENT_OPTIONS = {
+  definePanel: [optionsOf({ ...title, icon: true, minWidth: true, component: true, frame: true })],
+  defineSidebarCard: [optionsOf({ ...title, component: true })],
+  defineView: [optionsOf({ ...title, icon: true, component: true, frame: true })],
+  defineNode: [
+    optionsOf({
+      ...title,
+      icon: true,
+      size: { width: true, height: true },
+      initialData: true,
+      dataVersion: true,
+      migrate: true,
+      addFrom: true,
+      component: true,
+      frame: true
+    })
+  ],
+  defineCanvasOverlay: [optionsOf({ id: true, component: true, space: true })],
+  defineFileViewer: [optionsOf({ ...title, extensions: true, component: true })],
+  defineMarkdownBlock: [optionsOf({ language: true, component: true })],
+  defineOverlay: [optionsOf({ ...title, size: true, component: true })],
+  defineToolResult: [optionsOf({ id: true, tools: true, component: true })],
+  definePaletteSource: [optionsOf({ ...title, search: true })],
+  defineDiffViewer: [optionsOf({ ...title, extensions: true, component: true })],
+  defineLanguage: [optionsOf({ id: true, name: true, extensions: true, filenames: true, grammar: true })],
+  defineEditorDecoration: [optionsOf({ id: true, provide: true })],
+  defineFileIcon: [optionsOf({ extensions: true, path: true })],
+  defineVoiceAction: [optionsOf({ id: true, description: true, parameters: true, run: true })],
+  defineTemplate: [optionsOf({ ...title, icon: true, create: true })],
+  defineCommand: [optionsOf({ ...title, run: true })],
+  defineExtensionSettings: [
+    optionsOf({
+      component: true,
+      keywords: true,
+      section: optionsOf({
+        group: true,
+        after: true,
+        icon: true,
+        label: true,
+        description: true,
+        search: [{ id: true, label: true, description: true }]
+      }),
+      fields: [extensionField],
+      groups: [extensionGroup],
+      tabs: [optionsOf({ id: true, label: true, fields: [extensionField], groups: [extensionGroup], component: true })]
+    })
+  ],
+  defineProjectSettings: [
+    optionsOf({ ...title, description: true, icon: true, fields: [projectField], groups: [projectGroup] })
+  ],
+  defineAction: [optionsOf({ ...title, icon: true, shortcut: true, slots: true, run: true })],
+  defineMenu: [optionsOf({ ...title, icon: true, slots: true, items: true })],
+  defineWidget: [optionsOf({ id: true, slots: true, component: true })],
+  useServer: [optionsOf({ reloadOn: true })],
+  "host.busy": [optionsOf({ title: true, nodes: true, toast: true })],
+  "host.notify": [null, optionsOf({ tone: true, action: { title: true, run: true } })],
+  "host.saveFile": [optionsOf({ name: true, bytes: true, mime: true, announce: true })],
+  "host.pickFile": [optionsOf({ extensions: true })],
+  "host.render": [renderTarget, optionsOf({ ...printOptions, format: true, width: true, scale: true, signal: true })],
+  "host.print": [renderTarget, optionsOf(printOptions)],
+  "host.confirm": [optionsOf({ title: true, body: true, danger: true })],
+  "host.prompt": [optionsOf({ title: true, placeholder: true, initial: true, masked: true })],
+  "host.pick": [optionsOf({ title: true, items: true, label: true })]
+};
+var SERVER_OPTIONS = {
+  onEvent: [null, null, { project: true }],
+  defineAgentTool: [optionsOf({ id: true, description: true, parameters: true, run: true })],
+  schedule: [optionsOf({ id: true, every: true, run: true })],
+  defineTerminalProfile: [optionsOf({ ...title, icon: true, available: true, spawn: true })],
+  defineLaunchSource: [optionsOf({ ...title, list: true, watch: true })],
+  defineMachineSource: [optionsOf({ ...title, list: true, start: true })],
+  defineNotificationChannel: [optionsOf({ ...title, deliver: true })],
+  defineUiSource: [optionsOf({ id: true, description: true, parameters: true, read: true })],
+  defineAgentProvider: [optionsOf({ id: true, name: true, protocol: true, spawn: true, models: true })],
+  defineReference: [optionsOf({ ...title, list: true, read: true })],
+  defineSlashCommand: [optionsOf({ name: true, description: true, run: true })],
+  defineProblemSource: [optionsOf({ ...title })],
+  "machine.linuxRuntime": [optionsOf({ arch: true })],
+  "languageServers.add": [
+    optionsOf({ name: true, command: true, args: true, env: true, languages: true, patterns: true })
+  ]
+};
+var OPEN_ARTIFACT_OPTIONS = optionsOf({ version: true });
+var STREAM_OPTIONS = optionsOf({ context: true, provider: true, signal: true });
+function namedCall(path, [given]) {
+  const { id } = path.startsWith("define") && isPlainObject(given) ? given : {};
+  return typeof id === "string" ? `${path} ${id}` : path;
+}
+function withKnownOptions(side, api) {
+  const held = { ...api };
+  for (const [path, options] of Object.entries(side === "client" ? CLIENT_OPTIONS : SERVER_OPTIONS)) {
+    const [area, name] = path.includes(".") ? path.split(".") : [null, path];
+    const owner = area === null ? held : held[area] = { ...held[area] };
+    const run = owner[name];
+    owner[name] = (...args) => {
+      options.forEach((known, index) => {
+        if (known !== null) {
+          assertOptions(namedCall(path, args), args[index], known);
+        }
+      });
+      return run(...args);
+    };
+  }
+  return held;
+}
+
 // packages/contracts/src/extension-providers.ts
 var EXTENSION_POINTS = {
   terminalProfiles: { define: "defineTerminalProfile", side: "server", permission: "terminalProfiles.provide", proposed: false },
@@ -714,7 +910,7 @@ var allowsEval = /* @__PURE__ */ cached(() => {
     return false;
   }
 });
-function isPlainObject(o) {
+function isPlainObject2(o) {
   if (isObject(o) === false)
     return false;
   const ctor = o.constructor;
@@ -731,7 +927,7 @@ function isPlainObject(o) {
   return true;
 }
 function shallowClone(o) {
-  if (isPlainObject(o))
+  if (isPlainObject2(o))
     return { ...o };
   if (Array.isArray(o))
     return [...o];
@@ -826,7 +1022,7 @@ function omit(schema, mask) {
   return clone(schema, mergeDefs(currDef, { shape: newShape, checks: [] }));
 }
 function extend(schema, shape) {
-  if (!isPlainObject(shape)) {
+  if (!isPlainObject2(shape)) {
     throw new Error("Invalid input to extend: expected a plain object");
   }
   const checks = schema._zod.def.checks;
@@ -848,7 +1044,7 @@ function extended(schema, shape) {
   return newShape;
 }
 function safeExtend(schema, shape) {
-  if (!isPlainObject(shape)) {
+  if (!isPlainObject2(shape)) {
     throw new Error("Invalid input to safeExtend: expected a plain object");
   }
   return clone(schema, mergeDefs(schema._zod.def, { shape: extended(schema, shape) }));
@@ -3026,7 +3222,7 @@ function mergeValues(a, b) {
   if (a instanceof Date && b instanceof Date && +a === +b) {
     return { valid: true, data: a };
   }
-  if (isPlainObject(a) && isPlainObject(b)) {
+  if (isPlainObject2(a) && isPlainObject2(b)) {
     const bKeys = Object.keys(b);
     const sharedKeys = Object.keys(a).filter((key) => bKeys.indexOf(key) !== -1);
     const newObj = { ...a, ...b };
@@ -3247,7 +3443,7 @@ var $ZodRecord = /* @__PURE__ */ $constructor("$ZodRecord", (inst, def) => {
   memo?.attach(inst);
   inst._zod.parse = (payload, ctx) => {
     const input = payload.value;
-    if (!isPlainObject(input)) {
+    if (!isPlainObject2(input)) {
       payload.issues.push({
         expected: "record",
         code: "invalid_type",
@@ -6773,7 +6969,7 @@ function stamp(schema, value) {
   stampedBelow = new WeakMap;
 }
 function openUnion(schema, name, options) {
-  const members = optionsOf(schema);
+  const members = optionsOf2(schema);
   if (members === null || members.some((member) => propValues(member, options.tag) === null)) {
     throw new Error(`${name} cannot be an open union: every member needs a ${options.tag} literal`);
   }
@@ -6805,7 +7001,7 @@ function openValues(schema, name, options = {}) {
 function defOf(schema) {
   return schema._zod.def;
 }
-function optionsOf(schema) {
+function optionsOf2(schema) {
   const def = defOf(schema);
   return def.type === "union" && def.options !== undefined ? def.options : null;
 }
@@ -8503,7 +8699,7 @@ function createServerApi(options) {
       throw new Error(refused);
     }
   };
-  const server = {
+  const server = withKnownOptions("server", {
     machine: {
       platform: options.platform,
       dataFolder: options.dataFolder,
@@ -8656,7 +8852,7 @@ function createServerApi(options) {
     ExtensionError,
     unwrap: unwrapExtensionResult,
     log: options.log
-  };
+  });
   return {
     server,
     agentsDescribed: () => agentsDescribed,

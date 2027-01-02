@@ -134,7 +134,7 @@ describe('runMachineAction', () => {
         }) as ExecuteAction;
         const added = { name: 'Web', kind: 'service', command: 'bun dev', env: { PORT: '5173' } };
 
-        expect(await runMachineAction('launch.create', { ...added, shared: true }, { ...NOTHING, execute })).toEqual({ id: 'web', name: 'Web' });
+        expect(await runMachineAction('launch.create', added, { ...NOTHING, execute })).toEqual({ id: 'web', name: 'Web' });
         expect(await runMachineAction('launch.edit', { launch: { id: 'web' }, env: { PORT: null } }, { ...NOTHING, execute })).toEqual({
             id: 'web',
             name: 'Web'
@@ -145,11 +145,14 @@ describe('runMachineAction', () => {
                 { id: 'dev', name: 'Dev', source: null }
             ]
         });
-        // `shared` is no field of the extension's input, so it never reaches the action.
         expect(asked.slice(0, 2)).toEqual([
             { action: 'launch.create', input: added },
             { action: 'launch.edit', input: { launch: 'web', env: { PORT: null } } }
         ]);
+        // Which file a launch lives in is for the person to choose.
+        await expect(runMachineAction('launch.create', { ...added, shared: true }, { ...NOTHING, execute })).rejects.toMatchObject({
+            code: 'invalid-input'
+        });
         await expect(runMachineAction('launch.create', { name: 'Web', kind: 'daemon' }, { ...NOTHING, execute })).rejects.toMatchObject({
             code: 'invalid-input'
         });

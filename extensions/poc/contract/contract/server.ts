@@ -627,6 +627,19 @@ export function serverContract(open: OpenServerWorld): void {
             expect(await world.emitted()).toStrictEqual([{ name: 'done' }, { name: 'counted', payload: { count: 1 } }]);
         });
 
+        test('throws for a key a define or an event filter does not have', async () => {
+            const world = await open({});
+
+            expect(await world.call('misspells')).toEqual({
+                ok: true,
+                value: [
+                    'defineAgentTool typo has no option "parameter", did you mean "parameters"?',
+                    'schedule has no option "evry", did you mean "every"?',
+                    'onEvent has no option "projects", did you mean "project"?'
+                ]
+            });
+        });
+
         test('starts a chat a person sees with agents.start, and none without it', async () => {
             const allowed = await open({ 'agents.start': 'Starts a chat' });
             const refused = await open({});

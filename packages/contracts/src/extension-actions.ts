@@ -19,8 +19,8 @@ const IdOrRefSchema = z.union([
         .transform((id) => ({ id })),
     RefSchema
 ]);
-const nodeInput = z.object({ node: RefSchema });
-const launchInput = z.object({ launch: IdOrRefSchema });
+const nodeInput = z.strictObject({ node: RefSchema });
+const launchInput = z.strictObject({ launch: IdOrRefSchema });
 const launchFieldName = z.string().trim().min(1).max(200);
 // What an extension gives a launch it adds or changes. Which file it lives in stays a person's, and so does a variable that holds a secret.
 const launchRunInput = {
@@ -30,7 +30,7 @@ const launchRunInput = {
     env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().nullable()).optional(),
     members: z.array(IdOrRefSchema).min(1).optional()
 };
-const routineInput = z.object({ routine: IdOrRefSchema });
+const routineInput = z.strictObject({ routine: IdOrRefSchema });
 const routineTitle = z.string().trim().min(1).max(ROUTINE_LIMITS.title);
 // What an extension gives a routine it adds or changes. Which file it lives in stays a person's.
 const routineRunInput = {
@@ -47,34 +47,41 @@ const routineRunInput = {
 const deviceApp = z.string().trim().min(1).max(256);
 const devicePoint = z.object({ x: z.number().min(0), y: z.number().min(0) });
 const projectPath = z.string().min(1).max(4096);
-const databaseInput = z.object({ connection: RefSchema, schema: z.string().min(1).optional() });
-const languageInput = z.object({ path: projectPath });
+const databaseInput = z.strictObject({ connection: RefSchema, schema: z.string().min(1).optional() });
+const languageInput = z.strictObject({ path: projectPath });
 const languagePlace = { at: z.object({ line: z.number().int().min(1), column: z.number().int().min(1) }) };
 const publishedName = z.string().min(1).max(ARTIFACT_LIMITS.fileNameLength);
 // A file an extension publishes goes in the call itself: it has no upload route of its own.
-const PublishedTextSchema = z.object({ name: publishedName, text: z.string() });
-const PublishedBytesSchema = z.object({ name: publishedName, base64: z.base64() });
+const PublishedTextSchema = z.strictObject({ name: publishedName, text: z.string() });
+const PublishedBytesSchema = z.strictObject({ name: publishedName, base64: z.base64() });
 
+// Strict, so a misspelled option is told rather than dropped. A ref, a worktree and a place in a file or on a screen are not: an answer that holds
+// more goes in as it is, and every key of theirs is one they need.
 // What one publish of an extension holds, every file together: as much as one frame carries.
 export const EXTENSION_PUBLISH_MAX_BYTES = 2 * 1024 * 1024;
 
 export const EXTENSION_ACTION_INPUTS = {
-    'launch.list': z.object({}),
+    'launch.list': z.strictObject({}),
     'launch.read': launchInput.extend({ tail: z.number().int().min(1).optional() }),
     'launch.start': launchInput,
     'launch.restart': launchInput,
     'launch.stop': launchInput,
-    'launch.create': z.object({ name: launchFieldName, kind: z.enum(['service', 'task', 'group']), ...launchRunInput }),
+    'launch.create': z.strictObject({ name: launchFieldName, kind: z.enum(['service', 'task', 'group']), ...launchRunInput }),
     'launch.edit': launchInput.extend({ name: launchFieldName.optional(), ...launchRunInput }),
-    'routine.list': z.object({}),
+    'routine.list': z.strictObject({}),
     'routine.run': routineInput,
     'routine.pause': routineInput,
     'routine.resume': routineInput,
-    'routine.create': z.object({ title: routineTitle, schedule: RoutineScheduleSchema, kind: z.enum(['agent', 'command', 'launch']), ...routineRunInput }),
+    'routine.create': z.strictObject({
+        title: routineTitle,
+        schedule: RoutineScheduleSchema,
+        kind: z.enum(['agent', 'command', 'launch']),
+        ...routineRunInput
+    }),
     'routine.edit': routineInput.extend({ title: routineTitle.optional(), schedule: RoutineScheduleSchema.optional(), ...routineRunInput }),
-    'artifact.list': z.object({}),
-    'artifact.read': z.object({ artifact: IdOrRefSchema, version: IdOrRefSchema.optional(), file: z.number().int().nonnegative().optional() }),
-    'artifact.publish': z.object({
+    'artifact.list': z.strictObject({}),
+    'artifact.read': z.strictObject({ artifact: IdOrRefSchema, version: IdOrRefSchema.optional(), file: z.number().int().nonnegative().optional() }),
+    'artifact.publish': z.strictObject({
         files: z
             .array(z.union([PublishedTextSchema, PublishedBytesSchema]))
             .min(1)
@@ -91,7 +98,7 @@ export const EXTENSION_ACTION_INPUTS = {
     'browser.reload': nodeInput.extend({ hard: z.boolean().optional() }),
     'browser.stop': nodeInput,
     'browser.screenshot': nodeInput,
-    'device.list': z.object({}),
+    'device.list': z.strictObject({}),
     'device.inspect': nodeInput,
     'device.screenshot': nodeInput,
     'device.tap': nodeInput.extend({ x: z.number().min(0), y: z.number().min(0) }),
@@ -101,13 +108,13 @@ export const EXTENSION_ACTION_INPUTS = {
     'device.type': nodeInput.extend({ text: z.string().min(1).max(2000) }),
     'device.set': nodeInput.extend({
         settings: z
-            .object({
+            .strictObject({
                 appearance: DeviceAppearanceSchema.optional(),
                 textSize: DeviceTextSizeSchema.optional(),
                 statusBar: DeviceStatusBarSchema.optional(),
-                battery: z.object({ level: z.number().int().min(0).max(100), charging: z.boolean().optional() }).optional(),
+                battery: z.strictObject({ level: z.number().int().min(0).max(100), charging: z.boolean().optional() }).optional(),
                 location: z
-                    .object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) })
+                    .strictObject({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) })
                     .nullable()
                     .optional()
             })
@@ -138,9 +145,9 @@ export const EXTENSION_ACTION_INPUTS = {
     'language.definition': languageInput.extend(languagePlace),
     'language.references': languageInput.extend(languagePlace),
     'language.symbols': languageInput,
-    'language.problems': z.object({}),
-    'chat.inspect': z.object({ chat: IdOrRefSchema }),
-    'worktree.list': z.object({}),
+    'language.problems': z.strictObject({}),
+    'chat.inspect': z.strictObject({ chat: IdOrRefSchema }),
+    'worktree.list': z.strictObject({}),
     'worktree.diff': z.object({ branch: z.string().trim().min(1), repository: z.string().min(1).nullish() })
 } as const;
 

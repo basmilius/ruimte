@@ -1,3 +1,4 @@
+import { assertOptions, OPEN_ARTIFACT_OPTIONS } from '@ruimte/contracts';
 import type { ProjectCallHost } from '@/extensions/host/project/calls';
 import { assertScope, callScope, currentProjectId } from '@/extensions/host/project/scope';
 import { Refused } from '@/extensions/host/refused';
@@ -10,6 +11,8 @@ export function artifactAreas({ settle }: ProjectCallHost): Pick<PublicClient.Cl
     return {
         open: ({ id: artifactId }, options) =>
             settle('artifacts.open', async () => {
+                assertOptions('artifacts.open', options, OPEN_ARTIFACT_OPTIONS);
+
                 const scope = callScope();
                 const projectId = currentProjectId();
                 // Taken before the machine is asked, as the id is.

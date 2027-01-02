@@ -371,6 +371,9 @@ describe('a test host', () => {
         await expect(createTestHost({ server } as never)).rejects.toThrow('createTestHost takes server under answers, not beside it');
         await expect(createTestHost({ selected: ['a'] } as never)).rejects.toThrow('createTestHost has no option selected');
         await expect(createTestHost({ answers: { 'machine.run': () => null } } as never)).rejects.toThrow('createTestHost answers nothing under machine.run');
+        await expect(createTestServer({ project: { file: {} } } as never)).rejects.toThrow(
+            'createTestServer has no option "project.file", did you mean "project.files"?'
+        );
     });
 
     test("shares the machine's storage with a test server it is handed, both ways", async () => {

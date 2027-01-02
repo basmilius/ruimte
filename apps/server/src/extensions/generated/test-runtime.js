@@ -278,7 +278,7 @@ var CALL_ACTIONS = {
   "devices.list": { action: "device.list", input: () => ({}), answer: "devices" },
   "devices.inspect": { action: "device.inspect", input: onNode },
   "devices.screenshot": { action: "device.screenshot", input: onNode, answer: ["png", "width", "height"] },
-  "devices.tap": { action: "device.tap", input: (node, at) => ({ ...at, node }), answer: NOTHING },
+  "devices.tap": { action: "device.tap", input: (node, at) => ({ node, x: at?.x, y: at?.y }), answer: NOTHING },
   "devices.record": { action: "device.record", input: (node, seconds) => ({ node, seconds }), answer: "mp4" },
   "devices.start": { action: "device.start", input: onNode, answer: ["state", "ready"] },
   "devices.swipe": {
@@ -1732,6 +1732,226 @@ async function render(target, options = {}, isAsking = () => false) {
 import { existsSync as existsSync2 } from "fs";
 import { join as join6, resolve as resolve2 } from "path";
 
+// packages/contracts/src/extension-options.ts
+function optionsOf(keys) {
+  return keys;
+}
+function isPlainObject(value) {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === null || Object.getPrototypeOf(proto) === null;
+}
+function distance(one, other) {
+  const rows = [Array.from({ length: other.length + 1 }, (_, index) => index)];
+  for (let x = 1;x <= one.length; x += 1) {
+    const row = [x];
+    for (let y = 1;y <= other.length; y += 1) {
+      const same = one[x - 1] === other[y - 1];
+      const swapped = x > 1 && y > 1 && one[x - 1] === other[y - 2] && one[x - 2] === other[y - 1];
+      row.push(Math.min(rows[x - 1][y] + 1, row[y - 1] + 1, rows[x - 1][y - 1] + (same ? 0 : 1), swapped ? rows[x - 2][y - 2] + 1 : Number.POSITIVE_INFINITY));
+    }
+    rows.push(row);
+  }
+  return rows[one.length][other.length];
+}
+function closestOption(key, known) {
+  const sought = key.toLowerCase();
+  const near = known.map((option) => ({ option, off: distance(sought, option.toLowerCase()) })).filter(({ option, off }) => off <= Math.max(1, Math.floor(Math.min(key.length, option.length) / 3))).sort((a, b) => a.off - b.off);
+  return near[0]?.option ?? null;
+}
+function unknownOptionMessage(what, at, key, known) {
+  const meant = closestOption(key, known);
+  const named = (option) => `"${[...at, option].join(".")}"`;
+  return `${what} has no option ${named(key)}${meant === null ? "" : `, did you mean ${named(meant)}?`}`;
+}
+function optionProblem(what, given, known, at = []) {
+  if (!isPlainObject(given)) {
+    return null;
+  }
+  for (const [key, value] of Object.entries(given)) {
+    if (value === undefined) {
+      continue;
+    }
+    const nested = Object.hasOwn(known, key) ? known[key] : undefined;
+    if (nested === undefined) {
+      return unknownOptionMessage(what, at, key, Object.keys(known));
+    }
+    if (nested === true) {
+      continue;
+    }
+    const problem = isListOf(nested) ? (Array.isArray(value) ? value : []).map((each, index) => optionProblem(what, each, nested[0], [...at, key, String(index)])).find((found) => found !== null) : optionProblem(what, value, nested, [...at, key]);
+    if (problem !== null && problem !== undefined) {
+      return problem;
+    }
+  }
+  return null;
+}
+function isListOf(nested) {
+  return Array.isArray(nested);
+}
+function assertOptions(what, given, known) {
+  const problem = optionProblem(what, given, known);
+  if (problem !== null) {
+    throw new TypeError(problem);
+  }
+}
+var settingOption = optionsOf({ value: true, label: true });
+var settingField = {
+  key: true,
+  label: true,
+  description: true,
+  type: true,
+  default: true,
+  options: [settingOption],
+  min: true,
+  max: true,
+  step: true
+};
+var projectField = optionsOf(settingField);
+var extensionField = optionsOf({ ...settingField, scope: true });
+var settingGroup = { title: true, description: true };
+var projectGroup = optionsOf({ ...settingGroup, fields: [projectField] });
+var extensionGroup = optionsOf({ ...settingGroup, fields: [extensionField] });
+var printOptions = {
+  theme: true,
+  page: optionsOf({ size: true, orientation: true, margins: true }),
+  css: true,
+  title: true
+};
+var renderTarget = optionsOf({ file: true, component: true, props: true, html: true, node: true, nodes: true, view: true });
+var title = { id: true, title: true };
+var CLIENT_OPTIONS = {
+  definePanel: [optionsOf({ ...title, icon: true, minWidth: true, component: true, frame: true })],
+  defineSidebarCard: [optionsOf({ ...title, component: true })],
+  defineView: [optionsOf({ ...title, icon: true, component: true, frame: true })],
+  defineNode: [
+    optionsOf({
+      ...title,
+      icon: true,
+      size: { width: true, height: true },
+      initialData: true,
+      dataVersion: true,
+      migrate: true,
+      addFrom: true,
+      component: true,
+      frame: true
+    })
+  ],
+  defineCanvasOverlay: [optionsOf({ id: true, component: true, space: true })],
+  defineFileViewer: [optionsOf({ ...title, extensions: true, component: true })],
+  defineMarkdownBlock: [optionsOf({ language: true, component: true })],
+  defineOverlay: [optionsOf({ ...title, size: true, component: true })],
+  defineToolResult: [optionsOf({ id: true, tools: true, component: true })],
+  definePaletteSource: [optionsOf({ ...title, search: true })],
+  defineDiffViewer: [optionsOf({ ...title, extensions: true, component: true })],
+  defineLanguage: [optionsOf({ id: true, name: true, extensions: true, filenames: true, grammar: true })],
+  defineEditorDecoration: [optionsOf({ id: true, provide: true })],
+  defineFileIcon: [optionsOf({ extensions: true, path: true })],
+  defineVoiceAction: [optionsOf({ id: true, description: true, parameters: true, run: true })],
+  defineTemplate: [optionsOf({ ...title, icon: true, create: true })],
+  defineCommand: [optionsOf({ ...title, run: true })],
+  defineExtensionSettings: [
+    optionsOf({
+      component: true,
+      keywords: true,
+      section: optionsOf({
+        group: true,
+        after: true,
+        icon: true,
+        label: true,
+        description: true,
+        search: [{ id: true, label: true, description: true }]
+      }),
+      fields: [extensionField],
+      groups: [extensionGroup],
+      tabs: [optionsOf({ id: true, label: true, fields: [extensionField], groups: [extensionGroup], component: true })]
+    })
+  ],
+  defineProjectSettings: [
+    optionsOf({ ...title, description: true, icon: true, fields: [projectField], groups: [projectGroup] })
+  ],
+  defineAction: [optionsOf({ ...title, icon: true, shortcut: true, slots: true, run: true })],
+  defineMenu: [optionsOf({ ...title, icon: true, slots: true, items: true })],
+  defineWidget: [optionsOf({ id: true, slots: true, component: true })],
+  useServer: [optionsOf({ reloadOn: true })],
+  "host.busy": [optionsOf({ title: true, nodes: true, toast: true })],
+  "host.notify": [null, optionsOf({ tone: true, action: { title: true, run: true } })],
+  "host.saveFile": [optionsOf({ name: true, bytes: true, mime: true, announce: true })],
+  "host.pickFile": [optionsOf({ extensions: true })],
+  "host.render": [renderTarget, optionsOf({ ...printOptions, format: true, width: true, scale: true, signal: true })],
+  "host.print": [renderTarget, optionsOf(printOptions)],
+  "host.confirm": [optionsOf({ title: true, body: true, danger: true })],
+  "host.prompt": [optionsOf({ title: true, placeholder: true, initial: true, masked: true })],
+  "host.pick": [optionsOf({ title: true, items: true, label: true })]
+};
+var SERVER_OPTIONS = {
+  onEvent: [null, null, { project: true }],
+  defineAgentTool: [optionsOf({ id: true, description: true, parameters: true, run: true })],
+  schedule: [optionsOf({ id: true, every: true, run: true })],
+  defineTerminalProfile: [optionsOf({ ...title, icon: true, available: true, spawn: true })],
+  defineLaunchSource: [optionsOf({ ...title, list: true, watch: true })],
+  defineMachineSource: [optionsOf({ ...title, list: true, start: true })],
+  defineNotificationChannel: [optionsOf({ ...title, deliver: true })],
+  defineUiSource: [optionsOf({ id: true, description: true, parameters: true, read: true })],
+  defineAgentProvider: [optionsOf({ id: true, name: true, protocol: true, spawn: true, models: true })],
+  defineReference: [optionsOf({ ...title, list: true, read: true })],
+  defineSlashCommand: [optionsOf({ name: true, description: true, run: true })],
+  defineProblemSource: [optionsOf({ ...title })],
+  "machine.linuxRuntime": [optionsOf({ arch: true })],
+  "languageServers.add": [
+    optionsOf({ name: true, command: true, args: true, env: true, languages: true, patterns: true })
+  ]
+};
+var OPEN_ARTIFACT_OPTIONS = optionsOf({ version: true });
+var STREAM_OPTIONS = optionsOf({ context: true, provider: true, signal: true });
+function namedCall(path, [given]) {
+  const { id } = path.startsWith("define") && isPlainObject(given) ? given : {};
+  return typeof id === "string" ? `${path} ${id}` : path;
+}
+function withKnownOptions(side, api) {
+  const held = { ...api };
+  for (const [path, options] of Object.entries(side === "client" ? CLIENT_OPTIONS : SERVER_OPTIONS)) {
+    const [area, name] = path.includes(".") ? path.split(".") : [null, path];
+    const owner = area === null ? held : held[area] = { ...held[area] };
+    const run = owner[name];
+    owner[name] = (...args) => {
+      options.forEach((known, index) => {
+        if (known !== null) {
+          assertOptions(namedCall(path, args), args[index], known);
+        }
+      });
+      return run(...args);
+    };
+  }
+  return held;
+}
+function optionsAt(schema, path) {
+  const { type, shape, items, element, innerType, options } = schema._zod.def;
+  const [step, ...rest] = path;
+  if (type === "optional" || type === "nullable") {
+    return optionsAt(innerType, path);
+  }
+  if (type === "union") {
+    return [...new Set(options.flatMap((each) => optionsAt(each, path)))];
+  }
+  if (step === undefined) {
+    return Object.keys(shape ?? {});
+  }
+  const inner = type === "array" ? element : type === "tuple" ? items?.[Number(step)] : shape?.[String(step)];
+  return inner === undefined ? [] : optionsAt(inner, rest);
+}
+function withoutUndefined(value) {
+  if (Array.isArray(value)) {
+    return value.map(withoutUndefined);
+  }
+  if (!isPlainObject(value)) {
+    return value;
+  }
+  return Object.fromEntries(Object.entries(value).flatMap(([key, each]) => each === undefined ? [] : [[key, withoutUndefined(each)]]));
+}
+
 // node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
   const numericValues = Object.values(entries).filter((v) => typeof v === "number");
@@ -1871,7 +2091,7 @@ var allowsEval = /* @__PURE__ */ cached(() => {
     return false;
   }
 });
-function isPlainObject(o) {
+function isPlainObject2(o) {
   if (isObject(o) === false)
     return false;
   const ctor = o.constructor;
@@ -1888,7 +2108,7 @@ function isPlainObject(o) {
   return true;
 }
 function shallowClone(o) {
-  if (isPlainObject(o))
+  if (isPlainObject2(o))
     return { ...o };
   if (Array.isArray(o))
     return [...o];
@@ -1983,7 +2203,7 @@ function omit(schema, mask) {
   return clone(schema, mergeDefs(currDef, { shape: newShape, checks: [] }));
 }
 function extend(schema, shape) {
-  if (!isPlainObject(shape)) {
+  if (!isPlainObject2(shape)) {
     throw new Error("Invalid input to extend: expected a plain object");
   }
   const checks = schema._zod.def.checks;
@@ -2005,7 +2225,7 @@ function extended(schema, shape) {
   return newShape;
 }
 function safeExtend(schema, shape) {
-  if (!isPlainObject(shape)) {
+  if (!isPlainObject2(shape)) {
     throw new Error("Invalid input to safeExtend: expected a plain object");
   }
   return clone(schema, mergeDefs(schema._zod.def, { shape: extended(schema, shape) }));
@@ -4201,7 +4421,7 @@ function mergeValues(a, b) {
   if (a instanceof Date && b instanceof Date && +a === +b) {
     return { valid: true, data: a };
   }
-  if (isPlainObject(a) && isPlainObject(b)) {
+  if (isPlainObject2(a) && isPlainObject2(b)) {
     const bKeys = Object.keys(b);
     const sharedKeys = Object.keys(a).filter((key) => bKeys.indexOf(key) !== -1);
     const newObj = { ...a, ...b };
@@ -4422,7 +4642,7 @@ var $ZodRecord = /* @__PURE__ */ $constructor("$ZodRecord", (inst, def) => {
   memo?.attach(inst);
   inst._zod.parse = (payload, ctx) => {
     const input = payload.value;
-    if (!isPlainObject(input)) {
+    if (!isPlainObject2(input)) {
       payload.issues.push({
         expected: "record",
         code: "invalid_type",
@@ -8025,7 +8245,7 @@ function stamp(schema, value) {
   stampedBelow = new WeakMap;
 }
 function openUnion(schema, name, options) {
-  const members = optionsOf(schema);
+  const members = optionsOf2(schema);
   if (members === null || members.some((member) => propValues(member, options.tag) === null)) {
     throw new Error(`${name} cannot be an open union: every member needs a ${options.tag} literal`);
   }
@@ -8057,7 +8277,7 @@ function openValues(schema, name, options = {}) {
 function defOf(schema) {
   return schema._zod.def;
 }
-function optionsOf(schema) {
+function optionsOf2(schema) {
   const def = defOf(schema);
   return def.type === "union" && def.options !== undefined ? def.options : null;
 }
@@ -9917,7 +10137,7 @@ function createServerApi(options) {
       throw new Error(refused);
     }
   };
-  const server = {
+  const server = withKnownOptions("server", {
     machine: {
       platform: options.platform,
       dataFolder: options.dataFolder,
@@ -10070,7 +10290,7 @@ function createServerApi(options) {
     ExtensionError,
     unwrap: unwrapExtensionResult,
     log: options.log
-  };
+  });
   return {
     server,
     agentsDescribed: () => agentsDescribed,
@@ -13190,8 +13410,8 @@ var IdOrRefSchema = union([
   string2().trim().min(1).transform((id) => ({ id })),
   RefSchema
 ]);
-var nodeInput = object({ node: RefSchema });
-var launchInput = object({ launch: IdOrRefSchema });
+var nodeInput = strictObject({ node: RefSchema });
+var launchInput = strictObject({ launch: IdOrRefSchema });
 var launchFieldName = string2().trim().min(1).max(200);
 var launchRunInput = {
   command: string2().trim().min(1).optional(),
@@ -13200,7 +13420,7 @@ var launchRunInput = {
   env: record(string2().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), string2().nullable()).optional(),
   members: array(IdOrRefSchema).min(1).optional()
 };
-var routineInput = object({ routine: IdOrRefSchema });
+var routineInput = strictObject({ routine: IdOrRefSchema });
 var routineTitle = string2().trim().min(1).max(ROUTINE_LIMITS.title);
 var routineRunInput = {
   prompt: string2().trim().min(1).max(ROUTINE_LIMITS.prompt).optional(),
@@ -13216,30 +13436,35 @@ var routineRunInput = {
 var deviceApp = string2().trim().min(1).max(256);
 var devicePoint = object({ x: number2().min(0), y: number2().min(0) });
 var projectPath = string2().min(1).max(4096);
-var databaseInput = object({ connection: RefSchema, schema: string2().min(1).optional() });
-var languageInput = object({ path: projectPath });
+var databaseInput = strictObject({ connection: RefSchema, schema: string2().min(1).optional() });
+var languageInput = strictObject({ path: projectPath });
 var languagePlace = { at: object({ line: number2().int().min(1), column: number2().int().min(1) }) };
 var publishedName = string2().min(1).max(ARTIFACT_LIMITS.fileNameLength);
-var PublishedTextSchema = object({ name: publishedName, text: string2() });
-var PublishedBytesSchema = object({ name: publishedName, base64: base642() });
+var PublishedTextSchema = strictObject({ name: publishedName, text: string2() });
+var PublishedBytesSchema = strictObject({ name: publishedName, base64: base642() });
 var EXTENSION_PUBLISH_MAX_BYTES = 2 * 1024 * 1024;
 var EXTENSION_ACTION_INPUTS = {
-  "launch.list": object({}),
+  "launch.list": strictObject({}),
   "launch.read": launchInput.extend({ tail: number2().int().min(1).optional() }),
   "launch.start": launchInput,
   "launch.restart": launchInput,
   "launch.stop": launchInput,
-  "launch.create": object({ name: launchFieldName, kind: _enum(["service", "task", "group"]), ...launchRunInput }),
+  "launch.create": strictObject({ name: launchFieldName, kind: _enum(["service", "task", "group"]), ...launchRunInput }),
   "launch.edit": launchInput.extend({ name: launchFieldName.optional(), ...launchRunInput }),
-  "routine.list": object({}),
+  "routine.list": strictObject({}),
   "routine.run": routineInput,
   "routine.pause": routineInput,
   "routine.resume": routineInput,
-  "routine.create": object({ title: routineTitle, schedule: RoutineScheduleSchema, kind: _enum(["agent", "command", "launch"]), ...routineRunInput }),
+  "routine.create": strictObject({
+    title: routineTitle,
+    schedule: RoutineScheduleSchema,
+    kind: _enum(["agent", "command", "launch"]),
+    ...routineRunInput
+  }),
   "routine.edit": routineInput.extend({ title: routineTitle.optional(), schedule: RoutineScheduleSchema.optional(), ...routineRunInput }),
-  "artifact.list": object({}),
-  "artifact.read": object({ artifact: IdOrRefSchema, version: IdOrRefSchema.optional(), file: number2().int().nonnegative().optional() }),
-  "artifact.publish": object({
+  "artifact.list": strictObject({}),
+  "artifact.read": strictObject({ artifact: IdOrRefSchema, version: IdOrRefSchema.optional(), file: number2().int().nonnegative().optional() }),
+  "artifact.publish": strictObject({
     files: array(union([PublishedTextSchema, PublishedBytesSchema])).min(1).max(ARTIFACT_LIMITS.filesPerVersion),
     title: string2().trim().min(1).max(ARTIFACT_LIMITS.titleLength).optional(),
     kind: KnownArtifactKindSchema.optional(),
@@ -13253,7 +13478,7 @@ var EXTENSION_ACTION_INPUTS = {
   "browser.reload": nodeInput.extend({ hard: boolean2().optional() }),
   "browser.stop": nodeInput,
   "browser.screenshot": nodeInput,
-  "device.list": object({}),
+  "device.list": strictObject({}),
   "device.inspect": nodeInput,
   "device.screenshot": nodeInput,
   "device.tap": nodeInput.extend({ x: number2().min(0), y: number2().min(0) }),
@@ -13262,12 +13487,12 @@ var EXTENSION_ACTION_INPUTS = {
   "device.button": nodeInput.extend({ button: string2().min(1) }),
   "device.type": nodeInput.extend({ text: string2().min(1).max(2000) }),
   "device.set": nodeInput.extend({
-    settings: object({
+    settings: strictObject({
       appearance: DeviceAppearanceSchema.optional(),
       textSize: DeviceTextSizeSchema.optional(),
       statusBar: DeviceStatusBarSchema.optional(),
-      battery: object({ level: number2().int().min(0).max(100), charging: boolean2().optional() }).optional(),
-      location: object({ latitude: number2().min(-90).max(90), longitude: number2().min(-180).max(180) }).nullable().optional()
+      battery: strictObject({ level: number2().int().min(0).max(100), charging: boolean2().optional() }).optional(),
+      location: strictObject({ latitude: number2().min(-90).max(90), longitude: number2().min(-180).max(180) }).nullable().optional()
     }).refine((settings) => Object.values(settings).some((value) => value !== undefined), "it needs at least one setting to change")
   }),
   "device.open": nodeInput.extend({ url: string2().trim().min(1).max(2048) }),
@@ -13294,9 +13519,9 @@ var EXTENSION_ACTION_INPUTS = {
   "language.definition": languageInput.extend(languagePlace),
   "language.references": languageInput.extend(languagePlace),
   "language.symbols": languageInput,
-  "language.problems": object({}),
-  "chat.inspect": object({ chat: IdOrRefSchema }),
-  "worktree.list": object({}),
+  "language.problems": strictObject({}),
+  "chat.inspect": strictObject({ chat: IdOrRefSchema }),
+  "worktree.list": strictObject({}),
   "worktree.diff": object({ branch: string2().trim().min(1), repository: string2().min(1).nullish() })
 };
 
@@ -13332,7 +13557,7 @@ var RefSchema2 = object({ id: string2().min(1) });
 function textUpTo(length) {
   return union([
     string2().trim().min(1).max(length),
-    object({ t: string2().min(1).max(200), values: record(string2(), union([string2(), number2()])).optional() })
+    strictObject({ t: string2().min(1).max(200), values: record(string2(), union([string2(), number2()])).optional() })
   ]);
 }
 var path = string2().min(1);
@@ -13345,10 +13570,10 @@ var place2 = { beside: RefSchema2.optional(), view: RefSchema2.optional() };
 var dataVersion = number2().int().positive().optional();
 var mode = _enum(["supervised", "auto-accept-edits", "auto", "full-access"]);
 var modelSettings = { model: string2().trim().min(1).max(200).optional(), effort: string2().trim().min(1).max(64).optional() };
-var runOptions = object({ context: array(string2()).optional(), provider: string2().min(1).optional() });
-var versioned = object({ version: boolean2().optional() });
+var runOptions = strictObject({ context: array(string2()).optional(), provider: string2().min(1).optional() });
+var versioned = strictObject({ version: boolean2().optional() });
 var repository = path.optional();
-var inRepository = object({ repository }).optional();
+var inRepository = strictObject({ repository }).optional();
 var revision = string2().min(1).max(1024);
 var gitPaths = array(path).min(1).max(1000);
 var picked = {
@@ -13375,18 +13600,18 @@ function chatPlaceProblem({
 var INPUTS = {
   "files.readText": tuple([path, versioned.optional()]),
   "files.readBytes": tuple([path, versioned.optional()]),
-  "files.write": tuple([path, string2(), object({ version: string2().min(1).optional() }).optional()]),
+  "files.write": tuple([path, string2(), strictObject({ version: string2().min(1).optional() }).optional()]),
   "files.writeBytes": tuple([path, custom(isUint8Array), unknown().optional()]),
   "files.list": tuple([path]),
   "files.find": tuple([
-    object({
+    strictObject({
       ...picked,
       limit: number2().int().positive().max(EXTENSION_FIND_MAX_LIMIT).optional()
     }).optional()
   ]),
   "files.search": tuple([
     string2().trim().min(1),
-    object({
+    strictObject({
       ...picked,
       regex: boolean2().optional(),
       caseSensitive: boolean2().optional(),
@@ -13398,40 +13623,40 @@ var INPUTS = {
   "files.rename": tuple([path, path]),
   "files.remove": tuple([path]),
   "files.watch": tuple([path, unknown().optional()]),
-  "git.status": tuple([object({ repository }).optional()]),
+  "git.status": tuple([strictObject({ repository }).optional()]),
   "git.repositories": tuple([]),
-  "git.diff": tuple([path, object({ repository, staged: boolean2().optional() }).optional()]),
-  "git.log": tuple([object({ repository, path: path.optional(), limit: number2().int().positive().max(1000).optional() }).optional()]),
+  "git.diff": tuple([path, strictObject({ repository, staged: boolean2().optional() }).optional()]),
+  "git.log": tuple([strictObject({ repository, path: path.optional(), limit: number2().int().positive().max(1000).optional() }).optional()]),
   "git.refs": tuple([inRepository]),
   "git.tags": tuple([inRepository]),
-  "git.blob": tuple([path, object({ repository, at: revision.optional() }).optional()]),
+  "git.blob": tuple([path, strictObject({ repository, at: revision.optional() }).optional()]),
   "git.compare": tuple([
     revision,
     revision,
-    object({ repository, tips: boolean2().optional(), path: path.optional(), limit: number2().int().positive().max(1000).optional() }).optional()
+    strictObject({ repository, tips: boolean2().optional(), path: path.optional(), limit: number2().int().positive().max(1000).optional() }).optional()
   ]),
   "git.stage": tuple([gitPaths, inRepository]),
   "git.unstage": tuple([gitPaths, inRepository]),
-  "git.commit": tuple([string2().trim().min(1), object({ repository, paths: gitPaths.optional() }).optional()]),
-  "git.createBranch": tuple([revision, object({ repository, from: revision.optional() }).optional()]),
+  "git.commit": tuple([string2().trim().min(1), strictObject({ repository, paths: gitPaths.optional() }).optional()]),
+  "git.createBranch": tuple([revision, strictObject({ repository, from: revision.optional() }).optional()]),
   "git.fetch": tuple([inRepository]),
-  "worktrees.create": tuple([revision, object({ repository, base: revision.optional() }).optional()]),
-  "canvas.nodes": tuple([object({ view: RefSchema2.optional() }).optional()]),
-  "canvas.texts": tuple([object({ view: RefSchema2.optional() }).optional()]),
-  "canvas.ownNodes": tuple([object({ type: string2().min(1).optional() }).optional()]),
+  "worktrees.create": tuple([revision, strictObject({ repository, base: revision.optional() }).optional()]),
+  "canvas.nodes": tuple([strictObject({ view: RefSchema2.optional() }).optional()]),
+  "canvas.texts": tuple([strictObject({ view: RefSchema2.optional() }).optional()]),
+  "canvas.ownNodes": tuple([strictObject({ type: string2().min(1).optional() }).optional()]),
   "canvas.createNote": tuple([
     string2(),
-    object({ ...place2, title: string2().max(200).optional(), color: _enum(NODE_ACCENT_NAMES).optional() }).optional()
+    strictObject({ ...place2, title: string2().max(200).optional(), color: _enum(NODE_ACCENT_NAMES).optional() }).optional()
   ]),
-  "canvas.createFile": tuple([path, object(place2).optional()]),
-  "canvas.createBrowser": tuple([string2().min(1), object(place2).optional()]),
+  "canvas.createFile": tuple([path, strictObject(place2).optional()]),
+  "canvas.createBrowser": tuple([string2().min(1), strictObject(place2).optional()]),
   "canvas.createNode": tuple([
     string2().min(1),
-    object({ ...place2, title: string2().max(200).optional(), data: unknown().optional(), dataVersion }).optional()
+    strictObject({ ...place2, title: string2().max(200).optional(), data: unknown().optional(), dataVersion }).optional()
   ]),
   "canvas.update": tuple([
     RefSchema2,
-    object({
+    strictObject({
       title: name.optional(),
       x: at.optional(),
       y: at.optional(),
@@ -13448,10 +13673,10 @@ var INPUTS = {
   "canvas.group": tuple([array(RefSchema2)]),
   "canvas.link": tuple([RefSchema2, RefSchema2]),
   "canvas.unlink": tuple([RefSchema2, RefSchema2]),
-  "canvas.createText": tuple([string2().trim().min(1), object(place2).optional()]),
+  "canvas.createText": tuple([string2().trim().min(1), strictObject(place2).optional()]),
   "canvas.updateText": tuple([
     RefSchema2,
-    object({
+    strictObject({
       text: string2().trim().min(1).optional(),
       x: at.optional(),
       y: at.optional(),
@@ -13459,15 +13684,15 @@ var INPUTS = {
     })
   ]),
   "canvas.duplicate": tuple([RefSchema2]),
-  "canvas.moveToView": tuple([array(RefSchema2).min(1).max(100), RefSchema2, object({ dropLines: boolean2().optional() }).optional()]),
+  "canvas.moveToView": tuple([array(RefSchema2).min(1).max(100), RefSchema2, strictObject({ dropLines: boolean2().optional() }).optional()]),
   "views.list": tuple([]),
   "views.create": tuple([
     discriminatedUnion("kind", [
-      object({ kind: _enum(["canvas", "drawing", "diagram", "subheader"]), name: viewName }),
-      object({ kind: literal("separator") }),
-      object({ kind: literal("file"), path, name: viewName.optional() }),
-      object({ kind: literal("browser"), url: string2().trim().min(1).max(8192), name: viewName.optional() }),
-      object({ kind: literal("database"), connection: RefSchema2, table: path, schema: path.optional(), name: viewName.optional() })
+      strictObject({ kind: _enum(["canvas", "drawing", "diagram", "subheader"]), name: viewName }),
+      strictObject({ kind: literal("separator") }),
+      strictObject({ kind: literal("file"), path, name: viewName.optional() }),
+      strictObject({ kind: literal("browser"), url: string2().trim().min(1).max(8192), name: viewName.optional() }),
+      strictObject({ kind: literal("database"), connection: RefSchema2, table: path, schema: path.optional(), name: viewName.optional() })
     ])
   ]),
   "views.rename": tuple([RefSchema2, viewName]),
@@ -13487,11 +13712,11 @@ var INPUTS = {
     })
   ]),
   "chats.list": tuple([]),
-  "chats.read": tuple([RefSchema2, object({ since: number2().int().nonnegative().optional() }).optional()]),
+  "chats.read": tuple([RefSchema2, strictObject({ since: number2().int().nonnegative().optional() }).optional()]),
   "chats.send": tuple([RefSchema2, string2().min(1)]),
   "chats.search": tuple([
     string2().trim().min(1).max(256),
-    object({ limit: number2().int().positive().max(CHAT_SEARCH_MAX_HITS).optional() }).optional()
+    strictObject({ limit: number2().int().positive().max(CHAT_SEARCH_MAX_HITS).optional() }).optional()
   ]),
   "chats.turnDiff": tuple([RefSchema2, RefSchema2]),
   "chats.stop": tuple([RefSchema2]),
@@ -13501,22 +13726,22 @@ var INPUTS = {
     strictObject(modelSettings).refine(({ model, effort }) => model !== undefined || effort !== undefined, "name a model, an effort or both")
   ]),
   "chats.compact": tuple([RefSchema2]),
-  "chats.fork": tuple([RefSchema2, object({ after: RefSchema2.optional(), title: viewName.optional() }).optional()]),
+  "chats.fork": tuple([RefSchema2, strictObject({ after: RefSchema2.optional(), title: viewName.optional() }).optional()]),
   "chats.summarize": tuple([RefSchema2]),
   "plans.list": tuple([RefSchema2]),
-  "plans.read": tuple([RefSchema2, object({ plan: RefSchema2.optional() }).optional()]),
+  "plans.read": tuple([RefSchema2, strictObject({ plan: RefSchema2.optional() }).optional()]),
   "agents.list": tuple([]),
   "agents.run": tuple([string2().min(1), runOptions.optional()]),
   "agents.stream": tuple([string2().min(1), runOptions, number2().int()]),
   "agents.start": tuple([
-    object({
+    strictObject({
       ...place2,
       prompt: string2().optional(),
       provider: string2().min(1).optional(),
       ...modelSettings,
       title: string2().max(200).optional(),
       mode: mode.optional(),
-      worktree: union([literal(true), object({ branch: revision.optional(), base: revision.optional(), repository })]).optional(),
+      worktree: union([literal(true), strictObject({ branch: revision.optional(), base: revision.optional(), repository })]).optional(),
       folder: path.optional(),
       hidden: boolean2().optional()
     }).superRefine((options, context) => {
@@ -13528,7 +13753,7 @@ var INPUTS = {
   ]),
   "terminals.read": tuple([RefSchema2]),
   "terminals.open": tuple([
-    object({
+    strictObject({
       beside: place2.beside,
       command: string2().trim().min(1).max(EXTENSION_TERMINAL_TEXT_MAX).optional(),
       profile: provided.optional(),
@@ -13539,33 +13764,42 @@ var INPUTS = {
   "terminals.write": tuple([RefSchema2, string2().min(1).max(EXTENSION_TERMINAL_TEXT_MAX)]),
   "terminals.stop": tuple([RefSchema2]),
   "terminals.close": tuple([RefSchema2]),
-  "processes.list": tuple([object({ limit: number2().int().min(1).max(20).optional() }).optional()]),
+  "processes.list": tuple([strictObject({ limit: number2().int().min(1).max(20).optional() }).optional()]),
   "processes.alerts": tuple([]),
-  "usage.summary": tuple([object({ from: exports_iso.date().optional(), to: exports_iso.date().optional() }).optional()]),
+  "usage.summary": tuple([strictObject({ from: exports_iso.date().optional(), to: exports_iso.date().optional() }).optional()]),
   "usage.limits": tuple([]),
   "providers.list": tuple([]),
   "database.connections": tuple([]),
   "database.query": tuple([RefSchema2, string2().min(1)]),
-  "context.read": tuple([object({ nodes: array(RefSchema2).max(100).optional(), view: RefSchema2.optional() })]),
+  "context.read": tuple([strictObject({ nodes: array(RefSchema2).max(100).optional(), view: RefSchema2.optional() })]),
   "notifications.send": tuple([
-    object({ title: textUpTo(100), body: textUpTo(300), opens: union([RefSchema2, object({ panel: string2().min(1).max(200) })]).optional() })
+    strictObject({
+      title: textUpTo(100),
+      body: textUpTo(300),
+      opens: union([RefSchema2, strictObject({ panel: string2().min(1).max(200) })]).optional()
+    })
   ]),
-  "problems.report": tuple([provided, array(ExtensionFileProblemsSchema.extend({ problems: array(ExtensionProblemSchema) }))]),
+  "problems.report": tuple([
+    provided,
+    array(strictObject({ ...ExtensionFileProblemsSchema.shape, problems: array(strictObject(ExtensionProblemSchema.shape)) }))
+  ]),
   "problems.clear": tuple([provided])
 };
 function problemOf(call, args) {
   if (call === "files.writeBytes") {
-    return writeBytesProblem(args[1], args[2]);
+    return writeBytesProblem(args[1], args[2]) ?? optionProblem(call, args[2], { replace: true, version: true });
   }
   const options = call === "files.find" ? args[0] : call === "files.search" ? args[1] : undefined;
   const { extensions } = options ?? {};
   return extensions === undefined ? null : fileExtensionsProblem(call, extensions);
 }
-function parseExtensionProjectArgs(call, args) {
+function parseExtensionProjectArgs(call, given) {
+  const args = given.map(withoutUndefined);
   const mapped = extensionCallAction(call, args);
   if (mapped !== null) {
-    const parsed = EXTENSION_ACTION_INPUTS[mapped.action].safeParse(mapped.input);
-    return parsed.success ? { ok: true, args: [...args] } : { ok: false, message: wrongArgument(call, parsed.error.issues[0], false) };
+    const schema = EXTENSION_ACTION_INPUTS[mapped.action];
+    const parsed = schema.safeParse(mapped.input);
+    return parsed.success ? { ok: true, args } : { ok: false, message: wrongArgument(call, schema, parsed.error.issues, false) };
   }
   const problem = problemOf(call, args);
   if (problem !== null) {
@@ -13573,7 +13807,7 @@ function parseExtensionProjectArgs(call, args) {
   }
   const schema = INPUTS[call];
   const parsed = schema.safeParse(args.slice(0, schema.def.items.length));
-  return parsed.success ? { ok: true, args: parsed.data } : { ok: false, message: wrongArgument(call, parsed.error.issues[0], true) };
+  return parsed.success ? { ok: true, args: parsed.data } : { ok: false, message: wrongArgument(call, schema, parsed.error.issues, true) };
 }
 var PLACES = ["first", "second", "third"];
 var UNITS2 = { string: " characters", array: " items" };
@@ -13581,14 +13815,31 @@ function argumentNamed(path, placed) {
   const keys = path.slice(placed ? 1 : 0).map(String);
   return keys.length > 0 ? keys.join(".") : `the ${PLACES[Number(path[0] ?? 0)] ?? "last"} argument`;
 }
-function wrongArgument(call, issue, placed) {
+function unknownOptionIn(issues) {
+  for (const issue of issues) {
+    if (issue.code === "unrecognized_keys") {
+      return { path: issue.path, key: issue.keys[0] };
+    }
+    const closest = issue.code === "invalid_union" ? issue.errors.find((errors) => errors.every(({ code }) => code === "unrecognized_keys")) : undefined;
+    const found = closest === undefined ? null : unknownOptionIn(closest);
+    if (found !== null) {
+      return { path: [...issue.path, ...found.path], key: found.key };
+    }
+  }
+  return null;
+}
+function wrongArgument(call, schema, issues, placed) {
+  const unknown2 = unknownOptionIn(issues);
+  return unknown2 === null ? wrongValue(call, issues[0], placed) : unknownOptionMessage(call, unknown2.path.slice(placed ? 1 : 0).map(String), unknown2.key, optionsAt(schema, unknown2.path));
+}
+function wrongValue(call, issue, placed) {
   if (issue === undefined) {
     return `${call} takes another argument`;
   }
   if (issue.code === "invalid_union") {
     const closest = issue.errors.flat().find((each) => each.code === "too_big" || each.code === "too_small");
     if (closest !== undefined) {
-      return wrongArgument(call, { ...closest, path: [...issue.path, ...closest.path] }, placed);
+      return wrongValue(call, { ...closest, path: [...issue.path, ...closest.path] }, placed);
     }
   }
   const argument = argumentNamed(issue.path, placed);
@@ -16241,7 +16492,31 @@ function projectShown(machine) {
     views: () => machine.views.map((view) => ({ ...view }))
   };
 }
+var PROJECT_OPTIONS = {
+  id: true,
+  name: true,
+  folder: true,
+  views: true,
+  nodes: true,
+  files: true,
+  answers: true
+};
+var SERVER_OPTIONS2 = {
+  manifest: true,
+  provenance: true,
+  project: PROJECT_OPTIONS,
+  projects: [PROJECT_OPTIONS],
+  terminals: true,
+  files: true,
+  nodes: true,
+  entry: true,
+  storage: true,
+  secrets: true,
+  answers: true,
+  language: true
+};
 async function createTestServer(options = {}) {
+  assertOptions("createTestServer", options, SERVER_OPTIONS2);
   const folder = process.cwd();
   const machine = new TestMachine(options, folder);
   current = machine;
@@ -16642,18 +16917,18 @@ function serverClient(host) {
 function settingFieldsOf(page) {
   return [...page.fields ?? [], ...(page.groups ?? []).flatMap((group) => group.fields), ...(page.tabs ?? []).flatMap(settingFieldsOf)];
 }
-function settingField(host, of, key) {
+function settingField2(host, of, key) {
   return host.definitions.flatMap(({ kind, definition }) => kind === of ? settingFieldsOf(definition) : []).find((field) => field.key === key);
 }
 function settingValue(host, of, key) {
-  const field = settingField(host, of, key);
+  const field = settingField2(host, of, key);
   const [values, kept] = of === "projectSettings" ? [host.storage.machine, projectSettingKey(host.project?.id ?? "", key)] : field?.scope === "machine" ? [host.storage.machine, machineSettingKey(key)] : [host.settings, key];
   return Object.hasOwn(values, kept) ? values[kept] : field?.default;
 }
 function chooseSetting(host, of, key, value) {
   if (of === "projectSettings") {
     host.keep("machine", "", projectSettingKey(host.project?.id ?? "", key), value);
-  } else if (settingField(host, "settings", key)?.scope === "machine") {
+  } else if (settingField2(host, "settings", key)?.scope === "machine") {
     host.keep("machine", "", machineSettingKey(key), value);
   } else {
     host.settings[key] = value;
@@ -16790,6 +17065,7 @@ function projectAreas(host, assertHeld = () => {
     artifacts: {
       ...areas.artifacts,
       open: (artifact, options) => settle("artifacts.open", options === undefined ? [artifact] : [artifact, options], async () => {
+        assertOptions("artifacts.open", options, OPEN_ARTIFACT_OPTIONS);
         host.projectId();
         const list = host.answerTo("artifacts.list");
         const known = (await list?.())?.find((each) => each.id === artifact.id);
@@ -16825,7 +17101,10 @@ function projectAreas(host, assertHeld = () => {
     },
     agents: {
       ...areas.agents,
-      stream: (prompt, options) => streamAgent(host, assertHeld, prompt, options),
+      stream(prompt, options) {
+        assertOptions("agents.stream", options, STREAM_OPTIONS);
+        return streamAgent(host, assertHeld, prompt, options);
+      },
       onShow: (listener) => host.listen("agents.onShow", (chat) => host.runHeard("agents.onShow", () => listener(chat)))
     },
     canvas: {
@@ -16910,7 +17189,7 @@ function clientApi(host) {
       return host.runs.some((run) => run.actionId === id);
     }
   });
-  return {
+  const api = {
     definePanel(panel) {
       assertLazy(panel, `definePanel ${panel.id}`);
       host.record("panel", panel);
@@ -17467,6 +17746,7 @@ function clientApi(host) {
     },
     ...project
   };
+  return withKnownOptions("client", api);
 }
 function store(host, scope) {
   const path = `storage.${scope}`;
@@ -18551,7 +18831,7 @@ async function createTestHost(options = {}) {
     await loadFresh(entry, { "@ruimte/extension/client": api });
   }
   for (const [key, value] of Object.entries(options.settings ?? {})) {
-    if (settingField(host, "settings", key)?.scope === "machine") {
+    if (settingField2(host, "settings", key)?.scope === "machine") {
       delete host.settings[key];
       chooseSetting(host, "settings", key, value);
     }

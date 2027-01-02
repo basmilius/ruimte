@@ -5,6 +5,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ExtensionError, missingPermissionMessage, runListener, unwrapExtensionResult } from '@ruimte/contracts/extension-client';
+import { withKnownOptions } from '@ruimte/contracts/extension-options';
 import { extensionAgentKind, extensionPointOf, extensionPointRefusal } from '@ruimte/contracts/extension-providers';
 import { isExtensionErrorCode } from '@ruimte/contracts/extension-results';
 import { assertStorageKey, extensionKeysIn, machineSettingKey } from '@ruimte/contracts/extension-storage';
@@ -275,7 +276,7 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
         }
     };
 
-    const server = {
+    const server = withKnownOptions('server', {
         machine: {
             platform: options.platform,
             dataFolder: options.dataFolder,
@@ -462,7 +463,7 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
         unwrap: unwrapExtensionResult,
         log: options.log
         // Held to the public types, so a change to one side breaks the check rather than an extension.
-    } satisfies typeof PublicServer;
+    } satisfies typeof PublicServer);
 
     return {
         server,

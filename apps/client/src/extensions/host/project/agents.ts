@@ -1,4 +1,4 @@
-import { missingPermissionMessage, type ExtensionResult } from '@ruimte/contracts';
+import { assertOptions, missingPermissionMessage, STREAM_OPTIONS, type ExtensionResult } from '@ruimte/contracts';
 import { heldCopy } from '@/extensions/host/held-copy';
 import { stoppable, windowSaved, type ProjectCallHost, type WindowCalls } from '@/extensions/host/project/calls';
 import { agentCanvasId } from '@/extensions/host/project/canvas';
@@ -89,7 +89,11 @@ export function agentAreas(host: ProjectCallHost): Pick<typeof PublicClient.agen
 
     return {
         // Copied here, since the loop reads them only once somebody asks for the first piece.
-        stream: (prompt, options) => streamed(host, prompt, heldCopy(options)),
+        stream(prompt, options) {
+            assertOptions('agents.stream', options, STREAM_OPTIONS);
+
+            return streamed(host, prompt, heldCopy(options));
+        },
         // Stopped with the extension too, so a chat of one turned off opens as a view of its own again.
         onShow(listener) {
             return hold(onDrawnChatShow(id, (chatId) => tell('agents.onShow', () => listener({ id: chatId }))));

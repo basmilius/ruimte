@@ -299,7 +299,7 @@ const CALL_ACTIONS = {
     'devices.list': { action: 'device.list', input: () => ({}), answer: 'devices' },
     'devices.inspect': { action: 'device.inspect', input: onNode },
     'devices.screenshot': { action: 'device.screenshot', input: onNode, answer: ['png', 'width', 'height'] },
-    'devices.tap': { action: 'device.tap', input: (node: Ref, at?: object) => ({ ...at, node }), answer: NOTHING },
+    'devices.tap': { action: 'device.tap', input: (node: Ref, at?: { x: number; y: number }) => ({ node, x: at?.x, y: at?.y }), answer: NOTHING },
     'devices.record': { action: 'device.record', input: (node: Ref, seconds: number) => ({ node, seconds }), answer: 'mp4' },
     'devices.start': { action: 'device.start', input: onNode, answer: ['state', 'ready'] },
     'devices.swipe': {

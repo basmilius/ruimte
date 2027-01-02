@@ -762,6 +762,29 @@ export function projectContract(open: OpenProjectWorld): void {
             expect(await thrown(api.chats.search('x'.repeat(257)))).toContain('chats.search: the first argument is at most 256 characters');
         });
 
+        test('throws for an option a call does not have and names the one it meant, and takes a ref that holds more', async () => {
+            const { api } = await open(granted(['files.read', 'git.read', 'agents.start', 'worktrees.write', 'chats.read']));
+            const thrown = async (call: () => Promise<unknown>): Promise<string> => {
+                try {
+                    await call();
+
+                    return 'it answered';
+                } catch (e) {
+                    return (e as Error).message;
+                }
+            };
+            const typo = <Options>(options: object): Options => options as Options;
+
+            expect(await thrown(() => api.files.find(typo({ extension: ['ts'] })))).toContain(
+                'files.find has no option "extension", did you mean "extensions"?'
+            );
+            expect(await thrown(() => api.git.log(typo({ colour: true })))).toMatch(/git\.log has no option "colour"$/);
+            expect(await thrown(() => api.agents.start(typo({ prompt: 'Hi', worktree: { brnach: 'topic' } })))).toContain(
+                'agents.start has no option "worktree.brnach", did you mean "worktree.branch"?'
+            );
+            expect(await thrown(() => api.chats.read(typo({ id: 'chat-1', kind: 'chat', title: 'Chat' })))).toBe('it answered');
+        });
+
         test('lists, finds, reads and writes the files of a project by paths from its folder, and writes over nothing that changed', async () => {
             const { api } = await open(granted(['files.read', 'files.write']), {
                 files: { 'notes/today.md': 'Hello', 'notes/sub/deep.md': 'Deep', 'src/app.ts': 'export {};', '.git/config': 'hello' }

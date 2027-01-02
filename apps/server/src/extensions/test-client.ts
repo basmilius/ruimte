@@ -29,6 +29,7 @@ import {
     shortcutProblem,
     unwrapExtensionResult
 } from '@ruimte/contracts/extension-client';
+import { assertOptions, OPEN_ARTIFACT_OPTIONS, STREAM_OPTIONS, withKnownOptions } from '@ruimte/contracts/extension-options';
 import { extensionProjectCalls, type ExtensionProjectCall } from '@ruimte/contracts/extension-project-calls';
 import { extensionPointOf, extensionPointRefusal, languageProblem, proposedSlotRefusal, settingsTabsProblem } from '@ruimte/contracts/extension-providers';
 import { extensionChatFor } from '@ruimte/contracts/extension-results';
@@ -534,6 +535,7 @@ function projectAreas(host: TestHost, assertHeld: () => void = () => undefined):
             // Opens anything until the test says what is in Output, under `artifacts.list` of its answers.
             open: (artifact: { id: string }, options?: { version?: { id: string } }) =>
                 settle('artifacts.open', options === undefined ? [artifact] : [artifact, options], async () => {
+                    assertOptions('artifacts.open', options, OPEN_ARTIFACT_OPTIONS);
                     host.projectId();
 
                     const list = host.answerTo('artifacts.list') as PublicTesting.TestProjectAnswers['artifacts.list'];
@@ -581,7 +583,11 @@ function projectAreas(host: TestHost, assertHeld: () => void = () => undefined):
         },
         agents: {
             ...areas.agents,
-            stream: (prompt: string, options?: PublicClient.AgentRunOptions) => streamAgent(host, assertHeld, prompt, options),
+            stream(prompt: string, options?: PublicClient.AgentRunOptions) {
+                assertOptions('agents.stream', options, STREAM_OPTIONS);
+
+                return streamAgent(host, assertHeld, prompt, options);
+            },
             // Not a client event, so `fire` cannot reach it; `showChat` does.
             onShow: (listener: (chat: NodeRef) => void) => host.listen('agents.onShow', (chat: NodeRef) => host.runHeard('agents.onShow', () => listener(chat)))
         },
@@ -705,7 +711,7 @@ export function clientApi(host: TestHost) {
         }
     });
 
-    return {
+    const api = {
         definePanel<Params>(panel: { id: string; title: PublicClient.Text } & Lazy): PublicClient.PanelHandle<Params> {
             assertLazy(panel, `definePanel ${panel.id}`);
             host.record('panel', panel);
@@ -1450,6 +1456,8 @@ export function clientApi(host: TestHost) {
         },
         ...project
     } satisfies typeof PublicClient;
+
+    return withKnownOptions('client', api);
 }
 
 export type ClientApi = ReturnType<typeof clientApi>;

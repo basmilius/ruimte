@@ -247,6 +247,26 @@ const api = defineServer({
             return { code: (e as ExtensionError).code, message: (e as ExtensionError).message };
         }
     },
+    // What each registration with a misspelled key says.
+    async misspells() {
+        const run = async () => '';
+        const typo = <Options>(options: object): Options => options as Options;
+        const tries: (() => unknown)[] = [
+            () => defineAgentTool(typo({ id: 'typo', description: 'A typo', run, parameter: {} })),
+            () => schedule(typo({ id: 'typo', run, evry: '5m' })),
+            () => onEvent('chat.event', () => undefined, typo({ projects: 'project-a' }))
+        ];
+
+        return tries.map((attempt) => {
+            try {
+                attempt();
+
+                return null;
+            } catch (e) {
+                return (e as Error).message;
+            }
+        });
+    },
     async startsChat(projectId: string) {
         return inProject({ id: projectId }).agents.start({ prompt: 'Hello', title: 'Helper' });
     },
