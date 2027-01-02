@@ -8,6 +8,7 @@ import { chatOfWorktree } from '@/chat-offer/chat-chooser';
 import { sendToChat } from '@/chat-offer/selection-to-chat';
 import { projectNodesNow, type WorktreeNode } from '@/controllers/worktrees';
 import { focusChat } from '@/plan/plan-actions';
+import { conflictsDialog } from '@/registry/conflicts-dialog';
 import { nodeWorking } from '@/state/agent-work';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { chatWrittenTo, hiddenAgents } from '@/state/hidden-agents';
@@ -17,7 +18,6 @@ import type { Transport } from '@/transport-api/transport';
 import { orNull } from '@/transport-api/transport';
 import { nextActionId, phaseLabel } from '@/worktree-rules/git-actions';
 import { nodeNames, nodesInWorktree, worktreeSessionsOf } from '@/worktree-rules/worktree-rows';
-import { conflictsDialog } from '@/worktrees/dialogs';
 import { mergedDescription, notMergedAfter, runMerges, targetCheckout, type MergeOutcome, type MergeRun } from '@/worktrees/worktree-merge';
 
 /*

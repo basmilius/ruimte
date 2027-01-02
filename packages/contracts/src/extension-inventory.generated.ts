@@ -105,6 +105,7 @@ export const EXTENSION_API_INVENTORY = {
     'client/call/git.diff': { permission: 'git.read' },
     'client/call/git.fetch': { permission: 'git.write' },
     'client/call/git.log': { permission: 'git.read' },
+    'client/call/git.openDiff': {},
     'client/call/git.refs': { permission: 'git.read' },
     'client/call/git.repositories': { permission: 'git.read' },
     'client/call/git.stage': { permission: 'git.write' },

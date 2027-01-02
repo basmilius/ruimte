@@ -442,8 +442,8 @@ export interface TestHost {
     toasts: TestToast[];
     /** Each question the person was asked, with their answer. A save or file dialog is titled by the name it suggests or the extensions it shows. */
     dialogs: { kind: 'confirm' | 'prompt' | 'pick' | 'folder' | 'save' | 'file'; title: string; body?: string; answer: unknown }[];
-    /** What opened: a panel, view or overlay of the extension by its id, a file by its path with the place in it as `params`, something in Output by its id, a url, or settings. */
-    opened: { kind: 'panel' | 'view' | 'overlay' | 'file' | 'artifact' | 'url' | 'settings'; id?: string; params?: unknown }[];
+    /** What opened: a panel, view or overlay of the extension by its id, a file by its path with the place in it as `params`, a diff by its path with the options as `params`, something in Output by its id, a url, or settings. */
+    opened: { kind: 'panel' | 'view' | 'overlay' | 'file' | 'diff' | 'artifact' | 'url' | 'settings'; id?: string; params?: unknown }[];
     /** Each panel's state, by the id it gave `definePanel`. At most one is open, as in the app. */
     panels: Record<string, { title: string; badge: string | null; open: boolean; params: unknown }>;
     /** What `host.copy` copied as text, in order. */

@@ -8,6 +8,7 @@ import { chatsCalls } from '@/extensions/host/project/chats';
 import { contextCalls } from '@/extensions/host/project/context';
 import { databaseCalls } from '@/extensions/host/project/database';
 import { fileAreas, filesCalls } from '@/extensions/host/project/files';
+import { gitAreas } from '@/extensions/host/project/git';
 import { diagramsCalls, drawingsCalls } from '@/extensions/host/project/sheets';
 import { terminalsCalls } from '@/extensions/host/project/terminals';
 import { viewAreas, viewsCalls } from '@/extensions/host/project/views';
@@ -54,6 +55,7 @@ export function projectAreas(host: ProjectCallHost): ProjectAreas {
     return {
         ...areas,
         files: { ...areas.files, ...fileAreas(host) },
+        git: { ...areas.git, ...gitAreas(host) },
         artifacts: { ...areas.artifacts, ...artifactAreas(host) },
         views: { ...areas.views, ...viewAreas(host) },
         agents: { ...areas.agents, ...agentAreas(host) },

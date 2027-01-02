@@ -612,6 +612,7 @@ var EXTENSION_CALLS_WITHOUT_PERMISSION = [
   "host.openUrl",
   "host.copy",
   "files.open",
+  "git.openDiff",
   "artifacts.open",
   "views.open",
   "views.focus",
@@ -1954,7 +1955,6 @@ function withoutUndefined(value) {
   }
   return Object.fromEntries(Object.entries(value).flatMap(([key, each]) => each === undefined ? [] : [[key, withoutUndefined(each)]]));
 }
-
 // node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
   const numericValues = Object.values(entries).filter((v) => typeof v === "number");
@@ -8232,6 +8232,202 @@ function time2(params) {
 function duration2(params) {
   return _isoDuration(ZodISODuration, params);
 }
+// @adecore/drawing/dist/protocol.js
+var DrawingFontSchema = _enum(["hand", "sans", "mono"]);
+var DrawingColorSchema = _enum(["ink", "muted", "accent", "red", "orange", "yellow", "green", "blue", "purple", "pink"]);
+var DRAWING_COLORS = DrawingColorSchema.options;
+var DrawingFillSchema = _enum(["none", "solid", "hachure"]);
+var DrawingStrokeStyleSchema = _enum(["solid", "dashed", "dotted"]);
+var DrawingStrokeWidthSchema = union([literal(1), literal(2), literal(4)]);
+var DrawingRoughnessSchema = union([literal(0), literal(1), literal(2)]);
+var DrawingAlignSchema = _enum(["left", "center", "right"]);
+var DRAWING_TEXT_SIZE_MIN = 12;
+var DRAWING_TEXT_SIZE_MAX = 96;
+var ElementBaseSchema = object({
+  id: string2().min(1),
+  x: number2(),
+  y: number2(),
+  w: number2(),
+  h: number2(),
+  angle: number2().optional(),
+  stroke: DrawingColorSchema,
+  strokeWidth: DrawingStrokeWidthSchema,
+  strokeStyle: DrawingStrokeStyleSchema.optional(),
+  fill: DrawingFillSchema.optional(),
+  fillColor: DrawingColorSchema.optional(),
+  roughness: DrawingRoughnessSchema.optional(),
+  seed: number2().int().nonnegative(),
+  locked: boolean2().optional()
+});
+var DrawingElementSchema = discriminatedUnion("kind", [
+  ElementBaseSchema.extend({ kind: literal("rect"), radius: number2().nonnegative().optional() }),
+  ElementBaseSchema.extend({ kind: literal("diamond") }),
+  ElementBaseSchema.extend({ kind: literal("ellipse") }),
+  ElementBaseSchema.extend({
+    kind: literal("line"),
+    points: array(tuple([number2(), number2()])).min(2),
+    arrowStart: boolean2().optional(),
+    arrowEnd: boolean2().optional()
+  }),
+  ElementBaseSchema.extend({
+    kind: literal("freehand"),
+    points: array(tuple([number2(), number2(), number2().optional()])).min(1)
+  }),
+  ElementBaseSchema.extend({
+    kind: literal("text"),
+    text: string2(),
+    size: number2().int().min(DRAWING_TEXT_SIZE_MIN).max(DRAWING_TEXT_SIZE_MAX),
+    font: DrawingFontSchema.optional(),
+    align: DrawingAlignSchema.optional(),
+    sized: boolean2().optional()
+  }),
+  ElementBaseSchema.extend({
+    kind: literal("note"),
+    text: string2(),
+    size: number2().int().min(DRAWING_TEXT_SIZE_MIN).max(DRAWING_TEXT_SIZE_MAX),
+    font: DrawingFontSchema.optional(),
+    align: DrawingAlignSchema.optional()
+  })
+]);
+var DRAWING_VERSION = 1;
+var DrawingContentSchema = object({
+  elements: array(DrawingElementSchema)
+});
+var DrawingDocumentSchema = DrawingContentSchema.extend({
+  version: literal(DRAWING_VERSION),
+  rev: number2().int().nonnegative()
+});
+
+// @adecore/drawing/dist/edits.js
+var DRAWING_EDIT_LIMITS = { perEdit: 200, elements: 5000 };
+var point = tuple([number2(), number2()]);
+var pressurePoint = tuple([number2(), number2(), number2().optional()]);
+var textSize = number2().int().min(DRAWING_TEXT_SIZE_MIN).max(DRAWING_TEXT_SIZE_MAX);
+var placed = {
+  x: number2(),
+  y: number2(),
+  w: number2(),
+  h: number2(),
+  angle: number2().optional(),
+  stroke: DrawingColorSchema.optional(),
+  strokeWidth: DrawingStrokeWidthSchema.optional(),
+  strokeStyle: DrawingStrokeStyleSchema.optional(),
+  fill: DrawingFillSchema.optional(),
+  fillColor: DrawingColorSchema.optional(),
+  roughness: DrawingRoughnessSchema.optional()
+};
+var written = { text: string2(), size: textSize.optional(), font: DrawingFontSchema.optional(), align: DrawingAlignSchema.optional() };
+var NewDrawingElementSchema = discriminatedUnion("kind", [
+  strictObject({ kind: literal("rect"), ...placed, radius: number2().nonnegative().optional() }),
+  strictObject({ kind: literal("diamond"), ...placed }),
+  strictObject({ kind: literal("ellipse"), ...placed }),
+  strictObject({ kind: literal("line"), ...placed, points: array(point).min(2), arrowStart: boolean2().optional(), arrowEnd: boolean2().optional() }),
+  strictObject({ kind: literal("freehand"), ...placed, points: array(pressurePoint).min(1) }),
+  strictObject({ kind: literal("text"), ...placed, ...written }),
+  strictObject({ kind: literal("note"), ...placed, ...written })
+]);
+var KIND_FIELDS = {
+  rect: ["radius"],
+  diamond: [],
+  ellipse: [],
+  line: ["points", "arrowStart", "arrowEnd"],
+  freehand: ["points"],
+  text: ["text", "size", "font", "align"],
+  note: ["text", "size", "font", "align"]
+};
+var DrawingElementPatchSchema = strictObject({
+  id: string2().min(1),
+  ...object(placed).partial().shape,
+  radius: number2().nonnegative().optional(),
+  points: array(pressurePoint).min(1).optional(),
+  arrowStart: boolean2().optional(),
+  arrowEnd: boolean2().optional(),
+  text: string2().optional(),
+  size: textSize.optional(),
+  font: DrawingFontSchema.optional(),
+  align: DrawingAlignSchema.optional()
+});
+var DrawingEditSchema = strictObject({
+  add: array(NewDrawingElementSchema).optional(),
+  update: array(DrawingElementPatchSchema).optional(),
+  remove: array(string2().min(1)).optional()
+});
+function touched(edit) {
+  return (edit.add?.length ?? 0) + (edit.update?.length ?? 0) + (edit.remove?.length ?? 0);
+}
+function idProblems(byId, edit) {
+  const problems = [];
+  const named = new Set;
+  const check = (id, path) => {
+    const element = byId.get(id);
+    if (element === undefined) {
+      problems.push({ path, message: `the drawing has no element ${id}` });
+    } else if (element.locked === true) {
+      problems.push({ path, message: `${id} is locked, so an edit leaves it as it is` });
+    } else if (named.has(id)) {
+      problems.push({ path, message: `${id} is named twice in this edit` });
+    }
+    named.add(id);
+  };
+  edit.update?.forEach((patch, i) => check(patch.id, ["update", i, "id"]));
+  edit.remove?.forEach((id, i) => check(id, ["remove", i]));
+  return problems;
+}
+function kindProblems(byId, edit) {
+  const shared = new Set(Object.keys(placed));
+  return (edit.update ?? []).flatMap((patch, i) => {
+    const element = byId.get(patch.id);
+    if (element === undefined) {
+      return [];
+    }
+    return Object.keys(patch).filter((key) => key !== "id" && !shared.has(key) && !KIND_FIELDS[element.kind].includes(key)).map((key) => ({ path: ["update", i, key], message: `${patch.id} is a ${element.kind}, which has no field ${key}` }));
+  });
+}
+function created(element, mint) {
+  const base = { stroke: "ink", strokeWidth: 2, ...element, id: mint.id(), seed: mint.seed() };
+  return DrawingElementSchema.parse(base.kind === "text" || base.kind === "note" ? { size: 20, ...base } : base);
+}
+function applyDrawingEdit(elements, edit, mint) {
+  if (touched(edit) > DRAWING_EDIT_LIMITS.perEdit) {
+    return { ok: false, problems: [{ path: [], message: `an edit touches at most ${DRAWING_EDIT_LIMITS.perEdit} elements; split it` }] };
+  }
+  const byId = new Map(elements.map((element) => [element.id, element]));
+  const problems = [...idProblems(byId, edit), ...kindProblems(byId, edit)];
+  const patches = new Map((edit.update ?? []).map((patch) => [patch.id, patch]));
+  const removed = new Set(edit.remove ?? []);
+  const next = [];
+  for (const element of elements) {
+    if (removed.has(element.id)) {
+      continue;
+    }
+    const patch = patches.get(element.id);
+    if (patch === undefined) {
+      next.push(element);
+      continue;
+    }
+    const parsed = DrawingElementSchema.safeParse({ ...element, ...patch });
+    if (!parsed.success) {
+      const index = edit.update.indexOf(patch);
+      problems.push(...parsed.error.issues.map((issue) => ({
+        path: ["update", index, ...issue.path.map((key) => typeof key === "number" ? key : String(key))],
+        message: issue.message
+      })));
+      continue;
+    }
+    next.push(parsed.data);
+  }
+  const added = (edit.add ?? []).map((element) => created(element, mint));
+  if (next.length + added.length > DRAWING_EDIT_LIMITS.elements) {
+    problems.push({
+      path: ["add"],
+      message: `a drawing holds at most ${DRAWING_EDIT_LIMITS.elements} elements, and this edit would leave it at ${next.length + added.length}`
+    });
+  }
+  if (problems.length > 0) {
+    return { ok: false, problems };
+  }
+  return { ok: true, elements: [...next, ...added], added: added.map((element) => element.id) };
+}
 // @adecore/agent-contracts/dist/ids.js
 var SessionIdSchema = string2().min(1);
 
@@ -8349,7 +8545,6 @@ var ApprovalAnswerResultSchema = object({
 var ApprovalPreferencePayloadSchema = object({
   enabled: boolean2()
 });
-
 // @adecore/intelligent-ui/dist/links.js
 var UiLinkTargetSchema = discriminatedUnion("type", [
   object({ type: literal("File"), path: string2().min(1).max(4096), line: number2().int().positive().optional() }),
@@ -9683,842 +9878,44 @@ var GeneratedImageInputSchema = object({
   revisedPrompt: string2().optional(),
   transparentBackground: boolean2().optional()
 });
-
-// packages/contracts/src/agent.ts
-var SubagentStopPayloadSchema = ChatStopSubagentPayloadSchema.extend({ childId: string2().min(1).optional() });
-
-// packages/contracts/src/extension-results.ts
-function isExtensionErrorCode(code) {
-  return EXTENSION_ERROR_CODES.includes(code);
-}
-function extensionChatFor(summary, seesStatus) {
-  if (seesStatus) {
-    return summary;
-  }
-  const { status: _status, ...rest } = summary;
-  return rest;
-}
-
-// packages/contracts/src/extension-storage.ts
-var EXTENSION_KEY_MAX = 256;
-var EXTENSION_VALUE_MAX_BYTES = 4 * 1024 * 1024;
-var EXTENSION_STORAGE_MAX_BYTES = 32 * 1024 * 1024;
-var PROJECT = "project:";
-var SETTING = "setting:";
-var PROJECT_SETTING = "setting.";
-function projectKeyPrefix(projectId) {
-  return `${PROJECT}${projectId}:`;
-}
-function projectSettingKey(projectId, key) {
-  return `${projectKeyPrefix(projectId)}${PROJECT_SETTING}${key}`;
-}
-function machineSettingKey(key) {
-  return `${SETTING}${key}`;
-}
-function extensionKeysIn(keys, projectId) {
-  if (projectId === null) {
-    return keys.filter((key) => !key.startsWith(PROJECT) && !key.startsWith(SETTING)).toSorted();
-  }
-  const prefix = projectKeyPrefix(projectId);
-  return keys.flatMap((key) => key.startsWith(prefix) ? [key.slice(prefix.length)] : []).filter((key) => !key.startsWith(PROJECT_SETTING)).toSorted();
-}
-function storageKeyProblem(call, key) {
-  if (typeof key !== "string" || key === "") {
-    return `${call} takes a key, such as 'drafts'`;
-  }
-  if (key.length > EXTENSION_KEY_MAX) {
-    return `${call}: the key is at most ${EXTENSION_KEY_MAX} characters`;
-  }
-  return [PROJECT, SETTING, PROJECT_SETTING].some((taken) => key.startsWith(taken)) ? `${call}: a key starts with none of project:, setting: and setting., which Ruimte keeps its own under` : null;
-}
-function assertStorageKey(call, key) {
-  const problem = storageKeyProblem(call, key);
-  if (problem !== null) {
-    throw new TypeError(problem);
-  }
-}
-function megabytes(bytes) {
-  return `${bytes / (1024 * 1024)} MB`;
-}
-function bytesOf(value) {
-  return new TextEncoder().encode(JSON.stringify(value) ?? "").byteLength;
-}
-function storedValueProblem(value) {
-  return bytesOf(value) > EXTENSION_VALUE_MAX_BYTES ? `The value of one key is at most ${megabytes(EXTENSION_VALUE_MAX_BYTES)} as JSON` : null;
-}
-function storedTextProblem(text) {
-  const fits = text.length * 3 <= EXTENSION_STORAGE_MAX_BYTES;
-  return fits || new TextEncoder().encode(text).byteLength <= EXTENSION_STORAGE_MAX_BYTES ? null : `Everything one extension keeps on a machine is at most ${megabytes(EXTENSION_STORAGE_MAX_BYTES)} as JSON`;
-}
-function canonical(value) {
-  if (Array.isArray(value)) {
-    return value.map(canonical);
-  }
-  if (typeof value !== "object" || value === null) {
-    return value;
-  }
-  return Object.fromEntries(Object.entries(value).toSorted(([left], [right]) => left < right ? -1 : 1).map(([key, held]) => [key, canonical(held)]));
-}
-function nodeDataVersion(data) {
-  const text = JSON.stringify(canonical(data ?? null)) ?? "null";
-  let first = 3735928559;
-  let second = 1103547991;
-  for (let index = 0;index < text.length; index += 1) {
-    const code = text.charCodeAt(index);
-    first = Math.imul(first ^ code, 2654435761);
-    first ^= first >>> 16;
-    second = Math.imul(second ^ code, 1597334677);
-    second ^= second >>> 15;
-  }
-  return `${(first >>> 0).toString(16)}-${(second >>> 0).toString(16)}-${text.length.toString(16)}`;
-}
-function nodeDataConflict(nodeId, data, version) {
-  return version === undefined || version === nodeDataVersion(data) ? null : `The data of ${nodeId} changed since version ${version} was read`;
-}
-
-// packages/contracts/src/node-accents.ts
-var NODE_ACCENT_NAMES = [
-  "red",
-  "orange",
-  "amber",
-  "yellow",
-  "lime",
-  "green",
-  "emerald",
-  "teal",
-  "cyan",
-  "sky",
-  "blue",
-  "indigo",
-  "violet",
-  "purple",
-  "fuchsia",
-  "pink",
-  "rose"
-];
-var NODE_ACCENT_COLORS = {
-  red: "#e7000b",
-  orange: "#f54900",
-  amber: "#e17100",
-  yellow: "#d08700",
-  lime: "#5ea500",
-  green: "#00a63e",
-  emerald: "#009966",
-  teal: "#009689",
-  cyan: "#0092b8",
-  sky: "#0084d1",
-  blue: "#155dfc",
-  indigo: "#4f39f6",
-  violet: "#7f22fe",
-  purple: "#9810fa",
-  fuchsia: "#c800de",
-  pink: "#e60076",
-  rose: "#ec003f"
-};
-
-// apps/server/src/extensions/server-api.ts
-import { AsyncLocalStorage } from "async_hooks";
-
-// apps/server/src/extensions/policy.ts
-function permissionsOf(manifest) {
-  return new Set(Object.keys(manifest?.permissions ?? {}));
-}
-function eventRefusal(name, permissions) {
-  if (!isExtensionProjectEvent(name)) {
-    return `${name} is no event an extension can follow`;
-  }
-  const permission = EXTENSION_PROJECT_EVENTS[name].server;
-  return permissions.has(permission) ? null : `${name} needs the permission ${permission} in manifest.json`;
-}
-function missingPermission(id, permission, permissions) {
-  if (permissions.has(permission)) {
-    return null;
-  }
-  return { code: "permission-denied", message: missingPermissionMessage(id, permission) };
-}
-function agentStartRefusal(id, { worktree }, permissions) {
-  return missingPermission(id, "agents.start", permissions) ?? (worktree === undefined ? null : missingPermission(id, "worktrees.write", permissions));
-}
-var STORAGE_ASKS = new Set(["storage.get", "storage.set", "storage.delete", "storage.keys"]);
-var ASK_PERMISSIONS = {
-  "projects.list": "projects.read",
-  "languages.add": "languageServers.provide",
-  "machine.linuxRuntime": "machineSources.provide",
-  "files.unwatch": "files.read"
-};
-function askRefusal(id, method, permissions) {
-  if (STORAGE_ASKS.has(method) || method === "project") {
-    return null;
-  }
-  const permission = Object.hasOwn(ASK_PERMISSIONS, method) ? ASK_PERMISSIONS[method] : undefined;
-  return permission === undefined ? { code: "not-found", message: `An extension cannot ask for ${method}` } : missingPermission(id, permission, permissions);
-}
-function terminalWriteRefusal(id, nodeId, record, awaitsPerson) {
-  if (record?.openedBy !== id) {
-    return { code: "refused", message: `${id} did not open the terminal ${nodeId}, so it cannot type into it` };
-  }
-  if (awaitsPerson) {
-    return { code: "refused", message: `An agent in the terminal ${nodeId} waits for the person, so nothing is typed into it` };
-  }
-  return null;
-}
-function terminalStopRefusal(id, nodeId, record) {
-  return record?.openedBy === id ? null : { code: "refused", message: `${id} did not open the terminal ${nodeId}, so it cannot stop it` };
-}
-function providedRefusal(manifest, kind, what, id, proposedAllowed) {
-  const permission = EXTENSION_POINTS[kind]?.permission;
-  const missing = permission === undefined ? null : missingPermission(manifest.id, permission, permissionsOf(manifest));
-  if (missing !== null) {
-    return missing;
-  }
-  return providedIds(manifest, kind, proposedAllowed).includes(id) ? null : { code: "not-found", message: `${manifest.id} supplies no ${what} ${id}` };
-}
-function terminalProfileRefusal(manifest, profile, proposedAllowed) {
-  return providedRefusal(manifest, "terminalProfiles", "terminal profile", profile, proposedAllowed);
-}
-function problemSourceRefusal(manifest, source, proposedAllowed) {
-  return providedRefusal(manifest, "problemSources", "problem source", source, proposedAllowed);
-}
-var MAX_SENDS_PER_HOUR = 20;
-var MAX_NOTIFICATIONS_PER_HOUR = 10;
-var HOUR_MS = 3600000;
-
-class SendLimit {
-  sends = new Map;
-  now;
-  constructor(now) {
-    this.now = now;
-  }
-  take(id, chatId) {
-    return this.counted(`${id}:${chatId}`, MAX_SENDS_PER_HOUR) ? null : { code: "limit", message: `${id} sent ${chatId} ${MAX_SENDS_PER_HOUR} messages this hour and has to wait` };
-  }
-  takeNotification(id) {
-    return this.counted(id, MAX_NOTIFICATIONS_PER_HOUR) ? null : { code: "limit", message: `${id} sent ${MAX_NOTIFICATIONS_PER_HOUR} notifications this hour and has to wait` };
-  }
-  counted(key, max) {
-    const now = this.now();
-    const recent = (this.sends.get(key) ?? []).filter((at) => now - at < HOUR_MS);
-    const fits = recent.length < max;
-    this.sends.set(key, fits ? [...recent, now] : recent);
-    return fits;
-  }
-}
-function chatStopRefusal(id, chatId, startedBy) {
-  return startedBy === id ? null : { code: "refused", message: `${id} did not start the chat ${chatId}, so it cannot stop its turn` };
-}
-function chatUnqueueRefusal(id, chatId, sent) {
-  return sent ? null : { code: "refused", message: `${id} did not send that message to ${chatId}, so it cannot take it back` };
-}
-function chatWorkingRefusal(chatId, working) {
-  return working ? { code: "refused", message: `The chat ${chatId} is working; try again once its turn ended` } : null;
-}
-var TOOL_NEEDS_PERMISSION = "defineAgentTool needs the permission tools.provide in manifest.json";
-var SCHEDULE_NEEDS_CLOCK = "schedule needs the permission clock in manifest.json";
-var UNITS = { s: 1000, m: 60000, h: 3600000 };
-var MIN_EVERY_MS = 1e4;
-var MAX_EVERY_MS = 2 ** 31 - 1;
-function everyMs(every) {
-  const match = /^(\d+)([smh])$/.exec(every);
-  const ms = match === null ? 0 : Number(match[1]) * UNITS[match[2]];
-  if (ms < MIN_EVERY_MS || ms > MAX_EVERY_MS) {
-    throw new Error(`schedule takes something like 30s, 5m or 1h, of at least 10 seconds and at most 596h, not ${every}`);
-  }
-  return ms;
-}
-
-// apps/server/src/extensions/server-project.ts
-function cancelledAsk() {
-  return { ok: false, error: { code: "cancelled", message: "The call was stopped" } };
-}
-function heldBack({ id, permissions }, call, args) {
-  if (call === "files.find") {
-    const { extensions } = args[0] ?? {};
-    const problem = extensions === undefined ? null : fileExtensionsProblem(call, extensions);
-    if (problem !== null) {
-      throw new TypeError(problem);
-    }
-  }
-  if (call !== "files.writeBytes") {
-    return null;
-  }
-  const [, bytes, options] = args;
-  const problem = writeBytesProblem(bytes, options);
-  if (problem !== null) {
-    throw new TypeError(problem);
-  }
-  if (!isUint8Array(bytes) || bytes.byteLength <= EXTENSION_FILE_MAX_BYTES) {
-    return null;
-  }
-  const refused = missingPermission(id, extensionCallPermission(call) ?? call, permissions);
-  return { ok: false, error: refused ?? { code: "limit", message: `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes` } };
-}
-function createInProject(options) {
-  const watches = new Map;
-  let nextWatch = 1;
-  const runs = new Map;
-  let nextRun = 1;
-  const call = async (projectId, name, given) => {
-    const { args, signal } = extensionCallSignal(given);
-    const held = heldBack(options, name, args);
-    if (held !== null) {
-      return held;
-    }
-    const answer = await options.ask("project", [projectId, name, extensionArgsToJson(args)], signal);
-    return answer.ok ? { ok: true, value: extensionValueFromJson(answer.value?.value) } : answer;
-  };
-  const watchFiles = async (projectId, path, listener) => {
-    const watch = nextWatch;
-    nextWatch += 1;
-    watches.set(watch, (change) => options.tell("files.watch", () => listener(change)));
-    const watching = await call(projectId, "files.watch", [path, watch]);
-    if (!watching.ok) {
-      watches.delete(watch);
-      return watching;
-    }
-    return {
-      ok: true,
-      value: () => {
-        if (watches.delete(watch)) {
-          options.ask("files.unwatch", [watch]);
-        }
-      }
-    };
-  };
-  async function* streamAgent(projectId, prompt, { signal, ...given } = {}) {
-    const run = nextRun;
-    const pieces = [];
-    const stop = new AbortController;
-    const abort = () => stop.abort();
-    let wake = () => {
-      return;
-    };
-    let done = false;
-    nextRun += 1;
-    if (signal?.aborted === true) {
-      abort();
-    }
-    signal?.addEventListener("abort", abort, { once: true });
-    runs.set(run, (text) => {
-      pieces.push(text);
-      wake();
-    });
-    const finished = options.ask("project", [projectId, "agents.stream", extensionArgsToJson([prompt, given, run])], stop.signal).finally(() => {
-      done = true;
-      wake();
-    });
-    finished.catch(() => {
-      return;
-    });
-    try {
-      while (!stop.signal.aborted && (!done || pieces.length > 0)) {
-        const text = pieces.shift();
-        if (text !== undefined) {
-          yield { ok: true, value: { text } };
-        } else {
-          await new Promise((resolve) => {
-            wake = resolve;
-          });
-        }
-      }
-      const outcome = await finished;
-      if (stop.signal.aborted) {
-        yield cancelledAsk();
-      } else if (!outcome.ok) {
-        yield outcome;
-      }
-    } finally {
-      signal?.removeEventListener("abort", abort);
-      runs.delete(run);
-      if (!done) {
-        abort();
-      }
-    }
-  }
-  return {
-    inProject({ id: projectId }) {
-      const areas = extensionProjectCalls((name, args) => call(projectId, name, args), [...EXTENSION_PROJECT_CALL_NAMES, ...Object.keys(EXTENSION_SERVER_PROJECT_CALLS)]);
-      return {
-        ...areas,
-        files: {
-          ...areas.files,
-          watch: (path, listener) => watchFiles(projectId, path, listener)
-        },
-        agents: {
-          ...areas.agents,
-          stream: (prompt, given) => streamAgent(projectId, prompt, given)
-        },
-        projectSettings: options.chosen((key) => projectSettingKey(projectId, key))
-      };
-    },
-    fileChanged: (watch, paths) => watches.get(watch)?.({ paths }),
-    agentPiece: (run, text) => runs.get(run)?.(text)
-  };
-}
-
-// apps/server/src/extensions/server-api.ts
-class MissingHandler extends Error {
-}
-function mapResult(result, next) {
-  return result.ok ? { ok: true, value: next(result.value) } : result;
-}
-var callers = new AsyncLocalStorage;
-function callHandler(handlers, method, args, caller) {
-  const handler = Object.hasOwn(handlers, method) ? handlers[method] : undefined;
-  if (typeof handler !== "function") {
-    throw new MissingHandler(`No method ${method}`);
-  }
-  return callers.run(caller, () => handler(...args));
-}
-function thrownFailure(e) {
-  if (e instanceof MissingHandler) {
-    return { code: "not-found", text: e.message };
-  }
-  if (e instanceof ExtensionError) {
-    return { code: isExtensionErrorCode(e.code) ? e.code : "failed", text: e.text };
-  }
-  return { code: "failed", text: e instanceof Error ? e.message : String(e) };
-}
-function createServerApi(options) {
-  const { ask, send, permissions, provides } = options;
-  const listeners = new Map;
-  const openProjects = new Map;
-  const tools = new Map;
-  const nodeContexts = new Map;
-  const watchers = new Map;
-  const profiles = new Map;
-  const launchSources = new Map;
-  const launchWatches = new Map;
-  const machineSources = new Map;
-  const machineStarts = new Map;
-  const notificationChannels = new Map;
-  const uiSources = new Map;
-  const references = new Map;
-  const slashCommands = new Map;
-  let agentsDescribed = Promise.resolve();
-  const disposers = [];
-  const typed = (method, args, signal) => ask(method, args, signal);
-  const tell = (what, listener) => runListener(listener, (e) => options.log.error(`A listener of ${what} failed:`, e));
-  const watchKey = (what, key, listener) => {
-    const group = watchers.get(key) ?? new Set;
-    const heard = () => tell(what, listener);
-    group.add(heard);
-    watchers.set(key, group);
-    return () => {
-      group.delete(heard);
-    };
-  };
-  const chosen = (what, keyOf) => ({
-    get: async (key) => await options.storage.get(keyOf(key)),
-    watch: (key, listener) => watchKey(`${what}.watch`, keyOf(key), listener)
-  });
-  const machineStore = {
-    async get(key) {
-      assertStorageKey("storage.machine.get", key);
-      return await options.storage.get(key);
-    },
-    async set(key, value) {
-      assertStorageKey("storage.machine.set", key);
-      return options.storage.set(key, value);
-    },
-    async delete(key) {
-      assertStorageKey("storage.machine.delete", key);
-      return options.storage.delete(key);
-    },
-    keys: async () => mapResult(await options.storage.keys(), (keys) => extensionKeysIn(keys, null)),
-    watch(key, listener) {
-      assertStorageKey("storage.machine.watch", key);
-      return watchKey("storage.machine.watch", key, listener);
-    }
-  };
-  const project = createInProject({ id: provides.id, permissions, ask, chosen: (keyOf) => chosen("projectSettings", keyOf), tell });
-  const mayDefine = (define, id) => {
-    const permission = extensionPointOf("server", define)?.point.permission;
-    if (permission !== undefined && !permissions.has(permission)) {
-      throw new Error(missingPermissionMessage(options.provides.id, permission));
-    }
-    const refused = extensionPointRefusal(options.provides, "server", define, id, options.proposedAllowed);
-    if (refused !== null) {
-      throw new Error(refused);
-    }
-  };
-  const server = withKnownOptions("server", {
-    machine: {
-      platform: options.platform,
-      dataFolder: options.dataFolder,
-      linuxRuntime: (wanted = {}) => typed("machine.linuxRuntime", [wanted])
-    },
-    languageServers: {
-      add: async (languageServer) => mapResult(await ask("languages.add", [languageServer]), () => {
-        return;
-      })
-    },
-    projects: { list: () => typed("projects.list", []) },
-    inProject: project.inProject,
-    defineTerminalProfile(profile) {
-      mayDefine("defineTerminalProfile", profile.id);
-      profiles.set(profile.id, profile);
-      send({
-        type: "profile",
-        id: profile.id,
-        title: profile.title,
-        ...profile.icon === undefined ? {} : { icon: profile.icon },
-        available: profile.available !== undefined
-      });
-    },
-    defineLaunchSource(source) {
-      mayDefine("defineLaunchSource", source.id);
-      launchSources.set(source.id, source);
-      send({ type: "launchSource", id: source.id, title: source.title, watches: source.watch !== undefined });
-    },
-    defineProblemSource(source) {
-      mayDefine("defineProblemSource", source.id);
-      send({ type: "problemSource", id: source.id, title: source.title });
-    },
-    defineMachineSource(source) {
-      mayDefine("defineMachineSource", source.id);
-      machineSources.set(source.id, source);
-      send({ type: "machineSource", id: source.id, title: source.title });
-    },
-    defineNotificationChannel(channel) {
-      mayDefine("defineNotificationChannel", channel.id);
-      notificationChannels.set(channel.id, channel);
-      send({ type: "notificationChannel", id: channel.id, title: channel.title });
-    },
-    defineUiSource(source) {
-      mayDefine("defineUiSource", source.id);
-      uiSources.set(source.id, source);
-      send({
-        type: "uiSource",
-        id: source.id,
-        description: source.description,
-        ...source.parameters === undefined ? {} : { parameters: source.parameters }
-      });
-    },
-    defineReference(reference) {
-      mayDefine("defineReference", reference.id);
-      references.set(reference.id, reference);
-      send({ type: "reference", id: reference.id, title: reference.title });
-    },
-    defineSlashCommand(command) {
-      mayDefine("defineSlashCommand", command.name);
-      slashCommands.set(command.name, command);
-      send({ type: "slashCommand", name: command.name, description: command.description });
-    },
-    defineAgentProvider(provider) {
-      mayDefine("defineAgentProvider", provider.id);
-      if (extensionAgentKind(options.provides.id, provider.id) === null) {
-        throw new Error(`defineAgentProvider ${provider.id}: the id of the extension and this id are together at most 29 characters`);
-      }
-      const spawn = provider.spawn();
-      const describe = (models) => send({ type: "agentProvider", id: provider.id, description: { name: provider.name, protocol: provider.protocol, spawn, models } });
-      if (provider.models === undefined) {
-        describe([]);
-        return;
-      }
-      const listed = (async () => provider.models?.() ?? [])().then(describe, (e) => {
-        options.log.error(`The models of ${provider.id} could not be listed:`, e);
-        describe([]);
-      });
-      agentsDescribed = Promise.all([agentsDescribed, listed]).then(() => {
-        return;
-      });
-    },
-    defineAgentTool(tool) {
-      if (!permissions.has("tools.provide")) {
-        throw new Error(TOOL_NEEDS_PERMISSION);
-      }
-      tools.set(tool.id, tool);
-      send({ type: "tool", name: tool.id, description: tool.description, parameters: tool.parameters ?? { type: "object", properties: {} } });
-    },
-    schedule(task) {
-      if (!permissions.has("clock")) {
-        throw new Error(SCHEDULE_NEEDS_CLOCK);
-      }
-      let running = false;
-      options.clock.every(everyMs(task.every), async () => {
-        if (running) {
-          return;
-        }
-        running = true;
-        try {
-          await task.run();
-        } catch (e) {
-          options.log.error(`${task.id} failed:`, e);
-        } finally {
-          running = false;
-        }
-      });
-    },
-    defineServer: (api) => api,
-    onEvent(name, listener, filter) {
-      const group = listeners.get(name) ?? new Set;
-      const only = filter?.project?.id;
-      const heard = only === undefined ? listener : (payload) => payload.project?.id === only ? listener(payload) : undefined;
-      group.add(heard);
-      listeners.set(name, group);
-      send({ type: "subscribe", name });
-      if (name === "project.opened" && openProjects.size > 0) {
-        const open = [...openProjects.keys()];
-        queueMicrotask(() => {
-          for (const id of open) {
-            const payload = openProjects.get(id);
-            if (payload !== undefined && group.has(heard)) {
-              tell(name, () => heard(payload));
-            }
-          }
-        });
-      }
-      return () => {
-        if (group.delete(heard) && group.size === 0 && name !== "project.opened" && name !== "project.closed") {
-          send({ type: "unsubscribe", name });
-        }
-      };
-    },
-    emit(...[name, payload]) {
-      send({ type: "emit", name, payload });
-    },
-    serverEvents: () => ({
-      emit: (...[name, payload]) => send({ type: "emit", name, payload })
-    }),
-    onDispose(listener) {
-      disposers.push(listener);
-    },
-    defineNodeContext(nodeType, read) {
-      nodeContexts.set(nodeType, read);
-    },
-    storage: { machine: machineStore },
-    settings: chosen("settings", machineSettingKey),
-    secrets: {
-      get: async (key) => await options.secrets.get(key),
-      set: (key, value) => options.secrets.set(key, value),
-      delete: (key) => options.secrets.delete(key)
-    },
-    callerProject: () => callers.getStore() ?? null,
-    ExtensionError,
-    unwrap: unwrapExtensionResult,
-    log: options.log
-  });
-  return {
-    server,
-    agentsDescribed: () => agentsDescribed,
-    runTool(name, input, context) {
-      const tool = tools.get(name);
-      if (tool === undefined) {
-        throw new MissingHandler(`No tool ${name}`);
-      }
-      return tool.run(input, context);
-    },
-    readNodeContext: (node, project) => nodeContexts.get(node.type)?.(node, { project }) ?? [],
-    askProfile(id, method, input) {
-      const profile = profiles.get(id);
-      if (profile === undefined) {
-        throw new MissingHandler(`No terminal profile ${id}`);
-      }
-      if (method === "available") {
-        return profile.available?.(input) ?? true;
-      }
-      return profile.spawn(input);
-    },
-    async askLaunchSource(id, method, project) {
-      const source = launchSources.get(id);
-      if (source === undefined) {
-        throw new MissingHandler(`No launch source ${id}`);
-      }
-      if (method === "list") {
-        return source.list(project);
-      }
-      const key = `${id}
-${project.id}`;
-      const stop = launchWatches.get(key);
-      launchWatches.delete(key);
-      stop?.();
-      if (method === "watch" && source.watch !== undefined) {
-        let open = true;
-        let ended = null;
-        const end = () => {
-          open = false;
-          ended?.();
-        };
-        launchWatches.set(key, end);
-        let answered;
-        try {
-          answered = await source.watch(project, () => {
-            if (open) {
-              send({ type: "launchesChanged", source: id, projectId: project.id });
-            }
-          });
-        } catch (e) {
-          open = false;
-          if (launchWatches.get(key) === end) {
-            launchWatches.delete(key);
-          }
-          throw e;
-        }
-        if (typeof answered !== "function") {
-          options.log.error(`The watch of ${id} answered no function to stop it with`);
-        } else if (open) {
-          ended = answered;
-        } else {
-          answered();
-        }
-      }
-      return null;
-    },
-    async askMachineSource(id, method, { project, candidate, run }) {
-      const source = machineSources.get(id);
-      if (source === undefined) {
-        throw new MissingHandler(`No machine source ${id}`);
-      }
-      if (method === "list") {
-        return source.list(project);
-      }
-      if (candidate === undefined || run === undefined) {
-        throw new TypeError("A start names a place and a number");
-      }
-      const abort = new AbortController;
-      machineStarts.set(run, abort);
-      try {
-        return await source.start(candidate, {
-          project,
-          report: (line) => send({ type: "machineReport", run, line: String(line) }),
-          signal: abort.signal
-        });
-      } finally {
-        machineStarts.delete(run);
-      }
-    },
-    abortMachineStart(run) {
-      machineStarts.get(run)?.abort();
-    },
-    async deliverNotification(id, notification) {
-      const channel = notificationChannels.get(id);
-      if (channel === undefined) {
-        throw new MissingHandler(`No notification channel ${id}`);
-      }
-      await channel.deliver(notification);
-      return null;
-    },
-    readUiSource(id, args, project) {
-      const source = uiSources.get(id);
-      if (source === undefined) {
-        throw new MissingHandler(`No UI source ${id}`);
-      }
-      return source.read(args, { project });
-    },
-    askReference(id, method, { project, item }) {
-      const reference = references.get(id);
-      if (reference === undefined) {
-        throw new MissingHandler(`No reference ${id}`);
-      }
-      if (method === "list") {
-        return reference.list({ project });
-      }
-      if (item === undefined) {
-        throw new TypeError("A read names the thing to read");
-      }
-      return reference.read(item, { project });
-    },
-    expandCommand(name, args, project) {
-      const command = slashCommands.get(name);
-      if (command === undefined) {
-        throw new MissingHandler(`No slash command ${name}`);
-      }
-      return command.run(args, { project });
-    },
-    deliver(name, payload) {
-      const { project } = payload;
-      if (name === "project.opened" && project !== undefined) {
-        openProjects.set(project.id, payload);
-      } else if (name === "project.closed" && project !== undefined) {
-        openProjects.delete(project.id);
-      }
-      for (const listener of [...listeners.get(name) ?? []]) {
-        tell(name, () => listener(payload));
-      }
-    },
-    fileChanged: project.fileChanged,
-    agentPiece: project.agentPiece,
-    storageChanged(key) {
-      for (const listener of [...watchers.get(key) ?? []]) {
-        listener();
-      }
-    },
-    async dispose() {
-      await Promise.all(disposers.map(async (dispose) => {
-        try {
-          await dispose();
-        } catch (e) {
-          options.log.error("onDispose failed:", e);
-        }
-      }));
-    }
-  };
-}
-
-// @adecore/drawing/dist/protocol.js
-var DrawingFontSchema = _enum(["hand", "sans", "mono"]);
-var DrawingColorSchema = _enum(["ink", "muted", "accent", "red", "orange", "yellow", "green", "blue", "purple", "pink"]);
-var DRAWING_COLORS = DrawingColorSchema.options;
-var DrawingFillSchema = _enum(["none", "solid", "hachure"]);
-var DrawingStrokeStyleSchema = _enum(["solid", "dashed", "dotted"]);
-var DrawingStrokeWidthSchema = union([literal(1), literal(2), literal(4)]);
-var DrawingRoughnessSchema = union([literal(0), literal(1), literal(2)]);
-var DrawingAlignSchema = _enum(["left", "center", "right"]);
-var DRAWING_TEXT_SIZE_MIN = 12;
-var DRAWING_TEXT_SIZE_MAX = 96;
-var ElementBaseSchema = object({
-  id: string2().min(1),
-  x: number2(),
-  y: number2(),
-  w: number2(),
-  h: number2(),
-  angle: number2().optional(),
-  stroke: DrawingColorSchema,
-  strokeWidth: DrawingStrokeWidthSchema,
-  strokeStyle: DrawingStrokeStyleSchema.optional(),
-  fill: DrawingFillSchema.optional(),
-  fillColor: DrawingColorSchema.optional(),
-  roughness: DrawingRoughnessSchema.optional(),
-  seed: number2().int().nonnegative(),
-  locked: boolean2().optional()
+// packages/contracts/src/chat-search.ts
+var CHAT_SEARCH_MAX_HITS = 500;
+var ChatSearchPayloadSchema = object({
+  projectId: string2().min(1),
+  query: string2().min(1).max(256),
+  searchId: string2().min(1).max(64),
+  limit: number2().int().min(1).max(CHAT_SEARCH_MAX_HITS).optional()
 });
-var DrawingElementSchema = discriminatedUnion("kind", [
-  ElementBaseSchema.extend({ kind: literal("rect"), radius: number2().nonnegative().optional() }),
-  ElementBaseSchema.extend({ kind: literal("diamond") }),
-  ElementBaseSchema.extend({ kind: literal("ellipse") }),
-  ElementBaseSchema.extend({
-    kind: literal("line"),
-    points: array(tuple([number2(), number2()])).min(2),
-    arrowStart: boolean2().optional(),
-    arrowEnd: boolean2().optional()
-  }),
-  ElementBaseSchema.extend({
-    kind: literal("freehand"),
-    points: array(tuple([number2(), number2(), number2().optional()])).min(1)
-  }),
-  ElementBaseSchema.extend({
-    kind: literal("text"),
-    text: string2(),
-    size: number2().int().min(DRAWING_TEXT_SIZE_MIN).max(DRAWING_TEXT_SIZE_MAX),
-    font: DrawingFontSchema.optional(),
-    align: DrawingAlignSchema.optional(),
-    sized: boolean2().optional()
-  }),
-  ElementBaseSchema.extend({
-    kind: literal("note"),
-    text: string2(),
-    size: number2().int().min(DRAWING_TEXT_SIZE_MIN).max(DRAWING_TEXT_SIZE_MAX),
-    font: DrawingFontSchema.optional(),
-    align: DrawingAlignSchema.optional()
-  })
-]);
-var DRAWING_VERSION = 1;
-var DrawingContentSchema = object({
-  elements: array(DrawingElementSchema)
+var ChatSearchHitSchema = object({
+  chatId: string2().min(1),
+  itemId: string2().min(1),
+  author: _enum(["person", "agent"]),
+  snippet: string2(),
+  matchStart: number2().int().nonnegative(),
+  matchLength: number2().int().nonnegative(),
+  createdAt: number2()
 });
-var DrawingDocumentSchema = DrawingContentSchema.extend({
-  version: literal(DRAWING_VERSION),
-  rev: number2().int().nonnegative()
+var ChatSearchResultSchema = object({
+  hits: array(ChatSearchHitSchema),
+  chats: array(object({ chatId: string2().min(1), title: string2() })),
+  searched: number2().int().nonnegative(),
+  failed: array(object({ chatId: string2().min(1), title: string2(), reason: string2() })),
+  truncated: boolean2(),
+  cancelled: boolean2()
+});
+var ChatSearchCancelPayloadSchema = object({ searchId: string2().min(1).max(64) });
+var ChatExternalPayloadSchema = object({ projectId: string2().min(1) });
+var ChatExternalSessionSchema = object({
+  provider: AgentKindSchema,
+  account: ProviderAccountIdSchema.optional(),
+  sessionId: string2().min(1),
+  title: string2(),
+  updatedAt: number2(),
+  cwd: string2()
+});
+var ChatExternalResultSchema = object({
+  sessions: array(ChatExternalSessionSchema),
+  failed: array(object({ provider: AgentKindSchema, reason: string2() }))
 });
 
 // @adecore/diagram/dist/protocol.js
@@ -10610,180 +10007,9 @@ function diagramProblemIn(content) {
   }
   return null;
 }
-// @adecore/drawing/dist/edits.js
-var DRAWING_EDIT_LIMITS = { perEdit: 200, elements: 5000 };
-var point = tuple([number2(), number2()]);
-var pressurePoint = tuple([number2(), number2(), number2().optional()]);
-var textSize = number2().int().min(DRAWING_TEXT_SIZE_MIN).max(DRAWING_TEXT_SIZE_MAX);
-var placed = {
-  x: number2(),
-  y: number2(),
-  w: number2(),
-  h: number2(),
-  angle: number2().optional(),
-  stroke: DrawingColorSchema.optional(),
-  strokeWidth: DrawingStrokeWidthSchema.optional(),
-  strokeStyle: DrawingStrokeStyleSchema.optional(),
-  fill: DrawingFillSchema.optional(),
-  fillColor: DrawingColorSchema.optional(),
-  roughness: DrawingRoughnessSchema.optional()
-};
-var written = { text: string2(), size: textSize.optional(), font: DrawingFontSchema.optional(), align: DrawingAlignSchema.optional() };
-var NewDrawingElementSchema = discriminatedUnion("kind", [
-  strictObject({ kind: literal("rect"), ...placed, radius: number2().nonnegative().optional() }),
-  strictObject({ kind: literal("diamond"), ...placed }),
-  strictObject({ kind: literal("ellipse"), ...placed }),
-  strictObject({ kind: literal("line"), ...placed, points: array(point).min(2), arrowStart: boolean2().optional(), arrowEnd: boolean2().optional() }),
-  strictObject({ kind: literal("freehand"), ...placed, points: array(pressurePoint).min(1) }),
-  strictObject({ kind: literal("text"), ...placed, ...written }),
-  strictObject({ kind: literal("note"), ...placed, ...written })
-]);
-var KIND_FIELDS = {
-  rect: ["radius"],
-  diamond: [],
-  ellipse: [],
-  line: ["points", "arrowStart", "arrowEnd"],
-  freehand: ["points"],
-  text: ["text", "size", "font", "align"],
-  note: ["text", "size", "font", "align"]
-};
-var DrawingElementPatchSchema = strictObject({
-  id: string2().min(1),
-  ...object(placed).partial().shape,
-  radius: number2().nonnegative().optional(),
-  points: array(pressurePoint).min(1).optional(),
-  arrowStart: boolean2().optional(),
-  arrowEnd: boolean2().optional(),
-  text: string2().optional(),
-  size: textSize.optional(),
-  font: DrawingFontSchema.optional(),
-  align: DrawingAlignSchema.optional()
-});
-var DrawingEditSchema = strictObject({
-  add: array(NewDrawingElementSchema).optional(),
-  update: array(DrawingElementPatchSchema).optional(),
-  remove: array(string2().min(1)).optional()
-});
-function touched(edit) {
-  return (edit.add?.length ?? 0) + (edit.update?.length ?? 0) + (edit.remove?.length ?? 0);
-}
-function idProblems(byId, edit) {
-  const problems = [];
-  const named = new Set;
-  const check = (id, path) => {
-    const element = byId.get(id);
-    if (element === undefined) {
-      problems.push({ path, message: `the drawing has no element ${id}` });
-    } else if (element.locked === true) {
-      problems.push({ path, message: `${id} is locked, so an edit leaves it as it is` });
-    } else if (named.has(id)) {
-      problems.push({ path, message: `${id} is named twice in this edit` });
-    }
-    named.add(id);
-  };
-  edit.update?.forEach((patch, i) => check(patch.id, ["update", i, "id"]));
-  edit.remove?.forEach((id, i) => check(id, ["remove", i]));
-  return problems;
-}
-function kindProblems(byId, edit) {
-  const shared = new Set(Object.keys(placed));
-  return (edit.update ?? []).flatMap((patch, i) => {
-    const element = byId.get(patch.id);
-    if (element === undefined) {
-      return [];
-    }
-    return Object.keys(patch).filter((key) => key !== "id" && !shared.has(key) && !KIND_FIELDS[element.kind].includes(key)).map((key) => ({ path: ["update", i, key], message: `${patch.id} is a ${element.kind}, which has no field ${key}` }));
-  });
-}
-function created(element, mint) {
-  const base = { stroke: "ink", strokeWidth: 2, ...element, id: mint.id(), seed: mint.seed() };
-  return DrawingElementSchema.parse(base.kind === "text" || base.kind === "note" ? { size: 20, ...base } : base);
-}
-function applyDrawingEdit(elements, edit, mint) {
-  if (touched(edit) > DRAWING_EDIT_LIMITS.perEdit) {
-    return { ok: false, problems: [{ path: [], message: `an edit touches at most ${DRAWING_EDIT_LIMITS.perEdit} elements; split it` }] };
-  }
-  const byId = new Map(elements.map((element) => [element.id, element]));
-  const problems = [...idProblems(byId, edit), ...kindProblems(byId, edit)];
-  const patches = new Map((edit.update ?? []).map((patch) => [patch.id, patch]));
-  const removed = new Set(edit.remove ?? []);
-  const next = [];
-  for (const element of elements) {
-    if (removed.has(element.id)) {
-      continue;
-    }
-    const patch = patches.get(element.id);
-    if (patch === undefined) {
-      next.push(element);
-      continue;
-    }
-    const parsed = DrawingElementSchema.safeParse({ ...element, ...patch });
-    if (!parsed.success) {
-      const index = edit.update.indexOf(patch);
-      problems.push(...parsed.error.issues.map((issue) => ({
-        path: ["update", index, ...issue.path.map((key) => typeof key === "number" ? key : String(key))],
-        message: issue.message
-      })));
-      continue;
-    }
-    next.push(parsed.data);
-  }
-  const added = (edit.add ?? []).map((element) => created(element, mint));
-  if (next.length + added.length > DRAWING_EDIT_LIMITS.elements) {
-    problems.push({
-      path: ["add"],
-      message: `a drawing holds at most ${DRAWING_EDIT_LIMITS.elements} elements, and this edit would leave it at ${next.length + added.length}`
-    });
-  }
-  if (problems.length > 0) {
-    return { ok: false, problems };
-  }
-  return { ok: true, elements: [...next, ...added], added: added.map((element) => element.id) };
-}
-// packages/contracts/src/extension-context.ts
-function contextSelection(of) {
-  const named = new Set(of.nodeIds ?? []);
-  return (nodeId, viewId) => viewId === of.viewId || named.has(nodeId);
-}
-// packages/contracts/src/chat-search.ts
-var CHAT_SEARCH_MAX_HITS = 500;
-var ChatSearchPayloadSchema = object({
-  projectId: string2().min(1),
-  query: string2().min(1).max(256),
-  searchId: string2().min(1).max(64),
-  limit: number2().int().min(1).max(CHAT_SEARCH_MAX_HITS).optional()
-});
-var ChatSearchHitSchema = object({
-  chatId: string2().min(1),
-  itemId: string2().min(1),
-  author: _enum(["person", "agent"]),
-  snippet: string2(),
-  matchStart: number2().int().nonnegative(),
-  matchLength: number2().int().nonnegative(),
-  createdAt: number2()
-});
-var ChatSearchResultSchema = object({
-  hits: array(ChatSearchHitSchema),
-  chats: array(object({ chatId: string2().min(1), title: string2() })),
-  searched: number2().int().nonnegative(),
-  failed: array(object({ chatId: string2().min(1), title: string2(), reason: string2() })),
-  truncated: boolean2(),
-  cancelled: boolean2()
-});
-var ChatSearchCancelPayloadSchema = object({ searchId: string2().min(1).max(64) });
-var ChatExternalPayloadSchema = object({ projectId: string2().min(1) });
-var ChatExternalSessionSchema = object({
-  provider: AgentKindSchema,
-  account: ProviderAccountIdSchema.optional(),
-  sessionId: string2().min(1),
-  title: string2(),
-  updatedAt: number2(),
-  cwd: string2()
-});
-var ChatExternalResultSchema = object({
-  sessions: array(ChatExternalSessionSchema),
-  failed: array(object({ provider: AgentKindSchema, reason: string2() }))
-});
+
+// packages/contracts/src/agent.ts
+var SubagentStopPayloadSchema = ChatStopSubagentPayloadSchema.extend({ childId: string2().min(1).optional() });
 
 // packages/contracts/src/device.ts
 var DeviceIdSchema = string2().min(1).max(256);
@@ -11750,6 +10976,46 @@ var GitWorkingAgentSchema = object({
 var GitWorkingAgentsResultSchema = object({
   agents: array(GitWorkingAgentSchema)
 });
+
+// packages/contracts/src/node-accents.ts
+var NODE_ACCENT_NAMES = [
+  "red",
+  "orange",
+  "amber",
+  "yellow",
+  "lime",
+  "green",
+  "emerald",
+  "teal",
+  "cyan",
+  "sky",
+  "blue",
+  "indigo",
+  "violet",
+  "purple",
+  "fuchsia",
+  "pink",
+  "rose"
+];
+var NODE_ACCENT_COLORS = {
+  red: "#e7000b",
+  orange: "#f54900",
+  amber: "#e17100",
+  yellow: "#d08700",
+  lime: "#5ea500",
+  green: "#00a63e",
+  emerald: "#009966",
+  teal: "#009689",
+  cyan: "#0092b8",
+  sky: "#0084d1",
+  blue: "#155dfc",
+  indigo: "#4f39f6",
+  violet: "#7f22fe",
+  purple: "#9810fa",
+  fuchsia: "#c800de",
+  pink: "#e60076",
+  rose: "#ec003f"
+};
 
 // packages/contracts/src/project-icons.ts
 var PROJECT_ICON_NAMES = [
@@ -13816,8 +13082,12 @@ function parseExtensionProjectArgs(call, given) {
   const parsed = schema.safeParse(args.slice(0, schema.def.items.length));
   return parsed.success ? { ok: true, args: parsed.data } : { ok: false, message: wrongArgument(call, schema, parsed.error.issues, true) };
 }
+function openDiffProblem(path, options) {
+  const parsed = parseExtensionProjectArgs("git.diff", options === undefined ? [path] : [path, options]);
+  return parsed.ok ? null : parsed.message.replace("git.diff", "git.openDiff");
+}
 var PLACES = ["first", "second", "third"];
-var UNITS2 = { string: " characters", array: " items" };
+var UNITS = { string: " characters", array: " items" };
 function argumentNamed(path, placed) {
   const keys = path.slice(placed ? 1 : 0).map(String);
   return keys.length > 0 ? keys.join(".") : `the ${PLACES[Number(path[0] ?? 0)] ?? "last"} argument`;
@@ -13851,16 +13121,750 @@ function wrongValue(call, issue, placed) {
   }
   const argument = argumentNamed(issue.path, placed);
   if (issue.code === "too_big") {
-    return `${call}: ${argument} is at most ${issue.maximum}${UNITS2[issue.origin] ?? ""}`;
+    return `${call}: ${argument} is at most ${issue.maximum}${UNITS[issue.origin] ?? ""}`;
   }
   if (issue.code === "too_small") {
-    const unit = UNITS2[issue.origin];
+    const unit = UNITS[issue.origin];
     if (unit !== undefined && issue.minimum === 1) {
       return `${call}: ${argument} is empty`;
     }
     return `${call}: ${argument} is ${issue.inclusive === false ? "more than" : "at least"} ${issue.minimum}${unit ?? ""}`;
   }
   return `${call} takes another argument: ${argument}: ${issue.message}`;
+}
+
+// packages/contracts/src/extension-results.ts
+function isExtensionErrorCode(code) {
+  return EXTENSION_ERROR_CODES.includes(code);
+}
+function extensionChatFor(summary, seesStatus) {
+  if (seesStatus) {
+    return summary;
+  }
+  const { status: _status, ...rest } = summary;
+  return rest;
+}
+
+// packages/contracts/src/extension-storage.ts
+var EXTENSION_KEY_MAX = 256;
+var EXTENSION_VALUE_MAX_BYTES = 4 * 1024 * 1024;
+var EXTENSION_STORAGE_MAX_BYTES = 32 * 1024 * 1024;
+var PROJECT = "project:";
+var SETTING = "setting:";
+var PROJECT_SETTING = "setting.";
+function projectKeyPrefix(projectId) {
+  return `${PROJECT}${projectId}:`;
+}
+function projectSettingKey(projectId, key) {
+  return `${projectKeyPrefix(projectId)}${PROJECT_SETTING}${key}`;
+}
+function machineSettingKey(key) {
+  return `${SETTING}${key}`;
+}
+function extensionKeysIn(keys, projectId) {
+  if (projectId === null) {
+    return keys.filter((key) => !key.startsWith(PROJECT) && !key.startsWith(SETTING)).toSorted();
+  }
+  const prefix = projectKeyPrefix(projectId);
+  return keys.flatMap((key) => key.startsWith(prefix) ? [key.slice(prefix.length)] : []).filter((key) => !key.startsWith(PROJECT_SETTING)).toSorted();
+}
+function storageKeyProblem(call, key) {
+  if (typeof key !== "string" || key === "") {
+    return `${call} takes a key, such as 'drafts'`;
+  }
+  if (key.length > EXTENSION_KEY_MAX) {
+    return `${call}: the key is at most ${EXTENSION_KEY_MAX} characters`;
+  }
+  return [PROJECT, SETTING, PROJECT_SETTING].some((taken) => key.startsWith(taken)) ? `${call}: a key starts with none of project:, setting: and setting., which Ruimte keeps its own under` : null;
+}
+function assertStorageKey(call, key) {
+  const problem = storageKeyProblem(call, key);
+  if (problem !== null) {
+    throw new TypeError(problem);
+  }
+}
+function megabytes(bytes) {
+  return `${bytes / (1024 * 1024)} MB`;
+}
+function bytesOf(value) {
+  return new TextEncoder().encode(JSON.stringify(value) ?? "").byteLength;
+}
+function storedValueProblem(value) {
+  return bytesOf(value) > EXTENSION_VALUE_MAX_BYTES ? `The value of one key is at most ${megabytes(EXTENSION_VALUE_MAX_BYTES)} as JSON` : null;
+}
+function storedTextProblem(text) {
+  const fits = text.length * 3 <= EXTENSION_STORAGE_MAX_BYTES;
+  return fits || new TextEncoder().encode(text).byteLength <= EXTENSION_STORAGE_MAX_BYTES ? null : `Everything one extension keeps on a machine is at most ${megabytes(EXTENSION_STORAGE_MAX_BYTES)} as JSON`;
+}
+function canonical(value) {
+  if (Array.isArray(value)) {
+    return value.map(canonical);
+  }
+  if (typeof value !== "object" || value === null) {
+    return value;
+  }
+  return Object.fromEntries(Object.entries(value).toSorted(([left], [right]) => left < right ? -1 : 1).map(([key, held]) => [key, canonical(held)]));
+}
+function nodeDataVersion(data) {
+  const text = JSON.stringify(canonical(data ?? null)) ?? "null";
+  let first = 3735928559;
+  let second = 1103547991;
+  for (let index = 0;index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    first = Math.imul(first ^ code, 2654435761);
+    first ^= first >>> 16;
+    second = Math.imul(second ^ code, 1597334677);
+    second ^= second >>> 15;
+  }
+  return `${(first >>> 0).toString(16)}-${(second >>> 0).toString(16)}-${text.length.toString(16)}`;
+}
+function nodeDataConflict(nodeId, data, version) {
+  return version === undefined || version === nodeDataVersion(data) ? null : `The data of ${nodeId} changed since version ${version} was read`;
+}
+
+// apps/server/src/extensions/server-api.ts
+import { AsyncLocalStorage } from "async_hooks";
+
+// apps/server/src/extensions/policy.ts
+function permissionsOf(manifest) {
+  return new Set(Object.keys(manifest?.permissions ?? {}));
+}
+function eventRefusal(name, permissions) {
+  if (!isExtensionProjectEvent(name)) {
+    return `${name} is no event an extension can follow`;
+  }
+  const permission = EXTENSION_PROJECT_EVENTS[name].server;
+  return permissions.has(permission) ? null : `${name} needs the permission ${permission} in manifest.json`;
+}
+function missingPermission(id, permission, permissions) {
+  if (permissions.has(permission)) {
+    return null;
+  }
+  return { code: "permission-denied", message: missingPermissionMessage(id, permission) };
+}
+function agentStartRefusal(id, { worktree }, permissions) {
+  return missingPermission(id, "agents.start", permissions) ?? (worktree === undefined ? null : missingPermission(id, "worktrees.write", permissions));
+}
+var STORAGE_ASKS = new Set(["storage.get", "storage.set", "storage.delete", "storage.keys"]);
+var ASK_PERMISSIONS = {
+  "projects.list": "projects.read",
+  "languages.add": "languageServers.provide",
+  "machine.linuxRuntime": "machineSources.provide",
+  "files.unwatch": "files.read"
+};
+function askRefusal(id, method, permissions) {
+  if (STORAGE_ASKS.has(method) || method === "project") {
+    return null;
+  }
+  const permission = Object.hasOwn(ASK_PERMISSIONS, method) ? ASK_PERMISSIONS[method] : undefined;
+  return permission === undefined ? { code: "not-found", message: `An extension cannot ask for ${method}` } : missingPermission(id, permission, permissions);
+}
+function terminalWriteRefusal(id, nodeId, record, awaitsPerson) {
+  if (record?.openedBy !== id) {
+    return { code: "refused", message: `${id} did not open the terminal ${nodeId}, so it cannot type into it` };
+  }
+  if (awaitsPerson) {
+    return { code: "refused", message: `An agent in the terminal ${nodeId} waits for the person, so nothing is typed into it` };
+  }
+  return null;
+}
+function terminalStopRefusal(id, nodeId, record) {
+  return record?.openedBy === id ? null : { code: "refused", message: `${id} did not open the terminal ${nodeId}, so it cannot stop it` };
+}
+function providedRefusal(manifest, kind, what, id, proposedAllowed) {
+  const permission = EXTENSION_POINTS[kind]?.permission;
+  const missing = permission === undefined ? null : missingPermission(manifest.id, permission, permissionsOf(manifest));
+  if (missing !== null) {
+    return missing;
+  }
+  return providedIds(manifest, kind, proposedAllowed).includes(id) ? null : { code: "not-found", message: `${manifest.id} supplies no ${what} ${id}` };
+}
+function terminalProfileRefusal(manifest, profile, proposedAllowed) {
+  return providedRefusal(manifest, "terminalProfiles", "terminal profile", profile, proposedAllowed);
+}
+function problemSourceRefusal(manifest, source, proposedAllowed) {
+  return providedRefusal(manifest, "problemSources", "problem source", source, proposedAllowed);
+}
+var MAX_SENDS_PER_HOUR = 20;
+var MAX_NOTIFICATIONS_PER_HOUR = 10;
+var HOUR_MS = 3600000;
+
+class SendLimit {
+  sends = new Map;
+  now;
+  constructor(now) {
+    this.now = now;
+  }
+  take(id, chatId) {
+    return this.counted(`${id}:${chatId}`, MAX_SENDS_PER_HOUR) ? null : { code: "limit", message: `${id} sent ${chatId} ${MAX_SENDS_PER_HOUR} messages this hour and has to wait` };
+  }
+  takeNotification(id) {
+    return this.counted(id, MAX_NOTIFICATIONS_PER_HOUR) ? null : { code: "limit", message: `${id} sent ${MAX_NOTIFICATIONS_PER_HOUR} notifications this hour and has to wait` };
+  }
+  counted(key, max) {
+    const now = this.now();
+    const recent = (this.sends.get(key) ?? []).filter((at) => now - at < HOUR_MS);
+    const fits = recent.length < max;
+    this.sends.set(key, fits ? [...recent, now] : recent);
+    return fits;
+  }
+}
+function chatStopRefusal(id, chatId, startedBy) {
+  return startedBy === id ? null : { code: "refused", message: `${id} did not start the chat ${chatId}, so it cannot stop its turn` };
+}
+function chatUnqueueRefusal(id, chatId, sent) {
+  return sent ? null : { code: "refused", message: `${id} did not send that message to ${chatId}, so it cannot take it back` };
+}
+function chatWorkingRefusal(chatId, working) {
+  return working ? { code: "refused", message: `The chat ${chatId} is working; try again once its turn ended` } : null;
+}
+var TOOL_NEEDS_PERMISSION = "defineAgentTool needs the permission tools.provide in manifest.json";
+var SCHEDULE_NEEDS_CLOCK = "schedule needs the permission clock in manifest.json";
+var UNITS2 = { s: 1000, m: 60000, h: 3600000 };
+var MIN_EVERY_MS = 1e4;
+var MAX_EVERY_MS = 2 ** 31 - 1;
+function everyMs(every) {
+  const match = /^(\d+)([smh])$/.exec(every);
+  const ms = match === null ? 0 : Number(match[1]) * UNITS2[match[2]];
+  if (ms < MIN_EVERY_MS || ms > MAX_EVERY_MS) {
+    throw new Error(`schedule takes something like 30s, 5m or 1h, of at least 10 seconds and at most 596h, not ${every}`);
+  }
+  return ms;
+}
+
+// apps/server/src/extensions/server-project.ts
+function cancelledAsk() {
+  return { ok: false, error: { code: "cancelled", message: "The call was stopped" } };
+}
+function heldBack({ id, permissions }, call, args) {
+  if (call === "files.find") {
+    const { extensions } = args[0] ?? {};
+    const problem = extensions === undefined ? null : fileExtensionsProblem(call, extensions);
+    if (problem !== null) {
+      throw new TypeError(problem);
+    }
+  }
+  if (call !== "files.writeBytes") {
+    return null;
+  }
+  const [, bytes, options] = args;
+  const problem = writeBytesProblem(bytes, options);
+  if (problem !== null) {
+    throw new TypeError(problem);
+  }
+  if (!isUint8Array(bytes) || bytes.byteLength <= EXTENSION_FILE_MAX_BYTES) {
+    return null;
+  }
+  const refused = missingPermission(id, extensionCallPermission(call) ?? call, permissions);
+  return { ok: false, error: refused ?? { code: "limit", message: `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes` } };
+}
+function createInProject(options) {
+  const watches = new Map;
+  let nextWatch = 1;
+  const runs = new Map;
+  let nextRun = 1;
+  const call = async (projectId, name, given) => {
+    const { args, signal } = extensionCallSignal(given);
+    const held = heldBack(options, name, args);
+    if (held !== null) {
+      return held;
+    }
+    const answer = await options.ask("project", [projectId, name, extensionArgsToJson(args)], signal);
+    return answer.ok ? { ok: true, value: extensionValueFromJson(answer.value?.value) } : answer;
+  };
+  const watchFiles = async (projectId, path, listener) => {
+    const watch = nextWatch;
+    nextWatch += 1;
+    watches.set(watch, (change) => options.tell("files.watch", () => listener(change)));
+    const watching = await call(projectId, "files.watch", [path, watch]);
+    if (!watching.ok) {
+      watches.delete(watch);
+      return watching;
+    }
+    return {
+      ok: true,
+      value: () => {
+        if (watches.delete(watch)) {
+          options.ask("files.unwatch", [watch]);
+        }
+      }
+    };
+  };
+  async function* streamAgent(projectId, prompt, { signal, ...given } = {}) {
+    const run = nextRun;
+    const pieces = [];
+    const stop = new AbortController;
+    const abort = () => stop.abort();
+    let wake = () => {
+      return;
+    };
+    let done = false;
+    nextRun += 1;
+    if (signal?.aborted === true) {
+      abort();
+    }
+    signal?.addEventListener("abort", abort, { once: true });
+    runs.set(run, (text) => {
+      pieces.push(text);
+      wake();
+    });
+    const finished = options.ask("project", [projectId, "agents.stream", extensionArgsToJson([prompt, given, run])], stop.signal).finally(() => {
+      done = true;
+      wake();
+    });
+    finished.catch(() => {
+      return;
+    });
+    try {
+      while (!stop.signal.aborted && (!done || pieces.length > 0)) {
+        const text = pieces.shift();
+        if (text !== undefined) {
+          yield { ok: true, value: { text } };
+        } else {
+          await new Promise((resolve) => {
+            wake = resolve;
+          });
+        }
+      }
+      const outcome = await finished;
+      if (stop.signal.aborted) {
+        yield cancelledAsk();
+      } else if (!outcome.ok) {
+        yield outcome;
+      }
+    } finally {
+      signal?.removeEventListener("abort", abort);
+      runs.delete(run);
+      if (!done) {
+        abort();
+      }
+    }
+  }
+  return {
+    inProject({ id: projectId }) {
+      const areas = extensionProjectCalls((name, args) => call(projectId, name, args), [...EXTENSION_PROJECT_CALL_NAMES, ...Object.keys(EXTENSION_SERVER_PROJECT_CALLS)]);
+      return {
+        ...areas,
+        files: {
+          ...areas.files,
+          watch: (path, listener) => watchFiles(projectId, path, listener)
+        },
+        agents: {
+          ...areas.agents,
+          stream: (prompt, given) => streamAgent(projectId, prompt, given)
+        },
+        projectSettings: options.chosen((key) => projectSettingKey(projectId, key))
+      };
+    },
+    fileChanged: (watch, paths) => watches.get(watch)?.({ paths }),
+    agentPiece: (run, text) => runs.get(run)?.(text)
+  };
+}
+
+// apps/server/src/extensions/server-api.ts
+class MissingHandler extends Error {
+}
+function mapResult(result, next) {
+  return result.ok ? { ok: true, value: next(result.value) } : result;
+}
+var callers = new AsyncLocalStorage;
+function callHandler(handlers, method, args, caller) {
+  const handler = Object.hasOwn(handlers, method) ? handlers[method] : undefined;
+  if (typeof handler !== "function") {
+    throw new MissingHandler(`No method ${method}`);
+  }
+  return callers.run(caller, () => handler(...args));
+}
+function thrownFailure(e) {
+  if (e instanceof MissingHandler) {
+    return { code: "not-found", text: e.message };
+  }
+  if (e instanceof ExtensionError) {
+    return { code: isExtensionErrorCode(e.code) ? e.code : "failed", text: e.text };
+  }
+  return { code: "failed", text: e instanceof Error ? e.message : String(e) };
+}
+function createServerApi(options) {
+  const { ask, send, permissions, provides } = options;
+  const listeners = new Map;
+  const openProjects = new Map;
+  const tools = new Map;
+  const nodeContexts = new Map;
+  const watchers = new Map;
+  const profiles = new Map;
+  const launchSources = new Map;
+  const launchWatches = new Map;
+  const machineSources = new Map;
+  const machineStarts = new Map;
+  const notificationChannels = new Map;
+  const uiSources = new Map;
+  const references = new Map;
+  const slashCommands = new Map;
+  let agentsDescribed = Promise.resolve();
+  const disposers = [];
+  const typed = (method, args, signal) => ask(method, args, signal);
+  const tell = (what, listener) => runListener(listener, (e) => options.log.error(`A listener of ${what} failed:`, e));
+  const watchKey = (what, key, listener) => {
+    const group = watchers.get(key) ?? new Set;
+    const heard = () => tell(what, listener);
+    group.add(heard);
+    watchers.set(key, group);
+    return () => {
+      group.delete(heard);
+    };
+  };
+  const chosen = (what, keyOf) => ({
+    get: async (key) => await options.storage.get(keyOf(key)),
+    watch: (key, listener) => watchKey(`${what}.watch`, keyOf(key), listener)
+  });
+  const machineStore = {
+    async get(key) {
+      assertStorageKey("storage.machine.get", key);
+      return await options.storage.get(key);
+    },
+    async set(key, value) {
+      assertStorageKey("storage.machine.set", key);
+      return options.storage.set(key, value);
+    },
+    async delete(key) {
+      assertStorageKey("storage.machine.delete", key);
+      return options.storage.delete(key);
+    },
+    keys: async () => mapResult(await options.storage.keys(), (keys) => extensionKeysIn(keys, null)),
+    watch(key, listener) {
+      assertStorageKey("storage.machine.watch", key);
+      return watchKey("storage.machine.watch", key, listener);
+    }
+  };
+  const project = createInProject({ id: provides.id, permissions, ask, chosen: (keyOf) => chosen("projectSettings", keyOf), tell });
+  const mayDefine = (define, id) => {
+    const permission = extensionPointOf("server", define)?.point.permission;
+    if (permission !== undefined && !permissions.has(permission)) {
+      throw new Error(missingPermissionMessage(options.provides.id, permission));
+    }
+    const refused = extensionPointRefusal(options.provides, "server", define, id, options.proposedAllowed);
+    if (refused !== null) {
+      throw new Error(refused);
+    }
+  };
+  const server = withKnownOptions("server", {
+    machine: {
+      platform: options.platform,
+      dataFolder: options.dataFolder,
+      linuxRuntime: (wanted = {}) => typed("machine.linuxRuntime", [wanted])
+    },
+    languageServers: {
+      add: async (languageServer) => mapResult(await ask("languages.add", [languageServer]), () => {
+        return;
+      })
+    },
+    projects: { list: () => typed("projects.list", []) },
+    inProject: project.inProject,
+    defineTerminalProfile(profile) {
+      mayDefine("defineTerminalProfile", profile.id);
+      profiles.set(profile.id, profile);
+      send({
+        type: "profile",
+        id: profile.id,
+        title: profile.title,
+        ...profile.icon === undefined ? {} : { icon: profile.icon },
+        available: profile.available !== undefined
+      });
+    },
+    defineLaunchSource(source) {
+      mayDefine("defineLaunchSource", source.id);
+      launchSources.set(source.id, source);
+      send({ type: "launchSource", id: source.id, title: source.title, watches: source.watch !== undefined });
+    },
+    defineProblemSource(source) {
+      mayDefine("defineProblemSource", source.id);
+      send({ type: "problemSource", id: source.id, title: source.title });
+    },
+    defineMachineSource(source) {
+      mayDefine("defineMachineSource", source.id);
+      machineSources.set(source.id, source);
+      send({ type: "machineSource", id: source.id, title: source.title });
+    },
+    defineNotificationChannel(channel) {
+      mayDefine("defineNotificationChannel", channel.id);
+      notificationChannels.set(channel.id, channel);
+      send({ type: "notificationChannel", id: channel.id, title: channel.title });
+    },
+    defineUiSource(source) {
+      mayDefine("defineUiSource", source.id);
+      uiSources.set(source.id, source);
+      send({
+        type: "uiSource",
+        id: source.id,
+        description: source.description,
+        ...source.parameters === undefined ? {} : { parameters: source.parameters }
+      });
+    },
+    defineReference(reference) {
+      mayDefine("defineReference", reference.id);
+      references.set(reference.id, reference);
+      send({ type: "reference", id: reference.id, title: reference.title });
+    },
+    defineSlashCommand(command) {
+      mayDefine("defineSlashCommand", command.name);
+      slashCommands.set(command.name, command);
+      send({ type: "slashCommand", name: command.name, description: command.description });
+    },
+    defineAgentProvider(provider) {
+      mayDefine("defineAgentProvider", provider.id);
+      if (extensionAgentKind(options.provides.id, provider.id) === null) {
+        throw new Error(`defineAgentProvider ${provider.id}: the id of the extension and this id are together at most 29 characters`);
+      }
+      const spawn = provider.spawn();
+      const describe = (models) => send({ type: "agentProvider", id: provider.id, description: { name: provider.name, protocol: provider.protocol, spawn, models } });
+      if (provider.models === undefined) {
+        describe([]);
+        return;
+      }
+      const listed = (async () => provider.models?.() ?? [])().then(describe, (e) => {
+        options.log.error(`The models of ${provider.id} could not be listed:`, e);
+        describe([]);
+      });
+      agentsDescribed = Promise.all([agentsDescribed, listed]).then(() => {
+        return;
+      });
+    },
+    defineAgentTool(tool) {
+      if (!permissions.has("tools.provide")) {
+        throw new Error(TOOL_NEEDS_PERMISSION);
+      }
+      tools.set(tool.id, tool);
+      send({ type: "tool", name: tool.id, description: tool.description, parameters: tool.parameters ?? { type: "object", properties: {} } });
+    },
+    schedule(task) {
+      if (!permissions.has("clock")) {
+        throw new Error(SCHEDULE_NEEDS_CLOCK);
+      }
+      let running = false;
+      options.clock.every(everyMs(task.every), async () => {
+        if (running) {
+          return;
+        }
+        running = true;
+        try {
+          await task.run();
+        } catch (e) {
+          options.log.error(`${task.id} failed:`, e);
+        } finally {
+          running = false;
+        }
+      });
+    },
+    defineServer: (api) => api,
+    onEvent(name, listener, filter) {
+      const group = listeners.get(name) ?? new Set;
+      const only = filter?.project?.id;
+      const heard = only === undefined ? listener : (payload) => payload.project?.id === only ? listener(payload) : undefined;
+      group.add(heard);
+      listeners.set(name, group);
+      send({ type: "subscribe", name });
+      if (name === "project.opened" && openProjects.size > 0) {
+        const open = [...openProjects.keys()];
+        queueMicrotask(() => {
+          for (const id of open) {
+            const payload = openProjects.get(id);
+            if (payload !== undefined && group.has(heard)) {
+              tell(name, () => heard(payload));
+            }
+          }
+        });
+      }
+      return () => {
+        if (group.delete(heard) && group.size === 0 && name !== "project.opened" && name !== "project.closed") {
+          send({ type: "unsubscribe", name });
+        }
+      };
+    },
+    emit(...[name, payload]) {
+      send({ type: "emit", name, payload });
+    },
+    serverEvents: () => ({
+      emit: (...[name, payload]) => send({ type: "emit", name, payload })
+    }),
+    onDispose(listener) {
+      disposers.push(listener);
+    },
+    defineNodeContext(nodeType, read) {
+      nodeContexts.set(nodeType, read);
+    },
+    storage: { machine: machineStore },
+    settings: chosen("settings", machineSettingKey),
+    secrets: {
+      get: async (key) => await options.secrets.get(key),
+      set: (key, value) => options.secrets.set(key, value),
+      delete: (key) => options.secrets.delete(key)
+    },
+    callerProject: () => callers.getStore() ?? null,
+    ExtensionError,
+    unwrap: unwrapExtensionResult,
+    log: options.log
+  });
+  return {
+    server,
+    agentsDescribed: () => agentsDescribed,
+    runTool(name, input, context) {
+      const tool = tools.get(name);
+      if (tool === undefined) {
+        throw new MissingHandler(`No tool ${name}`);
+      }
+      return tool.run(input, context);
+    },
+    readNodeContext: (node, project) => nodeContexts.get(node.type)?.(node, { project }) ?? [],
+    askProfile(id, method, input) {
+      const profile = profiles.get(id);
+      if (profile === undefined) {
+        throw new MissingHandler(`No terminal profile ${id}`);
+      }
+      if (method === "available") {
+        return profile.available?.(input) ?? true;
+      }
+      return profile.spawn(input);
+    },
+    async askLaunchSource(id, method, project) {
+      const source = launchSources.get(id);
+      if (source === undefined) {
+        throw new MissingHandler(`No launch source ${id}`);
+      }
+      if (method === "list") {
+        return source.list(project);
+      }
+      const key = `${id}
+${project.id}`;
+      const stop = launchWatches.get(key);
+      launchWatches.delete(key);
+      stop?.();
+      if (method === "watch" && source.watch !== undefined) {
+        let open = true;
+        let ended = null;
+        const end = () => {
+          open = false;
+          ended?.();
+        };
+        launchWatches.set(key, end);
+        let answered;
+        try {
+          answered = await source.watch(project, () => {
+            if (open) {
+              send({ type: "launchesChanged", source: id, projectId: project.id });
+            }
+          });
+        } catch (e) {
+          open = false;
+          if (launchWatches.get(key) === end) {
+            launchWatches.delete(key);
+          }
+          throw e;
+        }
+        if (typeof answered !== "function") {
+          options.log.error(`The watch of ${id} answered no function to stop it with`);
+        } else if (open) {
+          ended = answered;
+        } else {
+          answered();
+        }
+      }
+      return null;
+    },
+    async askMachineSource(id, method, { project, candidate, run }) {
+      const source = machineSources.get(id);
+      if (source === undefined) {
+        throw new MissingHandler(`No machine source ${id}`);
+      }
+      if (method === "list") {
+        return source.list(project);
+      }
+      if (candidate === undefined || run === undefined) {
+        throw new TypeError("A start names a place and a number");
+      }
+      const abort = new AbortController;
+      machineStarts.set(run, abort);
+      try {
+        return await source.start(candidate, {
+          project,
+          report: (line) => send({ type: "machineReport", run, line: String(line) }),
+          signal: abort.signal
+        });
+      } finally {
+        machineStarts.delete(run);
+      }
+    },
+    abortMachineStart(run) {
+      machineStarts.get(run)?.abort();
+    },
+    async deliverNotification(id, notification) {
+      const channel = notificationChannels.get(id);
+      if (channel === undefined) {
+        throw new MissingHandler(`No notification channel ${id}`);
+      }
+      await channel.deliver(notification);
+      return null;
+    },
+    readUiSource(id, args, project) {
+      const source = uiSources.get(id);
+      if (source === undefined) {
+        throw new MissingHandler(`No UI source ${id}`);
+      }
+      return source.read(args, { project });
+    },
+    askReference(id, method, { project, item }) {
+      const reference = references.get(id);
+      if (reference === undefined) {
+        throw new MissingHandler(`No reference ${id}`);
+      }
+      if (method === "list") {
+        return reference.list({ project });
+      }
+      if (item === undefined) {
+        throw new TypeError("A read names the thing to read");
+      }
+      return reference.read(item, { project });
+    },
+    expandCommand(name, args, project) {
+      const command = slashCommands.get(name);
+      if (command === undefined) {
+        throw new MissingHandler(`No slash command ${name}`);
+      }
+      return command.run(args, { project });
+    },
+    deliver(name, payload) {
+      const { project } = payload;
+      if (name === "project.opened" && project !== undefined) {
+        openProjects.set(project.id, payload);
+      } else if (name === "project.closed" && project !== undefined) {
+        openProjects.delete(project.id);
+      }
+      for (const listener of [...listeners.get(name) ?? []]) {
+        tell(name, () => listener(payload));
+      }
+    },
+    fileChanged: project.fileChanged,
+    agentPiece: project.agentPiece,
+    storageChanged(key) {
+      for (const listener of [...watchers.get(key) ?? []]) {
+        listener();
+      }
+    },
+    async dispose() {
+      await Promise.all(disposers.map(async (dispose) => {
+        try {
+          await dispose();
+        } catch (e) {
+          options.log.error("onDispose failed:", e);
+        }
+      }));
+    }
+  };
+}
+
+// packages/contracts/src/extension-context.ts
+function contextSelection(of) {
+  const named = new Set(of.nodeIds ?? []);
+  return (nodeId, viewId) => viewId === of.viewId || named.has(nodeId);
 }
 
 // packages/contracts/src/extension-sheets.ts
@@ -17067,6 +17071,16 @@ function projectAreas(host, assertHeld = () => {
         return settle("files.open", at === undefined ? [path] : [path, at], () => {
           host.readableInProject(path);
           host.opened.push({ kind: "file", id: path, ...at === undefined ? {} : { params: at } });
+        });
+      }
+    },
+    git: {
+      ...areas.git,
+      openDiff(path, options) {
+        assertShape(openDiffProblem(path, options));
+        return settle("git.openDiff", options === undefined ? [path] : [path, options], () => {
+          heldContents(host, [path], options);
+          host.opened.push({ kind: "diff", id: path, ...options === undefined ? {} : { params: options } });
         });
       }
     },

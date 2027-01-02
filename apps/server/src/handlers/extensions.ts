@@ -166,7 +166,8 @@ export const HELD_PROJECT_REQUESTS: ReadonlySet<RequestType> = new Set<RequestTy
     'extension.fileWrite',
     'extension.fileFind',
     'extension.fileCheck',
-    'extension.fileView'
+    'extension.fileView',
+    'extension.diffCheck'
 ]);
 
 /* Registers on `dispatcher` with every failure turned into an `ExtensionRefusal`, and held to a project the client has open. */
@@ -339,6 +340,9 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
     }));
     dispatcher.register('extension.fileFind', ({ id, projectId, ...options }) => run<FoundFiles>(id, projectId, 'files.find', [options]));
     dispatcher.register('extension.fileCheck', ({ id, projectId, path }) => host.calls.checkFile(id, projectId, path));
+    dispatcher.register('extension.diffCheck', ({ id, projectId, path, repository = '.', staged = false }) =>
+        host.calls.checkDiff(id, projectId, path, repository, staged)
+    );
     dispatcher.register('extension.fileView', ({ id, projectId, path }) => host.calls.viewFile(id, projectId, path));
 
     dispatcher.register('extension.storageGet', async (payload) => ({ value: await host.storageGet(payload.id, payload.key) }));

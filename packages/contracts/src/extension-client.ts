@@ -283,6 +283,7 @@ export const EXTENSION_CALLS_WITHOUT_PERMISSION: readonly string[] = [
     'host.copy',
     // They show the person something of the project and tell the extension nothing of what is in it.
     'files.open',
+    'git.openDiff',
     'artifacts.open',
     'views.open',
     'views.focus',

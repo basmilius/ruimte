@@ -13,7 +13,7 @@ import { diffCommits, diffFile } from '../git/diff.ts';
 import { readHistory, type History, type HistoryCommit } from '../git/log.ts';
 import { listTags, readRefs } from '../git/refs.ts';
 import { repositoryFolder } from '../git/repos.ts';
-import { readGit, repositoryRoot, toplevel, type LeftOut } from '../git/run.ts';
+import { readGit, repositoryRoot, rootAsAsked, toplevel, type LeftOut } from '../git/run.ts';
 import { literal, stagePaths, unstagePaths } from '../git/stage.ts';
 import type { GitStatusWatcher } from '../git/status-watcher.ts';
 import type { Worktrees } from '../git/worktrees.ts';
@@ -31,6 +31,8 @@ export interface ExtensionGitPort {
     status(folder: string, repository: string): Promise<Project.GitStatus>;
     repositories(folder: string): Promise<Project.GitRepositories>;
     diff(folder: string, repository: string, path: string, staged: boolean): Promise<Project.GitFileDiff>;
+    /* Judges a file as `diff` does without reading it, for a client about to show its diff: the checkout and the file in it. */
+    checkDiff(folder: string, repository: string, path: string, staged: boolean): Promise<{ root: string; path: string; conflicted: boolean }>;
     log(folder: string, repository: string, options: { limit?: number; path?: string }): Promise<Project.GitLog>;
     refs(folder: string, repository: string): Promise<Project.GitRefs>;
     tags(folder: string, repository: string): Promise<Project.GitTags>;
@@ -243,6 +245,18 @@ export function extensionProjectGit({ machineHome, statuses, worktrees }: Projec
         kind: kind ?? null
     });
 
+    /* One file whose change an extension may read. */
+    const forDiff = async (folder: string, repository: string, path: string, staged: boolean): Promise<Placed & { file: string }> => {
+        const { files, ...place } = await withContents(folder, repository, [path]);
+        const [file] = files as [string];
+
+        if (!staged) {
+            await assertKept(place.top, file, path);
+        }
+
+        return { ...place, file };
+    };
+
     return {
         async status(folder, repository) {
             const cwd = await inside(folder, repository);
@@ -291,13 +305,7 @@ export function extensionProjectGit({ machineHome, statuses, worktrees }: Projec
             return { repositories: found.flat(), truncated };
         },
         async diff(folder, repository, path, staged) {
-            const place = await withContents(folder, repository, [path]);
-            const [file] = place.files as [string];
-
-            if (!staged) {
-                await assertKept(place.top, file, path);
-            }
-
+            const { file, ...place } = await forDiff(folder, repository, path, staged);
             const { files: _files, ...diff } = await diffFile(
                 place.cwd,
                 file,
@@ -313,6 +321,17 @@ export function extensionProjectGit({ machineHome, statuses, worktrees }: Projec
             );
 
             return fileDiffOf(diff, place);
+        },
+        async checkDiff(folder, repository, path, staged) {
+            const { cwd, top, file } = await forDiff(folder, repository, path, staged);
+
+            if ((await lstat(resolve(top, file)).catch(() => null))?.isDirectory() === true) {
+                throw new ExtensionRefusal('refused', `${path} is a folder`);
+            }
+
+            const unmerged = await readGit(['ls-files', '--unmerged', '--', ...literal([file])], top);
+
+            return { root: await rootAsAsked(cwd, top), path: file, conflicted: unmerged !== null && unmerged !== '' };
         },
         async log(folder, repository, { limit = COMMITS_LIMIT, path }) {
             const { top, under } = await narrowed(folder, repository, path);

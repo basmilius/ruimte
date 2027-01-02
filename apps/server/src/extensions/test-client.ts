@@ -33,6 +33,7 @@ import {
 } from '@ruimte/contracts/extension-client';
 import { assertOptions, OPEN_ARTIFACT_OPTIONS, STREAM_OPTIONS, withKnownOptions } from '@ruimte/contracts/extension-options';
 import { extensionProjectCalls, type ExtensionProjectCall } from '@ruimte/contracts/extension-project-calls';
+import { openDiffProblem } from '@ruimte/contracts/extension-project-inputs';
 import { extensionPointOf, extensionPointRefusal, languageProblem, proposedSlotRefusal, settingsTabsProblem } from '@ruimte/contracts/extension-providers';
 import { extensionChatFor } from '@ruimte/contracts/extension-results';
 import { assertStorageKey, extensionKeysIn, machineSettingKey, nodeDataVersion, projectSettingKey } from '@ruimte/contracts/extension-storage';
@@ -41,7 +42,7 @@ import type * as PublicClient from '../../../../packages/extension/client';
 import type * as PublicTesting from '../../../../packages/extension/testing';
 import { callHandler } from './server-api.ts';
 import type { Entry, TestHost } from './test-host.ts';
-import { givenArgs, RUN_STOPPED, runTestCall, untilAborted } from './test-project-calls.ts';
+import { givenArgs, heldContents, RUN_STOPPED, runTestCall, untilAborted } from './test-project-calls.ts';
 import { NEW_NODE, Refused, wire } from './test-project.ts';
 import { formatModule, nodeContextOf, react } from './test-react.ts';
 import { linkedServerOf } from './test-server.ts';
@@ -530,6 +531,17 @@ function projectAreas(host: TestHost, assertHeld: () => void = () => undefined):
                 return settle('files.open', at === undefined ? [path] : [path, at], () => {
                     host.readableInProject(path);
                     host.opened.push({ kind: 'file', id: path, ...(at === undefined ? {} : { params: at }) });
+                });
+            }
+        },
+        git: {
+            ...areas.git,
+            openDiff(path: string, options?: { repository?: string; staged?: boolean }) {
+                assertShape(openDiffProblem(path, options));
+
+                return settle('git.openDiff', options === undefined ? [path] : [path, options], () => {
+                    heldContents(host, [path], options);
+                    host.opened.push({ kind: 'diff', id: path, ...(options === undefined ? {} : { params: options }) });
                 });
             }
         },

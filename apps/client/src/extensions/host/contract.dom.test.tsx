@@ -625,6 +625,12 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         return { value: extensionValueToJson(await run(...((extensionValueFromJson(args) ?? []) as never[]))) };
     });
 
+    answer('extension.diffCheck', ({ path }) => {
+        assertOpenToGit(SEED.project.folder, [path], (code, message) => new TransportError(code, message));
+
+        return { root: SEED.project.folder, path, conflicted: false };
+    });
+
     // A scenario that seeds no files opens and draws one all the same, as one that is there.
     if (seed.files !== undefined) {
         answer('extension.fileCheck', ({ path }) => ({ kind: files.kindOf(inFolder(path)) }));
@@ -1258,6 +1264,11 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
             await act(async () => tellEvent(name, payload));
         },
         openedArtifacts: () => useFiles.getState().tabs.flatMap((tab) => ('artifactId' in tab && tab.artifactId !== undefined ? [tab.artifactId] : [])),
+        openedDiff: () =>
+            useFiles
+                .getState()
+                .tabs.flatMap((tab) => ('view' in tab && tab.view?.kind === 'diff' ? [{ path: tab.path, staged: tab.view.staged }] : []))
+                .at(-1) ?? null,
         openedAt: () => {
             const { revealLine } = useFiles.getState();
 

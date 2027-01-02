@@ -424,6 +424,7 @@ var EXTENSION_CALLS_WITHOUT_PERMISSION = [
   "host.openUrl",
   "host.copy",
   "files.open",
+  "git.openDiff",
   "artifacts.open",
   "views.open",
   "views.focus",

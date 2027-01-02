@@ -181,6 +181,10 @@ function repositoryOf(changed: (call: string, what: unknown) => void): Extension
 
             return HOLDS.diff;
         },
+        // A client opens a diff, which `server/` has no call for.
+        async checkDiff() {
+            throw new Error('Nothing here opens a diff');
+        },
         log: async () => HOLDS.log,
         refs: async () => HOLDS.refs,
         tags: async () => HOLDS.tags,

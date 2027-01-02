@@ -50,6 +50,7 @@ import { WorktreeHead } from '@/git/WorktreeHead';
 import { WorktreeList, type WorktreeActions } from '@/git/WorktreeList';
 import { basenameOf } from '@/paths/file-path';
 import { revealNode } from '@/project/views';
+import { conflictsDialog } from '@/registry/conflicts-dialog';
 import { useCanvas } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
@@ -69,7 +70,7 @@ import { useTransport } from '@/workspace/context';
 import { popStashStep, pushButton, pushable, pushEntries, type CommitCandidate } from '@/worktree-rules/git-actions';
 import { worktreeBase, worktreeDiffTab } from '@/worktree-rules/worktree-rows';
 import { memberWorktree, withoutSetMembers } from '@/worktree-rules/worktree-sets';
-import { conflictsDialog, worktreeMergeDialog, worktreeRemovalDialog, worktreeSetMergeDialog, worktreeSetRemovalDialog } from '@/worktrees/dialogs';
+import { worktreeMergeDialog, worktreeRemovalDialog, worktreeSetMergeDialog, worktreeSetRemovalDialog } from '@/worktrees/dialogs';
 import { useWorktreeInspection } from '@/worktrees/use-worktree-inspection';
 import { WorktreeInspectDialog } from '@/worktrees/WorktreeMenu';
 

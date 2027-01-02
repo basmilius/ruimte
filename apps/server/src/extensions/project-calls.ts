@@ -10,7 +10,7 @@ import {
     isExtensionServerProjectCall
 } from '@ruimte/contracts/extension-project-calls';
 import { parseExtensionProjectArgs } from '@ruimte/contracts/extension-project-inputs';
-import type { ExtensionChatStart, ExtensionGrant, ProjectCallMachine, ServerCaller, StartedExtensionChat } from './calls/call.ts';
+import { folderOf, type ExtensionChatStart, type ExtensionGrant, type ProjectCallMachine, type ServerCaller, type StartedExtensionChat } from './calls/call.ts';
 import { projectCallHandler } from './calls/index.ts';
 import { assertProfile } from './calls/terminals.ts';
 import { actionRefusal, agentStartRefusal, missingPermission, SendLimit, SentTurns } from './policy.ts';
@@ -151,6 +151,21 @@ export class ExtensionProjectCalls {
         await this.options.grantOf(id);
 
         return { kind: await this.machine().files().check(projectId, path) };
+    }
+
+    /* A file whose diff a client is about to open, judged as `git.diff` judges it without reading it. Like `files.open`, it takes no permission. */
+    async checkDiff(
+        id: string,
+        projectId: string,
+        path: string,
+        repository: string,
+        staged: boolean
+    ): Promise<{ root: string; path: string; conflicted: boolean }> {
+        await this.options.grantOf(id);
+
+        const machine = this.machine();
+
+        return machine.git().checkDiff(folderOf({ machine, projectId }), repository, path, staged);
     }
 
     /*

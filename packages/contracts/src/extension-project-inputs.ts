@@ -327,6 +327,13 @@ export function parseExtensionProjectArgs(
     return parsed.success ? { ok: true, args: parsed.data as unknown[] } : { ok: false, message: wrongArgument(call, schema, parsed.error.issues, true) };
 }
 
+/* Why `git.openDiff` cannot take these arguments, which are those of `git.diff`, or null. */
+export function openDiffProblem(path: unknown, options: unknown): string | null {
+    const parsed = parseExtensionProjectArgs('git.diff', options === undefined ? [path] : [path, options]);
+
+    return parsed.ok ? null : parsed.message.replace('git.diff', 'git.openDiff');
+}
+
 const PLACES = ['first', 'second', 'third'];
 // What a bound counts, by what it is of. A number has no unit.
 const UNITS: Readonly<Record<string, string>> = { string: ' characters', array: ' items' };

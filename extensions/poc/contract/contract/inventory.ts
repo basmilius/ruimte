@@ -259,6 +259,7 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
             { scenario: OWN_FILES, refusal: EVERY_REFUSAL }
         ])
     ),
+    'client/call/git.openDiff': { scenario: 'opens the diff of a file without a permission, and refuses what git.diff refuses' },
     'client/call/files.open': { scenario: 'opens a file of the project, at a place when it names one, and none outside the project folder' },
     'client/call/artifacts.open': { scenario: 'opens something of Output, and answers not-found for what is not in that of the project' },
     'client/call/currentProject': { scenario: 'knows the project in front outside a component, and none on the start screen' },

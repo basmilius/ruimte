@@ -280,6 +280,11 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         removeView: async (id) => host.fire('view.removed', { view: { id } }),
         goTo: async (project) => host.openProject(project),
         openedArtifacts: () => host.opened.flatMap(({ kind, id }) => (kind === 'artifact' && id !== undefined ? [id] : [])),
+        openedDiff: () => {
+            const { id, params } = host.opened.findLast(({ kind }) => kind === 'diff') ?? {};
+
+            return id === undefined ? null : { path: `${SEED.project.folder}/${id}`, staged: (params as { staged?: boolean } | undefined)?.staged === true };
+        },
         openedAt: () => {
             const { id, params } = host.opened.findLast(({ kind }) => kind === 'file') ?? {};
 

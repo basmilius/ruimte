@@ -11,6 +11,7 @@ import { useHostDialog } from '@/extensions/host/host-dialog-state';
 import { HostDialogs } from '@/extensions/host/host-dialogs';
 import { forgetExtension, registerExtension } from '@/extensions/host/runtime';
 import { nodeInfoOf } from '@/extensions/slots';
+import { conflictsDialog } from '@/registry/conflicts-dialog';
 import { provideRender } from '@/render-port/render-port';
 import { exportDocument } from '@/render/export';
 import { RenderStage } from '@/render/stage';
@@ -21,6 +22,7 @@ import { defaultDiagrams } from '@/state/diagram';
 import { useDocument } from '@/state/document';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { useContributions } from '@/state/extension-registry';
+import { useFiles } from '@/state/files';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useTextDrafts } from '@/state/text-drafts';
@@ -635,6 +637,32 @@ describe('the client API', () => {
             { id: 'acme.probe', projectId: PROJECT.projectId, path: 'notes.md', text: 'New', version: 'v1' },
             { id: 'acme.probe', projectId: PROJECT.projectId, path: 'notes.md', text: 'New', version: 'v0' }
         ]);
+    });
+
+    test('opens the diff the machine found for a file, and the conflict of one in a conflict', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded();
+
+        machine.answer('extension.diffCheck', ({ path }) => ({ root: '/work/a/lib', path: path.slice(4), conflicted: path.endsWith('both.ts') }));
+        disconnect = connectFakeMachine(machine);
+        useProject.setState({ current: PROJECT });
+
+        expect(await api.git.openDiff('lib/main.ts', { repository: 'lib', staged: true })).toEqual({ ok: true, value: undefined });
+        expect(useFiles.getState().tabs.at(-1)).toMatchObject({
+            path: '/work/a/lib/main.ts',
+            view: { kind: 'diff', cwd: '/work/a/lib', scope: 'worktree', staged: true }
+        });
+
+        const tabs = useFiles.getState().tabs.length;
+
+        expect(await api.git.openDiff('lib/both.ts', { repository: 'lib' })).toEqual({ ok: true, value: undefined });
+        expect(conflictsDialog.store.getState().request).toEqual({ cwd: '/work/a/lib', path: 'both.ts' });
+        expect(useFiles.getState().tabs).toHaveLength(tabs);
+        conflictsDialog.set(null);
+
+        machine.answersOnly(['fs.read']);
+
+        expect(await api.git.openDiff('lib/main.ts')).toMatchObject({ ok: false, error: { code: 'unavailable' } });
     });
 
     test('answers each call of a frame under its own id with a Result, and one of another shape with what is wrong', async () => {

@@ -269,6 +269,7 @@
     "extension.composerItems",
     "extension.contextRead",
     "extension.databaseQuery",
+    "extension.diffCheck",
     "extension.fileCheck",
     "extension.fileFind",
     "extension.fileRead",

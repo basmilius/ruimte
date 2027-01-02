@@ -297,7 +297,7 @@ function heldRepository(project: TestProject, options: { repository?: string } |
 }
 
 /* The same for a call that hands out the contents of files or puts them in the index. */
-function heldContents(project: TestProject, paths: readonly string[], options: { repository?: string } | undefined): void {
+export function heldContents(project: TestProject, paths: readonly string[], options: { repository?: string } | undefined): void {
     heldRepository(project, options);
     assertAllowed(gitPathsRefusal(project.inProject('.'), paths));
 }

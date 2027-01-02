@@ -50,6 +50,8 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 - `defineAgentTool` without `tools.provide` throws, as every other `define*` that needs a permission does. It offered nothing and said nothing.
 
+- `git.openDiff(path, { staged })` in the client opens a diff in Ruimte's own view or an extension's viewer, without a permission, as `files.open` does for a file.
+
 ### One set of events
 
 - Both sides hear the same events with the same names and payloads. In the server part each also names its `project`. See [the events](/docs/extensions/events#the-events).

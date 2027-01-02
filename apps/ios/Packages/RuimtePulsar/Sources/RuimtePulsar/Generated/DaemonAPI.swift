@@ -190,6 +190,7 @@ public enum WireRequest: String, CaseIterable, Sendable {
     case `extensionComposerItems` = "extension.composerItems"
     case `extensionContextRead` = "extension.contextRead"
     case `extensionDatabaseQuery` = "extension.databaseQuery"
+    case `extensionDiffCheck` = "extension.diffCheck"
     case `extensionFileCheck` = "extension.fileCheck"
     case `extensionFileFind` = "extension.fileFind"
     case `extensionFileRead` = "extension.fileRead"

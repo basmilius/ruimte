@@ -900,6 +900,16 @@ export interface ClientFiles extends ProjectFiles {
     open(path: string, at?: Pick<TextPosition, 'line'> & Partial<TextPosition>): Promise<Result<void>>;
 }
 
+/** {@link ProjectGit} says what each needs and answers; `openDiff` needs no permission. */
+export interface ClientGit extends ProjectGit {
+    /**
+     * Opens what changed in one file of the working tree, or in the index with `staged`, as a click in the changes panel does: in
+     * Ruimte's own diff view, or in a viewer an extension registered for it. A file in a conflict opens the conflict. It takes a
+     * `path` as `diff` does and answers `refused`, `outside-project` and `not-found` where `diff` would.
+     */
+    openDiff(path: string, options?: { repository?: string; staged?: boolean }): Promise<Result<void>>;
+}
+
 /** The project's Output. `open` needs no permission and only moves what this window shows. */
 export interface ClientArtifacts extends ProjectArtifacts {
     /** Opens something in Output as a tab, at its latest version or at `version`. Answers `not-found` when it is not there. */
@@ -946,6 +956,7 @@ export interface ClientCanvas extends ProjectCanvas {
 /** The project API in this window, with what only `client/` has. Each area is an export of its own, for the project in front. */
 export interface ClientProjectApi extends ProjectApi {
     files: ClientFiles;
+    git: ClientGit;
     artifacts: ClientArtifacts;
     views: ClientViews;
     agents: ClientAgents;
@@ -954,7 +965,7 @@ export interface ClientProjectApi extends ProjectApi {
 
 export const files: ClientFiles;
 
-export const git: ProjectGit;
+export const git: ClientGit;
 export const worktrees: ProjectWorktrees;
 export const chats: ProjectChats;
 export const plans: ProjectPlans;

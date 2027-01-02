@@ -11,11 +11,12 @@ import { PullRequestButton } from '@/git/PullRequest';
 import type { BranchChanges } from '@/git/use-branch-changes';
 import { WORKTREE_GROUPS, type WorktreeEntry } from '@/git/worktree-entries';
 import { focusChat } from '@/plan/plan-actions';
+import { conflictsDialog } from '@/registry/conflicts-dialog';
 import { useGit } from '@/state/git';
 import { LineCounts, WorktreeTestsLine } from '@/surface/WorktreeTests';
 import { workBadgesLabel } from '@/worktree-rules/worktree-rows';
 import { memberWorktree } from '@/worktree-rules/worktree-sets';
-import { conflictsDialog, newWorktreeChatDialog } from '@/worktrees/dialogs';
+import { newWorktreeChatDialog } from '@/worktrees/dialogs';
 import { ShowNodeItem, WorkCounts } from '@/worktrees/WorktreeMenu';
 
 // From this many worktrees on, one whose agent is at work takes a single line.

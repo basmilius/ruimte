@@ -61,11 +61,3 @@ export const WORKTREE_DIALOGS: readonly DialogContribution[] = [
     { id: 'worktree-set-merge', surface: 'dialog', component: MergeWorktreeSetDialog },
     { id: 'worktree-set-remove', surface: 'dialog', component: RemoveWorktreeSetDialog }
 ];
-
-interface ConflictRequest {
-    cwd: string;
-    path?: string;
-}
-
-/* The checkout whose conflicts are open in the overlay; null while it is closed. A merge that stops on conflicts opens it, so it sits beside the merge. */
-export const conflictsDialog = createDialogState<ConflictRequest>();

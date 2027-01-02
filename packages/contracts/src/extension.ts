@@ -552,6 +552,16 @@ export const ExtensionFilePathPayloadSchema = z.object({
 });
 export const ExtensionFileCheckResultSchema = z.object({ kind: z.enum(['file', 'directory', 'missing']) });
 
+/*
+ * A file whose diff a client is about to open, which the machine judges as `git.diff` without reading it. Answers the root of its
+ * checkout as the project folder spells it, and the file from there.
+ */
+export const ExtensionDiffCheckPayloadSchema = ExtensionFilePathPayloadSchema.extend({
+    repository: z.string().min(1).optional(),
+    staged: z.boolean().optional()
+});
+export const ExtensionDiffCheckResultSchema = z.object({ root: z.string().min(1), path: z.string().min(1), conflicted: z.boolean() });
+
 /* The text a file viewer of an extension shows, read as `extension.fileRead` reads text, with no permission: a person opened the file. */
 export const ExtensionFileViewResultSchema = z.object({ text: z.string(), version: z.string().min(1) });
 
@@ -614,6 +624,7 @@ export const EXTENSION_REQUEST_SCHEMAS = {
     'extension.fileWrite': { payload: ExtensionFileWritePayloadSchema, result: ExtensionFileWriteResultSchema },
     'extension.fileFind': { payload: ExtensionFileFindPayloadSchema, result: ExtensionFileFindResultSchema },
     'extension.fileCheck': { payload: ExtensionFilePathPayloadSchema, result: ExtensionFileCheckResultSchema },
+    'extension.diffCheck': { payload: ExtensionDiffCheckPayloadSchema, result: ExtensionDiffCheckResultSchema },
     'extension.fileView': { payload: ExtensionFilePathPayloadSchema, result: ExtensionFileViewResultSchema },
     'extension.projectCall': { payload: ExtensionProjectCallPayloadSchema, result: ExtensionProjectCallResultSchema },
     'extension.watch': { payload: ExtensionWatchPayloadSchema, result: EmptySchema },

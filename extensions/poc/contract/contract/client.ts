@@ -247,6 +247,8 @@ export interface ClientWorld {
     chooseMachineSetting(key: string, value: Client.SettingValue): Promise<void>;
     /* What of Output opened, by its id. */
     openedArtifacts(): string[];
+    /* The diff that opened last, by the whole path of its file. */
+    openedDiff(): { path: string; staged: boolean } | null;
     /* The place the last file opened at, by its whole path, or null where none named one. */
     openedAt(): { path: string; line: number; column?: number | undefined } | null;
     /* The ids of what this extension registered with one define function, where Ruimte keeps it. */
@@ -1554,6 +1556,29 @@ export function clientContract(open: OpenClientWorld): void {
                     error: { code: 'outside-project', message: `${path} is outside the project folder` }
                 });
             }
+        });
+
+        test('opens the diff of a file without a permission, and refuses what git.diff refuses', async () => {
+            const { api, openedDiff } = await open({});
+            const codes: Record<string, string> = {};
+
+            expect(await api.git.openDiff('notes.md')).toStrictEqual({ ok: true, value: undefined });
+            expect(openedDiff()).toEqual({ path: `${SEED.project.folder}/notes.md`, staged: false });
+            expect(await api.git.openDiff('src/app.ts', { staged: true })).toStrictEqual({ ok: true, value: undefined });
+
+            const last = { path: `${SEED.project.folder}/src/app.ts`, staged: true };
+
+            expect(openedDiff()).toEqual(last);
+
+            for (const path of ['../notes.md', '.git/config', '.ruimte/project.json']) {
+                const answer = await api.git.openDiff(path);
+
+                codes[path] = answer.ok ? 'opened' : answer.error.code;
+            }
+
+            expect(codes).toEqual({ '../notes.md': 'outside-project', '.git/config': 'refused', '.ruimte/project.json': 'refused' });
+            expect(() => api.git.openDiff('notes.md', { stagd: true } as object)).toThrow('git.openDiff has no option "stagd", did you mean "staged"?');
+            expect(openedDiff()).toEqual(last);
         });
 
         test('reads a node a collapsed group hides as hidden, and its color by its accent and as it is drawn', async () => {

@@ -52136,6 +52136,58 @@
       "hasMore"
     ]
   },
+  "request.extension.diffCheck.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "path": {
+        "type": "string",
+        "minLength": 1
+      },
+      "repository": {
+        "type": "string",
+        "minLength": 1
+      },
+      "staged": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "id",
+      "projectId",
+      "path"
+    ]
+  },
+  "request.extension.diffCheck.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "root": {
+        "type": "string",
+        "minLength": 1
+      },
+      "path": {
+        "type": "string",
+        "minLength": 1
+      },
+      "conflicted": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "root",
+      "path",
+      "conflicted"
+    ]
+  },
   "request.extension.fileCheck.payload": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",

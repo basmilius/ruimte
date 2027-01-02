@@ -141,6 +141,30 @@ describe('the repository of a project as an extension reads it', () => {
         expect(await still.status(large, '.')).toMatchObject({ repository: true, live: false, truncated: true });
     });
 
+    test('judges the diff a client is about to open as it judges the one an extension reads', async () => {
+        await writeFile(join(project, 'notes.md'), 'Changed\n');
+        await writeFile(join(project, '.gitignore'), 'build.log\n');
+        await writeFile(join(project, 'build.log'), 'Ignored\n');
+        await mkdir(join(project, 'src'));
+        await writeFile(join(project, 'src', 'new.ts'), 'export {};\n');
+
+        expect(await git.checkDiff(project, '.', 'notes.md', false)).toEqual({ root: project, path: 'notes.md', conflicted: false });
+        expect(await git.checkDiff(project, '.', 'src/new.ts', false)).toMatchObject({ path: 'src/new.ts' });
+        expect(await codeOf(git.checkDiff(project, '.', 'src', false))).toBe('refused');
+
+        for (const path of ['build.log', 'gone.md', '../other/other.md', '.git/config']) {
+            const judged = await codeOf(git.checkDiff(project, '.', path, false));
+
+            expect({ path, judged }).toEqual({ path, judged: await codeOf(git.diff(project, '.', path, false)) });
+            expect(judged).not.toBeNull();
+        }
+
+        await gitIn(project, ['commit', '--quiet', '--all', '--message', 'Say changed']);
+        await gitIn(project, ['merge', '--quiet', 'topic']).catch(() => undefined);
+
+        expect(await git.checkDiff(project, '.', 'notes.md', false)).toMatchObject({ conflicted: true });
+    });
+
     test('names every file from the project folder, in a repository below it and in one that starts above it', async () => {
         // The scan for repositories goes one folder down, so this is the deepest one it lists.
         const nested = join(project, 'nested');

@@ -25,10 +25,10 @@ import type { ConflictDraft } from '@/conflicts/editor';
 import { useGitStatus } from '@/controllers/git-watch';
 import { DiffRowMenuItems } from '@/files/DiffRowMenuItems';
 import { basenameOf } from '@/paths/file-path';
+import { conflictsDialog } from '@/registry/conflicts-dialog';
 import { useToasts } from '@/state/toasts';
 import { fireAndForget } from '@/transport-api/transport';
 import { nextActionId } from '@/worktree-rules/git-actions';
-import { conflictsDialog } from '@/worktrees/dialogs';
 
 /* What is being asked of an agent right now, so the header can say it and the button can stop it. */
 interface AiRun {
