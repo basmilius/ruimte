@@ -840,13 +840,12 @@ export abstract class TestProject {
     watchFiles(path: string, changed: (paths: string[]) => void): () => void {
         this.readableInProject(path);
 
+        const { watches } = this.state;
         const watch = { key: this.keyOf(path), changed };
 
-        this.state.watches.add(watch);
+        watches.add(watch);
 
-        return () => {
-            this.state.watches.delete(watch);
-        };
+        return () => void watches.delete(watch);
     }
 
     /* A file that changed, by its path in the project, told to every watch of it or of a folder above it. */

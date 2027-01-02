@@ -245,6 +245,53 @@ describe('what server/ reads as its own machine', () => {
         expect([...onFront]).toEqual([['count', 100]]);
     });
 
+    test('keeps the order of its writes when the quiet machine is found between two of them', async () => {
+        const onQuiet = keeping(quiet);
+        const api = loaded();
+        const listed = Promise.withResolvers<void>();
+        let pressed = 0;
+
+        appWithQuietMachine();
+        quiet.answer('extension.list', async () => {
+            await listed.promise;
+
+            return { extensions: [{ manifest, enabled: true }] } as never;
+        });
+        disconnect = connectFakeMachine(new FakeMachine());
+
+        const Draft = panelOf(api, () => {
+            const [draft, setDraft] = api.useStorage('draft', 'none', 'machine');
+
+            return (
+                <button
+                    type="button"
+                    onClick={() => {
+                        pressed += 1;
+                        setDraft(`draft ${pressed}`);
+                    }}
+                >
+                    {draft}
+                </button>
+            );
+        });
+        const press = () => clickOn(page.host.querySelector('button'));
+
+        await page.render(<Draft />);
+        await press();
+        // The list of the app comes in while the first write still waits for an answer of its own.
+        await act(async () => useInstalledExtensions.setState({ onHost: ['acme.probe'] }));
+        await press();
+
+        const last = api.storage.machine.set('draft', 'draft 3');
+
+        await act(async () => listed.resolve());
+        expect(await last).toEqual({ ok: true, value: undefined });
+        await until(() => page.host.textContent === 'draft 3');
+
+        expect(quiet.requests('extension.storageSet').flatMap(({ key, value }) => (key === 'draft' ? [value] : []))).toEqual(['draft 1', 'draft 2', 'draft 3']);
+        expect(onQuiet.get('draft')).toBe('draft 3');
+    });
+
     test('is on the machine in front once the quiet machine turns out not to hold it, changes from elsewhere included', async () => {
         const inFront = new FakeMachine();
         const onQuiet = keeping(quiet);

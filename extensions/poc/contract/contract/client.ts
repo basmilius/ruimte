@@ -2289,6 +2289,21 @@ export function clientContract(open: OpenClientWorld): void {
             expect(heard).toBe(1);
         });
 
+        test('ends a watch once the window goes to another project, also for when it comes back', async () => {
+            const world = await open({ 'files.read': 'Reads' });
+            const heard: string[] = [];
+
+            expect(await world.api.files.watch('notes', () => void heard.push('first'))).toMatchObject({ ok: true });
+            await world.goTo({ id: 'project-b', name: 'B', folder: '/work/b' });
+            await world.goTo(SEED.project);
+            await world.fileChanged('notes/today.md');
+            expect(heard).toEqual([]);
+
+            expect(await world.api.files.watch('notes', () => void heard.push('second'))).toMatchObject({ ok: true });
+            await world.fileChanged('notes/today.md');
+            expect(heard).toEqual(['second']);
+        });
+
         test('tells every listener by itself, also after one that throws and one that refuses', async () => {
             const world = await open(
                 { 'files.read': 'Reads', 'launches.read': 'Reads' },

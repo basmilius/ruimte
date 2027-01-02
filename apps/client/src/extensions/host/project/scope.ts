@@ -1,9 +1,11 @@
 import { extensionProjectPath } from '@ruimte/contracts';
 import { Refused } from '@/extensions/host/refused';
 import { currentEndpointId } from '@/state/current-endpoint';
+import { useEndpoints } from '@/state/endpoints';
 import { useProject } from '@/state/project';
 import { machineTransport, type Transport } from '@/transport';
 import { machineAnswers } from '@/transport/features';
+import { useWindow } from '@/workspace/window';
 
 export const RUN_STOPPED = 'The run was stopped';
 
@@ -24,8 +26,29 @@ export function callScope(): CallScope {
 }
 
 // The transport, not the id, says which machine: a row that learns its daemon id keeps its transport under the new name.
+export function isScopeInFront(scope: CallScope): boolean {
+    return machineTransport(currentEndpointId()) === scope.link && (useProject.getState().current?.projectId ?? null) === scope.projectId;
+}
+
+/* Calls back once the window shows another machine or project than that of `scope`. Answers how to stop following it. */
+export function onScopeLeft(scope: CallScope, listener: () => void): () => void {
+    const check = (): void => {
+        if (!isScopeInFront(scope)) {
+            listener();
+        }
+    };
+    // `useWindow` names the machine of the workspace on screen, and `useEndpoints` the one of the start screen.
+    const stops = [useProject.subscribe(check), useWindow.subscribe(check), useEndpoints.subscribe(check)];
+
+    return () => {
+        for (const stop of stops) {
+            stop();
+        }
+    };
+}
+
 export function assertScope(scope: CallScope): void {
-    if (machineTransport(currentEndpointId()) !== scope.link || (useProject.getState().current?.projectId ?? null) !== scope.projectId) {
+    if (!isScopeInFront(scope)) {
         throw new Refused('unavailable', 'The window moved to another machine or project during this call');
     }
 }

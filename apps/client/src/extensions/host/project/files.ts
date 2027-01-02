@@ -3,7 +3,17 @@ import i18next from 'i18next';
 import { folderWatches } from '@/controllers/fs-watch';
 import { askHost } from '@/extensions/host/host-dialog-state';
 import { callMachine, type ProjectCallHost, type WindowCalls } from '@/extensions/host/project/calls';
-import { assertBoundedFiles, assertScope, callScope, currentProjectId, pathInProject, projectFolder, readInProject } from '@/extensions/host/project/scope';
+import {
+    assertBoundedFiles,
+    assertScope,
+    callScope,
+    currentProjectId,
+    isScopeInFront,
+    onScopeLeft,
+    pathInProject,
+    projectFolder,
+    readInProject
+} from '@/extensions/host/project/scope';
 import { Refused } from '@/extensions/host/refused';
 import { extensionRequest } from '@/extensions/machine-request';
 import { basenameOf, dirnameOf, isInFolder } from '@/paths/file-path';
@@ -199,8 +209,15 @@ export function fileAreas({ settle, hold, tell, checkOnMachine }: ProjectCallHos
                 const watched = kind === 'directory' ? full : dirnameOf(full);
                 const changed = (paths: string[] | null): void => tell('files.watch', () => listener({ paths }));
 
-                // Awaited and bound to the real project folder, so a watch that answers is one that exists.
-                await scope.link.request('fs.watch', { path: watched, within: folder });
+                assertScope(scope);
+
+                // Bound to the real project folder, and counted with every other reader of it, so letting go leaves the watch of the files panel alone.
+                const held = await folderWatches.watchWithin(scope.endpointId, watched, folder, () => changed(null));
+
+                if (!isScopeInFront(scope)) {
+                    held.release();
+                    assertScope(scope);
+                }
 
                 // On the machine that holds the watch, so a path of the same name on another never wakes it.
                 const stopListening = scope.link.on('fs.changed', ({ root, changedPaths }) => {
@@ -219,13 +236,16 @@ export function fileAreas({ settle, hold, tell, checkOnMachine }: ProjectCallHos
                         changed(touched.map((each) => relativeTo(folder, each)));
                     }
                 });
-                // Counted with every other reader of the folder, so letting go of it leaves the files panel's watch alone.
-                const held = folderWatches.watch(scope.endpointId, watched, () => changed(null));
+                let stop = (): void => undefined;
+                const stopFollowing = onScopeLeft(scope, () => stop());
 
-                return hold(() => {
+                stop = hold(() => {
+                    stopFollowing();
                     stopListening();
                     held.release();
                 });
+
+                return stop;
             }),
         open: (path, at) => {
             assertShape(openAtProblem(at));

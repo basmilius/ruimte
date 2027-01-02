@@ -14578,11 +14578,10 @@ class TestProject {
   }
   watchFiles(path, changed) {
     this.readableInProject(path);
+    const { watches } = this.state;
     const watch = { key: this.keyOf(path), changed };
-    this.state.watches.add(watch);
-    return () => {
-      this.state.watches.delete(watch);
-    };
+    watches.add(watch);
+    return () => void watches.delete(watch);
   }
   changeFile(path) {
     const key = this.keyOf(path);
@@ -17973,6 +17972,7 @@ class TestHost extends TestProject {
   calls = [];
   storage;
   settings;
+  fileWatches = new Set;
   words;
   spoken = [];
   serverAnswers = new KeptAnswers(() => this.redraw());
@@ -18088,11 +18088,23 @@ class TestHost extends TestProject {
       this.changed();
     };
   }
+  watchFiles(path, changed) {
+    const stop = super.watchFiles(path, changed);
+    this.fileWatches.add(stop);
+    return () => {
+      this.fileWatches.delete(stop);
+      stop();
+    };
+  }
   openProject(given) {
     const before = this.project;
     if (given === null && before === null || given !== null && (given.id ?? this.defaults.id) === before?.id) {
       return;
     }
+    for (const stop of this.fileWatches) {
+      stop();
+    }
+    this.fileWatches.clear();
     this.swapProject(given);
     this.openEditors = [];
     this.activeViewId = this.views[0]?.id ?? null;

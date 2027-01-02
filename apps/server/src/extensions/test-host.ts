@@ -94,6 +94,7 @@ export class TestHost extends TestProject {
     readonly calls: PublicTesting.TestCall[] = [];
     readonly storage: { computer: Record<string, Json>; project: Record<string, Json>; machine: Record<string, Json> };
     readonly settings: Record<string, PublicClient.SettingValue>;
+    private readonly fileWatches = new Set<() => void>();
     words: ExtensionWords;
     // What writes a title again once the person picks another language, as Ruimte does for each contribution.
     readonly spoken: (() => void)[] = [];
@@ -258,6 +259,18 @@ export class TestHost extends TestProject {
     }
 
     /* The person going to another project, or to the start screen with null. */
+    /* A watch of a window ends with the project it was made in, as in Ruimte. */
+    override watchFiles(path: string, changed: (paths: string[]) => void): () => void {
+        const stop = super.watchFiles(path, changed);
+
+        this.fileWatches.add(stop);
+
+        return () => {
+            this.fileWatches.delete(stop);
+            stop();
+        };
+    }
+
     openProject(given: NonNullable<Options['project']> | null): void {
         const before = this.project;
 
@@ -265,6 +278,11 @@ export class TestHost extends TestProject {
             return;
         }
 
+        for (const stop of this.fileWatches) {
+            stop();
+        }
+
+        this.fileWatches.clear();
         this.swapProject(given);
         this.openEditors = [];
         this.activeViewId = this.views[0]?.id ?? null;

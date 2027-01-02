@@ -760,7 +760,7 @@ describe('the client API', () => {
         await stream.return?.();
     });
 
-    test("hears a watched file's changes from the machine that holds the watch, not from a path of the same name on another", async () => {
+    test('ends a watch on the machine that holds it once the window goes to another, where a path of the same name wakes nothing', async () => {
         const first = new FakeMachine();
         const second = new FakeMachine();
         const { api } = loaded({ 'files.read': 'Follows notes' });
@@ -771,18 +771,63 @@ describe('the client API', () => {
         await api.files.watch('notes.md', () => {
             heard += 1;
         });
+        first.emit('fs.changed', { root: '/work/a/notes.md', paths: ['/work/a/notes.md'] });
+        expect(heard).toBe(1);
+
         useEndpoints.getState().setActive(SECOND.id);
         second.emit('fs.changed', { root: '/work/a/notes.md', paths: ['/work/a/notes.md'] });
-
-        const fromSecond = heard;
-
         first.emit('fs.changed', { root: '/work/a/notes.md', paths: ['/work/a/notes.md'] });
 
-        expect(fromSecond).toBe(0);
         expect(heard).toBe(1);
-        // The folder of the file, bound to the project once and then counted with every other reader of it.
-        expect(first.requests('fs.watch')).toEqual([{ path: '/work/a', within: '/work/a' }, { path: '/work/a' }]);
+        // The folder of the file, asked for once and bound to the project.
+        expect(first.requests('fs.watch')).toEqual([{ path: '/work/a', within: '/work/a' }]);
+        expect(first.requests('fs.unwatch')).toEqual([{ path: '/work/a' }]);
         expect(second.requests('fs.watch')).toEqual([]);
+        expect(second.requests('fs.unwatch')).toEqual([]);
+    });
+
+    test('leaves no watch of a file behind once the person went to another project before it stood', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({ 'files.read': 'Follows notes' });
+        const placed = Promise.withResolvers<void>();
+        let heard = 0;
+
+        machine.answer('extension.fileCheck', async () => {
+            await placed.promise;
+
+            return { kind: 'file' as const };
+        });
+        disconnect = connectFakeMachine(machine);
+        useProject.setState({ current: PROJECT });
+
+        const watching = api.files.watch('notes.md', () => {
+            heard += 1;
+        });
+
+        useProject.setState({ current: { ...PROJECT, projectId: 'project-b', folder: '/work/b' } });
+        placed.resolve();
+
+        expect(await watching).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        machine.emit('fs.changed', { root: '/work/a', paths: ['/work/a/notes.md'] });
+        expect(heard).toBe(0);
+        expect(machine.requests('fs.watch')).toHaveLength(machine.requests('fs.unwatch').length);
+    });
+
+    test('stops a watch of a file once the person goes to another project', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({ 'files.read': 'Follows notes' });
+        let heard = 0;
+
+        disconnect = connectFakeMachine(machine);
+        useProject.setState({ current: PROJECT });
+        await api.files.watch('notes.md', () => {
+            heard += 1;
+        });
+        useProject.setState({ current: { ...PROJECT, projectId: 'project-b', folder: '/work/b' } });
+        machine.emit('fs.changed', { root: '/work/a', paths: ['/work/a/notes.md'] });
+
+        expect(heard).toBe(0);
+        expect(machine.requests('fs.unwatch')).toEqual([{ path: '/work/a' }]);
     });
 
     test('lets a callback of a load that was taken down read, change and stream nothing', async () => {

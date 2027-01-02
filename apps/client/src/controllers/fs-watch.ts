@@ -28,9 +28,29 @@ export class FolderWatches extends HeldWatches {
         return release;
     }
 
-    override watch(endpointId: string, path: string, renewed?: () => void): HeldWatch {
-        const held = super.watch(endpointId, path, renewed);
+    override watch(endpointId: string, path: string, renewed?: () => void, ask?: (link: Transport) => Promise<unknown>): HeldWatch {
+        const held = super.watch(endpointId, path, renewed, ask);
         this.prepared.get(endpointKey(endpointId, path))?.();
+        return held;
+    }
+
+    /*
+     * A reader that only follows what lies inside `within`, as the machine judges the real path. Resolves once it does, and
+     * rejects holding nothing where it does not. Counted from the start, so another reader that lets go meanwhile ends nothing.
+     */
+    async watchWithin(endpointId: string, path: string, within: string, renewed: () => void): Promise<HeldWatch> {
+        let asked: Promise<unknown> | null = null;
+        const ask = (link: Transport): Promise<unknown> => (asked = link.request('fs.watch', { path, within }));
+        const held = this.watch(endpointId, path, renewed, ask);
+
+        try {
+            // One that joins a reader without this bound asks it for itself; the machine keeps one watch of a path.
+            await (asked ?? ask(machineTransport(endpointId)));
+        } catch (e) {
+            held.release();
+            throw e;
+        }
+
         return held;
     }
 

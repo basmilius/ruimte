@@ -124,7 +124,7 @@ import {
     type CallScope
 } from '@/extensions/host/project/scope';
 import { Refused } from '@/extensions/host/refused';
-import { followServerLink, serverLinkOf, useServerMachine, useServerStorage } from '@/extensions/host/server-link';
+import { followServerLink, serverRequest, useServerMachine, useServerStorage } from '@/extensions/host/server-link';
 import { said, saidDescription, speak, wordsOf } from '@/extensions/host/words';
 import { fetchGrammar } from '@/extensions/languages';
 import { extensionRequest } from '@/extensions/machine-request';
@@ -891,7 +891,7 @@ function callServer(
     return settle(`server ${method}`, async () => {
         const call = serverCallOf(extension.manifest.id, method, args);
 
-        return (await extensionRequest(await serverLinkOf(call.id, transport), 'extension.call', call)).result;
+        return (await serverRequest(call.id, transport, 'extension.call', call)).result;
     });
 }
 
@@ -1412,10 +1412,13 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
      */
     const machineStore = (scope: 'machine' | 'project'): PublicClient.KeyStore => {
         const prefix = (): string => (scope === 'project' ? projectKeyPrefix(currentProjectId()) : '');
-        const linkNow = async (): Promise<Transport> => {
+        const ask = <Type extends 'extension.storageGet' | 'extension.storageSet' | 'extension.storageKeys'>(
+            type: Type,
+            payload: ReadRequestMap[Type]['payload']
+        ): Promise<ReadRequestMap[Type]['result']> => {
             const { link } = callScope();
 
-            return scope === 'project' ? link : serverLinkOf(id, link);
+            return scope === 'project' ? extensionRequest(link, type, payload) : serverRequest(id, link, type, payload);
         };
         // Held to what an extension may name before anything is asked of the machine.
         const keptAs = (call: string, key: string): string => {
@@ -1428,7 +1431,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             get: <Value,>(key: string) =>
                 settle(`storage.${scope}.get`, async () => {
                     const kept = keptAs('get', key);
-                    const { value } = await extensionRequest(await linkNow(), 'extension.storageGet', { id, key: kept });
+                    const { value } = await ask('extension.storageGet', { id, key: kept });
 
                     return value as Value | undefined;
                 }),
@@ -1437,19 +1440,19 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     const kept = keptAs('set', key);
                     const held = heldCopy(value) as PublicClient.Json;
 
-                    await extensionRequest(await linkNow(), 'extension.storageSet', { id, key: kept, value: held });
+                    await ask('extension.storageSet', { id, key: kept, value: held });
                 }),
             // A key set to nothing is gone, as `useStorage` drops one set to undefined.
             delete: (key: string) =>
                 settle(`storage.${scope}.delete`, async () => {
                     const kept = keptAs('delete', key);
 
-                    await extensionRequest(await linkNow(), 'extension.storageSet', { id, key: kept });
+                    await ask('extension.storageSet', { id, key: kept });
                 }),
             keys: () =>
                 settle(`storage.${scope}.keys`, async () => {
                     const projectId = scope === 'project' ? currentProjectId() : null;
-                    const { keys } = await extensionRequest(await linkNow(), 'extension.storageKeys', { id });
+                    const { keys } = await ask('extension.storageKeys', { id });
 
                     return extensionKeysIn(keys, projectId);
                 }),

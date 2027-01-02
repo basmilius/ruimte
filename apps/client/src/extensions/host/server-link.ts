@@ -1,7 +1,8 @@
+import type { ReadRequestMap, RequestType } from '@ruimte/contracts';
 import { useSyncExternalStore } from 'react';
 import type { StorageLink } from '@/extensions/host/machine-storage';
 import { useInstalledExtensions } from '@/extensions/installed';
-import { extensionRequest } from '@/extensions/machine-request';
+import { extensionRequest, type AskedLink } from '@/extensions/machine-request';
 import { hasQuietHost } from '@/state/local-machine';
 import { TransportError, type Transport } from '@/transport';
 import { orNull } from '@/transport-api/transport';
@@ -31,8 +32,7 @@ function placeOf(id: string): 'front' | 'host' | 'unknown' {
 }
 
 /* Never the machine in front for an extension of the quiet one: a write there would land where its `server/` never looks. */
-export async function serverLinkOf<Link extends Pick<Transport, 'request' | 'connection'>>(id: string, inFront: Link): Promise<Link | Transport> {
-    // Settled before anything is awaited, so two calls in a row reach the machine in front in that order.
+async function serverLinkOf<Link extends AskedLink>(id: string, inFront: Link): Promise<Link | Transport> {
     if (placeOf(id) === 'front') {
         return inFront;
     }
@@ -55,6 +55,57 @@ export async function serverLinkOf<Link extends Pick<Transport, 'request' | 'con
     const { extensions } = await extensionRequest(host, 'extension.list', {});
 
     return extensions.some((entry) => entry.manifest.id === id) ? host : inFront;
+}
+
+/* That machine where it is known and open, without a wait. */
+function knownServerLink<Link extends AskedLink>(id: string, inFront: Link): Link | Transport | null {
+    const place = placeOf(id);
+    const host = place === 'host' ? peekHostLink() : null;
+
+    return place === 'front' ? inFront : host?.status === 'open' ? host : null;
+}
+
+// Per extension the last request that waits to hear which machine it goes to.
+const turns = new Map<string, Promise<unknown>>();
+
+/*
+ * A request to the machine that runs `server/`. One that waits for that machine holds back every later one of the extension
+ * until it is sent, so they arrive in the order they were made, also where the machine becomes known between two of them.
+ */
+export async function serverRequest<Type extends RequestType>(
+    id: string,
+    inFront: AskedLink,
+    type: Type,
+    payload: ReadRequestMap[Type]['payload']
+): Promise<ReadRequestMap[Type]['result']> {
+    const before = turns.get(id);
+    const known = before === undefined ? knownServerLink(id, inFront) : null;
+
+    if (known !== null) {
+        return extensionRequest(known, type, payload);
+    }
+
+    // Looked for at once and only sent in turn, so a machine that does not open keeps them all waiting once and not one after the other.
+    const link = serverLinkOf(id, inFront);
+
+    // Its failure is read in turn.
+    link.catch(() => undefined);
+
+    // The answer goes in an object, since the next request waits for this one to leave and not for what comes back.
+    const send = async () => ({ answer: extensionRequest(await link, type, payload) });
+    const sent = (before ?? Promise.resolve()).then(send, send);
+
+    turns.set(id, sent);
+
+    try {
+        return await (
+            await sent
+        ).answer;
+    } finally {
+        if (turns.get(id) === sent) {
+            turns.delete(id);
+        }
+    }
 }
 
 /*
@@ -123,13 +174,39 @@ function undecidedLink(id: string, inFront: Transport): StorageLink {
     const link: StorageLink = {
         // Not asked of this link: the machine it turns out to be is held to what it answers.
         connection: { features: ['extension.storageGet', 'extension.storageSet'] },
-        request: async (type, payload) => extensionRequest(await serverLinkOf(id, inFront), type, payload),
+        request: (type, payload) => serverRequest(id, inFront, type, payload),
         on: (event, handler) => followServerLink(id, inFront, (machine) => machine.on(event, handler)),
         subscribeStatus: (handler) => followServerLink(id, inFront, (machine) => machine.subscribeStatus(handler))
     };
 
     links.set(id, link);
     undecided.set(inFront, links);
+
+    return link;
+}
+
+const settled = new WeakMap<Transport, Map<string, StorageLink>>();
+
+/* The machine that runs `server/` once it is known, whose requests still go after one that began before it was. */
+function settledLink(id: string, machine: Transport): StorageLink {
+    const links = settled.get(machine) ?? new Map<string, StorageLink>();
+    const kept = links.get(id);
+
+    if (kept !== undefined) {
+        return kept;
+    }
+
+    const link: StorageLink = {
+        get connection() {
+            return machine.connection;
+        },
+        request: (type, payload) => serverRequest(id, machine, type, payload),
+        on: (event, handler) => machine.on(event, handler),
+        subscribeStatus: (handler) => machine.subscribeStatus(handler)
+    };
+
+    links.set(id, link);
+    settled.set(machine, links);
 
     return link;
 }
@@ -145,7 +222,7 @@ export function useServerStorage(id: string): { link: StorageLink; endpointId: s
         return { link: undecidedLink(id, transport), endpointId: `undecided:${endpointId}` };
     }
 
-    return { link: transport, endpointId };
+    return { link: hasQuietHost() ? settledLink(id, transport) : transport, endpointId };
 }
 
 /*

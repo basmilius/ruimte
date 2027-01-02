@@ -399,6 +399,7 @@ export interface ProjectFiles {
     /**
      * Calls back when the file or anything under the folder changes, with what changed. Answers how to stop once the
      * machine follows it, or why it does not. A file is followed through its folder, so a save that replaces it is heard.
+     * In `client/` it ends once the window goes to another project, so watch again on `project.opened`.
      */
     watch(path: string, listener: (change: FileChange) => void): Promise<Result<() => void>>;
 }

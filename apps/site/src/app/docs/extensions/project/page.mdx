@@ -395,7 +395,7 @@ const removed = await files.remove('docs/draft.md');
 
 ### Watch
 
-`files.watch` answers how to stop once the machine follows the path. It follows a file through its folder, so it still hears a save that replaces the file. The listener gets the `paths` that changed under what it follows, or `null` when Ruimte could not name them all, so read everything again then.
+`files.watch` answers how to stop once the machine follows the path. It follows a file through its folder, so it still hears a save that replaces the file. The listener gets the `paths` that changed under what it follows, or `null` when Ruimte could not name them all, so read everything again then. In the client, a watch ends once the window goes to another project, also when the person comes back to this one. Start it in a listener of `project.opened`, which also hears the project that is open already.
 
 A machine of an earlier release answers `unavailable` for a call it does not have.
 
