@@ -303,9 +303,18 @@ export const ExtensionAgentStartPayloadSchema = z.object({
     // The folder of another project on the machine to start the chat in, instead of `projectId`.
     folder: z.string().min(1).optional(),
     // A chat the extension draws itself: kept in the project as a chat view the sidebar leaves out (`drawnBy`).
-    hidden: z.boolean().optional()
+    hidden: z.boolean().optional(),
+    // As the CLI of the chat names them; one it does not know is refused.
+    model: z.string().min(1).optional(),
+    effort: z.string().min(1).optional(),
+    // The worktree the chat works in, on a new branch without one named. It asks for `worktrees.write` as well.
+    worktree: z.object({ branch: z.string().min(1).optional(), base: z.string().min(1).optional(), repository: z.string().min(1).optional() }).optional()
 });
-export const ExtensionAgentStartResultSchema = z.object({ nodeId: z.string() });
+export const ExtensionAgentStartResultSchema = z.object({
+    nodeId: z.string(),
+    // Absent for a start without one. `repository` is left out for a worktree of every repository of the project.
+    worktree: z.object({ branch: z.string(), repository: z.string().optional(), absolutePath: z.string(), created: z.boolean() }).nullable().optional()
+});
 
 /* An action of the machine, by name, within what `EXTENSION_ACTIONS` lets an extension ask for. */
 export const ExtensionActionPayloadSchema = z.object({ id: ExtensionIdSchema, projectId: z.string().min(1), action: z.string().min(1), input: z.unknown() });

@@ -29,8 +29,8 @@ function isCard(node: NodeInfo): boolean {
     return node.extension?.type === CARD_NODE;
 }
 
-async function addCard(card: CardData, near?: NodeRef[]): Promise<NodeRef> {
-    return unwrap(await canvas.createNode(CARD_NODE, { data: card, title: card.title, ...(near === undefined ? {} : { near }) }));
+async function addCard(card: CardData, beside?: NodeRef): Promise<NodeRef> {
+    return unwrap(await canvas.createNode(CARD_NODE, { data: card, title: card.title, ...(beside === undefined ? {} : { beside }) }));
 }
 
 defineNode<CardData>({
@@ -102,7 +102,7 @@ defineAction({
             return;
         }
 
-        const next = await addCard(card, [node]);
+        const next = await addCard(card, node);
 
         unwrap(await canvas.link(node, next));
         canvas.reveal(next);
@@ -133,7 +133,7 @@ defineAction({
     title: 'Turn into a card',
     icon: 'sticky-note',
     slots: { noteToolbar: true },
-    run: async ({ node }) => canvas.reveal(await addCard({ ...NEW_CARD, title: node.title }, [node]))
+    run: async ({ node }) => canvas.reveal(await addCard({ ...NEW_CARD, title: node.title }, node))
 });
 
 const openBoard = defineAction({

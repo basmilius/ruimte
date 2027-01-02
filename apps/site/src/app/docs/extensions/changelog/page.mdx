@@ -35,6 +35,10 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - `defineCommand`, `definePaletteSource`, `defineEditorDecoration` and `defineVoiceAction` hand their callbacks the base context, with the `project`.
 - `defineNodeContext` hands `read` the whole node, with its `id`, `title` and `view`, and the `project` it stands in.
 
+- `near` is `beside`, and takes one node: `canvas.createNote(text, { beside: node })`. It took a list and used the first. That goes for every call that makes a node, for `agents.start` and for `terminals.open`.
+- `agents.start` takes a `model` and an `effort`, as `chats.configure` does, and a `worktree` with `worktrees.write`. It answers `{ id, worktree }`. See [Starting a chat](/docs/extensions/chats-and-agents#starting-a-chat).
+- A chat goes to one place. `agents.start` with `folder` and `hidden` together, or either of them with `view` or `beside`, throws, where it left out what did not fit.
+
 ### One set of events
 
 - Both sides hear the same events with the same names and payloads. In the server part each also names its `project`. See [the events](/docs/extensions/events#the-events).
@@ -127,7 +131,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 ### Terminals, browsers, devices, databases and code
 
 - `terminals.open({ command })` runs one command, and `terminal.exited` tells how it ended. Listen for it before you open the terminal, since a short command is over at once. See [Terminals](/docs/extensions/machine#terminals).
-- `terminals.open({ near })` in the client puts the terminal on the canvas of the node beside it, and `agents.start` answers `no-canvas` for a `view` that is no canvas. Each used the canvas in front or a view of its own instead.
+- `terminals.open({ beside })` in the client puts the terminal on the canvas of the node beside it, and `agents.start` answers `no-canvas` for a `view` that is no canvas. Each used the canvas in front or a view of its own instead.
 - `terminals.stop` ends what runs in a terminal your extension opened, and `terminals.close` also takes the terminal away. `browser.stop` ends a load.
 - `artifacts.open` in the client shows something in Output.
 - `devices.record` films the screen with `devices.read`. With `devices.control` an extension can also start a device, swipe, type, press buttons, install and close apps, open links, and change settings and permissions. See [Devices](/docs/extensions/machine#devices).

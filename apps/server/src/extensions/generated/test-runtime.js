@@ -9613,6 +9613,9 @@ function missingPermission(id, permission, permissions) {
   }
   return { code: "permission-denied", message: missingPermissionMessage(id, permission) };
 }
+function agentStartRefusal(id, { worktree }, permissions) {
+  return missingPermission(id, "agents.start", permissions) ?? (worktree === undefined ? null : missingPermission(id, "worktrees.write", permissions));
+}
 var STORAGE_ASKS = new Set(["storage.get", "storage.set", "storage.delete", "storage.keys"]);
 var ASK_PERMISSIONS = {
   "projects.list": "projects.read",
@@ -13338,9 +13341,10 @@ var viewName = string2().trim().min(1).max(120);
 var rev = number2().int().nonnegative();
 var at = number2().finite();
 var size = number2().finite().positive();
-var place2 = { near: array(RefSchema2).optional(), view: RefSchema2.optional() };
+var place2 = { beside: RefSchema2.optional(), view: RefSchema2.optional() };
 var dataVersion = number2().int().positive().optional();
 var mode = _enum(["supervised", "auto-accept-edits", "auto", "full-access"]);
+var modelSettings = { model: string2().trim().min(1).max(200).optional(), effort: string2().trim().min(1).max(64).optional() };
 var runOptions = object({ context: array(string2()).optional(), provider: string2().min(1).optional() });
 var versioned = object({ version: boolean2().optional() });
 var repository = path.optional();
@@ -13353,6 +13357,21 @@ var picked = {
   extensions: array(string2().min(1).max(64)).max(50).optional()
 };
 var provided = string2().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
+function chatPlaceProblem({
+  view,
+  beside,
+  folder,
+  hidden,
+  worktree
+}) {
+  if (folder !== undefined && hidden === true) {
+    return "name folder or hidden, not both";
+  }
+  if ((folder !== undefined || hidden === true) && (view !== undefined || beside !== undefined)) {
+    return `a chat with ${hidden === true ? "hidden" : "folder"} stands on no canvas, so leave out view and beside`;
+  }
+  return folder !== undefined && worktree !== undefined ? "a worktree is one of the project in front, so leave out folder" : null;
+}
 var INPUTS = {
   "files.readText": tuple([path, versioned.optional()]),
   "files.readBytes": tuple([path, versioned.optional()]),
@@ -13479,7 +13498,7 @@ var INPUTS = {
   "chats.unqueue": tuple([RefSchema2, RefSchema2]),
   "chats.configure": tuple([
     RefSchema2,
-    strictObject({ model: string2().trim().min(1).max(200).optional(), effort: string2().trim().min(1).max(64).optional() }).refine(({ model, effort }) => model !== undefined || effort !== undefined, "name a model, an effort or both")
+    strictObject(modelSettings).refine(({ model, effort }) => model !== undefined || effort !== undefined, "name a model, an effort or both")
   ]),
   "chats.compact": tuple([RefSchema2]),
   "chats.fork": tuple([RefSchema2, object({ after: RefSchema2.optional(), title: viewName.optional() }).optional()]),
@@ -13494,16 +13513,23 @@ var INPUTS = {
       ...place2,
       prompt: string2().optional(),
       provider: string2().min(1).optional(),
+      ...modelSettings,
       title: string2().max(200).optional(),
       mode: mode.optional(),
+      worktree: union([literal(true), object({ branch: revision.optional(), base: revision.optional(), repository })]).optional(),
       folder: path.optional(),
       hidden: boolean2().optional()
+    }).superRefine((options, context) => {
+      const problem = chatPlaceProblem(options);
+      if (problem !== null) {
+        context.addIssue({ code: "custom", message: problem });
+      }
     }).optional()
   ]),
   "terminals.read": tuple([RefSchema2]),
   "terminals.open": tuple([
     object({
-      near: place2.near,
+      beside: place2.beside,
       command: string2().trim().min(1).max(EXTENSION_TERMINAL_TEXT_MAX).optional(),
       profile: provided.optional(),
       title: name.optional(),
@@ -13710,6 +13736,12 @@ var DEFAULT_TITLES = {
   design: "Design"
 };
 
+// packages/contracts/src/slug.ts
+function slugOf(name, fallback, maxLength = 48) {
+  const slug = name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, maxLength).replace(/-+$/, "");
+  return slug === "" ? fallback : slug;
+}
+
 // apps/server/src/extensions/calls/view-name.ts
 import { basename } from "path";
 var NAME_LIMIT = 120;
@@ -13849,6 +13881,7 @@ class ProjectState {
   notes = [];
   terminals = [];
   problems = [];
+  worktrees = [];
   watches = new Set;
   madeFolders = new Set;
   fileVersions = new Map;
@@ -13937,6 +13970,9 @@ class TestProject {
   }
   get problems() {
     return this.state.problems;
+  }
+  get worktrees() {
+    return this.state.worktrees;
   }
   on(state) {
     return state === this.state ? this : Object.create(this, { state: { value: state } });
@@ -14125,8 +14161,8 @@ class TestProject {
   definedNode(type) {
     return { title: type, size: NEW_NODE, data: null };
   }
-  agentPlace({ near, view }) {
-    return near?.[0] === undefined && view === undefined ? null : this.placeOf({ near, view });
+  agentPlace({ beside, view }) {
+    return beside === undefined && view === undefined ? null : this.placeOf({ beside, view });
   }
   async spawnOf(_profile, _cwd) {
     return;
@@ -14318,11 +14354,11 @@ class TestProject {
     }
     return viewId;
   }
-  placeOf({ near, view } = {}) {
-    if (near?.[0] !== undefined) {
-      const { bounds, viewId } = this.nodeOnCanvas(near[0]);
+  placeOf({ beside, view } = {}) {
+    if (beside !== undefined) {
+      const { bounds, viewId } = this.nodeOnCanvas(beside);
       if (view !== undefined && view.id !== viewId) {
-        throw new Refused("not-found", `No node ${near[0].id} on a canvas of this project`);
+        throw new Refused("not-found", `No node ${beside.id} on a canvas of this project`);
       }
       return { viewId, at: { x: bounds.x + bounds.width + BESIDE_GAP, y: bounds.y + bounds.height / 2 } };
     }
@@ -14674,6 +14710,42 @@ function heldNarrowed(project, options) {
   heldRepository(project, options);
   assertAllowed(gitPathsRefusal(project.inProject("."), options?.path === undefined ? [] : [options.path], gitPathRefusal));
 }
+function sameWorktree(one, other) {
+  return one.branch === other.branch && (one.repository ?? ".") === (other.repository ?? ".");
+}
+function keepWorktree(project, { branch, repository = ".", absolutePath }, chat) {
+  const nodes = chat === undefined ? [] : [{ id: chat.id }];
+  const known = project.worktrees.find((each) => sameWorktree(each, { branch, repository }));
+  if (known === undefined) {
+    project.worktrees.push({ branch, repository, absolutePath, nodes, from: null, changed: 0, untracked: 0, ahead: 0 });
+  } else {
+    known.nodes.push(...nodes);
+  }
+}
+async function assertModel(project, { provider, model }) {
+  const scripted = project.answerTo("providers.list");
+  const providers = model === undefined || scripted === undefined ? [] : await scripted();
+  const chosen = provider === undefined ? providers[0] : providers.find(({ id }) => id === provider);
+  if (chosen !== undefined && !chosen.models.some(({ id }) => id === model)) {
+    throw new Refused("not-found", `${model} is not a known model for ${chosen.id}`);
+  }
+}
+async function madeWorktree(project, { branch, repository = "." }, title) {
+  const scripted = project.answerTo("worktrees.list");
+  const known = [...(await scripted?.())?.worktrees ?? [], ...project.worktrees];
+  const held = branch === undefined ? undefined : known.find((each) => sameWorktree(each, { branch, repository }));
+  const slug = slugOf(title, "agent");
+  let name = branch ?? slug;
+  for (let count = 2;branch === undefined && known.some((each) => each.branch === name); count += 1) {
+    name = `${slug}-${count}`;
+  }
+  return {
+    branch: name,
+    repository,
+    absolutePath: held?.absolutePath ?? `/worktrees/${name.replaceAll("/", "-")}`,
+    created: held === undefined
+  };
+}
 function writtenVersion(answer) {
   return typeof answer === "string" ? answer : "2";
 }
@@ -14869,7 +14941,22 @@ var CALLS = {
   "git.createBranch": { held: (project, _name, options) => heldRepository(project, options) },
   "git.fetch": { held: (project, options) => heldRepository(project, options) },
   "worktrees.diff": { held: heldRepository },
-  "worktrees.create": { held: (project, _branch, options) => heldRepository(project, options) },
+  "worktrees.create": {
+    held: (project, _branch, options) => heldRepository(project, options),
+    answer: async (project, branch, options) => madeWorktree(project, { ...options, branch }, ""),
+    shaped(project, answer) {
+      const made = answer;
+      keepWorktree(project, made, undefined);
+      return made;
+    }
+  },
+  "worktrees.list": {
+    answer: () => ({ worktrees: [], truncated: false }),
+    shaped(project, answer) {
+      const { worktrees, truncated } = answer;
+      return { worktrees: [...worktrees, ...project.worktrees.filter((made) => !worktrees.some((each) => sameWorktree(each, made)))], truncated };
+    }
+  },
   "canvas.nodes": {
     held: (project, options) => assertCanvas(project, options?.view),
     answer: (project, options) => [...project.nodes.values()].filter((node) => options?.view === undefined || node.viewId === options.view.id).map((node) => project.info(node.id))
@@ -15172,6 +15259,28 @@ var CALLS = {
   "chats.summarize": { held: holdSummary },
   "agents.list": { answer: (project) => project.agents() },
   "agents.start": {
+    async held(project, options = {}) {
+      assertAllowed(agentStartRefusal(project.id, options, project.permissions));
+      await assertModel(project, options);
+      if (typeof options.worktree === "object") {
+        heldRepository(project, options.worktree);
+      }
+    },
+    async shaped(project, answer, options = {}) {
+      const { worktree: given, ...chat } = answer;
+      const { worktree, title = "Chat" } = options;
+      if (worktree === undefined) {
+        return { ...chat, worktree: null };
+      }
+      const got = given ?? await madeWorktree(project, worktree === true ? {} : worktree, title);
+      const agent = { branch: got.branch, worktree: got.absolutePath, cwd: got.absolutePath };
+      const node = project.nodes.get(chat.id);
+      keepWorktree(project, got, chat);
+      if (node?.agent !== undefined) {
+        node.agent = { ...node.agent, ...agent };
+      }
+      return { ...chat, worktree: got };
+    },
     answer(project, options = {}) {
       const { folder, hidden = false, provider = "claude", title = "Chat" } = options;
       if (folder !== undefined && folder !== project.project?.folder) {
@@ -15203,9 +15312,9 @@ var CALLS = {
         throw new Refused(refused.code, refused.message);
       }
     },
-    async answer(project, { command, profile, title, cwd, near } = {}) {
+    async answer(project, { command, profile, title, cwd, beside } = {}) {
       const spawn = profile === undefined ? undefined : await project.spawnOf(profile, cwd);
-      const place = project.agentPlace({ near });
+      const place = project.agentPlace({ beside });
       const opened = place === null ? project.addView("terminal", title ?? "Terminal") : project.addNode("terminal", place, { ...title === undefined ? {} : { title }, ...cwd === undefined ? {} : { path: cwd } });
       project.terminals.push({
         id: opened.id,
@@ -15290,7 +15399,7 @@ async function scripted(project, call, args, signal) {
 }
 async function answered(project, call, args, signal) {
   const { held, asks, answer, shaped } = rulesOf(call);
-  held?.(project, ...args);
+  await held?.(project, ...args);
   if (asks !== undefined) {
     const { title, body } = asks(project, ...args);
     if (!project.confirms(title, body)) {
@@ -15302,7 +15411,7 @@ async function answered(project, call, args, signal) {
     throw unanswered(call);
   }
   const value = script === undefined ? await answer?.(project, ...args) : script.value;
-  return wire(shaped === undefined ? value : shaped(project, value, ...args));
+  return wire(shaped === undefined ? value : await shaped(project, value, ...args));
 }
 async function runTestCall(project, call, given, signal) {
   project.permitCall(call);

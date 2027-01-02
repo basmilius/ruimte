@@ -51,19 +51,18 @@ function holding(content: ProjectContent, nodeId: string): ProjectCanvasView {
     return canvas;
 }
 
-/* Where a new node goes: beside the first of `near` on its canvas, else on `view`, else on the project's first canvas. */
-async function placeOf(context: ProjectCallContext, { near, view }: NodePlace = {}): Promise<{ viewId: string; beside: string | undefined }> {
+/* Where a new node goes: right of `beside` on its canvas, else on `view`, else on the project's first canvas. */
+async function placeOf(context: ProjectCallContext, { beside, view }: NodePlace = {}): Promise<{ viewId: string; beside: string | undefined }> {
     const content = await contentOf(context);
-    const beside = near?.[0]?.id;
 
     if (beside !== undefined) {
-        const canvas = holding(content, beside);
+        const canvas = holding(content, beside.id);
 
         if (view !== undefined && canvas.id !== view.id) {
-            throw notOnCanvas(beside);
+            throw notOnCanvas(beside.id);
         }
 
-        return { viewId: canvas.id, beside };
+        return { viewId: canvas.id, beside: beside.id };
     }
 
     const canvases = canvasesOf(content);

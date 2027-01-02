@@ -24,7 +24,7 @@ export function shownIssues(issues: readonly IssueRow[], account: string | null,
 
 /* A chat beside the issue's node, on a line to it, so the chat reads the issue as an agent reads any node. */
 export async function startChat(node: NodeRef, key: string): Promise<Result<NodeRef>> {
-    const chat = await agents.start({ title: key, prompt: OPENING, near: [node] });
+    const chat = await agents.start({ title: key, prompt: OPENING, beside: node });
 
     if (!chat.ok) {
         return chat;

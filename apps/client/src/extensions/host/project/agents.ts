@@ -1,12 +1,14 @@
 import { readChatPreferences } from '@adecore/agents-react/chat';
-import type { ExtensionResult } from '@ruimte/contracts';
+import { missingPermissionMessage, type ExtensionResult } from '@ruimte/contracts';
 import { heldCopy } from '@/extensions/host/held-copy';
 import { stoppable, windowSaved, type ProjectCallHost, type WindowCalls } from '@/extensions/host/project/calls';
 import { agentCanvasId } from '@/extensions/host/project/canvas';
 import { callScope, currentProjectId, RUN_STOPPED } from '@/extensions/host/project/scope';
+import { Refused } from '@/extensions/host/refused';
 import { extensionRequest } from '@/extensions/machine-request';
 import { onDrawnChatShow } from '@/state/drawn-chat-shows';
 import { fireAndForget } from '@/transport-api/transport';
+import { machineAnswers } from '@/transport/features';
 import type * as PublicClient from '../../../../../../packages/extension/client';
 
 type Piece = ExtensionResult<{ text: string }>;
@@ -20,7 +22,7 @@ function promptOf(prompt: string, { context = [], provider }: PublicClient.Agent
     return { prompt: [prompt, ...context].join('\n\n'), ...(provider === undefined ? {} : { provider }) };
 }
 
-export function agentsCalls({ id }: ProjectCallHost): WindowCalls<'agents'> {
+export function agentsCalls({ id, name, may }: ProjectCallHost): WindowCalls<'agents'> {
     return {
         'agents.run': async (prompt, options, signal) => {
             const { link } = callScope();
@@ -37,25 +39,38 @@ export function agentsCalls({ id }: ProjectCallHost): WindowCalls<'agents'> {
         },
         // A chat a person can see, follow and stop: on the canvas in front, or a view of its own with none there.
         'agents.start': async (options = {}) => {
-            const { near, view, folder, hidden, prompt, provider, title, mode } = options;
-            const beside = near?.[0]?.id;
+            const { beside, view, folder, hidden, prompt, provider, model, effort, title, mode, worktree } = options;
+            const { link } = callScope();
+
+            if (worktree !== undefined && !may('worktrees.write')) {
+                throw new Refused('permission-denied', missingPermissionMessage(name, 'worktrees.write'));
+            }
+
+            // A machine from before these reads past them, so the chat would work in the folder of the project itself.
+            if ((model ?? effort ?? worktree) !== undefined && !machineAnswers(link.connection, 'extension.projectCall')) {
+                throw new Refused('unavailable', 'This machine starts no chat with a model or a worktree; update Ruimte on it');
+            }
+
             // A chat in another project's folder is a view of that project, and one the extension draws stands on no canvas.
             const viewId =
                 folder !== undefined || hidden === true
                     ? null
-                    : agentCanvasId({ ...(near === undefined ? {} : { near }), ...(view === undefined ? {} : { view }) });
+                    : agentCanvasId({ ...(beside === undefined ? {} : { beside }), ...(view === undefined ? {} : { view }) });
 
             // The canvas and the node beside it may be ones only this window has so far.
             if (viewId !== null) {
                 await windowSaved();
             }
 
-            const { nodeId } = await extensionRequest(callScope().link, 'extension.agentStart', {
+            const { nodeId, worktree: made = null } = await extensionRequest(link, 'extension.agentStart', {
                 id,
                 projectId: currentProjectId(),
                 ...(viewId === null ? {} : { viewId }),
-                ...(viewId === null || beside === undefined ? {} : { beside }),
+                ...(beside === undefined ? {} : { beside: beside.id }),
                 ...(provider === undefined ? {} : { provider }),
+                ...(model === undefined ? {} : { model }),
+                ...(effort === undefined ? {} : { effort }),
+                ...(worktree === undefined ? {} : { worktree: worktree === true ? {} : worktree }),
                 ...(title === undefined ? {} : { title }),
                 ...(prompt === undefined ? {} : { prompt }),
                 // Without a mode of the extension's own, the chat starts in the one the person picked for new chats, as a chat they open does.
@@ -64,7 +79,7 @@ export function agentsCalls({ id }: ProjectCallHost): WindowCalls<'agents'> {
                 ...(hidden === true ? { hidden: true } : {})
             });
 
-            return { id: nodeId };
+            return { id: nodeId, worktree: made };
         }
     };
 }

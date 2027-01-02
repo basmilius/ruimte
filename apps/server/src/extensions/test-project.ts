@@ -187,6 +187,8 @@ export class ProjectState {
     readonly notes: string[] = [];
     readonly terminals: PublicTesting.TestTerminal[] = [];
     readonly problems: { source: string; files: PublicTesting.TestServerProject['problems'][number]['files'] }[] = [];
+    // The worktrees `worktrees.create` and `agents.start` made, beside those a test answers `worktrees.list` with.
+    readonly worktrees: PublicClient.WorktreeInfo[] = [];
     readonly watches = new Set<{ key: string; changed(paths: string[]): void }>();
     // The folders a call made, which `files` cannot hold while nothing is in them.
     readonly madeFolders = new Set<string>();
@@ -311,6 +313,10 @@ export abstract class TestProject {
 
     get problems(): ProjectState['problems'] {
         return this.state.problems;
+    }
+
+    get worktrees(): ProjectState['worktrees'] {
+        return this.state.worktrees;
     }
 
     /* This side in another project of its machine, which shares everything with it but the project. */
@@ -597,8 +603,8 @@ export abstract class TestProject {
     }
 
     /* Where a chat or a terminal stands that a call opens, or null for a view of its own. */
-    agentPlace({ near, view }: PublicClient.NodePlace): Place | null {
-        return near?.[0] === undefined && view === undefined ? null : this.placeOf({ near, view });
+    agentPlace({ beside, view }: PublicClient.NodePlace): Place | null {
+        return beside === undefined && view === undefined ? null : this.placeOf({ beside, view });
     }
 
     /* What a terminal profile starts, asked of `server/` where a test runs it. */
@@ -894,13 +900,13 @@ export abstract class TestProject {
         return viewId;
     }
 
-    /* Where a new node goes: right of the first of `near` on its canvas, as a person would drag it, or on `view`, or on the canvas in front. */
-    placeOf({ near, view }: PublicClient.NodePlace = {}): Place {
-        if (near?.[0] !== undefined) {
-            const { bounds, viewId } = this.nodeOnCanvas(near[0]);
+    /* Where a new node goes: right of `beside` on its canvas, as a person would drag it, or on `view`, or on the canvas in front. */
+    placeOf({ beside, view }: PublicClient.NodePlace = {}): Place {
+        if (beside !== undefined) {
+            const { bounds, viewId } = this.nodeOnCanvas(beside);
 
             if (view !== undefined && view.id !== viewId) {
-                throw new Refused('not-found', `No node ${near[0].id} on a canvas of this project`);
+                throw new Refused('not-found', `No node ${beside.id} on a canvas of this project`);
             }
 
             return { viewId, at: { x: bounds.x + bounds.width + BESIDE_GAP, y: bounds.y + bounds.height / 2 } };

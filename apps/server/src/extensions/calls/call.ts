@@ -46,6 +46,16 @@ export interface ExtensionChatStart {
     title?: string | undefined;
     prompt?: string | undefined;
     mode?: RuntimeMode | undefined;
+    model?: string | undefined;
+    effort?: string | undefined;
+    // The worktree the chat works in, on a branch of its own without one named.
+    worktree?: Project.AgentWorktree | undefined;
+}
+
+/* The chat a start made, as `agents.start` answers it. */
+export interface StartedExtensionChat {
+    nodeId: string;
+    worktree: Project.StartedWorktree | null;
 }
 
 /* What a call weighs before it changes a chat. */
@@ -78,7 +88,7 @@ export interface ExtensionChatsPort {
     /* Oldest first. */
     plans(chatId: string): Promise<Plan[]>;
     /* `check` throws once the extension was turned off, changed or removed since it was granted, so it runs after every await before the chat starts. */
-    start(extensionId: string, start: ExtensionChatStart, check: () => void): Promise<{ nodeId: string }>;
+    start(extensionId: string, start: ExtensionChatStart, check: () => void): Promise<StartedExtensionChat>;
     /* One prompt on a CLI of the person, in the folder of the project, with the answer whole. */
     run(folder: string, options: { prompt: string; provider?: string | undefined }, signal: AbortSignal): Promise<{ text: string }>;
     /* The same prompt with the answer in pieces as the CLI writes them. Settles once the CLI is done or `signal` stopped it. */

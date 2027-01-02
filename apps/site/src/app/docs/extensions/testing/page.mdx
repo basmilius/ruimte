@@ -141,7 +141,7 @@ const host = await createTestHost({
 });
 ```
 
-Without an answer, the calls of the canvas, views, drawings, diagrams, files, terminals and chats work on the project you seeded, in the test host and the test server alike. Give the files under `files`, by path. What is not in there, such as git, worktrees, launches or a database, answers `unavailable`, so a test never passes on a value it did not choose. The permission and the arguments are checked first either way.
+Without an answer, the calls of the canvas, views, drawings, diagrams, files, terminals and chats work on the project you seeded, in the test host and the test server alike. Give the files under `files`, by path. A worktree that `worktrees.create` or `agents.start` made is in `worktrees.list` after it. What is not in there, such as git, launches or a database, answers `unavailable`, so a test never passes on a value it did not choose. The permission and the arguments are checked first either way.
 
 `createTestHost` throws for an option or an answer it does not know, so a misspelled name fails the test at once instead of leaving a call unanswered.
 

@@ -10,10 +10,10 @@ import {
     isExtensionServerProjectCall
 } from '@ruimte/contracts/extension-project-calls';
 import { parseExtensionProjectArgs } from '@ruimte/contracts/extension-project-inputs';
-import type { ExtensionChatStart, ExtensionGrant, ProjectCallMachine, ServerCaller } from './calls/call.ts';
+import type { ExtensionChatStart, ExtensionGrant, ProjectCallMachine, ServerCaller, StartedExtensionChat } from './calls/call.ts';
 import { projectCallHandler } from './calls/index.ts';
 import { assertProfile } from './calls/terminals.ts';
-import { actionRefusal, missingPermission, SendLimit, SentTurns } from './policy.ts';
+import { actionRefusal, agentStartRefusal, missingPermission, SendLimit, SentTurns } from './policy.ts';
 import { ExtensionRefusal, refuse } from './refusal.ts';
 import type { ExtensionTerminalOpen } from './terminals.ts';
 
@@ -131,10 +131,10 @@ export class ExtensionProjectCalls {
     }
 
     /* A chat a person sees, placed where the client says. */
-    async startAgent(id: string, start: ExtensionChatStart): Promise<{ nodeId: string }> {
+    async startAgent(id: string, start: ExtensionChatStart): Promise<StartedExtensionChat> {
         const grant = await this.options.grantOf(id);
 
-        refuse(missingPermission(id, 'agents.start', grant.permissions));
+        refuse(agentStartRefusal(id, start, grant.permissions));
 
         return this.machine().chats().start(id, start, grant.check);
     }

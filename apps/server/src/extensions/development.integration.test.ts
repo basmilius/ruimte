@@ -147,7 +147,7 @@ describe('the development extensions', () => {
                     start: async (id, start) => {
                         started.push({ id, ...start });
 
-                        return { nodeId: 'chat-1' };
+                        return { nodeId: 'chat-1', worktree: null };
                     }
                 }
             })
@@ -157,7 +157,7 @@ describe('the development extensions', () => {
         await linkTrackline(host);
         await host.install(await packOf('dev/boardwalk'));
 
-        expect(await host.calls.startAgent(TRACKLINE, { projectId: 'project-1', title: 'TRK-101' })).toEqual({ nodeId: 'chat-1' });
+        expect(await host.calls.startAgent(TRACKLINE, { projectId: 'project-1', title: 'TRK-101' })).toEqual({ nodeId: 'chat-1', worktree: null });
         expect(started[0]).toMatchObject({ id: TRACKLINE, projectId: 'project-1', title: 'TRK-101' });
         await expect(host.calls.startAgent('dev.boardwalk', { projectId: 'project-1' })).rejects.toMatchObject({ code: 'permission-denied' });
     });

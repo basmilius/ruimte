@@ -24,7 +24,8 @@
         "./extension-storage": "./src/extension-storage.ts",
         "./node-defaults":"./src/node-defaults.ts",
         "./node-accents": "./src/node-accents.ts",
-        "./project-icons": "./src/project-icons.ts"
+        "./project-icons": "./src/project-icons.ts",
+        "./slug": "./src/slug.ts"
     },
     "scripts": {
         "typecheck": "bun check --no-script --incremental",

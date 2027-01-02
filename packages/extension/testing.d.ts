@@ -19,6 +19,7 @@ import type {
 import type {
     AgentInfo,
     AgentRunOptions,
+    AgentStartOptions,
     ExtensionErrorCode,
     ExtensionNode,
     Json,
@@ -30,6 +31,7 @@ import type {
     ProjectApi,
     Result,
     SettingValue,
+    StartedWorktree,
     Text,
     TurnRef,
     VersionedBytes,
@@ -76,6 +78,8 @@ interface ReshapedAnswers {
     'files.writeBytes'?(path: string, bytes: Uint8Array, options?: WriteBytesOptions): Answer<string | void>;
     /** `signal` aborts once the extension lets go of the call, as the CLI on the machine stops then. */
     'agents.run'?(prompt: string, options: AgentRunOptions & { signal: AbortSignal }): Answer<{ text: string }>;
+    /** The chat it started. A `worktree` the options ask for is made up when this leaves it out. */
+    'agents.start'?(options?: AgentStartOptions): Answer<NodeRef & { worktree?: StartedWorktree | null }>;
     /** The turn the message starts; one of its own that starts at once without one. */
     'chats.send'?(chat: NodeRef, text: string): Answer<{ turn: TurnRef; queued: boolean } | void>;
     'canvas.ownNodes'?(options?: { type?: string }): Answer<ExtensionNode[]>;
@@ -89,8 +93,8 @@ type PlainAnswers = { [Path in Exclude<CallPath, keyof ReshapedAnswers | 'files.
  * What a call of the project answers in a test, by its path: `'git.status': () => status`. It gets the arguments the extension
  * gave and returns the value; throw `refusal(code, message)` to answer a failure. The permission, the arguments and the project
  * folder are held first, as in Ruimte. Without an answer here a call answers from the project of the test: its canvases, views,
- * `files`, terminals and chats, whose text is the `text` of their node. What is not in there, such as git, launches or a
- * database, answers `unavailable`.
+ * `files`, terminals and chats, whose text is the `text` of their node, and the worktrees a call made, which `worktrees.list`
+ * answers beside those of a test. What is not in there, such as git, launches or a database, answers `unavailable`.
  */
 export interface TestProjectAnswers extends ReshapedAnswers, PlainAnswers {}
 

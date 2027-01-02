@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll } from 'bun:test';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import type { ChatProvider } from '@adecore/agents/providers';
@@ -22,6 +22,7 @@ import { playedAgent, serverContract, serverProjectWorld, ID, type OpenServerWor
 import type { LanguageServer } from '../../../../packages/extension/server';
 import { extensionActionCall } from '../actions/context.ts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
+import { initRepo, testWorktrees } from '../git/test-repo.ts';
 import type { DiagramStore } from '../projects/diagram-store.ts';
 import type { DrawingStore } from '../projects/drawing-store.ts';
 import { markDrawnChat } from '../projects/drawn-chat.ts';
@@ -51,7 +52,8 @@ import { TerminalExits } from './terminal-exits.ts';
 import { ExtensionTerminals, extensionTerminalOpener, withoutTerminal } from './terminals.ts';
 
 const PROBE = join(import.meta.dir, '..', '..', '..', '..', 'extensions', 'poc', 'contract');
-const root = mkdtempSync(join(process.env.RUIMTE_INTEGRATION_FIXTURE_ROOT ?? tmpdir(), 'ruimte-extension-contract-'));
+// Git names a worktree by its real path, and the temp folder of macOS is behind a link.
+const root = realpathSync(mkdtempSync(join(process.env.RUIMTE_INTEGRATION_FIXTURE_ROOT ?? tmpdir(), 'ruimte-extension-contract-')));
 const hosts: ExtensionHost[] = [];
 // The terminals a person has open in the project, one for each world of the scenario that runs.
 const terminals: string[] = [];
@@ -65,9 +67,9 @@ let daemon: TestDaemon;
 beforeAll(async () => {
     const folder = join(root, 'project');
 
-    mkdirSync(folder, { recursive: true });
-    // The files a scenario seeds are in memory, and a view of one is made by the machine's own action, which looks on the disk.
-    writeFileSync(join(folder, 'notes.md'), 'Hello');
+    // The files a scenario seeds are in memory, and a view of one is made by the machine's own action, which looks on the disk. A
+    // chat in a worktree gets a real one, since the start of an agent is what makes it.
+    await initRepo(folder, { 'notes.md': 'Hello' });
     projects = new ProjectStore(join(root, 'daemon'), projectLinks(), projectOverlays(join(root, 'daemon')));
 
     const opened = await projects.openProject({ folder });
@@ -76,7 +78,12 @@ beforeAll(async () => {
     projects.release(opened.summary.projectId);
     projectId = opened.summary.projectId;
     projectFolder = folder;
-    daemon = await bootTestDaemon({ home: join(root, 'daemon'), store: projects, clock: new ManualClock() });
+    daemon = await bootTestDaemon({
+        home: join(root, 'daemon'),
+        store: projects,
+        clock: new ManualClock(),
+        worktrees: testWorktrees(join(root, 'daemon'))
+    });
 });
 
 afterEach(() => {

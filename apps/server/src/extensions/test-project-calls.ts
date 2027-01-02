@@ -26,12 +26,14 @@ import { diagramLimitProblem, drawingLimitProblem, extensionDrawingElementOf } f
 import { nodeDataConflict, nodeDataVersion } from '@ruimte/contracts/extension-storage';
 import { arrangeRects } from '@ruimte/contracts/node-defaults';
 import { isProjectIconName } from '@ruimte/contracts/project-icons';
+import { slugOf } from '@ruimte/contracts/slug';
 import type * as Project from '../../../../packages/extension/project';
 import type * as PublicTesting from '../../../../packages/extension/testing';
 import type { ProjectCallHandlers } from './calls/call.ts';
 import { newViewName } from './calls/view-name.ts';
 import { gitPathRefusal, gitPathsRefusal } from './file-rules.ts';
 import {
+    agentStartRefusal,
     chatStopRefusal,
     chatUnqueueRefusal,
     chatWorkingRefusal,
@@ -46,21 +48,25 @@ type Handled = Exclude<keyof ProjectCallHandlers, `problems.${string}` | 'files.
 type ArgsOf<Name extends Handled> = ProjectCallHandlers[Name] extends (context: never, ...args: infer Args) => unknown ? Args : never;
 type ValueOf<Name extends Handled> = Awaited<ReturnType<ProjectCallHandlers[Name]>>;
 
+// A started chat of the project in memory, whose worktree `shaped` adds.
+type Answered<Value> = Value extends Project.StartedAgent ? Project.NodeRef : Value;
+
 interface TestCallRules<Args extends unknown[], Value> {
     // What Ruimte refuses before the machine or a person answers.
-    held?(project: TestProject, ...args: Args): void;
+    held?(project: TestProject, ...args: Args): void | Promise<void>;
     // What a client asks its person first. The call answers false when they keep it.
     asks?(project: TestProject, ...args: Args): { title: string; body: string };
     // What the project in memory answers.
-    answer?(project: TestProject, ...args: Args): Value | Promise<Value>;
+    answer?(project: TestProject, ...args: Args): Answered<Value> | Promise<Answered<Value>>;
     // What the call answers of what a test scripted, which may leave out what a test rarely cares for.
-    shaped?(project: TestProject, answer: unknown, ...args: Args): Value;
+    shaped?(project: TestProject, answer: unknown, ...args: Args): Value | Promise<Value>;
 }
 
 type TestCalls = { [Name in Handled]?: TestCallRules<ArgsOf<Name>, ValueOf<Name>> } & {
     // Actions on the machine: one the project of a test answers itself, and one it holds to the project folder.
     'chats.inspect': TestCallRules<[chat: Project.NodeRef], Project.ChatState>;
     'worktrees.diff': TestCallRules<[worktree: Project.WorktreeRef], Project.WorktreeDiff>;
+    'worktrees.list': TestCallRules<[], Project.ListedWorktrees>;
 };
 
 const EMPTY_DRAWING: TestDrawing = { rev: 0, elements: [], changedAt: new Map() };
@@ -300,6 +306,55 @@ function heldContents(project: TestProject, paths: readonly string[], options: {
 function heldNarrowed(project: TestProject, options: { repository?: string; path?: string } | undefined): void {
     heldRepository(project, options);
     assertAllowed(gitPathsRefusal(project.inProject('.'), options?.path === undefined ? [] : [options.path], gitPathRefusal));
+}
+
+function sameWorktree(one: Project.WorktreeRef, other: Project.WorktreeRef): boolean {
+    return one.branch === other.branch && (one.repository ?? '.') === (other.repository ?? '.');
+}
+
+/* Writes a worktree down with the chat that works in it, for the next `worktrees.list`. */
+function keepWorktree(project: TestProject, { branch, repository = '.', absolutePath }: Project.StartedWorktree, chat: Project.NodeRef | undefined): void {
+    const nodes = chat === undefined ? [] : [{ id: chat.id }];
+    const known = project.worktrees.find((each) => sameWorktree(each, { branch, repository }));
+
+    if (known === undefined) {
+        project.worktrees.push({ branch, repository, absolutePath, nodes, from: null, changed: 0, untracked: 0, ahead: 0 });
+    } else {
+        known.nodes.push(...nodes);
+    }
+}
+
+type Providers = { id: string; models: { id: string }[] }[];
+
+/* A model the providers a test answers do not have is refused as the machine refuses it; without that answer any goes. */
+async function assertModel(project: TestProject, { provider, model }: Project.AgentStartOptions): Promise<void> {
+    const scripted = project.answerTo('providers.list') as (() => Providers | Promise<Providers>) | undefined;
+    const providers = model === undefined || scripted === undefined ? [] : await scripted();
+    const chosen = provider === undefined ? providers[0] : providers.find(({ id }) => id === provider);
+
+    if (chosen !== undefined && !chosen.models.some(({ id }) => id === model)) {
+        throw new Refused('not-found', `${model} is not a known model for ${chosen.id}`);
+    }
+}
+
+/* The worktree of a branch, one the project has or a new one, on a branch named after `title` without one. */
+async function madeWorktree(project: TestProject, { branch, repository = '.' }: Project.AgentWorktree, title: string): Promise<Project.MadeWorktree> {
+    const scripted = project.answerTo('worktrees.list') as (() => Project.ListedWorktrees | Promise<Project.ListedWorktrees>) | undefined;
+    const known = [...((await scripted?.())?.worktrees ?? []), ...project.worktrees];
+    const held = branch === undefined ? undefined : known.find((each) => sameWorktree(each, { branch, repository }));
+    const slug = slugOf(title, 'agent');
+    let name = branch ?? slug;
+
+    for (let count = 2; branch === undefined && known.some((each) => each.branch === name); count += 1) {
+        name = `${slug}-${count}`;
+    }
+
+    return {
+        branch: name,
+        repository,
+        absolutePath: held?.absolutePath ?? `/worktrees/${name.replaceAll('/', '-')}`,
+        created: held === undefined
+    };
 }
 
 /* A write answers the version it wrote, `2` when the test's answer names none. */
@@ -543,7 +598,25 @@ const CALLS: TestCalls = {
     'git.createBranch': { held: (project, _name, options) => heldRepository(project, options) },
     'git.fetch': { held: (project, options) => heldRepository(project, options) },
     'worktrees.diff': { held: heldRepository },
-    'worktrees.create': { held: (project, _branch, options) => heldRepository(project, options) },
+    'worktrees.create': {
+        held: (project, _branch, options) => heldRepository(project, options),
+        answer: async (project, branch, options) => madeWorktree(project, { ...options, branch }, ''),
+        shaped(project, answer) {
+            const made = answer as Project.MadeWorktree;
+
+            keepWorktree(project, made, undefined);
+
+            return made;
+        }
+    },
+    'worktrees.list': {
+        answer: () => ({ worktrees: [], truncated: false }),
+        shaped(project, answer) {
+            const { worktrees, truncated } = answer as Project.ListedWorktrees;
+
+            return { worktrees: [...worktrees, ...project.worktrees.filter((made) => !worktrees.some((each) => sameWorktree(each, made)))], truncated };
+        }
+    },
     'canvas.nodes': {
         held: (project, options) => assertCanvas(project, options?.view),
         answer: (project, options) =>
@@ -936,6 +1009,35 @@ const CALLS: TestCalls = {
     'chats.summarize': { held: holdSummary },
     'agents.list': { answer: (project) => project.agents() },
     'agents.start': {
+        async held(project, options = {}) {
+            assertAllowed(agentStartRefusal(project.id, options, project.permissions));
+            await assertModel(project, options);
+
+            if (typeof options.worktree === 'object') {
+                heldRepository(project, options.worktree);
+            }
+        },
+        // The chat a test answered may leave out its worktree, which is one only the options ask for.
+        async shaped(project, answer, options = {}) {
+            const { worktree: given, ...chat } = answer as Project.NodeRef & { worktree?: Project.StartedWorktree | null };
+            const { worktree, title = 'Chat' } = options;
+
+            if (worktree === undefined) {
+                return { ...chat, worktree: null };
+            }
+
+            const got = given ?? (await madeWorktree(project, worktree === true ? {} : worktree, title));
+            const agent = { branch: got.branch, worktree: got.absolutePath, cwd: got.absolutePath };
+            const node = project.nodes.get(chat.id);
+
+            keepWorktree(project, got, chat);
+
+            if (node?.agent !== undefined) {
+                node.agent = { ...node.agent, ...agent };
+            }
+
+            return { ...chat, worktree: got };
+        },
         answer(project, options = {}) {
             const { folder, hidden = false, provider = 'claude', title = 'Chat' } = options;
 
@@ -981,9 +1083,9 @@ const CALLS: TestCalls = {
                 throw new Refused(refused.code, refused.message);
             }
         },
-        async answer(project, { command, profile, title, cwd, near } = {}) {
+        async answer(project, { command, profile, title, cwd, beside } = {}) {
             const spawn = profile === undefined ? undefined : await project.spawnOf(profile, cwd);
-            const place = project.agentPlace({ near });
+            const place = project.agentPlace({ beside });
             const opened =
                 place === null
                     ? project.addView('terminal', title ?? 'Terminal')
@@ -1104,7 +1206,7 @@ async function scripted(project: TestProject, call: string, args: unknown[], sig
 async function answered(project: TestProject, call: ExtensionProjectCall, args: unknown[], signal: AbortSignal): Promise<unknown> {
     const { held, asks, answer, shaped } = rulesOf(call);
 
-    held?.(project, ...args);
+    await held?.(project, ...args);
 
     if (asks !== undefined) {
         const { title, body } = asks(project, ...args);
@@ -1122,7 +1224,7 @@ async function answered(project: TestProject, call: ExtensionProjectCall, args: 
 
     const value = script === undefined ? await answer?.(project, ...args) : script.value;
 
-    return wire(shaped === undefined ? value : shaped(project, value, ...args));
+    return wire(shaped === undefined ? value : await shaped(project, value, ...args));
 }
 
 /*

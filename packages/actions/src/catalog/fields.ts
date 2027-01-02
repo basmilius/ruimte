@@ -82,6 +82,11 @@ export function agentField<Schema extends z.ZodType>(schema: Schema) {
     return forActors(['agent'], schema);
 }
 
+/* What an agent gives, and an extension as well for the chat it starts. */
+export function agentAndExtensionField<Schema extends z.ZodType>(schema: Schema) {
+    return forActors(['agent', 'extension'], schema);
+}
+
 export function optionalFields<Shape extends z.ZodRawShape>(shape: Shape) {
     return z.object(shape).partial().shape;
 }

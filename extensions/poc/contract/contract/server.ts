@@ -631,7 +631,10 @@ export function serverContract(open: OpenServerWorld): void {
             const allowed = await open({ 'agents.start': 'Starts a chat' });
             const refused = await open({});
 
-            expect(await allowed.call('startsChat', allowed.project)).toEqual({ ok: true, value: { ok: true, value: { id: expect.any(String) } } });
+            expect(await allowed.call('startsChat', allowed.project)).toEqual({
+                ok: true,
+                value: { ok: true, value: { id: expect.any(String), worktree: null } }
+            });
             expect(await refused.call('startsChat', refused.project)).toEqual({
                 ok: true,
                 value: { ok: false, error: { code: 'permission-denied', message: `${ID} did not ask for the permission agents.start in its manifest` } }

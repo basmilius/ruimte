@@ -537,6 +537,7 @@ const PARTS: readonly HostSource<CanvasFixture>[] = [
                 branches: async () => fixture.knobs.branches,
                 repos: async () => fixture.knobs.repos,
                 checkoutOf: async (folder) => fixture.knobs.checkouts.find((checkout) => isWithin(checkout.root, folder)) ?? null,
+                worktreeOn: async () => null,
                 add: async (repo, want) => {
                     const taken = new Set([...(fixture.knobs.branches ?? []), ...fixture.madeWorktrees.map((made) => made.branch)]);
                     const branch = 'branch' in want ? want.branch : freeBranch(want.fresh, taken);

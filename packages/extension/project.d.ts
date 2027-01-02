@@ -848,24 +848,85 @@ export interface AgentRunOptions {
     signal?: AbortSignal;
 }
 
-export interface AgentStartOptions {
+/** The worktree `agents.start` puts a chat in. */
+export interface AgentWorktree {
+    /** One of its own, named after the `title`, without this. A branch that has a worktree is used as it is, also one an agent works in; one made outside Ruimte answers `refused`. */
+    branch?: string;
+    /** Where a new branch starts: a branch, a tag or a commit. The commit the checkout is on without one. */
+    base?: string;
+    /**
+     * A folder in the project that names the repository, as in `git`. Without one it is the repository of the project folder, and in
+     * a project of several repositories a folder with a worktree of each, all on the same branch. Then `base` needs a `repository`.
+     */
+    repository?: string;
+}
+
+/** The worktree a chat got, which `worktrees.diff` takes. Without a `repository` it holds a worktree of each one in the project. */
+export interface StartedWorktree extends WorktreeRef {
+    /** Its folder on the machine, mostly outside the project folder, where `files` does not reach. */
+    absolutePath: string;
+    /** False for a branch that had a worktree already. */
+    created: boolean;
+}
+
+/** The chat `agents.start` started. */
+export interface StartedAgent extends NodeRef {
+    /** Null for a start without `worktree`. */
+    worktree: StartedWorktree | null;
+}
+
+/** What a chat starts with, wherever it goes. */
+export interface AgentSettings {
     prompt?: string;
+    /** A CLI by its id, as `providers.list` answers it; the first one installed without it. */
     provider?: string;
+    /** As that CLI names it, in `providers.list`; the person's last pick without one. One it does not know answers `not-found`. */
+    model?: string;
+    /** The reasoning effort, as `chats.configure` takes it. One the model does not have answers `not-found`. */
+    effort?: string;
     /** At most 200 characters. */
     title?: string;
     mode?: AgentMode;
+}
+
+/** A chat of the project itself: on a canvas, or a view of its own. */
+export interface AgentOnCanvas {
     /**
-     * The canvas it goes on; `no-canvas` for a view that is not there or is no canvas. Without one and without `near`, `client/`
+     * The canvas it goes on; `no-canvas` for a view that is not there or is no canvas. Without one and without `beside`, `client/`
      * takes the canvas in front, and `server/` makes a view of its own, as `client/` does with no canvas in front.
      */
     view?: ViewRef;
-    /** Beside the first of these, on its canvas; `not-found` for a node on no canvas, or on another one than `view`. */
-    near?: NodeRef[];
-    /** The folder of another project this machine knows, which it works in as a view of that project; `not-found` for any other folder. */
-    folder?: string;
-    /** Keeps it out of the sidebar, for a chat `client/` draws itself with `Chat`, except under "Needs you" while it waits on the person. */
-    hidden?: boolean;
+    /** Right of this node, on its canvas; `not-found` for a node on no canvas, or on another one than `view`. */
+    beside?: NodeRef;
+    /** Needs `worktrees.write` too. `true` is a worktree on a new branch of its own. */
+    worktree?: true | AgentWorktree;
+    folder?: never;
+    hidden?: false;
 }
+
+/** A chat in another project, as a view there. */
+export interface AgentElsewhere {
+    /** The folder of a project this machine knows, which it works in; `not-found` for any other folder. */
+    folder: string;
+    view?: never;
+    beside?: never;
+    worktree?: never;
+    hidden?: false;
+}
+
+/** A chat `client/` draws itself with `Chat`. */
+export interface AgentDrawn {
+    /** Keeps it out of the sidebar, except under "Needs you" while it waits on the person. */
+    hidden: true;
+    /** Needs `worktrees.write` too, as for a chat on a canvas. */
+    worktree?: true | AgentWorktree;
+    view?: never;
+    beside?: never;
+    folder?: never;
+}
+
+/** What `agents.start` takes. A chat goes to one place, so options of two of them together are a wrong argument. */
+export type AgentStartOptions = AgentSettings & (AgentOnCanvas | AgentElsewhere | AgentDrawn);
 
 export interface ProjectAgents {
     /**
@@ -884,8 +945,13 @@ export interface ProjectAgents {
      * Needs `agents.start`. A chat a person sees and can stop: on a canvas, or a view of its own in the sidebar. It starts in
      * `mode`, and the person changes it from there. Without one, `client/` takes the mode the person picked for new chats and
      * `server/` the CLI's own default.
+     *
+     * With `worktree` it works in a git worktree, like an agent a person's agent starts in one: the folders the person added to the
+     * project come along, and so do the launches that run before such a chat. A start that fails takes the worktree it made away
+     * again. It stays when something in it changed by then, or when the chat itself could not be taken away. Once the chat started,
+     * removing the worktree is for the person.
      */
-    start(options?: AgentStartOptions): Promise<Result<NodeRef>>;
+    start(options?: AgentStartOptions): Promise<Result<StartedAgent>>;
 }
 
 export interface LaunchSummary extends LaunchRef {
@@ -1216,10 +1282,10 @@ export interface OpenTerminal {
     title?: string;
     cwd?: string;
     /**
-     * Beside the first of these, on its canvas, in front or not; `not-found` for a node on no canvas. Without one, `client/` takes
+     * Beside this node, on its canvas, in front or not; `not-found` for a node on no canvas. Without one, `client/` takes
      * the canvas in front, and `server/` makes a view of its own, as `client/` does with no canvas in front.
      */
-    near?: NodeRef[];
+    beside?: NodeRef;
 }
 
 export interface ProjectTerminals {
@@ -1495,10 +1561,10 @@ export interface ExtensionNode<Data = Json> extends NodeRef {
 
 /** Where a new node goes. */
 export interface NodePlace {
-    /** Right of the first of these. */
-    near?: NodeRef[];
+    /** Right of this node, on its canvas. */
+    beside?: NodeRef;
     /**
-     * The canvas it goes on. Without one it is the canvas of `near`, or else the canvas in front in `client/` and the project's first
+     * The canvas it goes on. Without one it is the canvas of `beside`, or else the canvas in front in `client/` and the project's first
      * canvas in `server/`.
      */
     view?: ViewRef;

@@ -42,6 +42,11 @@ export function missingPermission(id: string, permission: string, permissions: R
     return { code: 'permission-denied', message: missingPermissionMessage(id, permission) };
 }
 
+/* Why a chat does not start: its worktree is behind a permission of its own. */
+export function agentStartRefusal(id: string, { worktree }: { worktree?: unknown }, permissions: ReadonlySet<string>): Refusal | null {
+    return missingPermission(id, 'agents.start', permissions) ?? (worktree === undefined ? null : missingPermission(id, 'worktrees.write', permissions));
+}
+
 export function actionRefusal(id: string, action: string, permissions: ReadonlySet<string>): Refusal | null {
     const permission = extensionActionPermission(action);
 

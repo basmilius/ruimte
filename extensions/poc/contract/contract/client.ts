@@ -548,7 +548,7 @@ export function clientContract(open: OpenClientWorld): void {
 
         test('writes a note beside a node and links the two, with value undefined for a link', async () => {
             const world = await open(ALL);
-            const note = await world.api.canvas.createNote('Short', { title: 'Summary', near: [{ id: 'note-1' }] });
+            const note = await world.api.canvas.createNote('Short', { title: 'Summary', beside: { id: 'note-1' } });
 
             expect(note.ok).toBe(true);
 
@@ -818,7 +818,7 @@ export function clientContract(open: OpenClientWorld): void {
                 { 'terminals.control': 'Opens and types' },
                 { nodes: [{ id: 'shell-1', kind: 'terminal', title: 'Shell', text: 'The screen' }] }
             );
-            const opened = await world.api.terminals.open({ title: 'Build', near: [{ id: 'shell-1' }] });
+            const opened = await world.api.terminals.open({ title: 'Build', beside: { id: 'shell-1' } });
 
             expect(opened).toStrictEqual({ ok: true, value: { id: expect.any(String) } });
 
@@ -870,10 +870,10 @@ export function clientContract(open: OpenClientWorld): void {
 
                 return answer.ok ? 'made' : answer.error.code;
             };
-            const near = [{ id: 'far-1' }];
+            const beside = { id: 'far-1' };
 
-            expect(await placeOf(await terminals.open({ near }))).toBe('plan');
-            expect(await placeOf(await agents.start({ near }))).toBe('plan');
+            expect(await placeOf(await terminals.open({ beside }))).toBe('plan');
+            expect(await placeOf(await agents.start({ beside }))).toBe('plan');
             expect(await placeOf(await agents.start({ view: { id: 'plan' } }))).toBe('plan');
             expect(await placeOf(await terminals.open())).toBe(SEED.view.id);
 
@@ -881,15 +881,15 @@ export function clientContract(open: OpenClientWorld): void {
                 expect(await codeOf(agents.start({ view }))).toBe('no-canvas');
             }
 
-            for (const place of [{ near: [{ id: 'gone' }] }, { near, view: { id: SEED.view.id } }]) {
+            for (const place of [{ beside: { id: 'gone' } }, { beside, view: { id: SEED.view.id } }]) {
                 expect(await codeOf(agents.start(place))).toBe('not-found');
             }
 
-            expect(await codeOf(terminals.open({ near: [{ id: 'gone' }] }))).toBe('not-found');
+            expect(await codeOf(terminals.open({ beside: { id: 'gone' } }))).toBe('not-found');
 
             views.open({ id: 'page' });
             expect(await placeOf(await terminals.open())).toBeNull();
-            expect(await placeOf(await terminals.open({ near }))).toBe('plan');
+            expect(await placeOf(await terminals.open({ beside }))).toBe('plan');
         });
 
         test('moves what an older version of a node stored up before it draws', async () => {
@@ -1228,7 +1228,7 @@ export function clientContract(open: OpenClientWorld): void {
         test('makes a note the size and title of a note, centered beside its node on the grid, and selects it', async () => {
             const world = await open(ALL);
             const { api, createElement: h } = world;
-            const note = await api.canvas.createNote('Hi', { near: [REF] });
+            const note = await api.canvas.createNote('Hi', { beside: REF });
 
             if (!note.ok) {
                 throw new Error(note.error.message);

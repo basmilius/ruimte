@@ -453,16 +453,58 @@
                 "code": "export interface AgentRunOptions {\n    /** Texts that go under the prompt, such as the contents of a file or what `context.read` answered. */\n    context?: string[];\n    /** A CLI by its id, as `providers.list` answers it; the person's default without one. */\n    provider?: string;\n    signal?: AbortSignal;\n}"
             },
             {
-                "name": "AgentStartOptions",
+                "name": "AgentWorktree",
                 "kind": "interface",
-                "doc": null,
-                "code": "export interface AgentStartOptions {\n    prompt?: string;\n    provider?: string;\n    /** At most 200 characters. */\n    title?: string;\n    mode?: AgentMode;\n    /**\n     * The canvas it goes on; `no-canvas` for a view that is not there or is no canvas. Without one and without `near`, `client/`\n     * takes the canvas in front, and `server/` makes a view of its own, as `client/` does with no canvas in front.\n     */\n    view?: ViewRef;\n    /** Beside the first of these, on its canvas; `not-found` for a node on no canvas, or on another one than `view`. */\n    near?: NodeRef[];\n    /** The folder of another project this machine knows, which it works in as a view of that project; `not-found` for any other folder. */\n    folder?: string;\n    /** Keeps it out of the sidebar, for a chat `client/` draws itself with `Chat`, except under \"Needs you\" while it waits on the person. */\n    hidden?: boolean;\n}"
+                "doc": "The worktree `agents.start` puts a chat in.",
+                "code": "export interface AgentWorktree {\n    /** One of its own, named after the `title`, without this. A branch that has a worktree is used as it is, also one an agent works in; one made outside Ruimte answers `refused`. */\n    branch?: string;\n    /** Where a new branch starts: a branch, a tag or a commit. The commit the checkout is on without one. */\n    base?: string;\n    /**\n     * A folder in the project that names the repository, as in `git`. Without one it is the repository of the project folder, and in\n     * a project of several repositories a folder with a worktree of each, all on the same branch. Then `base` needs a `repository`.\n     */\n    repository?: string;\n}"
+            },
+            {
+                "name": "StartedWorktree",
+                "kind": "interface",
+                "doc": "The worktree a chat got, which `worktrees.diff` takes. Without a `repository` it holds a worktree of each one in the project.",
+                "code": "export interface StartedWorktree extends WorktreeRef {\n    /** Its folder on the machine, mostly outside the project folder, where `files` does not reach. */\n    absolutePath: string;\n    /** False for a branch that had a worktree already. */\n    created: boolean;\n}"
+            },
+            {
+                "name": "StartedAgent",
+                "kind": "interface",
+                "doc": "The chat `agents.start` started.",
+                "code": "export interface StartedAgent extends NodeRef {\n    /** Null for a start without `worktree`. */\n    worktree: StartedWorktree | null;\n}"
+            },
+            {
+                "name": "AgentSettings",
+                "kind": "interface",
+                "doc": "What a chat starts with, wherever it goes.",
+                "code": "export interface AgentSettings {\n    prompt?: string;\n    /** A CLI by its id, as `providers.list` answers it; the first one installed without it. */\n    provider?: string;\n    /** As that CLI names it, in `providers.list`; the person's last pick without one. One it does not know answers `not-found`. */\n    model?: string;\n    /** The reasoning effort, as `chats.configure` takes it. One the model does not have answers `not-found`. */\n    effort?: string;\n    /** At most 200 characters. */\n    title?: string;\n    mode?: AgentMode;\n}"
+            },
+            {
+                "name": "AgentOnCanvas",
+                "kind": "interface",
+                "doc": "A chat of the project itself: on a canvas, or a view of its own.",
+                "code": "export interface AgentOnCanvas {\n    /**\n     * The canvas it goes on; `no-canvas` for a view that is not there or is no canvas. Without one and without `beside`, `client/`\n     * takes the canvas in front, and `server/` makes a view of its own, as `client/` does with no canvas in front.\n     */\n    view?: ViewRef;\n    /** Right of this node, on its canvas; `not-found` for a node on no canvas, or on another one than `view`. */\n    beside?: NodeRef;\n    /** Needs `worktrees.write` too. `true` is a worktree on a new branch of its own. */\n    worktree?: true | AgentWorktree;\n    folder?: never;\n    hidden?: false;\n}"
+            },
+            {
+                "name": "AgentElsewhere",
+                "kind": "interface",
+                "doc": "A chat in another project, as a view there.",
+                "code": "export interface AgentElsewhere {\n    /** The folder of a project this machine knows, which it works in; `not-found` for any other folder. */\n    folder: string;\n    view?: never;\n    beside?: never;\n    worktree?: never;\n    hidden?: false;\n}"
+            },
+            {
+                "name": "AgentDrawn",
+                "kind": "interface",
+                "doc": "A chat `client/` draws itself with `Chat`.",
+                "code": "export interface AgentDrawn {\n    /** Keeps it out of the sidebar, except under \"Needs you\" while it waits on the person. */\n    hidden: true;\n    /** Needs `worktrees.write` too, as for a chat on a canvas. */\n    worktree?: true | AgentWorktree;\n    view?: never;\n    beside?: never;\n    folder?: never;\n}"
+            },
+            {
+                "name": "AgentStartOptions",
+                "kind": "type",
+                "doc": "What `agents.start` takes. A chat goes to one place, so options of two of them together are a wrong argument.",
+                "code": "export type AgentStartOptions = AgentSettings & (AgentOnCanvas | AgentElsewhere | AgentDrawn);"
             },
             {
                 "name": "ProjectAgents",
                 "kind": "interface",
                 "doc": null,
-                "code": "export interface ProjectAgents {\n    /**\n     * Needs `agents.status`. Every agent of the project as it is now: each chat, and each terminal with an agent in it. `agent.status`\n     * tells what changes after that, so a listener that starts reads this first. A terminal that runs only a shell is not in it.\n     */\n    list(): Promise<Result<ProjectAgent[]>>;\n    /**\n     * Needs `agents.run`. One hidden prompt on a CLI of the person, in the project folder, with the answer whole. Once `signal`\n     * aborts, the CLI stops and the call answers `cancelled`; after 3 minutes it stops by itself and answers `timeout`. Nobody is there\n     * to approve anything, so the CLI refuses what it would ask for. The agent reads the project, and Claude Code also does what the\n     * person's own settings of it allow without asking. For work on files, use `start`.\n     */\n    run(prompt: string, options?: AgentRunOptions): Promise<Result<{ text: string }>>;\n    /**\n     * Needs `agents.start`. A chat a person sees and can stop: on a canvas, or a view of its own in the sidebar. It starts in\n     * `mode`, and the person changes it from there. Without one, `client/` takes the mode the person picked for new chats and\n     * `server/` the CLI's own default.\n     */\n    start(options?: AgentStartOptions): Promise<Result<NodeRef>>;\n}"
+                "code": "export interface ProjectAgents {\n    /**\n     * Needs `agents.status`. Every agent of the project as it is now: each chat, and each terminal with an agent in it. `agent.status`\n     * tells what changes after that, so a listener that starts reads this first. A terminal that runs only a shell is not in it.\n     */\n    list(): Promise<Result<ProjectAgent[]>>;\n    /**\n     * Needs `agents.run`. One hidden prompt on a CLI of the person, in the project folder, with the answer whole. Once `signal`\n     * aborts, the CLI stops and the call answers `cancelled`; after 3 minutes it stops by itself and answers `timeout`. Nobody is there\n     * to approve anything, so the CLI refuses what it would ask for. The agent reads the project, and Claude Code also does what the\n     * person's own settings of it allow without asking. For work on files, use `start`.\n     */\n    run(prompt: string, options?: AgentRunOptions): Promise<Result<{ text: string }>>;\n    /**\n     * Needs `agents.start`. A chat a person sees and can stop: on a canvas, or a view of its own in the sidebar. It starts in\n     * `mode`, and the person changes it from there. Without one, `client/` takes the mode the person picked for new chats and\n     * `server/` the CLI's own default.\n     *\n     * With `worktree` it works in a git worktree, like an agent a person's agent starts in one: the folders the person added to the\n     * project come along, and so do the launches that run before such a chat. A start that fails takes the worktree it made away\n     * again. It stays when something in it changed by then, or when the chat itself could not be taken away. Once the chat started,\n     * removing the worktree is for the person.\n     */\n    start(options?: AgentStartOptions): Promise<Result<StartedAgent>>;\n}"
             },
             {
                 "name": "LaunchSummary",
@@ -624,7 +666,7 @@
                 "name": "OpenTerminal",
                 "kind": "interface",
                 "doc": null,
-                "code": "export interface OpenTerminal {\n    /**\n     * What a shell runs there instead of waiting for input, and the terminal ends with it: `terminal.exited` then has its exit code, and\n     * `read` still answers what it printed. It is kept in no project file, so after the machine restarted the terminal is a plain shell.\n     */\n    command?: string;\n    /** A profile of this extension, by its id. Without one it is a plain shell. Not beside `command`, which throws. */\n    profile?: string;\n    title?: string;\n    cwd?: string;\n    /**\n     * Beside the first of these, on its canvas, in front or not; `not-found` for a node on no canvas. Without one, `client/` takes\n     * the canvas in front, and `server/` makes a view of its own, as `client/` does with no canvas in front.\n     */\n    near?: NodeRef[];\n}"
+                "code": "export interface OpenTerminal {\n    /**\n     * What a shell runs there instead of waiting for input, and the terminal ends with it: `terminal.exited` then has its exit code, and\n     * `read` still answers what it printed. It is kept in no project file, so after the machine restarted the terminal is a plain shell.\n     */\n    command?: string;\n    /** A profile of this extension, by its id. Without one it is a plain shell. Not beside `command`, which throws. */\n    profile?: string;\n    title?: string;\n    cwd?: string;\n    /**\n     * Beside this node, on its canvas, in front or not; `not-found` for a node on no canvas. Without one, `client/` takes\n     * the canvas in front, and `server/` makes a view of its own, as `client/` does with no canvas in front.\n     */\n    beside?: NodeRef;\n}"
             },
             {
                 "name": "ProjectTerminals",
@@ -768,7 +810,7 @@
                 "name": "NodePlace",
                 "kind": "interface",
                 "doc": "Where a new node goes.",
-                "code": "export interface NodePlace {\n    /** Right of the first of these. */\n    near?: NodeRef[];\n    /**\n     * The canvas it goes on. Without one it is the canvas of `near`, or else the canvas in front in `client/` and the project's first\n     * canvas in `server/`.\n     */\n    view?: ViewRef;\n}"
+                "code": "export interface NodePlace {\n    /** Right of this node, on its canvas. */\n    beside?: NodeRef;\n    /**\n     * The canvas it goes on. Without one it is the canvas of `beside`, or else the canvas in front in `client/` and the project's first\n     * canvas in `server/`.\n     */\n    view?: ViewRef;\n}"
             },
             {
                 "name": "NodePatch",
@@ -2376,7 +2418,7 @@
                 "name": "ReshapedAnswers",
                 "kind": "interface",
                 "doc": "The calls whose answer a test writes in another shape than their type.",
-                "code": "interface ReshapedAnswers {\n    /** With `{ version: true }` a plain text answer reads as version `1`. */\n    'files.readText'?(path: string, options?: { version?: boolean }): Answer<string | VersionedText>;\n    /** The bytes of the file; more than 32 MiB answers `limit`. With `{ version: true }` plain bytes read as version `1`. */\n    'files.readBytes'?(path: string, options?: { version?: boolean }): Answer<Uint8Array | VersionedBytes>;\n    /** The version it wrote; `2` without one. */\n    'files.write'?(path: string, text: string, options?: WriteOptions): Answer<string | void>;\n    /** A copy of the bytes as they were handed over, and the version it wrote; `2` without one. More than 32 MiB answers `limit` before it is asked. */\n    'files.writeBytes'?(path: string, bytes: Uint8Array, options?: WriteBytesOptions): Answer<string | void>;\n    /** `signal` aborts once the extension lets go of the call, as the CLI on the machine stops then. */\n    'agents.run'?(prompt: string, options: AgentRunOptions & { signal: AbortSignal }): Answer<{ text: string }>;\n    /** The turn the message starts; one of its own that starts at once without one. */\n    'chats.send'?(chat: NodeRef, text: string): Answer<{ turn: TurnRef; queued: boolean } | void>;\n    'canvas.ownNodes'?(options?: { type?: string }): Answer<ExtensionNode[]>;\n    'canvas.createNode'?(type: string, options?: NodePlace & { data?: Json; dataVersion?: number; title?: string }): Answer<NodeRef>;\n    'canvas.update'?(node: NodeRef, patch: NodePatch): Answer<void>;\n}"
+                "code": "interface ReshapedAnswers {\n    /** With `{ version: true }` a plain text answer reads as version `1`. */\n    'files.readText'?(path: string, options?: { version?: boolean }): Answer<string | VersionedText>;\n    /** The bytes of the file; more than 32 MiB answers `limit`. With `{ version: true }` plain bytes read as version `1`. */\n    'files.readBytes'?(path: string, options?: { version?: boolean }): Answer<Uint8Array | VersionedBytes>;\n    /** The version it wrote; `2` without one. */\n    'files.write'?(path: string, text: string, options?: WriteOptions): Answer<string | void>;\n    /** A copy of the bytes as they were handed over, and the version it wrote; `2` without one. More than 32 MiB answers `limit` before it is asked. */\n    'files.writeBytes'?(path: string, bytes: Uint8Array, options?: WriteBytesOptions): Answer<string | void>;\n    /** `signal` aborts once the extension lets go of the call, as the CLI on the machine stops then. */\n    'agents.run'?(prompt: string, options: AgentRunOptions & { signal: AbortSignal }): Answer<{ text: string }>;\n    /** The chat it started. A `worktree` the options ask for is made up when this leaves it out. */\n    'agents.start'?(options?: AgentStartOptions): Answer<NodeRef & { worktree?: StartedWorktree | null }>;\n    /** The turn the message starts; one of its own that starts at once without one. */\n    'chats.send'?(chat: NodeRef, text: string): Answer<{ turn: TurnRef; queued: boolean } | void>;\n    'canvas.ownNodes'?(options?: { type?: string }): Answer<ExtensionNode[]>;\n    'canvas.createNode'?(type: string, options?: NodePlace & { data?: Json; dataVersion?: number; title?: string }): Answer<NodeRef>;\n    'canvas.update'?(node: NodeRef, patch: NodePatch): Answer<void>;\n}"
             },
             {
                 "name": "PlainAnswers",
@@ -2387,7 +2429,7 @@
             {
                 "name": "TestProjectAnswers",
                 "kind": "interface",
-                "doc": "What a call of the project answers in a test, by its path: `'git.status': () => status`. It gets the arguments the extension gave and returns the value; throw `refusal(code, message)` to answer a failure. The permission, the arguments and the project folder are held first, as in Ruimte. Without an answer here a call answers from the project of the test: its canvases, views, `files`, terminals and chats, whose text is the `text` of their node. What is not in there, such as git, launches or a database, answers `unavailable`.",
+                "doc": "What a call of the project answers in a test, by its path: `'git.status': () => status`. It gets the arguments the extension gave and returns the value; throw `refusal(code, message)` to answer a failure. The permission, the arguments and the project folder are held first, as in Ruimte. Without an answer here a call answers from the project of the test: its canvases, views, `files`, terminals and chats, whose text is the `text` of their node, and the worktrees a call made, which `worktrees.list` answers beside those of a test. What is not in there, such as git, launches or a database, answers `unavailable`.",
                 "code": "export interface TestProjectAnswers extends ReshapedAnswers, PlainAnswers {}"
             },
             {

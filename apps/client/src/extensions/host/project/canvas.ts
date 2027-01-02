@@ -75,9 +75,8 @@ export function canvasIdOf(nodeId: string): string | null {
 }
 
 /* The canvas a place names, or null where it names none. A place that is not there is refused, never swapped for another. */
-function namedCanvasId({ near, view }: NodePlace): string | null {
-    const beside = near?.[0]?.id;
-    const holding = beside === undefined ? null : canvasIdOf(beside);
+function namedCanvasId({ beside, view }: NodePlace): string | null {
+    const holding = beside === undefined ? null : canvasIdOf(beside.id);
 
     currentProjectId();
 
@@ -86,7 +85,7 @@ function namedCanvasId({ near, view }: NodePlace): string | null {
     }
 
     if (beside !== undefined && (holding === null || (view !== undefined && view.id !== holding))) {
-        throw notOnCanvas(beside);
+        throw notOnCanvas(beside.id);
     }
 
     return view?.id ?? holding;
@@ -342,7 +341,7 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
                 return callMachineSaved(id, 'canvas.createText', [text, options]) as Promise<PublicClient.TextRef>;
             }
 
-            const textId = canvas.addText(textCorner(canvas, options?.near?.[0]?.id));
+            const textId = canvas.addText(textCorner(canvas, options?.beside?.id));
 
             canvas.updateText(textId, text);
             canvas.setEditingText(null);
@@ -428,7 +427,7 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
             let nodeId: string | null = null;
 
             withRoom(canvas).asOneStep(() => {
-                nodeId = canvas.addNode('note', besideNode(canvas, options?.near?.[0]?.id), title === undefined ? {} : { title });
+                nodeId = canvas.addNode('note', besideNode(canvas, options?.beside?.id), title === undefined ? {} : { title });
 
                 if (nodeId !== null) {
                     canvas.updateNode(nodeId, { body: text });
@@ -459,14 +458,14 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
                 return callMachineSaved(id, 'canvas.createFile', [path, options]) as Promise<NodeRef>;
             }
 
-            return createdNode(withRoom(canvas).addNode('file', besideNode(canvas, options?.near?.[0]?.id), { path: storedPathOf(folder, full) }));
+            return createdNode(withRoom(canvas).addNode('file', besideNode(canvas, options?.beside?.id), { path: storedPathOf(folder, full) }));
         },
         'canvas.createBrowser': (url, options) => {
             const canvas = canvasFor(options);
 
             return canvas === null
                 ? (callMachineSaved(id, 'canvas.createBrowser', [url, options]) as Promise<NodeRef>)
-                : createdNode(withRoom(canvas).addNode('browser', besideNode(canvas, options?.near?.[0]?.id), { url }));
+                : createdNode(withRoom(canvas).addNode('browser', besideNode(canvas, options?.beside?.id), { url }));
         },
         'canvas.createNode': (type, options) => {
             const contribution = useContributions.getState().extensionNodes.find((node) => node.id === `${id}/${type}`);
@@ -487,7 +486,7 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
                 return callMachineSaved(id, 'canvas.createNode', [type, { ...options, title, data, dataVersion }]) as Promise<NodeRef>;
             }
 
-            const beside = options?.near?.[0]?.id;
+            const beside = options?.beside?.id;
 
             return createdNode(
                 withRoom(canvas).addExtensionNode(

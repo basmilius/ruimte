@@ -29,13 +29,13 @@ export const terminalsCalls: ProjectCallHandlers<'terminals'> = {
         return context.machine.terminals().read(terminal.id);
     },
     'terminals.open': async ({ machine, extension, projectId, grant }, options = {}) => {
-        const { command, profile, title, cwd, near } = options;
+        const { command, profile, title, cwd, beside } = options;
 
         if (profile !== undefined) {
             assertProfile(extension, grant, profile);
         }
 
-        const { nodeId } = await machine.terminals().open(extension, { projectId, command, profile, title, cwd, beside: near?.[0]?.id }, grant.check);
+        const { nodeId } = await machine.terminals().open(extension, { projectId, command, profile, title, cwd, beside: beside?.id }, grant.check);
 
         return { id: nodeId };
     },

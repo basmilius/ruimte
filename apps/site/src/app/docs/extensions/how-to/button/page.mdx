@@ -69,7 +69,7 @@ defineAction({
 
         const note = await canvas.createNote(answer.value.text, {
             title: 'Why it fails',
-            near: [node]
+            beside: node
         });
 
         if (!note.ok) {

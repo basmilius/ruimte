@@ -145,7 +145,7 @@ With `canvas.write`:
 ```ts
 const note = await canvas.createNote(text, {
     title: 'Summary',
-    near: selection
+    beside: selection[0]
 });
 
 if (note.ok) {
@@ -154,7 +154,7 @@ if (note.ok) {
 }
 ```
 
-`canvas` also creates file, browser and your own nodes, groups and moves nodes, and links and unlinks them. A new node goes on the canvas of `near`, on the `view` you name, or else on the canvas in front. The server part has no canvas in front, so there it goes on the first canvas of the project.
+`canvas` also creates file, browser and your own nodes, groups and moves nodes, and links and unlinks them. A new node goes on the canvas of `beside`, on the `view` you name, or else on the canvas in front. The server part has no canvas in front, so there it goes on the first canvas of the project.
 
 `canvas.nodes` reads every node of the project with `context.read`, or those of one `view`. `canvas.ownNodes` reads the nodes of your own types with their data, and needs no permission.
 
@@ -487,7 +487,7 @@ for (const worktree of all) {
 
 `list` answers each worktree with its `branch`, the `repository` it is of as `git` takes it, its folder on the machine as `absolutePath`, the chats and terminals that work in it as `nodes`, and how much changed. `diff` reads what it changed since the branch it was made from, with what is not committed. Each file in the diff has the path it has in the project. A worktree is mostly outside the project folder, where `files` does not reach.
 
-`create` answers the worktree a branch already has, with `created: false`, and `diff` takes what it answers. Merging and removing a worktree is for the person.
+`create` answers the worktree a branch already has, with `created: false`, and `diff` takes what it answers. To start a chat in one, pass its branch to `agents.start` ([In a worktree](/docs/extensions/chats-and-agents#in-a-worktree)). Merging and removing a worktree is for the person.
 
 ## Databases
 

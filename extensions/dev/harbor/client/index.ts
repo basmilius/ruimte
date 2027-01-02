@@ -30,8 +30,8 @@ defineAction({
     icon: 'container',
     slots: { canvasMenu: true, nodeMenu: ({ node }) => node.kind === 'terminal' && { title: 'Harbor shell beside this' } },
     run: async (context) => {
-        const near = 'node' in context ? [{ id: context.node.id }] : undefined;
-        const opened = await terminals.open({ profile: SHELL_PROFILE, title: 'Harbor', ...(near === undefined ? {} : { near }) });
+        const beside = 'node' in context ? { id: context.node.id } : undefined;
+        const opened = await terminals.open({ profile: SHELL_PROFILE, title: 'Harbor', ...(beside === undefined ? {} : { beside }) });
 
         if (!opened.ok) {
             throw new Error(opened.error.message);

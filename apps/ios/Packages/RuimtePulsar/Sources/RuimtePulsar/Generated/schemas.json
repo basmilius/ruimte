@@ -49678,6 +49678,31 @@
       },
       "hidden": {
         "type": "boolean"
+      },
+      "model": {
+        "type": "string",
+        "minLength": 1
+      },
+      "effort": {
+        "type": "string",
+        "minLength": 1
+      },
+      "worktree": {
+        "type": "object",
+        "properties": {
+          "branch": {
+            "type": "string",
+            "minLength": 1
+          },
+          "base": {
+            "type": "string",
+            "minLength": 1
+          },
+          "repository": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
       }
     },
     "required": [
@@ -49691,6 +49716,35 @@
     "properties": {
       "nodeId": {
         "type": "string"
+      },
+      "worktree": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "branch": {
+                "type": "string"
+              },
+              "repository": {
+                "type": "string"
+              },
+              "absolutePath": {
+                "type": "string"
+              },
+              "created": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "branch",
+              "absolutePath",
+              "created"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [

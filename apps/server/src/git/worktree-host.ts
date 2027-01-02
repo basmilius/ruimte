@@ -37,6 +37,8 @@ export interface CheckoutHost {
     repos(folder: string): Promise<GitRepo[]>;
     /* The top of the checkout a folder is in and the main checkout of its repository; null when it is in none. */
     checkoutOf(folder: string): Promise<{ root: string; main: string } | null>;
+    /* The worktree that has a branch of the repository out, the main checkout left aside; null when none has. */
+    worktreeOn(folder: string, branch: string): Promise<string | null>;
     /*
      * A worktree under the machine's worktrees folder, made from HEAD when the branch is new. `fresh`
      * is always a new one, on the first free branch after that name; `branch` takes that branch and
@@ -155,6 +157,11 @@ export function checkoutHost(worktrees: Worktrees, sets: WorktreeSets): Checkout
         branches: (folder) => nullOutsideRepository(worktrees.branches(folder)),
         repos: (folder) => worktrees.repos(folder),
         checkoutOf: (folder) => nullOutsideRepository(worktrees.checkoutOf(folder)),
+        worktreeOn: async (folder, branch) => {
+            const { main } = await worktrees.checkoutOf(folder);
+
+            return (await worktrees.checkouts(main)).find((checkout) => checkout.branch === branch && checkout.path !== main)?.path ?? null;
+        },
         add: (folder, want, projectId) => addWanted(worktrees, folder, want, projectId),
         claim: (folder, path, nodeId) => worktrees.claim(folder, path, nodeId),
         remove: (folder, path) => worktrees.remove(folder, path),

@@ -176,7 +176,7 @@ for (const project of unwrap(await projects.list())) {
 
 Three areas are the server part's own: `problems`, for a [problem source](#problems), `notifications`, to [tell the person something](#telling-the-person), and `projectSettings`, which reads what a person chose in [the settings of the project](/docs/extensions/settings).
 
-A few answers depend on having no window. A new node without `near` or `view` goes on the first canvas of the project. A chat or a terminal without them becomes a view of its own. `chats.send` answers `limit` past 20 messages per chat per hour, so a loop with a chat ends on its own.
+A few answers depend on having no window. A new node without `beside` or `view` goes on the first canvas of the project. A chat or a terminal without them becomes a view of its own. `chats.send` answers `limit` past 20 messages per chat per hour, so a loop with a chat ends on its own.
 
 ## Files
 
@@ -300,12 +300,12 @@ On Windows a stop ends the process at once, and `onDispose` does not run. It doe
 
 ## Agents and chats
 
-`agents.run` runs a hidden prompt, `agents.stream` does the same and hands you the answer in pieces, and `agents.start` starts a chat a person sees. A loop over `agents.stream` that breaks off stops the CLI. `view` and `near` say where the chat goes:
+`agents.run` runs a hidden prompt, `agents.stream` does the same and hands you the answer in pieces, and `agents.start` starts a chat a person sees. A loop over `agents.stream` that breaks off stops the CLI. `view` and `beside` say where the chat goes:
 
 ```ts
 const { agents } = inProject(project);
 const chat = await agents.start({
-    near: [node],
+    beside: node,
     prompt: 'Look at the failing build'
 });
 ```
@@ -314,7 +314,7 @@ A `chat.event` says which item changed under which `seq`, and `chats.read(chat, 
 
 ## Terminals
 
-`terminals.read`, `open`, `write`, `stop` and `close` work as in [the client](/docs/extensions/machine#terminals), with the same permissions. With `near` the terminal stands beside that node on its canvas, and without it the terminal is a view of its own:
+`terminals.read`, `open`, `write`, `stop` and `close` work as in [the client](/docs/extensions/machine#terminals), with the same permissions. With `beside` the terminal stands right of that node on its canvas, and without it the terminal is a view of its own:
 
 ```ts
 const { terminals } = inProject(project);

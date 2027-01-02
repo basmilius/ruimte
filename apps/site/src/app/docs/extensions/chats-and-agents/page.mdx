@@ -114,11 +114,52 @@ controller.abort();
 await answer;
 ```
 
-`agents.start` starts a chat a person sees and can stop. It lands beside `near` on the canvas in front, or as a view of its own when no canvas is open, and answers the chat's node. It needs `agents.start`.
+## Starting a chat
+
+`agents.start` starts a chat a person sees and can stop. It answers the chat's node and needs `agents.start`:
+
+```ts
+const started = await agents.start({
+    beside: node,
+    title: 'Fix the login',
+    prompt: 'Find out why the login fails and fix it.',
+    worktree: true
+});
+
+if (started.ok && started.value.worktree !== null) {
+    host.notify(`It works on ${started.value.worktree.branch}`);
+}
+```
+
+A chat goes to one place:
+
+- On a canvas of the project, right of `beside` or on the `view` you name. Without either it lands on the canvas in front, or becomes a view of its own when no canvas is open.
+- In another project on the machine, with its `folder`. The chat becomes a view of that project and works there. A folder the machine knows no project in answers `not-found`.
+- In your own surface, with `hidden: true`. See [A chat in your own surface](#a-chat-in-your-own-surface).
+
+The types take one of the three, and a call that mixes them throws.
+
+`provider`, `model` and `effort` pick what it runs on, with the names `providers.list` answers. A model or an effort the CLI does not know answers `not-found`, and no chat starts.
+
+### In a worktree
+
+With `worktree` the chat works in a git worktree, beside what the person has open. That needs `worktrees.write` too. `true` makes one on a new branch named after the `title`. Name the `branch`, the `base` it starts from or the `repository` to choose yourself:
+
+```ts
+await agents.start({
+    prompt: 'Write the release notes.',
+    worktree: {
+        branch: 'docs/release-notes',
+        base: 'main'
+    }
+});
+```
+
+A branch that has a worktree is used as it is, so you can also call `worktrees.create` first. One that was made outside Ruimte answers `refused`. The answer says which `worktree` the chat got, and `worktrees.diff` takes it. When the start fails, a worktree it made goes away again, unless something in it changed by then.
+
+### The mode
 
 The chat starts in the mode the person picked for new chats. Give it a `mode` to start it in another one, such as `auto` for a chat that edits files on its own. The person can change the mode in the chat afterward, and the chat keeps it.
-
-Give it a `folder` to start the chat in another project on the machine, such as the repository your extension reads. The chat becomes a view of that project and works in its folder. A folder the machine knows no project in answers `not-found`.
 
 ## A chat in your own surface
 

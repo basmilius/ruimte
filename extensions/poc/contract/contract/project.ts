@@ -863,7 +863,7 @@ export function projectContract(open: OpenProjectWorld): void {
             const { api, canvas } = await open(granted(['canvas.write', 'context.read']));
             const place = { view: canvas };
             const note = valueOf(await api.canvas.createNote('Short', { ...place, title: 'Summary', color: 'blue' }));
-            const page = valueOf(await api.canvas.createBrowser('https://ruimte.app/', { near: [note] }));
+            const page = valueOf(await api.canvas.createBrowser('https://ruimte.app/', { beside: note }));
             const own = valueOf(await api.canvas.createNode('probe', { ...place, title: 'Count', data: { count: 1 } }));
             const read = async (id: string) => valueOf(await api.canvas.nodes(place)).find((node) => node.id === id);
 
@@ -901,7 +901,7 @@ export function projectContract(open: OpenProjectWorld): void {
             expect(await codeOf(api.canvas.writeNote(page, 'Hi'))).toBe('refused');
             expect(await codeOf(api.canvas.update(note, { data: 1 }))).toBe('refused');
             expect(await codeOf(api.canvas.link(note, { id: 'gone' }))).toBe('not-found');
-            expect(await codeOf(api.canvas.createNote('Hi', { near: [{ id: 'gone' }] }))).toBe('not-found');
+            expect(await codeOf(api.canvas.createNote('Hi', { beside: { id: 'gone' } }))).toBe('not-found');
             expect(await codeOf(api.canvas.createNote('Hi', { view: { id: 'gone' } }))).toBe('no-canvas');
             expect(await codeOf(api.canvas.nodes({ view: { id: 'gone' } }))).toBe('no-canvas');
         });
@@ -1041,7 +1041,7 @@ export function projectContract(open: OpenProjectWorld): void {
             const on = async (view: Project.ViewRef) => valueOf(await api.canvas.nodes({ view }));
             const read = async (id: string, view = canvas) => (await on(view)).find((node) => node.id === id);
             const note = valueOf(await api.canvas.createNote('Short', { ...place, title: 'Summary' }));
-            const page = valueOf(await api.canvas.createBrowser('https://ruimte.app/', { near: [note] }));
+            const page = valueOf(await api.canvas.createBrowser('https://ruimte.app/', { beside: note }));
             const own = valueOf(await api.canvas.createNode('probe', { ...place, data: { count: 1 } }));
             const text = valueOf(await api.canvas.createText('Loose', place));
 
@@ -1108,7 +1108,7 @@ export function projectContract(open: OpenProjectWorld): void {
             const { api, canvas } = await open(granted(['canvas.write', 'context.read', 'views.write']));
             const read = async (id: string) => valueOf(await api.canvas.nodes()).find((node) => node.id === id)!;
             const note = valueOf(await api.canvas.createNote('One', { view: canvas }));
-            const page = valueOf(await api.canvas.createBrowser('https://ruimte.app/', { near: [note] }));
+            const page = valueOf(await api.canvas.createBrowser('https://ruimte.app/', { beside: note }));
             const next = valueOf(await api.views.create({ kind: 'canvas', name: 'Next' }));
             const other = valueOf(await api.canvas.createNote('Two', { view: next }));
             const stood = valueOf(await api.canvas.nodes());
@@ -1132,7 +1132,7 @@ export function projectContract(open: OpenProjectWorld): void {
             expect(await read(other.id)).toMatchObject({ group: null, view: next });
 
             // On the canvas in front, where a group takes along what it holds.
-            const near = valueOf(await api.canvas.createNote('Three', { near: [other] }));
+            const near = valueOf(await api.canvas.createNote('Three', { beside: other }));
             const frame = valueOf(await api.canvas.group([near]));
             const before = [(await read(frame.id)).bounds, (await read(near.id)).bounds] as const;
 
@@ -1322,6 +1322,49 @@ export function projectContract(open: OpenProjectWorld): void {
             expect(await codeOf(api.chats.summarize(own))).toBe('refused');
             expect(await api.chats.fork(own)).toEqual({ ok: true, value: HOLDS.fork });
             expect(await api.chats.stop(own)).toEqual({ ok: true, value: true });
+        });
+
+        test('starts a chat on the model and in the worktree it names, and makes neither chat nor worktree for what it may not or cannot', async () => {
+            const { api, canvas } = await open(granted(['agents.start', 'worktrees.write', 'agents.status']));
+            const plain = await open(granted(['agents.start']));
+            const options = { prompt: 'Hi', title: 'Fix it', view: canvas };
+            const agents = async () => valueOf(await api.agents.list()).length;
+
+            expect(await plain.api.agents.start({ ...options, worktree: true })).toEqual({
+                ok: false,
+                error: { code: 'permission-denied', message: `${plain.name} did not ask for the permission worktrees.write in its manifest` }
+            });
+            expect(valueOf(await plain.api.agents.start({ ...options, view: plain.canvas })).worktree).toBeNull();
+
+            const before = await agents();
+
+            expect(await codeOf(api.agents.start({ ...options, provider: 'claude', model: 'gpt-none', worktree: true }))).toBe('not-found');
+            expect(await agents()).toBe(before);
+
+            const made = valueOf(await api.agents.start({ ...options, provider: 'claude', model: 'sonnet', effort: 'high', worktree: true }));
+
+            expect(made.worktree).toEqual({ branch: expect.any(String), repository: '.', absolutePath: expect.any(String), created: true });
+
+            const { branch, absolutePath } = made.worktree!;
+            const joined = valueOf(await api.agents.start({ ...options, worktree: { branch } }));
+
+            expect(joined.worktree).toEqual({ branch, repository: '.', absolutePath, created: false });
+            expect(joined.id).not.toBe(made.id);
+            expect(await agents()).toBe(before + 2);
+        });
+
+        test('throws for a place of a chat that cannot be, whoever wrote it past the types', async () => {
+            const { api, canvas } = await open(granted(['agents.start', 'worktrees.write']));
+            const places: object[] = [
+                { folder: '/work/other', hidden: true },
+                { folder: '/work/other', view: canvas },
+                { hidden: true, beside: REF },
+                { folder: '/work/other', worktree: true }
+            ];
+
+            for (const place of places) {
+                await expect(api.agents.start(place as Project.AgentStartOptions)).rejects.toThrow('agents.start');
+            }
         });
 
         test('sends a chat no command of its CLI, and does send a text that starts with a path', async () => {

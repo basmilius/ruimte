@@ -459,6 +459,7 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
     };
     // The chats of the machine, which knows which of them this extension started and what it sent. One it started works.
     const startedChats = new Set<string>();
+    const worktrees = new Set<string>();
     const tellEvent = (name: string, payload: object): void => {
         // Only what the window asked it for, as the machine tells it to no one else.
         for (const { id, projectId } of machine.requests('extension.watch').filter((watch) => watch.event === name)) {
@@ -708,13 +709,30 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         return nodeId;
     };
 
-    answer('extension.agentStart', ({ viewId, title }) => {
+    answer('extension.agentStart', ({ viewId, title, model, effort, worktree }) => {
+        if (model !== undefined && model !== 'sonnet') {
+            throw new TransportError('unknown-model', `${model} is not a known model for claude`);
+        }
+
+        if (effort !== undefined && effort !== 'high') {
+            throw new TransportError('unknown-choice', `${effort} is no reasoning effort of sonnet`);
+        }
+
         const nodeId = putSession('chat', viewId, title ?? 'Chat');
 
         chats.set(nodeId, '');
         startedChats.add(nodeId);
 
-        return { nodeId };
+        if (worktree === undefined) {
+            return { nodeId };
+        }
+
+        const branch = worktree.branch ?? `branch-${nodeId}`;
+        const created = !worktrees.has(branch);
+
+        worktrees.add(branch);
+
+        return { nodeId, worktree: { branch, repository: '.', absolutePath: `/worktrees/${branch}`, created } };
     });
     // The machine keeps who opened the terminal, which is all it goes by when one is typed into.
     answer('extension.terminalOpen', ({ viewId, title }) => {

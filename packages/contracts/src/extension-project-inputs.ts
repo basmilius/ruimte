@@ -38,9 +38,10 @@ const viewName = z.string().trim().min(1).max(120);
 const rev = z.number().int().nonnegative();
 const at = z.number().finite();
 const size = z.number().finite().positive();
-const place = { near: z.array(RefSchema).optional(), view: RefSchema.optional() };
+const place = { beside: RefSchema.optional(), view: RefSchema.optional() };
 const dataVersion = z.number().int().positive().optional();
 const mode = z.enum(['supervised', 'auto-accept-edits', 'auto', 'full-access']);
+const modelSettings = { model: z.string().trim().min(1).max(200).optional(), effort: z.string().trim().min(1).max(64).optional() };
 const runOptions = z.object({ context: z.array(z.string()).optional(), provider: z.string().min(1).optional() });
 const versioned = z.object({ version: z.boolean().optional() });
 const repository = path.optional();
@@ -55,6 +56,25 @@ const picked = {
 };
 // The same ids a manifest lists under `provides`.
 const provided = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
+
+/* A chat goes to one place: on a canvas, in another project, or where the extension draws it. */
+function chatPlaceProblem({
+    view,
+    beside,
+    folder,
+    hidden,
+    worktree
+}: Partial<Record<'view' | 'beside' | 'folder' | 'hidden' | 'worktree', unknown>>): string | null {
+    if (folder !== undefined && hidden === true) {
+        return 'name folder or hidden, not both';
+    }
+
+    if ((folder !== undefined || hidden === true) && (view !== undefined || beside !== undefined)) {
+        return `a chat with ${hidden === true ? 'hidden' : 'folder'} stands on no canvas, so leave out view and beside`;
+    }
+
+    return folder !== undefined && worktree !== undefined ? 'a worktree is one of the project in front, so leave out folder' : null;
+}
 
 const INPUTS: Readonly<Record<Exclude<ExtensionServerProjectCall, ExtensionActionCall>, z.ZodTuple>> = {
     'files.readText': z.tuple([path, versioned.optional()]),
@@ -194,9 +214,7 @@ const INPUTS: Readonly<Record<Exclude<ExtensionServerProjectCall, ExtensionActio
     // Strict, so a permission mode or an account an author hopes to set here is told rather than dropped.
     'chats.configure': z.tuple([
         RefSchema,
-        z
-            .strictObject({ model: z.string().trim().min(1).max(200).optional(), effort: z.string().trim().min(1).max(64).optional() })
-            .refine(({ model, effort }) => model !== undefined || effort !== undefined, 'name a model, an effort or both')
+        z.strictObject(modelSettings).refine(({ model, effort }) => model !== undefined || effort !== undefined, 'name a model, an effort or both')
     ]),
     'chats.compact': z.tuple([RefSchema]),
     'chats.fork': z.tuple([RefSchema, z.object({ after: RefSchema.optional(), title: viewName.optional() }).optional()]),
@@ -212,10 +230,19 @@ const INPUTS: Readonly<Record<Exclude<ExtensionServerProjectCall, ExtensionActio
                 ...place,
                 prompt: z.string().optional(),
                 provider: z.string().min(1).optional(),
+                ...modelSettings,
                 title: z.string().max(200).optional(),
                 mode: mode.optional(),
+                worktree: z.union([z.literal(true), z.object({ branch: revision.optional(), base: revision.optional(), repository })]).optional(),
                 folder: path.optional(),
                 hidden: z.boolean().optional()
+            })
+            .superRefine((options, context) => {
+                const problem = chatPlaceProblem(options);
+
+                if (problem !== null) {
+                    context.addIssue({ code: 'custom', message: problem });
+                }
             })
             .optional()
     ]),
@@ -223,7 +250,7 @@ const INPUTS: Readonly<Record<Exclude<ExtensionServerProjectCall, ExtensionActio
     'terminals.open': z.tuple([
         z
             .object({
-                near: place.near,
+                beside: place.beside,
                 command: z.string().trim().min(1).max(EXTENSION_TERMINAL_TEXT_MAX).optional(),
                 profile: provided.optional(),
                 title: name.optional(),

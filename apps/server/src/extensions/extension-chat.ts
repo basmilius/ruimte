@@ -1,9 +1,14 @@
+import { KeyedSerializer } from '@adecore/utils/async';
 import type { ActionRegistry } from '@ruimte/actions';
-import { extensionActionCall, type ServerActionContext } from '../actions/context.ts';
+import { agentCallOf, extensionActionCall, type ServerActionContext } from '../actions/context.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
-import type { ExtensionChatsPort } from './calls/call.ts';
+import type { ExtensionChatsPort, StartedExtensionChat } from './calls/call.ts';
+import { chatWorktree } from './chat-worktree.ts';
 import { outputOf } from './machine-actions.ts';
 import { ExtensionRefusal } from './refusal.ts';
+
+/* One start with a worktree at a time per project, so two that name one new branch share the worktree the first made. */
+const worktreeStarts = new KeyedSerializer();
 
 interface ExtensionChatDeps {
     host: AgentHost;
@@ -31,7 +36,12 @@ export function extensionChatStarter({ host, actions, folderOf, projectOfFolder,
         const projectId = elsewhere ?? start.projectId;
         // A canvas and a node beside it belong to the project the request came from, and a chat the extension draws stands on none.
         const { viewId, beside } = elsewhere === null && start.hidden !== true ? start : { viewId: undefined, beside: undefined };
-        const { provider, title, prompt, mode } = start;
+        const { provider, title, prompt, mode, model, effort, worktree } = start;
+
+        if (worktree !== undefined && elsewhere !== null) {
+            throw new ExtensionRefusal('invalid-input', 'agents.start: a worktree is one of the project in front, so leave out folder');
+        }
+
         const folder = folderOf(projectId);
 
         if (folder === null) {
@@ -50,26 +60,37 @@ export function extensionChatStarter({ host, actions, folderOf, projectOfFolder,
 
         call.context.stillAllowed = check;
 
-        const result = await actions.execute(
-            'agent.start',
-            {
-                provider: kind,
-                terminal: false,
-                ...(prompt === undefined ? {} : { prompt }),
-                ...(title === undefined ? {} : { title }),
-                ...(mode === undefined ? {} : { mode }),
-                ...(viewId === undefined ? {} : { viewId }),
-                ...(beside === undefined ? {} : { beside })
-            },
-            call
-        );
+        const started = async (): Promise<StartedExtensionChat> => {
+            const place = worktree === undefined ? null : await chatWorktree(agentCallOf(call), folder, worktree);
 
-        const { nodeId } = outputOf(result);
+            check();
+
+            const result = await actions.execute(
+                'agent.start',
+                {
+                    provider: kind,
+                    terminal: false,
+                    ...(prompt === undefined ? {} : { prompt }),
+                    ...(title === undefined ? {} : { title }),
+                    ...(mode === undefined ? {} : { mode }),
+                    ...(model === undefined ? {} : { model }),
+                    ...(effort === undefined ? {} : { effort }),
+                    ...(viewId === undefined ? {} : { viewId }),
+                    ...(beside === undefined ? {} : { beside }),
+                    ...place?.start
+                },
+                call
+            );
+            const { nodeId, worktree: made } = outputOf(result);
+
+            return { nodeId, worktree: (await place?.got(made)) ?? null };
+        };
+        const chat = worktree === undefined ? await started() : await worktreeStarts.run(projectId, started);
 
         if (start.hidden === true) {
-            await markDrawn(projectId, nodeId, id);
+            await markDrawn(projectId, chat.nodeId, id);
         }
 
-        return { nodeId };
+        return chat;
     };
 }

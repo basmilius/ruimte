@@ -132,7 +132,7 @@ function hostThatRuns(): { hosted: Hosted; ran: string[] } {
                     start: async () => {
                         ran.push('chat');
 
-                        return { nodeId: 'node-1' };
+                        return { nodeId: 'node-1', worktree: null };
                     }
                 }
             })

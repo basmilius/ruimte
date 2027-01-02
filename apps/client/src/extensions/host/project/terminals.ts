@@ -11,9 +11,8 @@ export function terminalsCalls({ id }: ProjectCallHost): WindowCalls<'terminals'
         'terminals.read': (terminal) => readTerminal(id, terminal),
         // The machine makes and starts it, and writes down that this extension opened it: that record is what `write` goes by.
         'terminals.open': async (options = {}) => {
-            const { near, command, profile, title, cwd } = options;
-            const beside = near?.[0]?.id;
-            const viewId = agentCanvasId(near === undefined ? {} : { near });
+            const { beside, command, profile, title, cwd } = options;
+            const viewId = agentCanvasId(beside === undefined ? {} : { beside });
             const { link } = callScope();
 
             if (!machineAnswers(link.connection, 'extension.terminalOpen')) {
@@ -29,7 +28,10 @@ export function terminalsCalls({ id }: ProjectCallHost): WindowCalls<'terminals'
                 }
 
                 return createdNode(
-                    canvas.addNode('terminal', besideNode(canvas, beside), { ...(title === undefined ? {} : { title }), ...(cwd === undefined ? {} : { cwd }) })
+                    canvas.addNode('terminal', besideNode(canvas, beside?.id), {
+                        ...(title === undefined ? {} : { title }),
+                        ...(cwd === undefined ? {} : { cwd })
+                    })
                 );
             }
 
@@ -40,7 +42,7 @@ export function terminalsCalls({ id }: ProjectCallHost): WindowCalls<'terminals'
                 id,
                 projectId: currentProjectId(),
                 ...(viewId === null ? {} : { viewId }),
-                ...(beside === undefined ? {} : { beside }),
+                ...(beside === undefined ? {} : { beside: beside.id }),
                 ...(command === undefined ? {} : { command }),
                 ...(profile === undefined ? {} : { profile }),
                 ...(title === undefined ? {} : { title }),

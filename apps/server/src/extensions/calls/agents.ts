@@ -1,5 +1,6 @@
 import type { AgentRunOptions } from '../../../../../packages/extension/project';
-import { ExtensionRefusal } from '../refusal.ts';
+import { agentStartRefusal } from '../policy.ts';
+import { ExtensionRefusal, refuse } from '../refusal.ts';
 import { folderOf, type ProjectCallHandlers } from './call.ts';
 
 type RunOptions = Omit<AgentRunOptions, 'signal'>;
@@ -39,17 +40,14 @@ export const agentsCalls: ProjectCallHandlers<'agents'> = {
         return null;
     },
     'agents.start': async ({ machine, extension, projectId, grant }, options = {}) => {
-        const { near, view, folder, hidden, prompt, provider, title, mode } = options;
-        // A chat in another project's folder has no canvas of this one to stand on, and one the extension draws stands on none.
-        const placed = folder === undefined && hidden !== true;
-        const { nodeId } = await machine
-            .chats()
-            .start(
-                extension,
-                { projectId, folder, hidden, prompt, provider, title, mode, viewId: placed ? view?.id : undefined, beside: placed ? near?.[0]?.id : undefined },
-                grant.check
-            );
+        const { view, beside, worktree, ...start } = options;
 
-        return { id: nodeId };
+        refuse(agentStartRefusal(extension, options, grant.permissions));
+
+        const { nodeId, worktree: made } = await machine
+            .chats()
+            .start(extension, { ...start, projectId, viewId: view?.id, beside: beside?.id, worktree: worktree === true ? {} : worktree }, grant.check);
+
+        return { id: nodeId, worktree: made };
     }
 };
