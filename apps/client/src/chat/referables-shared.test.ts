@@ -32,8 +32,6 @@ function holdsChat(node: ProjectNode, chatId: string): boolean {
     return isChatNode(node) && (node.id === chatId || (node.kind === 'design' && designNodeChats(node).some((chat) => chat.id === chatId)));
 }
 
-type SearchedReferable = Referable & { searchOnly?: boolean };
-
 /* The list of one chat put together for that chat alone, the plain way the shared one has to agree with. */
 function listAlone(views: readonly ProjectView[], chatId: string, drawer?: (extensionId: string) => boolean): Referable[] {
     const canvas = views.find((view) => isCanvasView(view) && !isUnlistedView(view) && nodesOf(view).some((node) => holdsChat(node, chatId)));
@@ -48,21 +46,21 @@ function listAlone(views: readonly ProjectView[], chatId: string, drawer?: (exte
               ];
     const taken = new Set([chatId, ...onCanvas.map((item) => item.id)]);
 
-    const nodesUnder = (view: ProjectView): SearchedReferable[] =>
+    const nodesUnder = (view: ProjectView): Referable[] =>
         view === canvas || chatId === '' || !isCanvasView(view) || isUnlistedView(view)
             ? []
             : nodesOf(view)
                   .flatMap((node) => nodeReferables(node, 'views', [{ id: view.id, name: view.name, kind: 'canvas' }]))
                   .map((item) => (canvas === undefined ? item : { ...item, searchOnly: true }));
 
-    const offered = views.flatMap((view): SearchedReferable[] => {
+    const offered = views.flatMap((view): Referable[] => {
         const own = viewReferable(view, drawer);
 
         return own === null ? nodesUnder(view) : [own, ...(view.kind === 'design' ? laterDesignChats(view, 'views') : []), ...nodesUnder(view)];
     });
 
     const viewIds = new Set(views.map((view) => view.id));
-    const items: SearchedReferable[] = [...onCanvas, ...offered.filter((item) => !taken.has(item.id) && (item.trail === undefined || !viewIds.has(item.id)))];
+    const items: Referable[] = [...onCanvas, ...offered.filter((item) => !taken.has(item.id) && (item.trail === undefined || !viewIds.has(item.id)))];
     const isTwin = (item: Referable): boolean =>
         items.filter((other) => other.searchOnly !== true && other.kind === item.kind && other.name.toLowerCase() === item.name.toLowerCase()).length > 1;
 

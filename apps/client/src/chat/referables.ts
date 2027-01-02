@@ -38,9 +38,6 @@ import type { NodesOfView } from '@/state/view-nodes';
 type ReachedProject = ProjectReferablesResult['projects'][number];
 type Trail = NonNullable<Referable['trail']>;
 
-/* `searchOnly` keeps a row out of the menu until a person types after the `#`. */
-type ProjectReferable = Referable & { searchOnly?: boolean };
-
 /* What a `#` reads of a node. The project source hands over each of these, and a drag or a resize changes none. */
 type ReferableNode = Pick<ProjectNode, 'id' | 'kind' | 'title' | 'viewId' | 'path' | 'device' | 'machine' | 'chats'>;
 
@@ -138,7 +135,7 @@ type Place = ProjectView | 'no-canvas' | 'no-chat';
 
 /* What one place offers every chat there, the chat that asks still included. */
 interface Offer {
-    items: readonly ProjectReferable[];
+    items: readonly Referable[];
 
     /* How many items share a kind and name, which on a canvas is what tells twins apart by their canvas. */
     labelCounts: ReadonlyMap<string, number>;
@@ -161,7 +158,7 @@ function countLabels(items: readonly Referable[]): Map<string, number> {
 }
 
 /* The offer without the chat that asks. A twin of that chat has nobody left to be told apart from. */
-function offerWithout({ items, labelCounts }: Offer, chatId: string): readonly ProjectReferable[] {
+function offerWithout({ items, labelCounts }: Offer, chatId: string): readonly Referable[] {
     const own = items.filter((item) => item.id === chatId);
 
     if (own.length === 0) {
@@ -207,7 +204,7 @@ export class ProjectReferables {
         this.draws = draws;
     }
 
-    of(chatId: string): readonly ProjectReferable[] {
+    of(chatId: string): readonly Referable[] {
         this.canvases ??= this.canvasesByChat();
 
         const place = this.canvases.get(chatId) ?? (chatId === '' ? 'no-chat' : 'no-canvas');
@@ -256,7 +253,7 @@ export class ProjectReferables {
                   ];
         const taken = new Set(onCanvas.map((item) => item.id));
 
-        const offered = this.views.flatMap((view): ProjectReferable[] => {
+        const offered = this.views.flatMap((view): Referable[] => {
             const own = viewReferable(view, this.draws);
             const under = this.nodesUnder(view, place);
 
@@ -265,10 +262,7 @@ export class ProjectReferables {
 
         // A node showing a drawing or a diagram has the id of that view, which is offered once, as a view.
         const viewIds = new Set(this.views.map((view) => view.id));
-        const items: ProjectReferable[] = [
-            ...onCanvas,
-            ...offered.filter((item) => !taken.has(item.id) && (item.trail === undefined || !viewIds.has(item.id)))
-        ];
+        const items: Referable[] = [...onCanvas, ...offered.filter((item) => !taken.has(item.id) && (item.trail === undefined || !viewIds.has(item.id)))];
 
         if (canvas === null) {
             return { items, labelCounts: new Map() };
@@ -283,7 +277,7 @@ export class ProjectReferables {
         };
     }
 
-    private nodesUnder(view: ProjectView, place: Place): ProjectReferable[] {
+    private nodesUnder(view: ProjectView, place: Place): Referable[] {
         if (place === 'no-chat' || view === place || !isCanvasView(view) || isUnlistedView(view)) {
             return [];
         }
@@ -365,7 +359,7 @@ function sameTexts(before: readonly ProjectText[], next: readonly ProjectText[] 
     return next !== undefined && before.length === next.length && before.every((text, at) => text.id === next[at]!.id && text.text === next[at]!.text);
 }
 
-function sameReferables(before: readonly ProjectReferable[], next: readonly ProjectReferable[]): boolean {
+function sameReferables(before: readonly Referable[], next: readonly Referable[]): boolean {
     return (
         before.length === next.length &&
         before.every((item, i) => {
@@ -388,7 +382,7 @@ type Draws = (extensionId: string) => boolean;
 
 interface SharedLists {
     referables: ProjectReferables;
-    byChat: Map<string, readonly ProjectReferable[]>;
+    byChat: Map<string, readonly Referable[]>;
 }
 
 /* What every chat on screen reads of one state of the project. */
