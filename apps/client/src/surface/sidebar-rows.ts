@@ -177,7 +177,7 @@ export interface SidebarSection {
     kind: 'needs-you' | 'views';
     /* Null for the list of views, which is the only list of its kind and needs no heading. */
     label: string | null;
-    /* The routine runs of a project that wait on a person, between its heading and its views. Apart from `rows`, since they are no views and stay while the project is folded. */
+    /* The routine runs that wait on a person. Apart from `rows`, since they are no views and stay while the project is folded. */
     runs?: SidebarNodeRow[];
     rows: SidebarRow[];
     /* How "Needs you" splits its rows over projects, in the order they are drawn. Absent on the list of views. */
@@ -324,7 +324,7 @@ function waitsOnYou(node: SidebarNode): boolean {
     return node.status === 'needs-you' && !node.snoozedUntil;
 }
 
-/* The routine runs the count of a project holds, the one that waits longest first. */
+/* The routine runs in the count of a project, the longest wait first. */
 export function waitingRuns(project: SidebarProject): SidebarNode[] {
     return agentsIn(project)
         .filter(({ node, view }) => view === null && waitsOnYou(node))
@@ -496,11 +496,13 @@ function waitingIn(group: SidebarGroup): SidebarRow[] {
 
 /* A project the machine could not read right now has no run that waits, as its count says none. */
 function runRows(group: SidebarGroup): SidebarNodeRow[] {
-    return group.state !== 'ready'
-        ? []
-        : waitingRuns(group.project).map((node) =>
-              qualify(group, { type: 'node', rowId: `run:${node.run?.runId ?? node.id}`, node, viewId: '', viewName: null })
-          );
+    if (group.state !== 'ready') {
+        return [];
+    }
+
+    return waitingRuns(group.project).map((node) =>
+        qualify(group, { type: 'node', rowId: `run:${node.run?.runId ?? node.id}`, node, viewId: '', viewName: null })
+    );
 }
 
 /*

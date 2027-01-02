@@ -874,7 +874,7 @@ function PlainRow({
 
 /*
  * An agent this window has no node of: one of another project, or the run of a routine. Under the heading of its
- * project (`underProject`) a run stands among views and wears the clock of Routines.
+ * project (`underProject`) a run has the clock of Routines as its icon.
  */
 export function AgentRow({
     row,

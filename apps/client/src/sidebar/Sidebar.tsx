@@ -333,10 +333,12 @@ function SidebarContent({
         if (row.type !== 'node') {
             return null;
         }
+
         const { target, node } = row;
         const owner = ownerOf(row);
         const common = { row, snoozable: true, tabbable: row.rowId === roving };
         const open = (): void => openRow(row);
+
         return (
             <NeedsYouCard key={row.rowId} endpointId={target?.endpointId ?? endpointId} node={node} onOpen={open}>
                 {node.run ? (

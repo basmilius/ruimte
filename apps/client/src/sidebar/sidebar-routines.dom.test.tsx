@@ -58,6 +58,7 @@ function runOf(id: string, projectId: string, title: string, patch: Partial<Rout
 /* A run that waits on a person, as the machine tells it: the run by its routine, and its chat with the question. */
 async function waits(id: string, projectId: string, title: string, minutes: number): Promise<void> {
     routines = [...routines, runOf(id, projectId, title, { state: 'needs-you' })];
+
     await act(async () => {
         machine.emit('chat.status', {
             chatId: `chat-${id}`,
@@ -68,6 +69,7 @@ async function waits(id: string, projectId: string, title: string, minutes: numb
         });
         machine.emit('routine.changed', { projectId });
     });
+
     await until(() => row(`needs:chat-${id}`) !== undefined);
 }
 
@@ -75,10 +77,12 @@ async function answered(id: string, projectId: string): Promise<void> {
     routines = routines.map((entry) =>
         entry.routine.id === id ? { ...entry, runs: entry.runs.map((run) => ({ ...run, state: 'running' as const })) } : entry
     );
+
     await act(async () => {
         machine.emit('chat.status', { chatId: `chat-${id}`, info: chatInfoOf(`chat-${id}`, { status: 'running', activeTurnId: 'turn' }) });
         machine.emit('routine.changed', { projectId });
     });
+
     await until(() => row(`needs:chat-${id}`) === undefined);
 }
 

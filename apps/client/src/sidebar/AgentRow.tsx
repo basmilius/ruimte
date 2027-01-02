@@ -125,10 +125,11 @@ export function AgentMarks({
 
 /*
  * The title of an agent and where it stands: its view in the sidebar, its project in the attention queue. Without
- * `tagged` a routine run keeps the room of its tag for its name, where the icon of the row says what it is.
+ * `tagged` the name of a routine run gets the room of its tag, and only a screen reader hears the tag.
  */
 export function AgentTitle({ node, title = node.title, place, tagged = true }: { node: SidebarNode; title?: string; place: string | null; tagged?: boolean }) {
     const { t } = useTranslation('shell');
+
     return (
         <>
             <span className="min-w-0 truncate">{title || t(`nodeKinds.${node.kind}`)}</span>
