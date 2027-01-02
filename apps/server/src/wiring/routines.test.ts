@@ -192,6 +192,24 @@ describe('the launches a routine starts', () => {
         expect(new TextDecoder().decode(output)).toContain('5 pass');
     });
 
+    test('a stop leaves a launch that ran before alone, and the run ends without it', async () => {
+        await store.save('p1', 0, [lint, tests, all]);
+        await runner.start('p1', 'tests', { actor: 'person', approve: true });
+        const { typed } = ptyOf('tests');
+        const run = await launches.run('p1', 'all');
+
+        if (run.outcome !== 'started') {
+            throw new Error(`The start answered ${run.outcome}`);
+        }
+
+        await run.stop();
+        expect(ptyOf('tests').typed).toBe(typed);
+        expect(ptyOf('lint').typed.at(-1)).toBe('\x03');
+
+        ptyOf('lint').exit(130);
+        expect((await run.ended).exitCode).toBe(130);
+    });
+
     test('a launch that ended before its start answered still counts, alone and in a group', async () => {
         await store.save('p1', 0, [lint, tests, all]);
         const spawn = adapter.spawn.bind(adapter);

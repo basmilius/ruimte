@@ -3,7 +3,7 @@ import { WatchedSinks } from '@adecore/agents/host';
 import { AccountError } from '@adecore/agents/providers';
 import type { AgentRoutine, ChatConfigurePayload, ChatInfo, RoutinePicked, RoutineSkillsPayload, RoutineSkillsResult } from '@ruimte/contracts';
 import { errorText } from '../error-text.ts';
-import type { LaunchRunner } from '../launches/runner.ts';
+import type { LaunchRunner, SpawnedLaunch } from '../launches/runner.ts';
 import { startsApproved, type LaunchStore } from '../launches/store.ts';
 import { routineOpener } from '../opener.ts';
 import { attachedReferences, type Reference } from '../projects/references.ts';
@@ -13,6 +13,7 @@ import { RoutineAuthorStore, RoutineRunStore } from '../routines/routine-runs.ts
 import { RoutineError, RoutineStore } from '../routines/routine-store.ts';
 import { Routines, type CommandResult, type RoutineLaunches } from '../routines/routines.ts';
 import type { SessionEvent } from '../wire.ts';
+import type { AgentWorkBundle } from './agent-work.ts';
 import type { AgentStores, AgentsBundle } from './agents.ts';
 import type { ArtifactsBundle } from './artifacts.ts';
 import type { LaunchesBundle } from './launches.ts';
@@ -123,7 +124,9 @@ export function routineLaunches(store: LaunchStore, runner: LaunchRunner, textOf
     return {
         approved: async (projectId, launchId) => startsApproved(await store.resolve(projectId, launchId), await store.resolveAll(projectId)),
         run: async (projectId, launchId) => {
-            const result = await runner.start(projectId, launchId, { actor: 'agent' });
+            const own = new Map<string, SpawnedLaunch>();
+            const stopped = Promise.withResolvers<null>();
+            const result = await runner.start(projectId, launchId, { actor: 'agent', spawned: (launch) => own.set(launch.sessionId, launch) });
 
             if (result.outcome !== 'started') {
                 return { outcome: result.outcome };
@@ -136,17 +139,19 @@ export function routineLaunches(store: LaunchStore, runner: LaunchRunner, textOf
             }
 
             // Read as each one ends, since a restart of it meanwhile would empty its terminal.
-            const ends = runs.map(async ({ name, ended }) => {
-                const { sessionId, exitCode } = await ended;
+            const ends = runs.map(async ({ name, sessionId, ended }) => {
+                // One that ran before goes on after a stop, and the run does not wait for it then.
+                const end = await (own.has(sessionId) ? ended : Promise.race([ended, stopped.promise]));
 
-                return { name, exitCode: exitCode ?? 1, text: await textOf(sessionId) };
+                return end === null ? [] : [{ name, exitCode: end.exitCode ?? 1, text: await textOf(sessionId) }];
             });
 
             return {
                 outcome: 'started',
-                ended: Promise.all(ends).then(launchResult),
+                ended: Promise.all(ends).then((all) => launchResult(all.flat())),
                 stop: async () => {
-                    await runner.stop(projectId, launchId, { worktree: null });
+                    own.forEach((launch) => launch.stop());
+                    stopped.resolve(null);
                 }
             };
         }
@@ -158,13 +163,14 @@ interface RoutinesInput {
     machineId: string;
     stores: AgentStores;
     agents: AgentsBundle;
+    work: Pick<AgentWorkBundle, 'endChildren'>;
     projects: ProjectsBundle;
     launches: LaunchesBundle;
     artifacts: ArtifactsBundle;
 }
 
 /* Routines on this machine: their files in each project, what ran and the clock the outbox keeps for them. */
-export async function wireRoutines({ home, machineId, stores, agents, projects, launches, artifacts }: RoutinesInput): Promise<RoutinesBundle> {
+export async function wireRoutines({ home, machineId, stores, agents, work, projects, launches, artifacts }: RoutinesInput): Promise<RoutinesBundle> {
     const project = projects.store;
     const { chats, outboxLink } = agents;
     const runs = new RoutineRunStore(home);
@@ -233,15 +239,17 @@ export async function wireRoutines({ home, machineId, stores, agents, projects, 
             exists: async (chatId) => placed(chatId) && (await openChat(chatId)) !== null,
             adapt: (chatId, routine, account) => adaptRunChat(chats, chatId, routine, account),
             stop: async (chatId, reason) => {
-                const start = stores.outbox.owed('start-agent', chatId);
-
-                if (start !== undefined) {
-                    await stores.outbox.remove(start.id);
+                if (chats.get(chatId) === undefined && stores.outbox.owes('start-agent', chatId)) {
+                    // The start may be under way. It ends the chat it made once it finds the chat without a place.
+                    await project.hiddenAgents.remove(new Set([chatId]));
+                } else {
+                    // One that waits for a limit to reset may have left memory, and would go on by itself.
+                    await openChat(chatId);
                 }
 
-                if (chats.get(chatId) !== undefined) {
-                    await chats.stop(chatId, reason);
-                }
+                // As for any agent that is stopped: what it holds is let go, and what it handed on ends with it.
+                await stores.lifecycle.emit('closed', chatId);
+                await work.endChildren.stopNode(chatId, reason);
             }
         },
         accountsOf: (projectId) => project.index.accountsOf(projectId),

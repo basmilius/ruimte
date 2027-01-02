@@ -24,6 +24,7 @@ let continued: Array<{ chatId: string; message: RunMessage }>;
 let chats: Map<string, Pick<ChatInfo, 'status'> & Partial<ChatInfo>>;
 let commands: Array<{ resolve: (result: CommandResult) => void; stops: number }>;
 let stopped: string[];
+let onDeliver: () => Promise<void>;
 let launches: RoutineLaunches;
 let delivered: string[];
 let adapted: Array<{ chatId: string; provider: string; model: string | undefined; account: string | undefined }>;
@@ -111,6 +112,7 @@ async function build(): Promise<{ routines: Routines; store: RoutineStore; runs:
             byRun: () => new Map(),
             deliver: async ({ requestId }) => {
                 delivered.push(requestId);
+                await onDeliver();
             }
         },
         machineId: 'machine',
@@ -156,6 +158,7 @@ beforeEach(async () => {
     chats = new Map();
     commands = [];
     stopped = [];
+    onDeliver = async () => undefined;
     launches = { approved: async () => false, run: async () => ({ outcome: 'held' }) };
     delivered = [];
     adapted = [];
@@ -848,6 +851,18 @@ describe('a stop by a person', () => {
         await ended;
         expect(delivered).toEqual([runId!]);
         expect(runs.get(runId!)).toMatchObject({ state: 'failed', stopped: true, exitCode: 143, error: 'Stopped by a person' });
+    });
+
+    test('leaves the outcome of a command that ended by itself, while its output is still on its way', async () => {
+        const { routines, runs } = await build();
+        await routines.save(PROJECT, 0, nightly, false);
+        const { runId } = await routines.runNow(PROJECT, 'e2e');
+        onDeliver = () => routines.stop(PROJECT, 'e2e', runId!);
+
+        const ended = nextChange();
+        commands[0]!.resolve({ exitCode: 0, output: new TextEncoder().encode('12 pass') });
+        await ended;
+        expect(runs.get(runId!)).toMatchObject({ state: 'done', exitCode: 0 });
     });
 
     test('changes nothing of a run that ended, and refuses one of another routine', async () => {

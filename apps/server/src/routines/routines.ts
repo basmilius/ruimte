@@ -831,6 +831,8 @@ export class Routines {
 
         void ended()
             .then(async (result) => {
+                // What a person asks from here on comes after it ended by itself.
+                const { stopped } = going;
                 await this.deps.output
                     .deliver({
                         projectId: run.projectId,
@@ -845,7 +847,7 @@ export class Routines {
                     ...run,
                     exitCode: result.exitCode,
                     endedAt: this.deps.now(),
-                    ...(going.stopped
+                    ...(stopped
                         ? { state: 'failed', stopped: true, error: STOPPED }
                         : result.exitCode === 0
                           ? { state: 'done' }
