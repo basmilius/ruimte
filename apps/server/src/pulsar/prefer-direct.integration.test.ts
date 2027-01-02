@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { createSocket, type Socket } from 'node:dgram';
+import type { Socket } from 'node:dgram';
 import type { SignalEnvelope } from '@ruimte/pulsar';
 import { RTCPeerConnection } from 'werift';
 import { AuthStore } from '../auth/auth-store.ts';
@@ -10,6 +10,7 @@ import { authenticateChannel } from './channel-auth.ts';
 import { AUTHENTICATED_FRAME_CHARS } from './data-channel.ts';
 import { DirectClient } from './direct-client.ts';
 import { DirectPeers } from './peers.ts';
+import { loopbackSocket } from './udp-test-helpers.ts';
 
 /* Both ends over real sockets, each knowing the other only by two paths the test forwards itself: a relay, and later a direct one. */
 
@@ -21,13 +22,6 @@ const key = generateKeyPair();
 
 // The holding time and the probes at a tenth of their length, so the way back and the release fit in a test.
 const fastTimers: Timers = { set: (run, ms) => realTimers.set(run, ms / 10) };
-
-async function bound(): Promise<Socket> {
-    const socket = createSocket('udp4');
-    await new Promise<void>((resolve) => socket.bind(0, HOST, resolve));
-
-    return socket;
-}
 
 /* A way between the two ends: what arrives on one socket leaves the other, so each end sees an address of the path. */
 class Path {
@@ -42,7 +36,7 @@ class Path {
     }
 
     static async open(): Promise<Path> {
-        return new Path(await bound(), await bound());
+        return new Path(await loopbackSocket(), await loopbackSocket());
     }
 
     connect(machinePort: number, clientPort: number): void {

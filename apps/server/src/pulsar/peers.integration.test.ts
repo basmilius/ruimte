@@ -1,5 +1,4 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
-import { createSocket } from 'node:dgram';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,6 +25,7 @@ import { DirectPeers } from './peers.ts';
 import { SignalGate } from './signal-gate.ts';
 import { StatementGate } from './statement.ts';
 import { keyCredential, signedPeerStatement, signedSignal } from './test-helpers.ts';
+import { loopbackSocket } from './udp-test-helpers.ts';
 
 /*
  * Both ends of a direct connection in one process, over real ICE, DTLS and SCTP on loopback: the
@@ -140,8 +140,7 @@ async function pairedKey() {
 
 describe('a direct connection', () => {
     test('a route discovered after the answer can be the only way to open the channel', async () => {
-        const stun = createSocket('udp4');
-        await new Promise<void>((resolve) => stun.bind(0, '127.0.0.1', resolve));
+        const stun = await loopbackSocket();
         const answerSent = Promise.withResolvers<void>();
 
         stun.once('message', async (packet, remote) => {
