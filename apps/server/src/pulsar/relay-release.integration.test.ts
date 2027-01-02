@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { createSocket, type Socket } from 'node:dgram';
+import type { Socket } from 'node:dgram';
 import type { IceServer, SignalEnvelope } from '@ruimte/pulsar';
 import { RTCPeerConnection } from 'werift';
 import { AuthStore } from '../auth/auth-store.ts';
@@ -9,6 +9,7 @@ import { authenticateChannel } from './channel-auth.ts';
 import { DirectClient } from './direct-client.ts';
 import { FAKE_TURN_LOGIN, FakeTurn } from './fake-turn-test-helpers.ts';
 import { DirectPeers } from './peers.ts';
+import { loopbackSocket } from './udp-test-helpers.ts';
 
 /* Both ends of a direct connection over loopback, each with a place on a fake relay of its own. */
 
@@ -25,8 +26,7 @@ interface Relay {
 }
 
 async function startRelay(): Promise<Relay> {
-    const socket = createSocket('udp4');
-    await new Promise<void>((resolve) => socket.bind(0, '127.0.0.1', resolve));
+    const socket = await loopbackSocket();
     const { port } = socket.address();
     const turn = new FakeTurn(['127.0.0.1', port]);
     let settle = (): void => undefined;
