@@ -108,6 +108,37 @@ import XCTest
         XCTAssertEqual(ChatDraftSyntax.title(of: "c", named: "Other", beside: picked), "Other")
     }
 
+    func testAPickThatHasAChipAlreadyKeepsItsTitle() {
+        let text = "#Archive has notes, check #Arc"
+        XCTAssertEqual(
+            ChatDraftSyntax.title(
+                of: "archive", named: "Archive", beside: [ChatDraftReference(id: "archive", title: "Archive")],
+                in: text, at: NSRange(location: (text as NSString).length, length: 0)), "Archive")
+    }
+
+    func testAPickWhoseNameHoldsCodeEndsTheSearchForANumber() {
+        XCTAssertEqual(
+            ChatDraftSyntax.title(
+                of: "client", named: "API `client`", beside: [ChatDraftReference(id: "api", title: "API")],
+                in: "#API", at: NSRange(location: 4, length: 0)), "API `client`")
+    }
+
+    func testAPickReadsOnlyTheWordsAPersonWrote() {
+        let question = "~~~\nSee #Research"
+        let quotes = [ChatQuote(from: 0, to: (question as NSString).length)]
+        func title(_ answer: String, beside picked: [ChatDraftReference], mentions: [String] = []) -> String {
+            let text = question + "\n" + answer
+            return ChatDraftSyntax.title(
+                of: "new", named: "Research", beside: picked, in: text,
+                at: NSRange(location: (text as NSString).length, length: 0), mentions: mentions, outside: quotes)
+        }
+        XCTAssertEqual(title("#Res", beside: []), "Research")
+        XCTAssertEqual(
+            title("#Research 2 options with #Res", beside: [ChatDraftReference(id: "old", title: "Research")]),
+            "Research 3")
+        XCTAssertEqual(title("@notes #Research.md #Res", beside: [], mentions: ["notes #Research.md"]), "Research")
+    }
+
     func testAReferenceWearsTheMarkItsSidebarRowWears() throws {
         let json = """
             [

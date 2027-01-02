@@ -1192,7 +1192,8 @@ final class ChatModel {
         var spelled = suggestion.value
         if let item = suggestion.referable {
             spelled = ChatDraftSyntax.title(
-                of: item.id, named: item.name, beside: composition.picked, in: draft, at: composition.selection)
+                of: item.id, named: item.name, beside: composition.picked, in: draft, at: composition.selection,
+                mentions: mentions, skills: skills, outside: composition.quotes)
             let pick = ChatDraftReference(id: item.id, title: spelled)
             // One picked before may come back under another title.
             if item.kind == "chat" {
