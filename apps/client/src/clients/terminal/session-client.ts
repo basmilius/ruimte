@@ -372,9 +372,24 @@ export class SessionClient {
         }
         const entry: Mounted = { ...options, grid, attached: false };
         const attachment = this.register(nodeId, entry);
-        const creating = this.ensure(nodeId, options, grid);
+        let createFailed = false;
+        const creating = this.ensure(nodeId, options, grid).then(
+            (isNew) => {
+                if (isNew) {
+                    created?.();
+                }
+                return isNew;
+            },
+            (e: unknown) => {
+                createFailed = true;
+                throw e;
+            }
+        );
         // Awaited below, after the attach; without this a refusal that comes first counts as unhandled.
-        creating.catch(() => undefined);
+        const settled = creating.then(
+            () => undefined,
+            () => undefined
+        );
         try {
             // A hidden follow's unused snapshot must finish before the renderer takes its current screen.
             if (attachment.following) {
@@ -393,11 +408,8 @@ export class SessionClient {
                 return e;
             });
             // The output of a running session follows its screen at once, so nothing is waited for in between.
-            if ((isSessionGone(result) || result.exited) && (await creating)) {
-                created?.();
-                if (this.isCurrent(nodeId, entry, attachment)) {
-                    result = await attach();
-                }
+            if ((isSessionGone(result) || result.exited) && (await creating) && this.isCurrent(nodeId, entry, attachment)) {
+                result = await attach();
             }
             if (!this.isCurrent(nodeId, entry, attachment)) {
                 return null;
@@ -406,10 +418,13 @@ export class SessionClient {
                 throw result;
             }
             entry.attached = true;
-            void this.settle(nodeId, result, sessions);
+            // The attach may have found a session this create only just made, which an older list does not have.
+            void this.settle(nodeId, result, () => settled.then(sessions));
             return result;
         } catch (e) {
-            if (!isConnectionError(e)) {
+            // A terminal that was on screen stays registered when its shell cannot start now, so the next reconnect tries again.
+            const triesAgain = created !== undefined && createFailed;
+            if (!isConnectionError(e) && !triesAgain) {
                 this.unregister(nodeId, entry, attachment);
             }
             throw e;

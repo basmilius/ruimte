@@ -19,6 +19,8 @@ class FakeTransport extends EventLink {
     screen = 'screen';
     // While set, a list request waits for it, the way a second round trip does on a slow link.
     listHeld: Promise<void> | null = null;
+    /* Why the machine cannot start a shell now, such as a folder that is gone. */
+    createRefused: string | null = null;
     // Requests of these kinds wait on the wire until `answer` lets the oldest of them through, the way a slow machine keeps them.
     readonly gated = new Set<RequestType>();
     private readonly waiting: Array<{ type: RequestType; go: () => void }> = [];
@@ -45,6 +47,9 @@ class FakeTransport extends EventLink {
             case 'session.create':
                 if (this.existing.has(id)) {
                     return Promise.reject(new TransportError('session-exists', 'exists'));
+                }
+                if (this.createRefused !== null) {
+                    return Promise.reject(new TransportError(this.createRefused, 'refused'));
                 }
                 // A shell takes a moment to start, so a request right behind this one does not find it yet.
                 return Promise.resolve().then(() => {
@@ -402,6 +407,58 @@ describe('SessionClient', () => {
         expect(transport.of('agent.resume').map((c) => (c.payload as { sessionId: string }).sessionId)).toEqual(nodes.slice(0, 5));
         expect(sink.agents.get('e')?.agentSessionId).toBe('e');
         expect(sink.held.get('f')).toBe('bun dev');
+    });
+
+    test('a terminal created before its attach arrived is read from a list that has it', async () => {
+        const { transport, sink, client } = setup();
+        for (const nodeId of ['a', 'b']) {
+            await client.open(nodeId, {}, { cols: 80, rows: 24 });
+        }
+        await flush();
+
+        transport.setStatus('closed');
+        transport.existing.clear();
+        transport.calls.length = 0;
+        transport.agents.set('b', { kind: 'claude', agentSessionId: 'b', transcriptPath: null, status: 'idle', live: false, updatedAt: 1 });
+        transport.held.set('b', 'bun dev');
+        const known = transport.sessions.bind(transport);
+        transport.sessions = () => known().filter((session) => transport.existing.has(session.sessionId));
+        transport.gated.add('session.create').add('session.attach');
+        transport.setStatus('open');
+        await flush();
+
+        // The list the first terminal asks for leaves before the second one exists.
+        for (let i = 0; i < 2; i += 1) {
+            transport.answer('session.create');
+            await flush();
+            transport.answer('session.attach');
+            await flush();
+        }
+
+        expect(transport.of('session.attach')).toHaveLength(2);
+        expect(sink.held.get('b')).toBe('bun dev');
+        expect(transport.of('agent.resume').map((c) => c.payload)).toEqual([{ sessionId: 'b' }]);
+    });
+
+    test('a terminal whose shell cannot start after a reconnect is tried again by the next one', async () => {
+        const { transport, client } = setup();
+        const screens: string[] = [];
+        client.onScreen('a', (result) => screens.push(result.screen));
+        await client.open('a', { cwd: '/x' }, { cols: 80, rows: 24 });
+
+        transport.setStatus('closed');
+        transport.existing.clear();
+        transport.createRefused = 'not-readable';
+        transport.setStatus('open');
+        await flush();
+        expect(screens).toEqual([]);
+        expect(client.isMounted('a')).toBe(true);
+
+        transport.setStatus('closed');
+        transport.createRefused = null;
+        transport.setStatus('open');
+        await flush();
+        expect(screens).toEqual(['screen']);
     });
 
     test('a node opened while offline attaches once the transport opens', async () => {
