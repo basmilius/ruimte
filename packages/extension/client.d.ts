@@ -630,7 +630,7 @@ export function useLocale(): {
 export interface LocaleFormat {
     /** A whole number, such as `1,234`. */
     formatNumber(value: number): string;
-    /** A number with one decimal. */
+    /** A number with at most one decimal, so `4.25` is `4.3` and `42` stays `42`. */
     formatDecimal(value: number): string;
     /** A percentage, so `25` is `25%`, with one decimal below 10. */
     formatPercent(value: number): string;

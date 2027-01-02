@@ -270,7 +270,11 @@ export interface FileEntry {
     kind: 'file' | 'directory' | 'symlink' | 'other';
 }
 
-/** What a read answers with `{ version: true }`: the contents, and the version a write names to change only this one. */
+/**
+ * What a read answers with `{ version: true }`: the contents, and the version a write names to change only this one. Use the
+ * version for your next write and nothing else: it changes with every write, also one that leaves the contents the same, so it
+ * does not say whether the contents changed.
+ */
 export interface VersionedText {
     text: string;
     version: string;

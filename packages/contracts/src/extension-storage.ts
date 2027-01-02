@@ -28,6 +28,11 @@ export function machineSettingKey(key: string): string {
     return `${SETTING}${key}`;
 }
 
+/* The field a key of the machine holds the setting of, or null for a key that is no setting. */
+export function machineSettingOf(key: string): string | null {
+    return key.startsWith(SETTING) ? key.slice(SETTING.length) : null;
+}
+
 /* The keys an extension reads in a scope, of all it keeps on the machine: what its settings hold is no key of its own. */
 export function extensionKeysIn(keys: readonly string[], projectId: string | null): string[] {
     if (projectId === null) {

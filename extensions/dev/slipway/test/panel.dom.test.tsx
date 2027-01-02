@@ -240,11 +240,14 @@ describe('what follows the release', () => {
     test('a step ticks the checklist and the diagram of its release alone', async () => {
         const checklist = (release: string) => ({ release, version: '1.2.9', done: ['push'], extra: [] }) satisfies Json;
         const machine = await createTestServer<typeof server>({
-            project: { ...project, views: [{ id: 'canvas' }, { id: 'flow', kind: 'diagram' }] },
-            nodes: [
-                { id: 'mine', type: 'checklist', data: checklist('r1') },
-                { id: 'other', type: 'checklist', data: checklist('r2') }
-            ]
+            project: {
+                ...project,
+                views: [{ id: 'canvas' }, { id: 'flow', kind: 'diagram' }],
+                nodes: [
+                    { id: 'mine', extension: { type: 'checklist', data: checklist('r1') } },
+                    { id: 'other', extension: { type: 'checklist', data: checklist('r2') } }
+                ]
+            }
         });
         const picture = { title: 'Release 1.3.0', nodes: [{ id: 'notes', label: 'Notes' }], edges: [] };
 
@@ -252,7 +255,10 @@ describe('what follows the release', () => {
             ok: true,
             value: { diagram: true }
         });
-        expect(machine.nodes.map((node) => node.data)).toEqual([{ release: 'r1', version: '1.3.0', done: ['push', 'notes'], extra: [] }, checklist('r2')]);
+        expect(machine.canvas.ownNodes().map((node) => node.data)).toEqual([
+            { release: 'r1', version: '1.3.0', done: ['push', 'notes'], extra: [] },
+            checklist('r2')
+        ]);
         expect(machine.asked.find((call) => call.method === 'diagrams.write')?.result.ok).toBe(true);
     });
 

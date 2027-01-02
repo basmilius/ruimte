@@ -342,7 +342,7 @@ if (pdf.ok) {
 
 The file takes the new name only once every byte is there. A file that changes while its bytes are read or written answers `conflict` and stays as it was. A batch can start every `writeBytes` at once, for instance with `Promise.all`. Ruimte writes two at a time and the rest wait their turn.
 
-To change a file only if nobody else did since you read it, read it with `{ version: true }` and hand that version to `write` or `writeBytes`. The write answers `conflict` and leaves the file alone when it changed in between. Every write answers the version it wrote, for the next one:
+To change a file only if nobody else did since you read it, read it with `{ version: true }` and hand that version to `write` or `writeBytes`. The write answers `conflict` and leaves the file alone when it changed in between. Every write answers the version it wrote, for the next one. A version is only for that: it changes with every write, also one that leaves the contents the same, so compare the contents to see whether a file changed:
 
 ```ts
 const read = await files.readText('notes.md', {

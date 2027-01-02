@@ -116,7 +116,7 @@ export default function Week() {
 
 ## Events
 
-`emit(name, payload)` tells every client of the machine, where `useServerEvent(name, listener)` hears it. Without a payload, the listener gets `undefined`. Name your events once in a type and hand it to `emit`, so a name or a payload of the wrong shape fails the build; the client reads the same type ([Between your parts](/docs/extensions/events#between-your-parts)):
+`emit(name, payload)` tells every client of the machine, where `useServerEvent(name, listener)` hears it. Without a payload, the listener gets `undefined`. Name your events once in a type and hand it to `emit`, so `bun run typecheck` finds a wrong name or a payload of the wrong shape. `dev` and `pack` check no types. The client reads the same type ([Between your parts](/docs/extensions/events#between-your-parts)):
 
 ```ts
 export interface Events {

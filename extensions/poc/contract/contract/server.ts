@@ -493,6 +493,15 @@ export function serverContract(open: OpenServerWorld): void {
             });
         });
 
+        test('sends nothing to a chat the project does not have', async () => {
+            const world = await open(SENDS);
+
+            expect(await world.call('send', world.project, 'chat-gone')).toEqual({
+                ok: true,
+                value: { ok: false, error: { code: 'not-found', message: 'No chat chat-gone in this project' } }
+            });
+        });
+
         test('refuses what the manifest does not ask for, in the words of the machine', async () => {
             const world = await open({});
 

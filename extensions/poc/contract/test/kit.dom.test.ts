@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { join } from 'node:path';
-import { useServer, useSetting, views } from '@ruimte/extension/client';
+import { chats, useServer, useSetting, views } from '@ruimte/extension/client';
 import { createTestHost, createTestServer, refusal, type TestHostOptions, type TestServer, type TestServerOptions } from '@ruimte/extension/testing';
 import { createElement } from 'react';
 import type { Api } from './kit/server';
@@ -54,6 +54,13 @@ describe('a test host on a test server', () => {
 
         expect(await server.call('viewNames', SHOP.id)).toMatchObject({ value: expect.arrayContaining(['Sprint']) });
         expect(server.views().map(({ name }) => name)).toContain('Sprint');
+    });
+
+    test('knows a chat by the project, so one it does not have takes no message', async () => {
+        await hostWith({ manifest: { permissions: { 'chats.send': 'Sends' } }, project: { ...SHOP, nodes: [{ id: 'chat-1', kind: 'chat' }] } });
+
+        expect(await chats.send({ id: 'chat-gone' }, 'Hi')).toMatchObject({ error: { code: 'not-found', message: 'No chat chat-gone in this project' } });
+        expect(await chats.send({ id: 'chat-1' }, 'Hi')).toMatchObject({ ok: true });
     });
 
     test('calls as the project in front of it', async () => {
@@ -170,7 +177,9 @@ describe('a screen', () => {
 
         await settings.click('Loud');
         await settings.type('Color', 'Blue');
+        await settings.type('Time', '10:30');
 
         expect(reader.text()).toBe('true blue');
+        expect(host.settings).toEqual({ loud: true, color: 'blue', time: '10:30' });
     });
 });

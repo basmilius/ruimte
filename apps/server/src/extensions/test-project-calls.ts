@@ -23,7 +23,7 @@ import { extensionCallAction, extensionCallAnswer, extensionCallOutput, type Ext
 import { parseExtensionProjectArgs } from '@ruimte/contracts/extension-project-inputs';
 import { extensionChatFor } from '@ruimte/contracts/extension-results';
 import { diagramLimitProblem, drawingLimitProblem, extensionDrawingElementOf } from '@ruimte/contracts/extension-sheets';
-import { nodeDataConflict, nodeDataVersion } from '@ruimte/contracts/extension-storage';
+import { nodeDataConflict } from '@ruimte/contracts/extension-storage';
 import { arrangeRects } from '@ruimte/contracts/node-defaults';
 import { isProjectIconName } from '@ruimte/contracts/project-icons';
 import { slugOf } from '@ruimte/contracts/slug';
@@ -42,7 +42,7 @@ import {
     terminalWriteRefusal,
     type Refusal
 } from './policy.ts';
-import { errorText, Refused, wire, type HostNode, type TestDrawing, type TestProject } from './test-project.ts';
+import { errorText, ownNode, Refused, wire, type TestDrawing, type TestProject } from './test-project.ts';
 
 type Handled = Exclude<keyof ProjectCallHandlers, `problems.${string}` | 'files.watch'>;
 type ArgsOf<Name extends Handled> = ProjectCallHandlers[Name] extends (context: never, ...args: infer Args) => unknown ? Args : never;
@@ -409,11 +409,21 @@ function stopTerminal(project: TestProject, terminal: PublicTesting.TestTerminal
     return true;
 }
 
+/* As the machine holds every call to a chat: one this project does not have is not found, before anything else is asked. */
+function assertChat(project: TestProject, { id }: { id: string }): void {
+    const known = project.chats.has(id) || project.nodes.get(id)?.kind === 'chat' || project.views.some((view) => view.id === id && view.kind === 'chat');
+
+    if (!known) {
+        throw new Refused('not-found', `No chat ${id} in this project`);
+    }
+}
+
 function chatWorks(project: TestProject, id: string): boolean {
     return (project.chats.get(id)?.status ?? project.nodes.get(id)?.agent?.status) === 'running';
 }
 
 function assertIdle(project: TestProject, { id }: { id: string }): void {
+    assertChat(project, { id });
     assertAllowed(chatWorkingRefusal(id, chatWorks(project, id)));
 }
 
@@ -421,23 +431,6 @@ function assertIdle(project: TestProject, { id }: { id: string }): void {
 function holdSummary(project: TestProject, chat: { id: string }): void {
     assertIdle(project, chat);
     project.countSend(chat.id);
-}
-
-/* A node as `canvas.ownNodes` answers it: none for one that is not the extension's. */
-export function ownNode(node: HostNode): Project.ExtensionNode[] {
-    return node.extension === undefined
-        ? []
-        : [
-              {
-                  id: node.id,
-                  type: node.extension.type,
-                  title: node.title,
-                  data: wire<Project.Json>(node.data ?? null),
-                  dataVersion: node.dataVersion ?? 1,
-                  version: nodeDataVersion(node.data),
-                  view: { id: node.viewId }
-              }
-          ];
 }
 
 function assertCanvas(project: TestProject, view: Project.ViewRef | undefined): void {
@@ -962,6 +955,8 @@ const CALLS: TestCalls = {
     'chats.read': { answer: (project, chat) => ({ text: threadText(project, chat.id, 'chat'), seq: 0, whole: true }) },
     'chats.send': {
         held(project, chat, text) {
+            assertChat(project, chat);
+
             const command = chatCommandProblem(text);
 
             if (command !== null) {
@@ -982,7 +977,10 @@ const CALLS: TestCalls = {
         }
     },
     'chats.stop': {
-        held: (project, { id }) => assertAllowed(chatStopRefusal(project.id, id, project.chats.get(id)?.started === true ? project.id : null)),
+        held(project, { id }) {
+            assertChat(project, { id });
+            assertAllowed(chatStopRefusal(project.id, id, project.chats.get(id)?.started === true ? project.id : null));
+        },
         answer(project, { id }) {
             const working = chatWorks(project, id);
 
@@ -998,14 +996,13 @@ const CALLS: TestCalls = {
         }
     },
     'chats.unqueue': {
-        held: (project, chat, turn) =>
-            assertAllowed(
-                chatUnqueueRefusal(
-                    project.id,
-                    chat.id,
-                    project.sentTurns.some((sent) => sent.id === turn.id)
-                )
-            )
+        held(project, chat, turn) {
+            assertChat(project, chat);
+
+            const sent = project.sentTurns.some(({ id }) => id === turn.id);
+
+            assertAllowed(chatUnqueueRefusal(project.id, chat.id, sent));
+        }
     },
     'chats.configure': { held: assertIdle },
     'chats.compact': { held: holdSummary },

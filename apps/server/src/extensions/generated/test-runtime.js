@@ -13161,6 +13161,9 @@ function projectSettingKey(projectId, key) {
 function machineSettingKey(key) {
   return `${SETTING}${key}`;
 }
+function machineSettingOf(key) {
+  return key.startsWith(SETTING) ? key.slice(SETTING.length) : null;
+}
 function extensionKeysIn(keys, projectId) {
   if (projectId === null) {
     return keys.filter((key) => !key.startsWith(PROJECT) && !key.startsWith(SETTING)).toSorted();
@@ -14160,6 +14163,19 @@ class TestMachineProjects {
   projects = new Map;
   sides = new Set;
 }
+function ownNode(node) {
+  return node.extension === undefined ? [] : [
+    {
+      id: node.id,
+      type: node.extension.type,
+      title: node.title,
+      data: wire(node.data ?? null),
+      dataVersion: node.dataVersion ?? 1,
+      version: nodeDataVersion(node.data),
+      view: { id: node.viewId }
+    }
+  ];
+}
 
 class TestProject {
   id;
@@ -14789,6 +14805,7 @@ class TestProject {
   canvasShown() {
     return {
       nodes: () => [...this.nodes.keys()].map((id) => this.info(id)),
+      ownNodes: () => [...this.nodes.values()].flatMap(ownNode),
       notes: () => this.notes.flatMap((id) => {
         const note = this.nodes.get(id);
         return note === undefined ? [] : [{ id, title: note.title, text: note.text, color: note.color }];
@@ -15042,28 +15059,22 @@ function stopTerminal(project, terminal) {
   project.tell("terminal.exited", () => ({ terminal: { id: terminal.id }, exitCode: null }));
   return true;
 }
+function assertChat(project, { id }) {
+  const known = project.chats.has(id) || project.nodes.get(id)?.kind === "chat" || project.views.some((view) => view.id === id && view.kind === "chat");
+  if (!known) {
+    throw new Refused("not-found", `No chat ${id} in this project`);
+  }
+}
 function chatWorks(project, id) {
   return (project.chats.get(id)?.status ?? project.nodes.get(id)?.agent?.status) === "running";
 }
 function assertIdle(project, { id }) {
+  assertChat(project, { id });
   assertAllowed(chatWorkingRefusal(id, chatWorks(project, id)));
 }
 function holdSummary(project, chat) {
   assertIdle(project, chat);
   project.countSend(chat.id);
-}
-function ownNode(node) {
-  return node.extension === undefined ? [] : [
-    {
-      id: node.id,
-      type: node.extension.type,
-      title: node.title,
-      data: wire(node.data ?? null),
-      dataVersion: node.dataVersion ?? 1,
-      version: nodeDataVersion(node.data),
-      view: { id: node.viewId }
-    }
-  ];
 }
 function assertCanvas(project, view) {
   if (view !== undefined && !project.views.some((each) => each.id === view.id && each.kind === "canvas")) {
@@ -15488,6 +15499,7 @@ var CALLS = {
   "chats.read": { answer: (project, chat) => ({ text: threadText(project, chat.id, "chat"), seq: 0, whole: true }) },
   "chats.send": {
     held(project, chat, text) {
+      assertChat(project, chat);
       const command = chatCommandProblem(text);
       if (command !== null) {
         throw new Refused("refused", command);
@@ -15504,7 +15516,10 @@ var CALLS = {
     }
   },
   "chats.stop": {
-    held: (project, { id }) => assertAllowed(chatStopRefusal(project.id, id, project.chats.get(id)?.started === true ? project.id : null)),
+    held(project, { id }) {
+      assertChat(project, { id });
+      assertAllowed(chatStopRefusal(project.id, id, project.chats.get(id)?.started === true ? project.id : null));
+    },
     answer(project, { id }) {
       const working = chatWorks(project, id);
       project.chats.get(id).status = "idle";
@@ -15516,7 +15531,11 @@ var CALLS = {
     }
   },
   "chats.unqueue": {
-    held: (project, chat, turn) => assertAllowed(chatUnqueueRefusal(project.id, chat.id, project.sentTurns.some((sent) => sent.id === turn.id)))
+    held(project, chat, turn) {
+      assertChat(project, chat);
+      const sent = project.sentTurns.some(({ id }) => id === turn.id);
+      assertAllowed(chatUnqueueRefusal(project.id, chat.id, sent));
+    }
   },
   "chats.configure": { held: assertIdle },
   "chats.compact": { held: holdSummary },
@@ -16070,9 +16089,6 @@ class TestMachine extends TestProject {
     this.terminals.push(...(options.terminals ?? []).map((terminal) => ({ openedBy: "person", needsYou: false, written: [], ...terminal })));
     this.storage = wire2(options.storage ?? {});
     this.secrets = { ...options.secrets };
-    for (const { id, type, title = type, data = null, dataVersion = 1, view } of options.nodes ?? []) {
-      this.seedNode({ id, title, extension: { type, data, dataVersion }, ...view === undefined ? {} : { view: view.id } });
-    }
     for (const project of options.projects ?? []) {
       this.seedProject({ files: {}, ...project });
     }
@@ -16488,18 +16504,12 @@ function currentServer() {
   current ??= new TestMachine({}, process.cwd());
   return current.core.server;
 }
-function ownNodesOf(machine) {
-  return [...machine.nodes.values()].flatMap(ownNode);
-}
 function projectShown(machine) {
   return {
     terminals: machine.terminals,
     problems: machine.problems,
     files: machine.files ?? {},
     writeFile: (path, contents) => void machine.writeFile(path, contents),
-    get nodes() {
-      return ownNodesOf(machine);
-    },
     canvas: machine.canvasShown(),
     views: () => machine.views.map((view) => ({ ...view }))
   };
@@ -16520,7 +16530,6 @@ var SERVER_OPTIONS2 = {
   projects: [PROJECT_OPTIONS],
   terminals: true,
   files: true,
-  nodes: true,
   entry: true,
   storage: true,
   secrets: true,
@@ -16553,9 +16562,6 @@ async function createTestServer(options = {}) {
   };
   const server = {
     ...projectShown(machine),
-    get nodes() {
-      return ownNodesOf(machine);
-    },
     inProject: ({ id }) => projectShown(machine.projectNamed(id)),
     dataFolder: machine.dataFolder,
     async restart() {
@@ -16936,6 +16942,13 @@ function settingValue(host, of, key) {
   const field = settingField2(host, of, key);
   const [values, kept] = of === "projectSettings" ? [host.storage.machine, projectSettingKey(host.project?.id ?? "", key)] : field?.scope === "machine" ? [host.storage.machine, machineSettingKey(key)] : [host.settings, key];
   return Object.hasOwn(values, kept) ? values[kept] : field?.default;
+}
+function settingsSet(host) {
+  const kept = Object.entries(host.storage.machine).flatMap(([key, value]) => {
+    const field = machineSettingOf(key);
+    return field === null ? [] : [[field, value]];
+  });
+  return { ...host.settings, ...Object.fromEntries(kept) };
 }
 function chooseSetting(host, of, key, value) {
   if (of === "projectSettings") {
@@ -18850,7 +18863,9 @@ function publicHost(host, api) {
       return host.terminals;
     },
     storage: host.storage,
-    settings: host.settings,
+    get settings() {
+      return settingsSet(host);
+    },
     logs: host.logs
   };
 }

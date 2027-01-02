@@ -99,6 +99,8 @@ expect(await machine.call('greeting')).toEqual({ ok: true, value: 'Good morning'
 
 [Testing and packing](/docs/extensions/testing) shows how to press actions, draw a panel and script the machine.
 
+`bun run typecheck` checks the types of both parts and the test. Neither `dev` nor `pack` does.
+
 ## Pack it
 
 ```bash

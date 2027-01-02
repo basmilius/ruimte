@@ -212,7 +212,10 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - `createTestHost` takes `provenance: 'installed'`, as `createTestServer` does, and rejects an extension that uses a proposed part.
 - `answers` of both hosts names a call by its path and gets the arguments your extension gave: `'launches.start': (launch) => ...`, where it was `answers['machine.run']`.
 - Without an answer, both hosts answer from the project you seed: its canvases, views, files, terminals and chats. `createTestHost` takes `files` too.
-- `files` of the test server takes bytes, `nodes` holds what `canvas.ownNodes` reads, and both hosts have `dispose()`.
+- `files` of the test server takes bytes, and both hosts have `dispose()`.
+- `canvas.ownNodes()` of both hosts shows the nodes of your own types with their data. It was `nodes` of the test server. You seed one in both under `project.nodes` with `extension: { type, data }`, and the `nodes` option of `createTestServer` is gone.
+- `settings` of a test host also holds what a person set in a field with the `machine` scope.
+- A call to a chat the project does not have answers `not-found`, as on the machine.
 - An answer under `chats.read` gets the ref and answers `{ text, seq, whole }`. One for `browser.screenshot` answers the bytes.
 - `canvas.reveal` in a test host opens the canvas the node is on, as Ruimte does, and `fileIconOf(path)` answers the icon a file gets.
 - `openProject` of a test host goes to another project. `callFrom` of a test server says from which project a method is called, and `setSetting` chooses a setting of the machine.

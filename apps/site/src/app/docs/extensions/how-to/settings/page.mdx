@@ -10,7 +10,7 @@ Every extension has a page there with its name, an On switch and its permissions
 
 ## Describe the fields
 
-In `client/index.ts`, call `defineExtensionSettings` once. Put fields that belong together in a group:
+`defineExtensionSettings` in `client/index.ts` describes the whole page, so an extension calls it once. Put fields that belong together in a group:
 
 ```ts
 import { defineExtensionSettings } from '@ruimte/extension/client';
@@ -69,7 +69,7 @@ Save, and with `bun run dev` running, open Settings, Extensions and pick your ex
 
 Each group is a section with its title and description above a card of rows. A `boolean` is a switch, `select` a menu with `options`, `time` an input for a time of day, and `text` and `number` are inputs. Until the person changes a field, it holds `default`.
 
-With one group and no title, pass `fields` instead of `groups`:
+A page with one group and no title takes `fields` instead of `groups`:
 
 ```ts
 defineExtensionSettings({
@@ -118,7 +118,7 @@ const time = unwrap(await settings.get<string>('time')) ?? '09:00';
 
 ## Draw a page of your own
 
-When fields are not enough, give a component instead. Ruimte draws it under the permissions, where the fields would go:
+When fields are not enough, give that one call a component instead. Ruimte draws it under the permissions, where the fields would go:
 
 ```ts
 defineExtensionSettings({

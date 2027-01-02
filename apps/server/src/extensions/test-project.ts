@@ -16,6 +16,7 @@ import {
 } from '@ruimte/contracts/extension-client';
 import { extensionValueFromJson, extensionValueToJson } from '@ruimte/contracts/extension-project-calls';
 import { allowsProposed, extensionRunRefusal } from '@ruimte/contracts/extension-providers';
+import { nodeDataVersion } from '@ruimte/contracts/extension-storage';
 import { CANVAS_GRID, DEFAULT_TITLES, groupFrame, MAX_CANVAS_NODES, MAX_PROJECT_VIEWS, NODE_SIZE } from '@ruimte/contracts/node-defaults';
 import type * as PublicClient from '../../../../packages/extension/client';
 import type * as PublicTesting from '../../../../packages/extension/testing';
@@ -213,6 +214,23 @@ export class ProjectState {
 export class TestMachineProjects {
     readonly projects = new Map<string, ProjectState>();
     readonly sides = new Set<TestProject>();
+}
+
+/* A node as `canvas.ownNodes` answers it: none for one that is not the extension's. */
+export function ownNode(node: HostNode): PublicClient.ExtensionNode[] {
+    return node.extension === undefined
+        ? []
+        : [
+              {
+                  id: node.id,
+                  type: node.extension.type,
+                  title: node.title,
+                  data: wire<PublicClient.Json>(node.data ?? null),
+                  dataVersion: node.dataVersion ?? 1,
+                  version: nodeDataVersion(node.data),
+                  view: { id: node.viewId }
+              }
+          ];
 }
 
 export abstract class TestProject {
@@ -1154,9 +1172,10 @@ export abstract class TestProject {
     }
 
     /* What the canvases of the project show of what the extension did, for a test to read. */
-    canvasShown(): Pick<PublicTesting.TestHost['canvas'], 'nodes' | 'notes' | 'links'> {
+    canvasShown(): Pick<PublicTesting.TestHost['canvas'], 'nodes' | 'ownNodes' | 'notes' | 'links'> {
         return {
             nodes: () => [...this.nodes.keys()].map((id) => this.info(id)),
+            ownNodes: () => [...this.nodes.values()].flatMap(ownNode),
             notes: () =>
                 this.notes.flatMap((id) => {
                     const note = this.nodes.get(id);

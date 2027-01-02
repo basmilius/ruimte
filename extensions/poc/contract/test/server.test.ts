@@ -17,11 +17,11 @@ const openWorld: OpenServerWorld = async (permissions, { provenance, language, a
             views: [{ id: 'probe-view', name: 'Probe' }],
             nodes: [
                 { id: 'chat-1', kind: 'chat', view: 'probe-view' },
-                { id: 'other-1', kind: 'note', view: 'probe-view' }
+                { id: 'other-1', kind: 'note', view: 'probe-view' },
+                { id: 'probe-1', title: 'Probe', view: 'probe-view', extension: { type: 'probe', data: { count: 1 } } }
             ]
         },
         terminals: [{ id: PERSON_TERMINAL }],
-        nodes: [{ id: 'probe-1', type: 'probe', title: 'Probe', data: { count: 1 }, view: { id: 'probe-view' } }],
         answers: {
             ...answersOf(actions),
             ...repositoryAnswers(changed),

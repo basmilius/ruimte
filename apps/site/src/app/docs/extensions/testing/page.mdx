@@ -362,16 +362,26 @@ expect(after?.fingerprint).not.toBe(before?.fingerprint);
 
 `list` leaves out a launch the machine would not take, and `logs` says why. `project.opened` comes by itself for every project once the server part follows it, as in Ruimte. `fire('launch.status', { project, ... })` hands over what happens on the machine otherwise.
 
-Give the nodes of your own types in the test's project under `nodes`. `canvas.ownNodes` reads them and `canvas.update` changes them in place, so `nodes` shows what a sync wrote. `dispose()` runs every `onDispose`, as a stop of the process does:
+A node of a type you defined is a node of the project with `extension`, in both hosts. `canvas.ownNodes` of the test server and of the test host shows its data as it is now, so also what a sync wrote. `dispose()` runs every `onDispose`, as a stop of the process does:
 
 ```ts
 const machine = await createTestServer<typeof server>({
-    nodes: [{ id: 'issue-1', type: 'issue', data: { key: 'TRK-1' } }]
+    project: {
+        nodes: [
+            {
+                id: 'issue-1',
+                extension: {
+                    type: 'issue',
+                    data: { key: 'TRK-1' }
+                }
+            }
+        ]
+    }
 });
 
 await machine.clock.advance('5m');
 
-expect(machine.nodes[0]?.data).toEqual({ key: 'TRK-1', state: 'closed' });
+expect(machine.canvas.ownNodes()[0]?.data).toEqual({ key: 'TRK-1', state: 'closed' });
 ```
 
 An answer under `agents.run` gets a `signal` that aborts once the server part lets go of the call, and one under `chats.read` gets the `since` it was asked with.
@@ -433,10 +443,10 @@ Each test host and test server loads your files afresh, so no state carries from
 bun run pack
 ```
 
-`pack` builds the client and server parts with Bun and writes a `.rex`. It refuses a pack that would not load:
+`pack` builds the client and server parts with Bun and writes a `.rex`. It checks no types, so run `bun run typecheck` first. It refuses a pack that would not load:
 
 - a client part that imports from `server/`, or a server part that imports from `client/`,
-- an icon that is not an SVG of at most 64 KB at `assets/icon.svg`,
+- an `assets/icon.svg` that is no SVG or is over 64 KB. Without that file, Ruimte draws an icon of its own,
 - a theme whose tokens or stylesheet break the rules in [Themes](/docs/extensions/themes),
 - a file in `locales/` that is no JSON, or that translates something [the manifest](/docs/extensions/settings#words) does not have.
 

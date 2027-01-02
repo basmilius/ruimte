@@ -36,7 +36,14 @@ import { extensionProjectCalls, type ExtensionProjectCall } from '@ruimte/contra
 import { openDiffProblem } from '@ruimte/contracts/extension-project-inputs';
 import { extensionPointOf, extensionPointRefusal, languageProblem, proposedSlotRefusal, settingsTabsProblem } from '@ruimte/contracts/extension-providers';
 import { extensionChatFor } from '@ruimte/contracts/extension-results';
-import { assertStorageKey, extensionKeysIn, machineSettingKey, nodeDataVersion, projectSettingKey } from '@ruimte/contracts/extension-storage';
+import {
+    assertStorageKey,
+    extensionKeysIn,
+    machineSettingKey,
+    machineSettingOf,
+    nodeDataVersion,
+    projectSettingKey
+} from '@ruimte/contracts/extension-storage';
 import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
 import type * as PublicClient from '../../../../packages/extension/client';
 import type * as PublicTesting from '../../../../packages/extension/testing';
@@ -336,6 +343,17 @@ export function settingValue(host: TestHost, of: 'settings' | 'projectSettings',
               : [host.settings, key];
 
     return (Object.hasOwn(values, kept) ? values[kept] : field?.default) as PublicClient.SettingValue | undefined;
+}
+
+/* What a person set, wherever it is kept. */
+export function settingsSet(host: TestHost): Record<string, PublicClient.SettingValue> {
+    const kept = Object.entries(host.storage.machine).flatMap(([key, value]) => {
+        const field = machineSettingOf(key);
+
+        return field === null ? [] : [[field, value as PublicClient.SettingValue] as const];
+    });
+
+    return { ...host.settings, ...Object.fromEntries(kept) };
 }
 
 /* A person choosing a field, kept where that field says. */

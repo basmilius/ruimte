@@ -426,6 +426,8 @@ export interface TestHost {
     canvas: {
         /** Every node of the view in front. */
         nodes(): NodeInfo[];
+        /** The nodes of this extension's own, on every canvas of the project, with their data as it is now. */
+        ownNodes(): ExtensionNode[];
         /** Each note the extension made, in order. */
         notes(): { id: string; title: string; text: string; color: string | null }[];
         /** Each line between two nodes, in order. */
@@ -463,7 +465,8 @@ export interface TestHost {
     terminals: TestTerminal[];
     /** What `useStorage` holds per scope now, changed in place. */
     storage: { computer: Record<string, Json>; project: Record<string, Json>; machine: Record<string, Json> };
-    settings: Record<string, SettingValue>;
+    /** Each setting a person set, whether this computer keeps it or the machine. One left at its default is not in it. */
+    readonly settings: Record<string, SettingValue>;
     /** Each refusal and failure, as `ruimte extension dev` prints it. */
     logs: string[];
 }
@@ -522,8 +525,6 @@ export interface TestServerOptions {
     terminals?: (Pick<TestTerminal, 'id'> & Partial<TestTerminal>)[];
     /** The files of the project by their path in its folder: text, or bytes. */
     files?: Record<string, string | Uint8Array>;
-    /** Nodes of this extension's own beside those of `project`: on its first view, titled by their type, with null data, unless one says otherwise. */
-    nodes?: (Pick<ExtensionNode, 'id' | 'type'> & Partial<ExtensionNode>)[];
     /** `server/index.ts` by default. */
     entry?: string;
     storage?: Record<string, Json>;
@@ -567,11 +568,11 @@ export interface TestServerProject {
      */
     readonly files: Record<string, string | Uint8Array>;
     writeFile(path: string, contents: string | Uint8Array | null): void;
-    /** The nodes of this extension's own in the project, as they are now. */
-    readonly nodes: ExtensionNode[];
     canvas: {
         /** Every node on every canvas of the project. */
         nodes(): NodeInfo[];
+        /** The nodes of this extension's own, on every canvas of the project, with their data as it is now. */
+        ownNodes(): ExtensionNode[];
         /** Each note the extension made, in order. */
         notes(): { id: string; title: string; text: string; color: string | null }[];
         /** Each line between two nodes, in order. */

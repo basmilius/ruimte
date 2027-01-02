@@ -36,7 +36,7 @@ import { callHandler, createServerApi, thrownFailure, type ServerCore, type Serv
 import { cancelledAsk } from './server-project.ts';
 import { moveDate, passTime } from './test-clock.ts';
 import { loadFresh } from './test-loader.ts';
-import { ownNode, runTestCall, untilAborted } from './test-project-calls.ts';
+import { runTestCall, untilAborted } from './test-project-calls.ts';
 import { errorText, Refused, TestProject, type ProjectState, type TestMachineProjects } from './test-project.ts';
 import { COMMAND_DESCRIPTION_LENGTH, readLocales, TITLE_LENGTH, toldIn, type Locales } from './words.ts';
 
@@ -211,10 +211,6 @@ class TestMachine extends TestProject {
         this.terminals.push(...(options.terminals ?? []).map((terminal) => ({ openedBy: 'person' as const, needsYou: false, written: [], ...terminal })));
         this.storage = wire(options.storage ?? {});
         this.secrets = { ...options.secrets };
-
-        for (const { id, type, title = type, data = null, dataVersion = 1, view } of options.nodes ?? []) {
-            this.seedNode({ id, title, extension: { type, data, dataVersion }, ...(view === undefined ? {} : { view: view.id }) });
-        }
 
         for (const project of options.projects ?? []) {
             this.seedProject({ files: {}, ...project });
@@ -793,10 +789,6 @@ export function currentServer(): typeof PublicServer {
     return current.core.server;
 }
 
-function ownNodesOf(machine: TestMachine): PublicServer.ExtensionNode[] {
-    return [...machine.nodes.values()].flatMap(ownNode);
-}
-
 /* A project of the machine as a test reads it. */
 function projectShown(machine: TestMachine): PublicTesting.TestServerProject {
     return {
@@ -804,9 +796,6 @@ function projectShown(machine: TestMachine): PublicTesting.TestServerProject {
         problems: machine.problems,
         files: machine.files ?? {},
         writeFile: (path, contents) => void machine.writeFile(path, contents),
-        get nodes() {
-            return ownNodesOf(machine);
-        },
         canvas: machine.canvasShown(),
         views: () => machine.views.map((view) => ({ ...view }))
     };
@@ -828,7 +817,6 @@ const SERVER_OPTIONS = {
     projects: [PROJECT_OPTIONS],
     terminals: true,
     files: true,
-    nodes: true,
     entry: true,
     storage: true,
     secrets: true,
@@ -879,10 +867,6 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
 
     const server: PublicTesting.TestServer<Api> = {
         ...projectShown(machine),
-        // Read as it is each time, which a spread would do once.
-        get nodes() {
-            return ownNodesOf(machine);
-        },
         inProject: ({ id }) => projectShown(machine.projectNamed(id)),
         dataFolder: machine.dataFolder,
         async restart() {

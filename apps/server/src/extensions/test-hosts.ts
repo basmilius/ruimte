@@ -9,7 +9,7 @@ import { EXTENSION_PROJECT_CALL_NAMES } from '@ruimte/contracts/extension-projec
 import { decorationsWithin, definedLanguageOf, editorDecorationsOf } from '@ruimte/contracts/extension-providers';
 import type * as PublicClient from '../../../../packages/extension/client';
 import type * as PublicTesting from '../../../../packages/extension/testing';
-import { chooseSetting, clientApi, settingField, type ClientApi } from './test-client.ts';
+import { chooseSetting, clientApi, settingField, settingsSet, type ClientApi } from './test-client.ts';
 import { drawn, render } from './test-dom.ts';
 import { TestHost } from './test-host.ts';
 import { loadFresh } from './test-loader.ts';
@@ -243,7 +243,9 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
             return host.terminals;
         },
         storage: host.storage,
-        settings: host.settings,
+        get settings() {
+            return settingsSet(host);
+        },
         logs: host.logs
     };
 }

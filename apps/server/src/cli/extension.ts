@@ -22,6 +22,7 @@ import { askLocalDaemon, homeSecret, startFirst, type LocalDaemonOptions } from 
 
 const STORE_REPOSITORY = 'ruimte-app/extensions';
 const WATCH_DEBOUNCE_MS = 150;
+const CHECKS = 'Before you share it: bun run typecheck && bun run test && bun run pack';
 const LOG_POLL_MS = 250;
 
 async function askDaemon(options: LocalDaemonOptions, path: string, body: object): Promise<Record<string, unknown>> {
@@ -153,7 +154,7 @@ async function create(values: CreateOptions): Promise<void> {
     }
 
     if (values.install === false) {
-        console.log(`Created ${folder}\n\nNext: cd ${basename(folder)} && bun install && bun run dev`);
+        console.log(`Created ${folder}\n\nNext: cd ${basename(folder)} && bun install && bun run dev\n${CHECKS}`);
 
         return;
     }
@@ -166,7 +167,7 @@ async function create(values: CreateOptions): Promise<void> {
         throw new Error(`Created ${folder}, but \`bun install\` failed:\n${failed}\n\nOnce that is fixed: cd ${basename(folder)} && bun install`);
     }
 
-    console.log(`\nNext: cd ${basename(folder)} && bun run dev`);
+    console.log(`\nNext: cd ${basename(folder)} && bun run dev\n${CHECKS}`);
 }
 
 export function installFailure(folder: string, run: typeof spawnSync = spawnSync): string | null {

@@ -168,7 +168,12 @@ export function scaffoldFiles(answers: ScaffoldAnswers): Record<string, string> 
             {
                 name: answers.id.replace('.', '-'),
                 private: true,
-                scripts: { dev: 'bunx ruimte extension dev', test: 'bunx ruimte extension test', pack: 'bunx ruimte extension pack' },
+                scripts: {
+                    dev: 'bunx ruimte extension dev',
+                    test: 'bunx ruimte extension test',
+                    typecheck: 'tsc --noEmit',
+                    pack: 'bunx ruimte extension pack'
+                },
                 devDependencies: {
                     // A `*.dom.test.tsx` file draws into the page this registers.
                     '@happy-dom/global-registrator': '^21.0.0',
