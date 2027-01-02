@@ -6,39 +6,29 @@ import { useShallow } from 'zustand/react/shallow';
 import { fitAction } from '@/action-port/person-actions';
 import { DockExportHistory } from '@/drawing/DockExportHistory';
 import { copyDrawing, exportDrawing, styleSelection, unlockEverything } from '@/drawing/drawing-actions';
-import { DRAWING_SHORTCUTS } from '@/drawing/shortcuts';
+import { DRAWING_SHORTCUTS, DRAWING_TOOL_KEYS } from '@/drawing/shortcuts';
+import { STROKE_STYLES, STROKE_WIDTHS, TEXT_SIZES } from '@/drawing/style-choices';
 import { useDrawing, useDrawingStore, type DrawingStyle, type DrawingTool } from '@/state/drawing';
 import { useSettings } from '@/state/settings';
 
 interface ToolRow {
     tool: DrawingTool;
-    kbd: string;
     icon: typeof Square;
 }
 
-/* The letter is the key on the keyboard, not a word, so it stays out of the translations. */
 const TOOLS: ToolRow[] = [
-    { tool: 'select', kbd: 'V', icon: MousePointer2 },
-    { tool: 'hand', kbd: 'H', icon: Hand },
-    { tool: 'rect', kbd: 'R', icon: Square },
-    { tool: 'diamond', kbd: 'D', icon: Diamond },
-    { tool: 'ellipse', kbd: 'O', icon: Circle },
-    { tool: 'arrow', kbd: 'A', icon: MoveUpRight },
-    { tool: 'line', kbd: 'L', icon: Minus },
-    { tool: 'freehand', kbd: 'P', icon: Pencil },
-    { tool: 'text', kbd: 'T', icon: Type },
-    { tool: 'note', kbd: 'N', icon: StickyNote },
-    { tool: 'eraser', kbd: 'E', icon: Eraser }
+    { tool: 'select', icon: MousePointer2 },
+    { tool: 'hand', icon: Hand },
+    { tool: 'rect', icon: Square },
+    { tool: 'diamond', icon: Diamond },
+    { tool: 'ellipse', icon: Circle },
+    { tool: 'arrow', icon: MoveUpRight },
+    { tool: 'line', icon: Minus },
+    { tool: 'freehand', icon: Pencil },
+    { tool: 'text', icon: Type },
+    { tool: 'note', icon: StickyNote },
+    { tool: 'eraser', icon: Eraser }
 ];
-
-/* A width is a number on the wire, so the row carries the name its label is keyed on. */
-const WIDTHS: Array<{ value: DrawingStyle['strokeWidth']; key: string }> = [
-    { value: 1, key: 'thin' },
-    { value: 2, key: 'medium' },
-    { value: 4, key: 'bold' }
-];
-
-const STROKE_STYLES: Array<DrawingStyle['strokeStyle']> = ['solid', 'dashed', 'dotted'];
 
 const FILLS: Array<DrawingStyle['fill']> = ['none', 'hachure', 'solid'];
 
@@ -50,8 +40,6 @@ const ROUGHNESS: Array<{ value: DrawingStyle['roughness']; key: string }> = [
 ];
 
 const FONTS: Array<DrawingStyle['font']> = ['hand', 'sans', 'mono'];
-
-const TEXT_SIZES = [16, 20, 28, 36, 48, 64, 96];
 
 const ALIGNMENTS: Array<DrawingStyle['align']> = ['left', 'center', 'right'];
 
@@ -99,7 +87,7 @@ export function DrawingDock() {
                         key={row.tool}
                         icon={row.icon}
                         label={t(`tools.${row.tool}`)}
-                        kbd={row.kbd}
+                        kbd={DRAWING_TOOL_KEYS[row.tool]}
                         active={tool === row.tool}
                         onClick={() => drawingStore.getState().setTool(row.tool)}
                     />
@@ -137,7 +125,7 @@ export function DrawingDock() {
                     <Menu.Popup side="top" sideOffset={10} align="center" className="min-w-44">
                         <Menu.Label>{t('style.strokeWidth')}</Menu.Label>
                         <Menu.RadioGroup value={style.strokeWidth} onValueChange={(value: DrawingStyle['strokeWidth']) => set({ strokeWidth: value })}>
-                            {WIDTHS.map((row) => (
+                            {STROKE_WIDTHS.map((row) => (
                                 <RadioRow key={row.value} label={t(`style.widths.${row.key}`)} value={row.value} />
                             ))}
                         </Menu.RadioGroup>

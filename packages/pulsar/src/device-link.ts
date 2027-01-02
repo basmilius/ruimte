@@ -67,8 +67,6 @@ export function keyFingerprint(publicKey: string): string {
     return hex.match(/.{1,4}/g)?.join(' ') ?? '';
 }
 
-const DeviceLinkMachineNameSchema = z.string().min(1).max(80);
-
 /*
  * `POST /v1/device/start`, without a session. The signature over `deviceLinkStartMessage` proves the
  * machine holds the key the approval page shows; it names no account, since none is known yet, which
@@ -76,7 +74,7 @@ const DeviceLinkMachineNameSchema = z.string().min(1).max(80);
  */
 export const DeviceLinkStartPayloadSchema = z.object({
     id: MachineIdSchema,
-    name: DeviceLinkMachineNameSchema,
+    name: MachineSchema.shape.name,
     icon: MachineIconSchema.nullable(),
     brokerUrl: BrokerUrlSchema.nullable(),
     publicKey: PublicKeySchema,
@@ -138,7 +136,7 @@ export type UserCodePayload = z.infer<typeof UserCodePayloadSchema>;
 // What the approval page shows before a person says yes.
 export const DeviceLinkMachineSchema = z.object({
     id: MachineIdSchema,
-    name: DeviceLinkMachineNameSchema,
+    name: MachineSchema.shape.name,
     icon: MachineIconSchema.nullable(),
     publicKey: PublicKeySchema
 });

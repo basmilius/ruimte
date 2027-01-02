@@ -2,6 +2,7 @@ import { useContext, useLayoutEffect, useMemo, useRef, useSyncExternalStore, typ
 import { createPortal } from 'react-dom';
 import { cellElement, subscribeCells } from '@/layout/cell-rects';
 import { shownViewIdsIn } from '@/layout/split';
+import { createListeners } from '@/listeners';
 import { useDocument } from '@/state/document';
 import { CellViewContext } from '@/state/workspace-stores';
 import { DropPreview } from '@/surface/DropPreview';
@@ -19,20 +20,7 @@ import { focusCellOfView } from '@/surface/guest-focus';
 type Slot = 'view' | 'cell';
 
 const hosts = new Map<string, Record<Slot, HTMLElement>>();
-const listeners = new Set<() => void>();
-
-function announce(): void {
-    for (const listener of [...listeners]) {
-        listener();
-    }
-}
-
-function subscribeHosts(listener: () => void): () => void {
-    listeners.add(listener);
-    return () => {
-        listeners.delete(listener);
-    };
-}
+const { subscribe: subscribeHosts, notify: announce } = createListeners();
 
 /* Draws its children over the pages, in the cell around it. Outside a cell they stay where they are. */
 export function CellOverlay({ slot, children }: { readonly slot: Slot; readonly children: ReactNode }) {

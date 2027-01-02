@@ -89,13 +89,12 @@ struct ChatActivityFailure: Identifiable {
 }
 
 /// What the chat keeps working on beside the thread, in one small row over the composer: its sub-agents, its workflows
-/// and what runs in the background. Each chip is a menu that grows out of it, with what it counts; a background command
-/// has a stop.
+/// and what runs in the background. The sub-agents open in a sheet; every other chip is a menu that grows out of it, with
+/// what it counts.
 struct ChatActivityChips: View {
     let model: ChatModel
     let tasks: TaskStore?
-    /// The full list of the chat's sub-agents, the done ones included.
-    let openList: () -> Void
+    let openAgents: () -> Void
     /// Asked by the screen, like the queue: the chips sit in the composer's own hosting controller.
     @Binding var failure: ChatActivityFailure?
     /// A background command whose output a person opened, which the screen shows in a sheet.
@@ -112,25 +111,21 @@ struct ChatActivityChips: View {
         if !subagents.isEmpty || !workflows.isEmpty || !background.isEmpty || plan != nil {
             HStack(spacing: 6) {
                 if !subagents.isEmpty {
-                    let words = subagents.map { ChatSubagents.statusWord($0, task: task(of: $0)) }
-                    let attention = model.presentation.agentSources?.attention
-                    let states = subagents.map {
-                        ChatSubagents.taskRowState(
-                            $0, task: task(of: $0), childWaiting: ChatSubagents.childWaiting($0, attention: attention))
-                    }
-                    Menu {
-                        subagentRows(subagents)
-                    } label: {
-                        chip(ChatSubagents.chipLabel(states, words: words)) {
-                            if states.contains(.waiting) {
-                                Image(lucide: "message-circle-question-mark", size: 13)
-                                    .foregroundStyle(MobileStyle.statusNeedsYou)
-                            } else {
-                                SubagentStatusIcon(word: ChatSubagents.summaryWord(words), size: 13)
-                            }
+                    let tree = AgentTree(
+                        chatID: model.chatID, items: subagents,
+                        sources: .init(tasks: tasks, attention: model.presentation.agentSources?.attention))
+                    Button(action: openAgents) {
+                        chip(tree.label) {
+                            AgentStateMark(
+                                state: tree.summary,
+                                question: tree.agents.flatMap(\.every).first { $0.state == .waiting }?.asksQuestion
+                                    == true,
+                                size: 13)
                         }
                     }
                     .buttonStyle(MobileGlassButtonStyle(shape: .capsule))
+                    .accessibilityValue(tree.summary.title)
+                    .accessibilityIdentifier("chat.subagents.chip")
                 }
                 if !workflows.isEmpty {
                     let pill = ChatWorkflows.pill(workflows)
@@ -142,7 +137,7 @@ struct ChatActivityChips: View {
                         }
                     }
                     .buttonStyle(MobileGlassButtonStyle(shape: .capsule))
-                    .accessibilityValue(workflows.count == 1 ? ChatWorkflowRow.stateWord(workflows[0].item) : "")
+                    .accessibilityValue(workflows.count == 1 ? ChatWorkflows.stateWord(workflows[0].item) : "")
                 }
                 if !background.isEmpty {
                     let counts = ChatBackground.counts(background)
@@ -181,10 +176,6 @@ struct ChatActivityChips: View {
         }
     }
 
-    private func task(of item: ChatSubagentItem) -> AgentTask? {
-        ChatSubagents.taskID(item).flatMap { tasks?.task($0) }
-    }
-
     private func chip(_ label: String, @ViewBuilder icon: () -> some View) -> some View {
         HStack(spacing: 6) {
             icon()
@@ -194,44 +185,8 @@ struct ChatActivityChips: View {
         .padding(.horizontal, 11).frame(minHeight: 28)
     }
 
-    @ViewBuilder private func subagentRows(_ items: [ChatSubagentItem]) -> some View {
-        Section(ChatBackground.subagents(items.count)) {
-            ForEach(items, id: \.id) { item in
-                let task = task(of: item)
-                let word = ChatSubagents.statusWord(item, task: task)
-                let waiting = ChatSubagents.childWaiting(item, attention: model.presentation.agentSources?.attention)
-                // No running time, as for a workflow's agents: a row that changes every second rebuilds the open menu,
-                // which scrolls it back to the top.
-                let time = item.status == .running ? nil : ChatSubagents.entryTime(item, task: task, now: .now)
-                let detail = ChatSubagents.menuDetail(item, task: task, waiting: waiting, time: time)
-                let asks = ChatSubagents.asksPerson(item, task: task, waiting: waiting)
-                Button {
-                    // One that waits on the person opens what it asks, as the note in the thread does.
-                    if asks, let child = item.childId {
-                        model.presentation.promptRequest = child
-                    } else {
-                        model.presentation.conversationRequest = SubagentCrumb(item)
-                    }
-                } label: {
-                    Label {
-                        Text(ChatSubagents.title(item))
-                        if !detail.isEmpty { Text(detail) }
-                    } icon: {
-                        Image(lucide: asks ? "message-circle-question-mark" : Self.icon(word), size: 16)
-                    }
-                }
-                .disabled(!asks && !ChatSubagents.canOpen(item))
-            }
-        }
-        // No stop here: a chip's menu is opened in passing and a stop was too easy to hit. The list and a sub-agent's
-        // own page still stop one.
-        Section {
-            Button(String(localized: "All sub-agents"), lucideIcon: "bot", action: openList)
-        }
-    }
-
-    /// A section per workflow with its agents by phase; one that started opens its conversation. No stop here either,
-    /// for the reason of the sub-agents: the row in the thread still stops a workflow.
+    /// A section per workflow with its agents by phase; one that started opens its conversation. No stop here: a chip's
+    /// menu is opened in passing and a stop was too easy to hit. The row in the thread still stops a workflow.
     @ViewBuilder private func workflowRows(_ calls: [WorkflowCall]) -> some View {
         ForEach(calls) { call in
             let running = call.item.state == .running
@@ -307,16 +262,6 @@ struct ChatActivityChips: View {
         }
     }
 
-    private static func icon(_ word: SubagentStatusWord) -> String {
-        switch word {
-        case .running: "loader-circle"
-        case .paused: "circle-pause"
-        case .done: "circle-check"
-        case .failed: "circle-x"
-        case .cancelled: "circle-slash"
-        }
-    }
-
     private static func icon(_ state: WorkflowAgentState) -> String {
         switch state {
         case .running: "loader-circle"
@@ -338,6 +283,7 @@ struct WorkflowStatusIcon: View {
         case .running: SubagentStatusIcon(word: .running, size: size)
         case .done: SubagentStatusIcon(word: .done, size: size)
         case .failed: SubagentStatusIcon(word: .failed, size: size)
+        case .cancelled: SubagentStatusIcon(word: .cancelled, size: size)
         case .stalled:
             Image(lucide: "triangle-alert", size: size)
                 .foregroundStyle(MobileStyle.statusNeedsYou)

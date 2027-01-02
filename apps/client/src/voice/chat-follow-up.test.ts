@@ -49,6 +49,22 @@ describe('voice AI Chat follow-up in this window', () => {
         expect(chatCompletion(chat, 'tracked')).toEqual({ state: 'aborted', answer: 'All done.' });
     });
 
+    test('a steer that joined a long turn ends the way that turn does, also when its own item sits before the page', () => {
+        const queued = { id: 'queued', text: 'Also lint', createdAt: 2, turnId: 'steer' };
+        const read: ChatItem = { id: 'reply', kind: 'assistant', createdAt: 1, turnId: 'long', text: 'On it.', streaming: false };
+        const steered: ChatItem = { id: 'user-queued', kind: 'user', createdAt: 2, turnId: 'long', text: 'Also lint' };
+        const aborted: ChatItem = { id: 'long', kind: 'turn', createdAt: 0, turnId: 'long', state: 'aborted', endedAt: 3, costUsd: 0 };
+        const turn = new FollowedTurn('steer');
+        const running = { activeTurnId: 'long', status: 'running' } as ChatInfo;
+
+        expect(turn.observe(followedState({ ...state([read]), info: { ...running, queue: [queued] } }, turn.turnId))).toEqual({ kind: 'quiet' });
+        expect(turn.observe(followedState({ ...state([read, steered]), info: running }, turn.turnId))).toEqual({ kind: 'quiet' });
+
+        const page = state([read, steered]);
+        const ended = { ...page, items: { ...page.items, long: aborted }, info: { ...running, activeTurnId: null, status: 'idle' as const } };
+        expect(turn.observe(followedState(ended, turn.turnId))).toEqual({ kind: 'settled', completion: { state: 'aborted', answer: 'On it.' } });
+    });
+
     test('a chat names only the requests that still wait, in the order this window holds them', () => {
         const chat = state([
             { id: 'ask', kind: 'question', createdAt: 1, turnId: 't', state: 'pending', questions: [{ question: 'Which file?' }] } as never,

@@ -82,10 +82,6 @@ export class LanguageStatusTracker extends SnapshotTracker<readonly LanguageServ
 
     /* Switches what the server traces to the log. The machine keeps it in memory only. */
     async trace(server: string, value: LanguageTraceValue): Promise<void> {
-        if (!this.canTrace()) {
-            return;
-        }
-
         const { status } = await this.transport.request('language.trace', { projectId: this.projectId, server, value });
         this.set(status);
     }

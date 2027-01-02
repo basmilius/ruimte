@@ -1,18 +1,16 @@
 import { describe, expect, test } from 'bun:test';
-import { isBlockingSubject, promptCreatedAt, promptIdOf, type PromptSubject } from '@adecore/agents-react/prompts';
+import type { HostPrompt, PromptAction, PromptSubject } from '@adecore/agents-react/prompts';
 import type { ComputerApprovalChoice, LaunchApproval, ProjectProposal, SecretRequest } from '@ruimte/contracts';
+import { provideLaunchApprovalAnswers, type LaunchApprovalAnswers } from '@/prompts/launch-answers';
 import {
     answerRuimtePrompt,
     computerPrompt,
     launchApprovalPrompt,
     PROPOSAL_CONFIRM,
     proposalPrompt,
-    provideLaunchApprovalAnswers,
-    ruimtePayloadOf,
     SECRET_DECLINE,
     secretPrompt,
-    waitingPrompt,
-    type LaunchApprovalAnswers
+    waitingPrompt
 } from '@/prompts/ruimte-prompts';
 import type { ProposalAnswers } from '@/proposals/answer';
 import type { SecretAnswers } from '@/secrets/answer';
@@ -54,41 +52,48 @@ function secretMachine(accepted = true) {
     return { calls, answers };
 }
 
-const NO_SECRETS = secretMachine().answers;
+async function unasked(): Promise<never> {
+    throw new Error('This card answered through the wrong port');
+}
+
+interface CardAnswers {
+    computer: (requestId: string, choice: ComputerApprovalChoice) => Promise<boolean>;
+    secrets: SecretAnswers;
+    proposals: ProposalAnswers;
+}
+
+/* Answers a card with only the ports it is about; reaching any other one fails the test. */
+function answerCard(
+    prompt: HostPrompt,
+    action: PromptAction,
+    { computer = unasked, secrets = { save: unasked, decline: unasked }, proposals = { decline: unasked } }: Partial<CardAnswers> = {}
+): Promise<void> {
+    const others = { confirm: unasked, decline: unasked };
+
+    return answerRuimtePrompt(prompt, action, computer, secrets, proposals, {
+        'tunnel-proposal': others,
+        'merge-proposal': others,
+        'browser-run-approval': others
+    });
+}
 
 describe('a computer use card', () => {
-    const card: PromptSubject = { kind: 'host', nodeId: 'chat-1', prompt: computerPrompt('chat-1', request) };
-
     test('answers the machine with the choice, and a card that is gone is an error', async () => {
         const { calls, answer } = machine();
         const prompt = computerPrompt('chat-1', request);
-        await answerRuimtePrompt(prompt, { kind: 'choose', choiceId: 'always' }, answer, NO_SECRETS);
+        await answerCard(prompt, { kind: 'choose', choiceId: 'always' }, { computer: answer });
         expect(calls).toEqual([['computer-1', 'always']]);
-        await expect(answerRuimtePrompt(prompt, { kind: 'choose', choiceId: 'once' }, machine(false).answer, NO_SECRETS)).rejects.toThrow('Already answered');
-        await expect(answerRuimtePrompt(prompt, { kind: 'choose', choiceId: 'allow' }, answer, NO_SECRETS)).rejects.toThrow();
+        await expect(answerCard(prompt, { kind: 'choose', choiceId: 'once' }, { computer: machine(false).answer })).rejects.toThrow('Already answered');
+        await expect(answerCard(prompt, { kind: 'choose', choiceId: 'allow' }, { computer: answer })).rejects.toThrow();
         expect(calls).toHaveLength(1);
-    });
-
-    test('blocks, is dated by when the agent first asked, and stands for its request, so a card read again is the same card', () => {
-        expect(isBlockingSubject(card)).toBe(true);
-        expect(promptCreatedAt(card)).toBe(7);
-        expect(promptIdOf(card)).toBe('computer:chat-1:computer-1');
-        expect(ruimtePayloadOf(card)).toBe(ruimtePayloadOf({ kind: 'host', nodeId: 'chat-1', prompt: computerPrompt('chat-1', request) }));
     });
 });
 
 describe('a waiting terminal', () => {
     test('sends nothing, since only its TUI answers', async () => {
         const { calls, answer } = machine();
-        await expect(answerRuimtePrompt(waitingPrompt('terminal-1', 1), { kind: 'choose', choiceId: 'allow' }, answer, NO_SECRETS)).rejects.toThrow();
+        await expect(answerCard(waitingPrompt('terminal-1', 1), { kind: 'choose', choiceId: 'allow' }, { computer: answer })).rejects.toThrow();
         expect(calls).toEqual([]);
-    });
-
-    test('keeps an id of its own beside a chat request of the same node', () => {
-        const waiting: PromptSubject = { kind: 'host', nodeId: 'node', prompt: waitingPrompt('node', 5) };
-        expect(promptIdOf(waiting)).toBe('waiting:node');
-        expect(promptCreatedAt(waiting)).toBe(5);
-        expect(isBlockingSubject(waiting)).toBe(true);
     });
 });
 
@@ -106,13 +111,12 @@ describe('a secret card', () => {
         createdAt: 9,
         expiresAt: 900_009
     };
-    const card: PromptSubject = { kind: 'host', nodeId: 'chat-1', prompt: secretPrompt('m1', 'chat-1', secret) };
 
     test('saves the typed value to the machine that asked, or declines', async () => {
         const { calls, answers } = secretMachine();
         const prompt = secretPrompt('m1', 'chat-1', secret);
-        await answerRuimtePrompt(prompt, { kind: 'answer', answers: { value: 'sk_test_1' } }, machine().answer, answers);
-        await answerRuimtePrompt(prompt, { kind: 'choose', choiceId: 'decline' }, machine().answer, answers);
+        await answerCard(prompt, { kind: 'answer', answers: { value: 'sk_test_1' } }, { secrets: answers });
+        await answerCard(prompt, { kind: 'choose', choiceId: 'decline' }, { secrets: answers });
         expect(calls).toEqual([
             ['save', 'm1', 'secret-1', { value: 'sk_test_1' }],
             ['decline', 'm1', 'secret-1']
@@ -131,17 +135,17 @@ describe('a secret card', () => {
             ]
         });
 
-        await expect(answerRuimtePrompt(prompt, { kind: 'answer', answers: { EMAIL: 'me@example.com' } }, machine().answer, answers)).rejects.toThrow();
-        await answerRuimtePrompt(prompt, { kind: 'answer', answers: { EMAIL: 'me@example.com', PASSWORD: 'hunter2' } }, machine().answer, answers);
+        await expect(answerCard(prompt, { kind: 'answer', answers: { EMAIL: 'me@example.com' } }, { secrets: answers })).rejects.toThrow();
+        await answerCard(prompt, { kind: 'answer', answers: { EMAIL: 'me@example.com', PASSWORD: 'hunter2' } }, { secrets: answers });
         expect(calls).toEqual([['save', 'm1', 'secret-1', { values: { EMAIL: 'me@example.com', PASSWORD: 'hunter2' } }]]);
     });
 
     test('an empty value sends nothing, and a card that is gone is an error', async () => {
         const { calls, answers } = secretMachine(false);
         const prompt = secretPrompt('m1', 'chat-1', secret);
-        await expect(answerRuimtePrompt(prompt, { kind: 'answer', answers: { value: '' } }, machine().answer, answers)).rejects.toThrow();
+        await expect(answerCard(prompt, { kind: 'answer', answers: { value: '' } }, { secrets: answers })).rejects.toThrow();
         expect(calls).toEqual([]);
-        await expect(answerRuimtePrompt(prompt, { kind: 'choose', choiceId: 'decline' }, machine().answer, answers)).rejects.toThrow('Already answered');
+        await expect(answerCard(prompt, { kind: 'choose', choiceId: 'decline' }, { secrets: answers })).rejects.toThrow('Already answered');
     });
 
     test('a file card saves with the lifetime the person picked, when it offers that one', async () => {
@@ -149,17 +153,12 @@ describe('a secret card', () => {
         const files: SecretRequest = { ...secret, delivery: 'file', launchId: undefined, lifetimes: ['day', 'week', 'forever', 'decade'] };
         const prompt = secretPrompt('m1', 'chat-1', files);
 
-        await answerRuimtePrompt(prompt, { kind: 'answer', answers: { value: 'sk_test_1', '@lifetime': 'forever' } }, machine().answer, answers);
-        await answerRuimtePrompt(prompt, { kind: 'answer', answers: { value: 'sk_test_2', '@lifetime': 'month' } }, machine().answer, answers);
+        await answerCard(prompt, { kind: 'answer', answers: { value: 'sk_test_1', '@lifetime': 'forever' } }, { secrets: answers });
+        await answerCard(prompt, { kind: 'answer', answers: { value: 'sk_test_2', '@lifetime': 'month' } }, { secrets: answers });
         // A lifetime this client does not know is no option, so it never goes out.
-        await answerRuimtePrompt(prompt, { kind: 'answer', answers: { value: 'sk_test_3', '@lifetime': 'decade' } }, machine().answer, answers);
+        await answerCard(prompt, { kind: 'answer', answers: { value: 'sk_test_3', '@lifetime': 'decade' } }, { secrets: answers });
         // A card from a machine before lifetimes offers none, and its save carries none.
-        await answerRuimtePrompt(
-            secretPrompt('m1', 'chat-1', secret),
-            { kind: 'answer', answers: { value: 'sk_test_4', '@lifetime': 'week' } },
-            machine().answer,
-            answers
-        );
+        await answerCard(secretPrompt('m1', 'chat-1', secret), { kind: 'answer', answers: { value: 'sk_test_4', '@lifetime': 'week' } }, { secrets: answers });
 
         expect(calls).toEqual([
             ['save', 'm1', 'secret-1', { value: 'sk_test_1', lifetime: 'forever' }],
@@ -167,13 +166,6 @@ describe('a secret card', () => {
             ['save', 'm1', 'secret-1', { value: 'sk_test_3' }],
             ['save', 'm1', 'secret-1', { value: 'sk_test_4' }]
         ]);
-    });
-
-    test('blocks, is dated by when the agent asked, and stands for its request', () => {
-        expect(isBlockingSubject(card)).toBe(true);
-        expect(promptCreatedAt(card)).toBe(9);
-        expect(promptIdOf(card)).toBe('secret:chat-1:secret-1');
-        expect(ruimtePayloadOf(card)).toBe(secret);
     });
 });
 
@@ -194,25 +186,16 @@ describe('a project suggestion card', () => {
 
     test('declines at the machine that holds the card, and a card that is gone is an error', async () => {
         const { calls, answers } = proposalMachine();
-        await answerRuimtePrompt(card.prompt, { kind: 'choose', choiceId: 'decline' }, machine().answer, NO_SECRETS, answers);
+        await answerCard(card.prompt, { kind: 'choose', choiceId: 'decline' }, { proposals: answers });
         expect(calls).toEqual([['decline', 'm1', 'proposal-1']]);
         const gone = proposalMachine(false);
-        await expect(answerRuimtePrompt(card.prompt, { kind: 'choose', choiceId: 'decline' }, machine().answer, NO_SECRETS, gone.answers)).rejects.toThrow(
-            'Already answered'
-        );
+        await expect(answerCard(card.prompt, { kind: 'choose', choiceId: 'decline' }, { proposals: gone.answers })).rejects.toThrow('Already answered');
     });
 
     test('sends nothing for any other choice', async () => {
         const { calls, answers } = proposalMachine();
-        await expect(answerRuimtePrompt(card.prompt, { kind: 'choose', choiceId: 'review' }, machine().answer, NO_SECRETS, answers)).rejects.toThrow();
+        await expect(answerCard(card.prompt, { kind: 'choose', choiceId: 'review' }, { proposals: answers })).rejects.toThrow();
         expect(calls).toEqual([]);
-    });
-
-    test('blocks, is dated by when the agent suggested, and stands for its proposal', () => {
-        expect(isBlockingSubject(card)).toBe(true);
-        expect(promptCreatedAt(card)).toBe(11);
-        expect(promptIdOf(card)).toBe('project-proposal:chat-1:proposal-1');
-        expect(ruimtePayloadOf(card)).toBe(proposal);
     });
 });
 
@@ -245,57 +228,25 @@ describe("a launch's approval card", () => {
         return { calls, answers };
     }
 
+    async function answerLaunchCard(answers: LaunchApprovalAnswers, choiceId: string): Promise<void> {
+        const putBack = provideLaunchApprovalAnswers(answers);
+
+        try {
+            await answerCard(launchApprovalPrompt('remote', approval), { kind: 'choose', choiceId });
+        } finally {
+            putBack();
+        }
+    }
+
     test('a yes approves at the machine that holds the card, Not now declines there, and a card that is gone is an error', async () => {
         const { calls, answers } = launchMachine();
-        const prompt = launchApprovalPrompt('remote', approval);
 
-        await answerRuimtePrompt(
-            prompt,
-            { kind: 'choose', choiceId: PROPOSAL_CONFIRM },
-            machine().answer,
-            NO_SECRETS,
-            undefined,
-            undefined,
-            undefined,
-            answers
-        );
-        await answerRuimtePrompt(prompt, { kind: 'choose', choiceId: SECRET_DECLINE }, machine().answer, NO_SECRETS, undefined, undefined, undefined, answers);
+        await answerLaunchCard(answers, PROPOSAL_CONFIRM);
+        await answerLaunchCard(answers, SECRET_DECLINE);
         expect(calls).toEqual([
             ['approve', 'remote', 'card-1'],
             ['decline', 'remote', 'card-1']
         ]);
-        await expect(
-            answerRuimtePrompt(
-                prompt,
-                { kind: 'choose', choiceId: PROPOSAL_CONFIRM },
-                machine().answer,
-                NO_SECRETS,
-                undefined,
-                undefined,
-                undefined,
-                launchMachine(false).answers
-            )
-        ).rejects.toThrow('Already answered');
-    });
-
-    test('answers through what the workspace handed in when no answers are given', async () => {
-        const { calls, answers } = launchMachine();
-        const putBack = provideLaunchApprovalAnswers(answers);
-
-        try {
-            await answerRuimtePrompt(launchApprovalPrompt('local', approval), { kind: 'choose', choiceId: PROPOSAL_CONFIRM }, machine().answer, NO_SECRETS);
-        } finally {
-            putBack();
-        }
-        expect(calls).toEqual([['approve', 'local', 'card-1']]);
-    });
-
-    test('blocks, is dated by the held start, and stands for its card, so a card read again is the same card', () => {
-        const subject: PromptSubject = { kind: 'host', nodeId: 'launches:p1', prompt: launchApprovalPrompt('local', approval) };
-
-        expect(isBlockingSubject(subject)).toBe(true);
-        expect(promptCreatedAt(subject)).toBe(12);
-        expect(promptIdOf(subject)).toBe('launch-approval:card-1');
-        expect(ruimtePayloadOf(subject)).toBe(approval);
+        await expect(answerLaunchCard(launchMachine(false).answers, PROPOSAL_CONFIRM)).rejects.toThrow('Already answered');
     });
 });

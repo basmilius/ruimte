@@ -1,7 +1,21 @@
 import { formatBytes } from '@adecore/ui/format';
-import { blobTypeFor, BYTES_CHUNK_MAX, BYTES_READ_MAX_BYTES, CHAT_MODEL_MAX_BYTES, type ByteResource, type BytesReadPayload } from '@ruimte/contracts';
+import {
+    blobTypeFor,
+    BYTES_CHUNK_MAX,
+    BYTES_READ_MAX_BYTES,
+    CHAT_MODEL_MAX_BYTES,
+    PieceWindow,
+    type ByteResource,
+    type BytesReadPayload
+} from '@ruimte/contracts';
 import i18next from 'i18next';
 import type { BytesPiece } from '../transport-api/piece';
+
+// 4 MiB of pieces, which fills 300 Mbit/s to a machine 100 ms away.
+const MOST_IN_FLIGHT = 16;
+
+// Only another transfer waits behind these pieces, so they may wait for each other to keep the line full.
+const WAIT_MS = 300;
 
 // A renderer can hold a file as binary data without the editor's text, syntax tree and undo history.
 const PREVIEW_MAX_BYTES = 256 * 1024 * 1024;
@@ -20,10 +34,6 @@ interface ReadResourceOptions {
     chunkBytes?: number;
     maxBytes?: number;
     signal?: AbortSignal;
-    /* How often a file that changed halfway is started over before it counts as a failure. */
-    restarts?: number;
-    /* One asks for each piece only once the one before arrived. */
-    piecesInFlight?: number;
 }
 
 export function fileTooLarge(size: number, maxBytes: number): Error {
@@ -54,9 +64,8 @@ async function readWhole<Result>(
 ): Promise<Result> {
     const chunkBytes = Math.min(options.chunkBytes ?? BYTES_CHUNK_MAX, BYTES_CHUNK_MAX);
     const maxBytes = options.maxBytes ?? BYTES_READ_MAX_BYTES;
-    let restarts = options.restarts ?? 1;
 
-    for (;;) {
+    for (let restarted = false; ; restarted = true) {
         options.signal?.throwIfAborted();
         const first = await read({ resource, offset: 0, length: chunkBytes });
         options.signal?.throwIfAborted();
@@ -64,13 +73,12 @@ async function readWhole<Result>(
             throw fileTooLarge(first.size, maxBytes);
         }
         const target = collect(first);
-        if (await readPieces(read, resource, first, chunkBytes, target.accept, options)) {
+        if (await readPieces(read, resource, first, chunkBytes, target.accept, options.signal)) {
             return target.finish();
         }
-        if (restarts <= 0) {
+        if (restarted) {
             throw new Error(i18next.t('machines:file.changed'));
         }
-        restarts -= 1;
     }
 }
 
@@ -78,15 +86,9 @@ async function readWhole<Result>(
  * A resource's bytes handed on piece by piece, in order, for one too large to hold whole. A change under
  * the read fails it rather than starting over, since the pieces before it were handed on already.
  */
-export async function streamResource(
-    read: ReadPiece,
-    resource: ByteResource,
-    accept: AcceptPiece,
-    options: Pick<ReadResourceOptions, 'chunkBytes' | 'piecesInFlight'> = {}
-): Promise<void> {
-    const chunkBytes = Math.min(options.chunkBytes ?? BYTES_CHUNK_MAX, BYTES_CHUNK_MAX);
-    const first = await read({ resource, offset: 0, length: chunkBytes });
-    if (!(await readPieces(read, resource, first, chunkBytes, accept, options))) {
+export async function streamResource(read: ReadPiece, resource: ByteResource, accept: AcceptPiece): Promise<void> {
+    const first = await read({ resource, offset: 0, length: BYTES_CHUNK_MAX });
+    if (!(await readPieces(read, resource, first, BYTES_CHUNK_MAX, accept))) {
         throw new Error(i18next.t('machines:file.changed'));
     }
 }
@@ -98,16 +100,16 @@ async function readPieces(
     first: BytesPiece,
     chunkBytes: number,
     accept: AcceptPiece,
-    options: ReadResourceOptions
+    signal?: AbortSignal
 ): Promise<boolean> {
-    // Three binary replies fit below the daemon's 1 MiB output gate. Base64 leaves room for only two.
-    const limit = first.binary ? 3 : 2;
-    const inFlight = Math.max(1, Math.min(options.piecesInFlight ?? limit, limit));
+    // Three binary replies fit below the daemon's 1 MiB output gate. Base64 leaves room for only two. Pieces that yield are not held to that gate.
+    const start = first.binary ? 3 : 2;
+    const inFlight = new PieceWindow(start, first.yields ? MOST_IN_FLIGHT : start, WAIT_MS);
     const queue: Array<{ offset: number; piece: Promise<BytesPiece> }> = [];
     let offset = 0;
     let piece = first;
     for (;;) {
-        options.signal?.throwIfAborted();
+        signal?.throwIfAborted();
         if (
             piece.version !== first.version ||
             piece.offset !== offset ||
@@ -131,11 +133,16 @@ async function readPieces(
             await Promise.allSettled(queue.map((pending) => pending.piece));
             queue.length = 0;
         }
-        options.signal?.throwIfAborted();
+        signal?.throwIfAborted();
         const last = queue.at(-1);
         let next = last === undefined ? offset : last.offset + chunkBytes;
-        while (queue.length < inFlight && next < first.size) {
-            const pending = read({ resource, offset: next, length: chunkBytes });
+        while (queue.length < inFlight.size && next < first.size) {
+            const landed = inFlight.send();
+            const pending = read({ resource, offset: next, length: chunkBytes }).then((answer) => {
+                landed();
+
+                return answer;
+            });
             // A piece left behind by a failure or a restart may still reject, and nobody waits on it any more.
             pending.catch(() => undefined);
             queue.push({ offset: next, piece: pending });

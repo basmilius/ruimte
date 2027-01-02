@@ -2,10 +2,7 @@ import { expect, test } from 'bun:test';
 import { z } from 'zod';
 import { EVENT_SCHEMAS, REQUEST_SCHEMAS } from './index.ts';
 import { CanvasNodeSchema } from './project.ts';
-
-type JsonSchema = { [key: string]: unknown };
-
-const OPEN_KIND = 'x-open-kind';
+import { walkJsonSchema } from './testing/walk-json-schema.ts';
 
 function vocabularies(schemas: Record<string, z.ZodType>): string[] {
     const found: string[] = [];
@@ -16,34 +13,11 @@ function vocabularies(schemas: Record<string, z.ZodType>): string[] {
             override: ({ zodSchema, jsonSchema }) => {
                 // Unknown canvas kinds round-trip, so this discriminator is already open.
                 if (zodSchema === CanvasNodeSchema) {
-                    jsonSchema[OPEN_KIND] = true;
+                    jsonSchema.properties = { ...jsonSchema.properties, kind: {} };
                 }
             }
         });
-        const walk = (value: unknown, path: string, ancestors: Set<object>): void => {
-            if (!value || typeof value !== 'object' || ancestors.has(value)) {
-                return;
-            }
-            const parents = new Set(ancestors).add(value);
-            const json = value as JsonSchema;
-            if (typeof json.$ref === 'string') {
-                if (json.$ref !== '#' && !json.$ref.startsWith('#/')) {
-                    throw new Error(`Unsupported schema reference: ${json.$ref}`);
-                }
-                const target =
-                    json.$ref === '#'
-                        ? root
-                        : json.$ref
-                              .slice(2)
-                              .split('/')
-                              .reduce<unknown>((node, key) => {
-                                  return (node as JsonSchema)?.[key.replaceAll('~1', '/').replaceAll('~0', '~')];
-                              }, root);
-                if (!target) {
-                    throw new Error(`Unresolved schema reference: ${json.$ref}`);
-                }
-                walk(target, path, parents);
-            }
+        walkJsonSchema(root, (json, path) => {
             if (Array.isArray(json.enum)) {
                 found.push(
                     `${name} ${path} = [${json.enum
@@ -52,24 +26,7 @@ function vocabularies(schemas: Record<string, z.ZodType>): string[] {
                         .join(', ')}]`
                 );
             }
-            for (const [key, child] of Object.entries(json)) {
-                if (key === '$defs' || key === 'definitions' || key === '$ref') {
-                    continue;
-                }
-                const next = `${path}/${key.replaceAll('~', '~0').replaceAll('/', '~1')}`;
-                if (key === 'properties') {
-                    for (const [field, schema] of Object.entries(child as JsonSchema)) {
-                        if (field === 'kind' && json[OPEN_KIND] === true) {
-                            continue;
-                        }
-                        walk(schema, `${next}/${field.replaceAll('~', '~0').replaceAll('/', '~1')}`, parents);
-                    }
-                } else {
-                    walk(child, next, parents);
-                }
-            }
-        };
-        walk(root, '#', new Set());
+        });
     }
     return found.sort();
 }

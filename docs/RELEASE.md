@@ -70,7 +70,7 @@ bun packages/npm/scripts/publish.ts --out /tmp/npm/out --dry-run    # wants ever
 
 ## Windows
 
-Shipped unsigned from the first release after `WINDOWS_RELEASE` went on ([WINDOWS.md](WINDOWS.md)). The `windows` job runs only when the repository variable `WINDOWS_RELEASE` is `true`. On `windows-latest` (NSIS needs Windows), `electron-builder --win --x64 --publish always` uploads `Ruimte-<version>-x64-setup.exe`, its blockmap, `latest.yml` and a zip. `publish` waits for it, so a failed Windows build keeps the release a draft. `after-pack.cjs` refuses a package without `bin/ruimte.exe` and `bin/native/adecore-database.exe`. `/download/windows` on the site points at the latest installer.
+Shipped unsigned from the first release after `WINDOWS_RELEASE` went on ([WINDOWS.md](WINDOWS.md)). The `windows` job runs only when the repository variable `WINDOWS_RELEASE` is `true`. On `windows-latest` (NSIS needs Windows), `electron-builder --win --x64 --publish always` uploads `Ruimte-<version>-x64-setup.exe`, its blockmap, `latest.yml` and a zip. `publish` waits for it, so a failed Windows build keeps the release a draft. `after-pack.cjs` refuses a package without `bin/ruimte.exe`, `bin/native/adecore-database.exe` and `bin/native/rg.exe`. `/download/windows` on the site points at the latest installer.
 
 Without the variable, `build.ts --skip win32-x64` leaves `@ruimte/win32-x64` out of npm. With the variable off the launcher still names the package, so a machine on Windows gets npm's missing-package message.
 
@@ -82,11 +82,15 @@ CI's `packaged (macOS)`, the macOS release and the macOS npm build share native 
 
 ## Icon
 
-`assets/AppIcon.icon` is the only source. `bun run --cwd apps/desktop icon` compiles it with `actool` into `apps/desktop/build/icon`: `Assets.car` (what macOS 26 reads, with light, dark, tinted and clear) and `AppIcon.icns` (256px at most for a 26.0 target). Both are committed, because a release runner may have Xcode older than 26. Rerun after changing the document. `electron-builder.yml` points `mac.icon` at the icns, copies the catalog with `mac.extraResources` and sets `CFBundleIconName` in `mac.extendInfo`.
+`assets/AppIcon.icon` is the only source. `bun run --cwd apps/desktop icon` renders `assets/AppIcon.export` with Icon Composer's `ictool`, copies what the client, Station, the bench and the iPhone app show of it (`apps/desktop/scripts/icon-images.ts`), packs the Windows icon and compiles the document with `actool` into `apps/desktop/build/icon`: `Assets.car` (what macOS 26 reads, with light, dark, tinted and clear) and `AppIcon.icns` (256px at most for a 26.0 target). Both are committed, because a release runner may have Xcode older than 26. Rerun after changing the document. `electron-builder.yml` points `mac.icon` at the icns, copies the catalog with `mac.extraResources` and sets `CFBundleIconName` in `mac.extendInfo`.
+
+## ripgrep
+
+Every build carries ripgrep for the search in files, in `native/` beside the daemon with its license. `apps/server/scripts/ripgrep.ts` pins the version and the SHA-256 of each platform's archive. `compile.ts` downloads the archive from ripgrep's GitHub release and stops when the hash differs, so the desktop app and the npm packages get the same binary. The daemon never downloads it. For a bump, change the version, hash every archive again and check `ripgrep.LICENSE`, which also holds the license of the PCRE2 inside it.
 
 ## Signing
 
-A Developer ID Application certificate in the login keychain is enough. The app uses the hardened runtime and `build/entitlements.mac.plist`: JIT, and the microphone. `build/sign.cjs` gives the daemon `build/entitlements.daemon.plist`, which also turns off library validation, since what it runs as Bun (language servers, extensions) loads native addons signed by others. `mac.binaries` names the daemon; without it Apple refuses notarization.
+A Developer ID Application certificate in the login keychain is enough. The app uses the hardened runtime and `build/entitlements.mac.plist`: JIT, and the microphone. `build/sign.cjs` gives the daemon `build/entitlements.daemon.plist`, which also turns off library validation, since what it runs as Bun (language servers, extensions) loads native addons signed by others. `mac.binaries` names the daemon and helpers such as ripgrep; one that is missing there can stay unsigned, and Apple then refuses notarization.
 
 The computer use helper in `Contents/Helpers` (`apps/computer-use/README.md`) is signed through `build/sign.cjs` with the empty `apps/computer-use/Resources/entitlements.plist`. Expect `flags=0x10000(runtime)`, a `Timestamp` and no entitlements:
 

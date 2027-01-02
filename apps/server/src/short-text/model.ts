@@ -15,7 +15,7 @@ const WORDING: AssistWording = {
 };
 
 interface ShortTextHost extends AssistProviders {
-    accounts: AssistProviders['accounts'] & Partial<Pick<ProviderAccountsService, 'launched'>>;
+    accounts: AssistProviders['accounts'] & Pick<ProviderAccountsService, 'launched'>;
     /* The machine's pick; null is Automatic. */
     choice(): TextModelChoice | null;
     /* Where a CLI runs for a folder, so a checkout that is not to be trusted never lends it its configuration. */
@@ -125,7 +125,7 @@ export class ShortTextModels {
                     env: { ...env, ...run.env },
                     stdin: run.stdin,
                     onSpawn: (kill) => {
-                        accounts.launched?.(provider.kind, account);
+                        accounts.launched(provider.kind, account);
                         onSpawn?.(kill);
                     }
                 });

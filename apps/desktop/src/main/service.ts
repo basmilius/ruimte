@@ -55,8 +55,6 @@ export interface Machine {
     settleBeforeQuit(): Promise<void>;
     /* Before a quit after which another version of this app starts the machine again: its terminals go on under that one. */
     handOver(): Promise<void>;
-    /* A quit that was turned down stops nothing at the next one. */
-    keepOnQuit(): void;
     /* Whether the next quit takes the machine down, set without quitting. */
     stopOnQuit(stop: boolean): void;
     /* Takes the definition of this installation away when the app ran its own daemon; throws when it cannot. */
@@ -75,7 +73,7 @@ async function askRestartUnproven(): Promise<boolean> {
         defaultId: 1,
         cancelId: 1,
         message: 'Ruimte was updated. Restart the machine to keep working.',
-        detail: 'Restarting ends the terminals and agents running on it. If you quit instead, the machine restarts by itself once nothing runs on it.'
+        detail: 'Restarting ends its terminals and agents. If you quit instead, it restarts by itself once nothing runs on it.'
     });
     return response === 0;
 }
@@ -351,9 +349,6 @@ export function createMachine(options: MachineOptions): Machine {
         },
         async handOver() {
             await announceHandOver(daemonPort);
-        },
-        keepOnQuit() {
-            stopMachineOnQuit = false;
         }
     };
 }

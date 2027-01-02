@@ -32,7 +32,8 @@
         "ask": [
             "Bash(bun install)",
             "Bash(bun run adecore:link)",
-            "Bash(bun run adecore:npm)"
+            "Bash(bun run adecore:npm)",
+            "Bash(git branch -D *)"
         ],
         "deny": [
             "Bash(git stash)",
@@ -41,7 +42,6 @@
             "Bash(git clean *)",
             "Bash(git restore *)",
             "Bash(git checkout -- *)",
-            "Bash(git branch -D *)",
             "Bash(git push --force*)",
             "Bash(git push -f *)",
             "Bash(git push * --force*)",

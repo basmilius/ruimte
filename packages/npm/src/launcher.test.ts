@@ -24,6 +24,10 @@ describe('platformPackageOf', () => {
         expect(() => platformPackageOf({ platform: 'linux', arch: 'ia32' })).toThrow(LauncherError);
     });
 
+    test('a refusal on Windows says that Windows needs x64', () => {
+        expect(() => platformPackageOf({ platform: 'win32', arch: 'arm64' })).toThrow('on Windows (x64)');
+    });
+
     test('a Node for Intel on a Mac is told which Node to use, since on Apple silicon it runs under Rosetta', () => {
         expect(() => platformPackageOf({ platform: 'darwin', arch: 'x64' })).toThrow(INTEL_NODE_REFUSAL);
     });

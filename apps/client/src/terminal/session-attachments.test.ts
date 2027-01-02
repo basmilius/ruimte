@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import type { EventMap, EventType, RequestMap, RequestType } from '@ruimte/contracts';
+import type { RequestMap, RequestType } from '@ruimte/contracts';
 import { makeHarness, type Harness } from '../../../server/src/sessions/test-helpers';
+import { EventLink } from '../../testing/event-link';
 import { SessionClient } from '../clients/terminal/session-client';
 import type { SessionSink } from '../state/sessions';
-import { TransportError, type Transport, type TransportStatus } from '../transport-api/transport';
+import { TransportError, type TransportStatus } from '../transport-api/transport';
 
 function gate() {
     const entered = Promise.withResolvers<void>();
@@ -21,25 +22,19 @@ function gate() {
 type Gate = ReturnType<typeof gate>;
 
 // Only request delivery is controlled; snapshots, output buffering and attachment ownership are the daemon's.
-class SessionWire implements Transport {
-    status: TransportStatus = 'open';
+class SessionWire extends EventLink {
     readonly calls: RequestType[] = [];
     readonly before = new Map<RequestType, Gate>();
     readonly after = new Map<RequestType, Gate>();
     readonly failures = new Map<RequestType, Error>();
-    private readonly handlers = new Map<string, Set<(payload: never) => void>>();
-    private readonly statuses = new Set<(status: TransportStatus) => void>();
     readonly clientId = 'preview-person';
 
     private readonly harness: Harness;
 
     constructor(harness: Harness) {
+        super();
         this.harness = harness;
-        harness.manager.subscribe(this.clientId, ({ event, payload }) => {
-            for (const handler of this.handlers.get(event) ?? []) {
-                handler(payload as never);
-            }
-        });
+        harness.manager.subscribe(this.clientId, ({ event, payload }) => this.emit(event, payload));
     }
 
     async request<Type extends RequestType>(type: Type, payload: RequestMap[Type]['payload']): Promise<RequestMap[Type]['result']> {
@@ -94,30 +89,12 @@ class SessionWire implements Transport {
         }
     }
 
-    on<Event extends EventType>(event: Event, handler: (payload: EventMap[Event]) => void): () => void {
-        const handlers = this.handlers.get(event) ?? new Set();
-        this.handlers.set(event, handlers);
-        handlers.add(handler as (payload: never) => void);
-        return () => {
-            handlers.delete(handler as (payload: never) => void);
-        };
-    }
-
-    subscribeStatus(handler: (status: TransportStatus) => void): () => void {
-        this.statuses.add(handler);
-        return () => {
-            this.statuses.delete(handler);
-        };
-    }
-
-    setStatus(status: TransportStatus): void {
+    override setStatus(status: TransportStatus): void {
         if (status !== 'open') {
             this.harness.manager.detachAll(this.clientId);
         }
-        this.status = status;
-        for (const handler of this.statuses) {
-            handler(status);
-        }
+
+        super.setStatus(status);
     }
 }
 
@@ -195,18 +172,18 @@ test('a preview shares the visible renderer without swallowing its pending outpu
     expectAttached(false);
 });
 
-test('last follow transfers an acknowledged attachment to a pending remount, whose unmount releases it before create answers', async () => {
+test('last follow transfers an acknowledged attachment to a pending remount, whose unmount releases it once its attach lands', async () => {
     const release = await client.retain('shell');
-    const create = gate();
-    wire.before.set('session.create', create);
+    const attach = gate();
+    wire.before.set('session.attach', attach);
     const view = renderer();
     const opened = view.open();
-    await create.entered;
+    await attach.entered;
     release();
     expectAttached(true);
     await view.unmount();
-    expectAttached(false);
-    create.release();
+    expect(attached).toBe(false);
+    attach.release();
     expect(await opened).toBeNull();
     expectAttached(false);
 });
@@ -292,6 +269,7 @@ test('a renderer waits for an in-flight hidden follow before taking its own curr
 test('a failed remount releases the follow attachment when the last preview closes', async () => {
     const release = await client.retain('shell');
     wire.failures.set('session.create', new TransportError('spawn-failed', 'No shell'));
+    wire.failures.set('session.attach', new TransportError('session-not-found', 'No session'));
     await expect(client.open('shell', {}, { cols: 80, rows: 24 })).rejects.toMatchObject({ code: 'spawn-failed' });
     release();
     expectAttached(false);
@@ -307,15 +285,15 @@ test('a failed follow releases all holders and a later preview can attach normal
     expectAttached(false);
 });
 
-test('dispose releases a follow attachment even while a remount waits for create', async () => {
+test('dispose releases a follow attachment once the attach of a remount lands', async () => {
     await client.retain('shell');
-    const create = gate();
-    wire.before.set('session.create', create);
+    const attach = gate();
+    wire.before.set('session.attach', attach);
     const opened = client.open('shell', {}, { cols: 80, rows: 24 });
-    await create.entered;
+    await attach.entered;
     client.dispose();
-    expectAttached(false);
-    create.release();
+    expect(attached).toBe(false);
+    attach.release();
     expect(await opened).toBeNull();
     expectAttached(false);
 });

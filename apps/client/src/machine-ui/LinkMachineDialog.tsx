@@ -10,6 +10,7 @@ import { MachineGlyph } from '@/machines/MachineGlyph';
 import { usePulsarAccount, withAccessToken } from '@/pulsar/account';
 import { accountName } from '@/pulsar/account-name';
 import { linkStep, typedCode } from '@/pulsar/link-request';
+import { unmarkForgotten } from '@/state/forgotten-machines';
 import { refreshAccountMachines } from '@/workspace/account-machines';
 
 interface LinkMachineDialogProps {
@@ -32,10 +33,12 @@ export function LinkMachineDialog({ open, onOpenChange, initialCode, nested = fa
     const account = usePulsarAccount((s) => s.account);
     const accountError = usePulsarAccount((s) => s.error);
     const [code, setCode] = useState(initialCode ?? '');
-    const [lookup, setLookup] = useState<DeviceLinkLookupResult | null>(null);
+    const [lookup, setLookup] = useState<{ userCode: string; result: DeviceLinkLookupResult } | null>(null);
     const [outcome, setOutcome] = useState<'added' | 'denied' | null>(null);
     const { busy, failure, run, clear } = useAsyncAction();
-    const step = linkStep({ accountStatus, lookedUp: lookup !== null, outcome });
+    // The field stays open while a lookup runs, so an answer counts only for the code it was asked for.
+    const found = lookup !== null && lookup.userCode === normalizeUserCode(code) ? lookup : null;
+    const step = linkStep({ accountStatus, lookedUp: found !== null, outcome });
 
     const reset = (next: string): void => {
         setCode(next);
@@ -60,7 +63,8 @@ export function LinkMachineDialog({ open, onOpenChange, initialCode, nested = fa
             if (userCode === null) {
                 throw new Error(i18next.t('shell:linkMachine.badCode'));
             }
-            setLookup(await withAccessToken((client, token) => client.lookupDeviceLink(token, { userCode })));
+            const result = await withAccessToken((client, token) => client.lookupDeviceLink(token, { userCode }));
+            setLookup({ userCode, result });
         });
 
     // A code from the address is looked up as soon as there is someone signed in to look it up for.
@@ -72,11 +76,11 @@ export function LinkMachineDialog({ open, onOpenChange, initialCode, nested = fa
         // oxlint-disable-next-line react-hooks/exhaustive-deps
     }, [open, accountStatus, initialCode]);
 
-    const decide = (approve: boolean): Promise<boolean> =>
+    const decide = ({ userCode, result }: { userCode: string; result: DeviceLinkLookupResult }, approve: boolean): Promise<boolean> =>
         run(async () => {
-            const userCode = normalizeUserCode(code) ?? '';
             if (approve) {
                 await withAccessToken((client, token) => client.approveDeviceLink(token, { userCode }));
+                unmarkForgotten(result.machine.id);
                 setOutcome('added');
             } else {
                 await withAccessToken((client, token) => client.denyDeviceLink(token, { userCode }));
@@ -91,7 +95,7 @@ export function LinkMachineDialog({ open, onOpenChange, initialCode, nested = fa
         onOpenChange(next);
     };
 
-    const machine = lookup?.machine ?? null;
+    const machine = found?.result.machine ?? null;
     const icon = ProjectIconChoiceSchema.safeParse(machine?.icon);
 
     return (
@@ -159,12 +163,12 @@ export function LinkMachineDialog({ open, onOpenChange, initialCode, nested = fa
                             </Button>
                         </>
                     )}
-                    {step === 'confirm' && (
+                    {step === 'confirm' && found !== null && (
                         <>
-                            <Button disabled={busy} onClick={() => void decide(false)}>
+                            <Button disabled={busy} onClick={() => void decide(found, false)}>
                                 <Icon icon={X} size={12} /> {t('linkMachine.deny')}
                             </Button>
-                            <Button variant="primary" disabled={busy} onClick={() => void decide(true)}>
+                            <Button variant="primary" disabled={busy} onClick={() => void decide(found, true)}>
                                 <Icon icon={Check} size={12} /> {t('linkMachine.approve')}
                             </Button>
                         </>

@@ -23,6 +23,14 @@ describe('browser', () => {
         expect(fx.driven).toEqual([{ browserId: id, action: { kind: 'state' } }]);
     });
 
+    test('state counts the errors of the page and says where they are listed, once a page counts them', async () => {
+        const id = await ownPage();
+        fx.knobs.pageErrors = { since: 1, errors: 0, warnings: 0 };
+        expect((await fx.invoke('browser_state', { id })).lines.at(-1)).toBe('console\terrors 0\twarnings 0');
+        fx.knobs.pageErrors = { since: 1, errors: 3, warnings: 1 };
+        expect((await fx.invoke('browser_state', { id })).lines.at(-1)).toBe(`console\terrors 3\twarnings 1\tcontext_read ${id} lists them`);
+    });
+
     test('go sends the page to an address and answers where it landed', async () => {
         const id = await ownPage();
         const { lines } = await fx.invoke('browser_go', { id, url: 'https://example.com/two' });
@@ -121,7 +129,7 @@ describe('browser', () => {
             `note\t${far} stands on board and you on main, and a line only runs between two nodes of one canvas`,
             'see\tnode_new browser url https://example.com/far\topens a page of your own on your canvas, with the line to it drawn'
         ]);
-        expect(across.some((line) => line.includes(`link new to ${far}`))).toBe(false);
+        expect(across.some((line) => line.includes(`link_new to ${far}`))).toBe(false);
 
         const alone = (await fx.invoke('browser_state', { id: far }, 'chat')).lines;
         expect(alone).toEqual([
@@ -139,6 +147,7 @@ describe('browser', () => {
             `refused\tnot-on-view\t${far} stands on board, not on main`,
             `see\tbrowser_state ${far} view board\tnames the canvas it stands on`
         ]);
+        expect((await fx.invoke('browser_state', { id: far }, 'chat')).lines[0]).toStartWith('refused\tview-required\t');
         // A node on a canvas keeps to its lines, and view does not stand in for one.
         expect((await fx.invoke('browser_state', { id: far, view: 'board' })).lines[0]).toStartWith('refused\tnot-a-chat-view\t');
         expect(fx.driven).toEqual([{ browserId: far, action: { kind: 'go', url: 'https://example.com/two' } }]);

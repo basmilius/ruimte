@@ -2,34 +2,33 @@ import { branchRefusal, defaultProvider, readChatPreferences, startingSelection,
 import type { AccountEntry } from '@adecore/agents-react/providers';
 import { useProviders } from '@adecore/agents-react/state';
 import { messageOf } from '@adecore/ui';
-import type { AgentKind, GitRefsResult, ModelSelection, ProjectAccounts, Worktree } from '@ruimte/contracts';
+import type { AgentKind, GitRefsResult, ModelSelection, ProjectAccounts, UncopiedFile, Worktree } from '@ruimte/contracts';
 import { useEffect, useState } from 'react';
 import { perform } from '@/action-port/perform';
 import { useProjectRepos } from '@/controllers/git-repos';
-import { availableAgents } from '@/state/agent-availability';
-import { fireAndForget } from '@/transport-api/transport';
+import { availableAgents, startingAgent } from '@/state/agent-availability';
+import { fireAndForget, TransportError } from '@/transport-api/transport';
 import { useTransport } from '@/workspace/context';
 import { proposedBranch } from '@/worktrees/new-worktree-chat';
 
-type BaseCommit = { ref: string; commit: string; subject: string } | 'missing' | null;
+/* The commit the base names, or why there is none: a null failure when nothing here has that name. Null while it is looked up. */
+type BaseCommit = { ref: string; commit: string; subject: string } | { failure: string | null } | null;
 
-/* The branches a linked worktree has out, which a start reuses; the first entry is the main checkout, and a worktree gone from disk is no place to start. */
-export function reusableBranches(worktrees: readonly Pick<Worktree, 'branch' | 'missing'>[]): Set<string> {
-    return new Set(
-        worktrees
-            .slice(1)
-            .filter((worktree) => worktree.missing !== true && worktree.branch !== '(detached)')
-            .map((worktree) => worktree.branch)
-    );
+/* The linked worktree that has a branch out, which a start reuses; a worktree gone from disk is no place to start. */
+export function reusableWorktree<Listed extends Pick<Worktree, 'branch' | 'missing'>>(worktrees: readonly Listed[], branch: string): Listed | null {
+    return worktrees.find((worktree) => worktree.missing !== true && worktree.branch !== '(detached)' && worktree.branch === branch) ?? null;
 }
 
-/* Makes the worktree a start describes: its branch from the base, or a reused branch as it stands. */
-export async function createStartWorktree(start: WorktreeStart): Promise<Worktree> {
-    const { worktree } = await perform('worktree.create', {
+/*
+ * Makes the worktree a start describes: its branch from the base, or a reused branch as it stands. Answers the ignored
+ * files of the project that did not arrive in a new one too. A null `port` leaves the port to the machine.
+ */
+export async function createStartWorktree(start: WorktreeStart, port: number | null): Promise<{ worktree: Worktree; uncopied: UncopiedFile[] }> {
+    const { worktree, uncopied = [] } = await perform('worktree.create', {
         branch: start.branch.trim(),
-        ...(start.reuses ? {} : { base: start.base.trim() })
+        ...(start.reuses ? {} : { base: start.base.trim(), ...(port === null ? {} : { port }) })
     });
-    return worktree;
+    return { worktree, uncopied };
 }
 
 /* The accounts of the CLI a start may run on; `picked` is null until a person picks one, which leaves it to the project and their order. */
@@ -41,7 +40,6 @@ export interface WorktreeStartAccounts {
 }
 
 export interface WorktreeStart {
-    folder: string;
     refs: GitRefsResult | null;
     /* Why the branches could not be read (not a git repository, no machine); null while it works or when it did. */
     refsFailure: string | null;
@@ -52,6 +50,8 @@ export interface WorktreeStart {
     branchProblem: string | null;
     /* The branch already has a worktree: the start opens it, and a base does not apply. */
     reuses: boolean;
+    /* The port of the worktree it reuses; null for a new one, or one without. */
+    reusedPort: number | null;
     /* The folder is no repository itself but holds several, each of which starts from the branch it is on. */
     several: boolean;
     commit: BaseCommit;
@@ -67,11 +67,10 @@ export interface WorktreeStart {
 }
 
 /*
- * The branch, base and model a chat in a new worktree starts with. `proposed` is the branch the dialog
- * suggests; without one a short name is made up that no branch has. `rule` is what the project it starts
- * in says of accounts.
+ * The branch, base and model a chat in a new worktree starts with, the branch a short made-up name that no
+ * branch has. `rule` is what the project it starts in says of accounts.
  */
-export function useWorktreeStart(folder: string | null, proposed: string | null = null, rule: ProjectAccounts | null = null): WorktreeStart | null {
+export function useWorktreeStart(folder: string | null, rule: ProjectAccounts | null = null): WorktreeStart | null {
     const transport = useTransport();
     const providers = useProviders((s) => s.providers);
     const pickable = availableAgents(providers, 'chat');
@@ -79,7 +78,7 @@ export function useWorktreeStart(folder: string | null, proposed: string | null 
     const [refsFailure, setRefsFailure] = useState<string | null>(null);
     const [typedBranch, setBranch] = useState<string | null>(null);
     const [typedBase, setBase] = useState<string | null>(null);
-    const [worktreeBranches, setWorktreeBranches] = useState<ReadonlySet<string>>(new Set());
+    const [worktrees, setWorktrees] = useState<readonly Worktree[]>([]);
     const [commit, setCommit] = useState<BaseCommit>(null);
     const [pick, setPick] = useState<{ provider: AgentKind; selection: ModelSelection } | null>(null);
     const [pickedAccount, setPickedAccount] = useState<string | null>(null);
@@ -88,14 +87,14 @@ export function useWorktreeStart(folder: string | null, proposed: string | null 
 
     const locals = (refs?.refs ?? []).filter((ref) => ref.kind === 'local').map((ref) => ref.name);
     const [generated, setGenerated] = useState<string | null>(null);
-    if (generated === null && proposed === null && refs !== null) {
+    if (generated === null && refs !== null) {
         setGenerated(proposedBranch(locals));
     }
-    const branch = typedBranch ?? proposed ?? generated ?? '';
+    const branch = typedBranch ?? generated ?? '';
     const base = typedBase ?? refs?.current ?? '';
     const baseName = base.trim();
     const preferences = readChatPreferences();
-    const provider = pick?.provider ?? pickable.find((entry) => entry.kind === defaultProvider(preferences))?.kind ?? pickable[0]?.kind ?? null;
+    const provider = pick?.provider ?? startingAgent(pickable, defaultProvider(preferences));
     const info = pickable.find((entry) => entry.kind === provider);
     const selection = pick?.selection ?? (info ? startingSelection(preferences, info) : null);
     const choice = useNewAccountChoice(provider, rule);
@@ -109,9 +108,10 @@ export function useWorktreeStart(folder: string | null, proposed: string | null 
                   nameOf: choice.nameOf
               }
             : null;
-    const reuses = worktreeBranches.has(branch.trim());
+    const reused = reusableWorktree(worktrees, branch.trim());
+    const reuses = reused !== null;
     const branchProblem = refs === null || reuses ? null : branchRefusal(branch, locals);
-    const baseKnown = commit !== null && commit !== 'missing' && commit.ref === baseName;
+    const baseKnown = commit !== null && 'ref' in commit && commit.ref === baseName;
 
     useEffect(() => {
         if (folder === null) {
@@ -145,7 +145,7 @@ export function useWorktreeStart(folder: string | null, proposed: string | null 
             'git.worktree-list',
             transport.request('git.worktree-list', { repo: folder }).then((answer) => {
                 if (current) {
-                    setWorktreeBranches(reusableBranches(answer.worktrees));
+                    setWorktrees(answer.worktrees);
                 }
             })
         );
@@ -167,9 +167,9 @@ export function useWorktreeStart(folder: string | null, proposed: string | null 
                         setCommit({ ref: baseName, ...answer });
                     }
                 })
-                .catch(() => {
+                .catch((e: unknown) => {
                     if (current) {
-                        setCommit('missing');
+                        setCommit({ failure: e instanceof TransportError && e.code === 'ref-not-found' ? null : messageOf(e) });
                     }
                 });
         }, 200);
@@ -183,7 +183,6 @@ export function useWorktreeStart(folder: string | null, proposed: string | null 
         return null;
     }
     return {
-        folder,
         refs,
         refsFailure,
         branch,
@@ -192,6 +191,7 @@ export function useWorktreeStart(folder: string | null, proposed: string | null 
         setBase,
         branchProblem,
         reuses,
+        reusedPort: reused?.port ?? null,
         several,
         commit,
         baseKnown,

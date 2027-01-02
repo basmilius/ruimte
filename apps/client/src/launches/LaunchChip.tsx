@@ -1,17 +1,29 @@
 import { Icon, IconButton, Menu, PromptDialog, useNow } from '@adecore/ui';
 import { formatAgo } from '@adecore/ui/format';
-import type { GitRepo, LaunchesDocument } from '@ruimte/contracts';
+import type { GitRepo, LaunchBusy, LaunchesDocument } from '@ruimte/contracts';
 import { GitBranch, Pencil, Play, Plus, Search, ShieldCheck, SquareTerminal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useProjectRepos } from '@/controllers/git-repos';
 import type { Translate } from '@/i18n/translate';
-import { chooseAfterSettle, chooseBeforeStart, chooseLaunch, launchActions, showLaunchOutput, startLaunch, worktreeTaskCandidates } from '@/launches/actions';
+import {
+    approveForWorktrees,
+    chooseAfterSettle,
+    chooseBeforeStart,
+    chooseLaunch,
+    launchActions,
+    showLaunchOutput,
+    startLaunch,
+    worktreeTaskCandidates
+} from '@/launches/actions';
 import { foundText, newSuggestions } from '@/launches/editing';
 import { LaunchApprovalDialog } from '@/launches/LaunchApprovalDialog';
 import { LaunchDot, LaunchStatusIcon } from '@/launches/LaunchControls';
 import { headlineOf, launchSections, type LaunchView } from '@/launches/model';
-import { useLaunches, useLaunchMenuOpen, useLaunchSuggestions, useProjectLaunches } from '@/launches/state';
+import { useLaunches, useLaunchMenuOpen, useLaunchSuggestions, useProjectLaunches, type LaunchOwner } from '@/launches/state';
+import { basenameOf } from '@/paths/file-path';
 import { useEndpointId } from '@/state/current-endpoint';
+import { endpointKey } from '@/state/keys';
+import { useProjectList } from '@/state/project-list';
 import { useUi } from '@/state/ui';
 import { HeldCommands } from '@/surface/HeldCommand';
 import { useMachineAnswers } from '@/transport/features';
@@ -19,11 +31,11 @@ import { useMachineAnswers } from '@/transport/features';
 /* Launches belong to the project, so the button lives in the rail, and its menu opens beside it. */
 export function LaunchChip() {
     const { t } = useTranslation('launches');
-    const { key, document, folder, views } = useProjectLaunches();
+    const { key, document, folder, views, worktreeViews } = useProjectLaunches();
     const { repos } = useProjectRepos(folder);
     const pressed = useUi((s) => s.panel.open && s.panel.kind === 'launches');
     const ask = useLaunches((s) => s.ask);
-    const view = headlineOf(views);
+    const view = headlineOf(new Map([...views, ...worktreeViews]));
     const menu = useLaunchMenuOpen();
 
     if (key === null) {
@@ -31,7 +43,6 @@ export function LaunchChip() {
     }
 
     const askedName = ask === null ? '' : (document?.launches.find((launch) => launch.id === ask.launchId)?.name ?? '');
-    const busyName = ask?.kind === 'busy' ? (document?.launches.find((launch) => launch.id === ask.busy.launchId)?.name ?? '') : '';
     const busyPort = ask?.kind === 'busy' ? ask.busy.port : '';
 
     return (
@@ -79,7 +90,7 @@ export function LaunchChip() {
             <PromptDialog
                 open={ask?.kind === 'busy'}
                 title={t('busy.title', { port: busyPort })}
-                description={t('busy.description', { other: busyName, port: busyPort, name: askedName })}
+                description={ask?.kind === 'busy' && <BusyQuestion owner={ask.owner} busy={ask.busy} name={askedName} />}
                 confirmLabel={t('busy.confirm')}
                 confirmIcon={Play}
                 onConfirm={() => {
@@ -94,13 +105,30 @@ export function LaunchChip() {
     );
 }
 
+/* Any project of the machine may hold the port, and a launch id such as `dev` repeats between them, so the holder is named from its own project. */
+function BusyQuestion({ owner, busy, name }: { owner: LaunchOwner; busy: LaunchBusy; name: string }) {
+    const { t } = useTranslation('launches');
+    const holder = useLaunches((s) => s.documents[endpointKey(owner.endpointId, busy.projectId)]);
+    const project = useProjectList((s) => s.projects.find((row) => row.endpointId === owner.endpointId && row.summary.projectId === busy.projectId));
+    // Launches are read only for a project this window had on screen, and an id is a readable word.
+    const other = holder?.launches.find((launch) => launch.id === busy.launchId)?.name ?? busy.launchId;
+
+    if (busy.projectId === owner.projectId) {
+        return t('busy.description', { other, name });
+    }
+
+    return t('busy.otherProject', { other, project: project?.summary.name ?? busy.projectId, name });
+}
+
 /*
  * The checkouts come from whoever holds the menu, read before it opens, so the rows do not regroup
  * under a sub-folder while a person looks. The panel shows the output itself, so it leaves that item out.
  */
 export function LaunchMenu({ repos, showOutput = true }: { repos: readonly GitRepo[]; showOutput?: boolean }) {
     const { t } = useTranslation('launches');
-    const { document, folder, views } = useProjectLaunches();
+    const { document, folder, views, worktreeViews } = useProjectLaunches();
+    // One a person stopped, or whose worktree is gone, is no news any more.
+    const runs = [...worktreeViews].filter(([, view]) => view.phase !== 'idle');
     const sections = document === null || folder === null ? [] : launchSections(document.launches, folder, repos);
 
     return (
@@ -116,7 +144,16 @@ export function LaunchMenu({ repos, showOutput = true }: { repos: readonly GitRe
                     })}
                 </Menu.Group>
             ))}
+            {runs.length > 0 && (
+                <Menu.Group>
+                    <Menu.GroupLabel>{t('worktrees.running')}</Menu.GroupLabel>
+                    {runs.map(([key, view]) => (
+                        <LaunchRow key={key} view={view} />
+                    ))}
+                </Menu.Group>
+            )}
             {sections.length > 0 && <Menu.Separator />}
+            {document !== null && <WorktreeApprovals document={document} />}
             {document !== null && <WorktreeTasks document={document} />}
             {sections.length > 0 && showOutput && (
                 <Menu.Item onClick={() => showLaunchOutput()}>
@@ -128,6 +165,47 @@ export function LaunchMenu({ repos, showOutput = true }: { repos: readonly GitRe
             </Menu.Item>
         </>
     );
+}
+
+/* Which launches an agent may start in its own worktree. A yes covers the command as it stands, so the row shows it. */
+function WorktreeApprovals({ document }: { document: LaunchesDocument }) {
+    const { t } = useTranslation('launches');
+    const answers = useMachineAnswers(useEndpointId(), 'launch.approveWorktrees');
+
+    if (!answers || document.launches.length === 0) {
+        return null;
+    }
+
+    const approved = new Set(document.worktrees);
+
+    return (
+        <Menu.SubmenuRoot>
+            <Menu.SubmenuTrigger>
+                <span className="flex min-w-0 grow items-center gap-2">
+                    <Icon icon={ShieldCheck} size={14} />
+                    <span className="truncate">{t('worktrees.approve')}</span>
+                </span>
+            </Menu.SubmenuTrigger>
+            <Menu.Popup className="min-w-56">
+                {document.launches.map((launch) => (
+                    <Menu.Item key={launch.id} disabled={approved.has(launch.id)} onClick={() => void approveForWorktrees(launch.id)}>
+                        <span className="min-w-0 truncate">{launch.name}</span>
+                        <Menu.Hint className="max-w-48 truncate">
+                            {approved.has(launch.id) ? t('worktrees.approved') : (launch.command ?? membersText(document, launch.launches ?? []))}
+                        </Menu.Hint>
+                    </Menu.Item>
+                ))}
+                <p className="max-w-72 px-2.5 pt-1 pb-1.5 text-xs text-text-muted">{t('worktrees.description')}</p>
+            </Menu.Popup>
+        </Menu.SubmenuRoot>
+    );
+}
+
+function membersText(document: LaunchesDocument, members: readonly string[]): string {
+    return document.launches
+        .filter((launch) => members.includes(launch.id))
+        .map((launch) => launch.name)
+        .join(', ');
 }
 
 const NO_TASK = '';
@@ -235,15 +313,16 @@ function rowHint(view: LaunchView, now: number, t: Translate): string | null {
 function LaunchRow({ view }: { view: LaunchView }) {
     const { t } = useTranslation('launches');
     const now = useNow(30_000);
-    const { launch } = view;
-    const hint = rowHint(view, now, t);
+    const { launch, worktree } = view;
+    const place = worktree === undefined ? null : basenameOf(worktree);
+    const hint = [place, rowHint(view, now, t)].filter((part) => part !== null).join(' · ');
 
     return (
-        <Menu.Row aria-label={launch.name}>
-            <Menu.Item onClick={() => chooseLaunch(launch.id)}>
-                <LaunchStatusIcon view={view} size={14} />
+        <Menu.Row aria-label={place === null ? launch.name : t('worktrees.run', { name: launch.name, worktree: place })}>
+            <Menu.Item onClick={() => chooseLaunch(launch.id, worktree)}>
+                <LaunchStatusIcon view={view} />
                 <span className="min-w-0 truncate">{launch.name}</span>
-                {hint !== null && <Menu.Hint className="max-w-48 truncate">{hint}</Menu.Hint>}
+                {hint !== '' && <Menu.Hint className="max-w-48 truncate">{hint}</Menu.Hint>}
             </Menu.Item>
             {launchActions(view, t).map((action) => (
                 <Menu.RowAction
@@ -255,11 +334,13 @@ function LaunchRow({ view }: { view: LaunchView }) {
                     onClick={action.run}
                 />
             ))}
-            <Menu.RowAction
-                icon={Pencil}
-                label={t('editLaunch', { name: launch.name })}
-                onClick={() => useLaunches.getState().setDialog({ kind: 'edit', launchId: launch.id })}
-            />
+            {worktree === undefined && (
+                <Menu.RowAction
+                    icon={Pencil}
+                    label={t('editLaunch', { name: launch.name })}
+                    onClick={() => useLaunches.getState().setDialog({ kind: 'edit', launchId: launch.id })}
+                />
+            )}
         </Menu.Row>
     );
 }

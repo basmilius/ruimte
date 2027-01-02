@@ -23,6 +23,7 @@ import {
     repoKey,
     repoParts,
     shownFile,
+    stateGroups,
     statusOf,
     SYNTHETIC_PREFIX,
     toggleItems,
@@ -154,7 +155,7 @@ describe('the list as one tree', () => {
     const group = (name: string): string => `${SYNTHETIC_PREFIX}${name}`;
     const one = buildGitTree(
         [{ path: '/repo', label: 'repo', entries: entriesOf([file('src/state/a.ts'), file('src/state/b.ts', 'staged'), file('new.ts', 'untracked', '?')]) }],
-        label
+        stateGroups(label)
     );
 
     test('one checkout has a row per group and none for the repository', () => {
@@ -187,7 +188,7 @@ describe('the list as one tree', () => {
     });
 
     test('a group with one folder under it keeps a row of its own', () => {
-        const layout = buildGitTree([{ path: '/repo', label: 'repo', entries: entriesOf([file('src/a.ts')]) }], label);
+        const layout = buildGitTree([{ path: '/repo', label: 'repo', entries: entriesOf([file('src/a.ts')]) }], stateGroups(label));
         expect(layout.paths).toEqual([`${group('Changes')}/src/a.ts`]);
     });
 
@@ -197,7 +198,7 @@ describe('the list as one tree', () => {
                 { path: '/work', label: 'work', entries: entriesOf([file('a.ts')]) },
                 { path: '/work/packages/lib', label: 'packages/lib', entries: entriesOf([file('src/b.ts'), file('c.ts', 'untracked', '?')]) }
             ],
-            label
+            stateGroups(label)
         );
         const lib = `${SYNTHETIC_PREFIX}packages${FOLDER_JOIN}lib`;
         expect(layout.paths.sort()).toEqual(
@@ -218,7 +219,7 @@ describe('the list as one tree', () => {
                 { path: '/work/api', label: 'api', entries: entriesOf([file('a.ts')]) },
                 { path: '/work/infra', label: 'infra', entries: [], clean: true }
             ],
-            label
+            stateGroups(label)
         );
         expect(layout.paths).toContain(`${group('Changes')}/${SYNTHETIC_PREFIX}infra/`);
         expect(layout.nodes.get(`${group('Changes')}/${SYNTHETIC_PREFIX}infra`)).toMatchObject({ kind: 'repo', cwd: '/work/infra', items: [] });
@@ -230,7 +231,7 @@ describe('the list as one tree', () => {
                 { path: '/a/app', label: 'app', entries: entriesOf([file('x.ts')]) },
                 { path: '/b/app', label: 'app', entries: entriesOf([file('y.ts')]) }
             ],
-            label
+            stateGroups(label)
         );
         expect([...layout.nodes.values()].filter((node) => node.kind === 'repo')).toHaveLength(2);
     });
@@ -246,7 +247,7 @@ describe('the list as one tree', () => {
                 },
                 { path: '/a', label: 'a', entries: entriesOf([file('d.ts')]) }
             ],
-            dutch
+            stateGroups(dutch)
         );
         const sorted = [...layout.paths]
             .map((path) => ({ isDirectory: false, segments: path.split('/') }))
@@ -267,7 +268,7 @@ describe('a box over rows of more than one repository', () => {
             { path: '/one', label: 'one', entries: entriesOf([file('a.ts', 'staged'), file('b.ts'), file('x.ts', 'conflicted', 'UU')]) },
             { path: '/two', label: 'two', entries: entriesOf([file('c.ts'), file('d.ts', 'untracked', '?')]) }
         ],
-        (group) => group
+        stateGroups((group) => group)
     );
     const groupOf = (name: GitGroup): GitTreeNode => [...layout.nodes.values()].find((node) => node.kind === 'group' && node.group === name)!;
 
@@ -306,7 +307,7 @@ describe('the folders a group folds', () => {
             file('src/c.ts', 'untracked', '?'),
             file('apps/client/d.ts')
         ];
-        const collapsed = new Set(allCollapseKeys(files, '/repo'));
+        const collapsed = new Set(allCollapseKeys([{ path: '/repo', label: 'repo', entries: entriesOf(files) }], stateGroups(String)));
         expect([...collapsed].sort()).toEqual(
             [
                 `${gitTreeScope('/repo', 'changes')}/src`,
@@ -335,7 +336,7 @@ describe('the folders a group folds', () => {
                 },
                 { path: '/two', label: 'two', entries: entriesOf([file('e.ts')]) }
             ],
-            (group) => group
+            stateGroups((group) => group)
         );
         const keyOfPath = (path: string): string => `${gitTreeScope('/one', 'changes')}/${path}`;
         const branches = foldedBranches(layout, [], [keyOfPath('src')]);

@@ -326,7 +326,9 @@ import XCTest
 
     // MARK: The state
 
-    private func board(_ requests: [JSONValue], status: AgentStatus = .needsYou) throws -> NowBoard {
+    private func board(
+        _ requests: [JSONValue], status: AgentStatus = .needsYou, cards: [WaitingCard] = []
+    ) throws -> NowBoard {
         let read = ChatWire.info(["requests": .array(requests)]).chatInfo.requests ?? []
         let project = ProjectRowWire.sidebarEntry(
             ProjectRowWire.summary("app", name: "ruimte", opened: 1, scratch: false),
@@ -343,6 +345,7 @@ import XCTest
                 attention: NowAttention(
                     statuses: ["chat": status, "term": .needsYou, "busy": .running, "ended": .error],
                     unseen: ["ended"], requests: ["chat": read.compactMap(NowRequest.init)],
+                    cards: ["chat": cards],
                     agents: ["chat": ChatAgentIdentity(provider: "claude", model: "opus")],
                     finishedAt: ["ended": 1_800_000_000_000]))
         ])
@@ -363,6 +366,53 @@ import XCTest
         XCTAssertEqual(state.working.map(\.title), ["Fix test"])
         XCTAssertEqual(state.finished.map(\.failed), [true])
         XCTAssertEqual(state.finished.first?.since, Self.noon)
+    }
+
+    func testAFailedTurnAndAPausedChatDoNotReadAsFinishedOnTheWatch() {
+        let project = ProjectRowWire.sidebarEntry(
+            ProjectRowWire.summary("app", name: "App", opened: 1),
+            views: ["failed", "paused", "done"].map { ProjectRowWire.sidebarView($0, kind: "chat") }
+        ).sidebarEntry
+        let board = NowBoard.build([
+            NowMachineInput(
+                machineID: "mac", machineName: "Mac Studio", projects: [project],
+                attention: NowAttention(
+                    statuses: ["failed": .idle, "paused": .idle, "done": .idle],
+                    finishedAt: ["failed": 3_000, "paused": 2_000, "done": 1_000],
+                    stops: [
+                        "failed": .failed(at: 3_000),
+                        "paused": .paused(overload: false, resetsAt: nil, resumeAt: 9_000),
+                    ]))
+        ])
+        let mac = WatchMachine(id: "mac", name: "Mac Studio", online: true, readAt: Self.noon)
+        let state = WatchState.snapshot(board: board, machines: [mac], read: ["mac"], last: nil, at: Self.noon)
+        XCTAssertEqual(state.finished.map(\.nodeID), ["failed", "paused", "done"])
+        XCTAssertEqual(state.finished.map(\.failed), [true, nil, nil])
+        XCTAssertEqual(state.finished.map(\.paused), [nil, true, nil])
+        XCTAssertEqual(state.finished[1].resumesAt, Date(timeIntervalSince1970: 9))
+    }
+
+    func testACardIsAPageThatSaysItsKindAndCarriesNothingToAnswer() throws {
+        let mac = WatchMachine(id: "mac", name: "Mac Studio", online: true, readAt: Self.noon)
+        let cards = try ["s1", "s2"].map { id in
+            WaitingCard.secret(
+                try JSONValue.object([
+                    "requestId": .string(id), "nodeId": .string("chat"), "projectId": .string("app"),
+                    "label": .string("Stripe test key"), "reason": .string("To try the checkout"),
+                    "replaces": .bool(false), "createdAt": .number(2_000_000), "expiresAt": .number(3_000_000),
+                ]).decoded(as: SecretRequest.self))
+        }
+        let state = WatchState.snapshot(
+            board: try board([approval()], cards: cards), machines: [mac], read: ["mac"], last: nil, at: Self.noon)
+        XCTAssertEqual(
+            Set(state.requests.map(\.id)).count, state.requests.count, "every page has an id of its own")
+        let pages = state.requests.filter { $0.line != nil }
+        XCTAssertEqual(pages.map(\.kind), [.phone, .phone])
+        XCTAssertEqual(pages.map(\.line), ["Asks for a secret", "Asks for a secret"])
+        XCTAssertTrue(pages.allSatisfy { WatchRequestReference($0) == nil && $0.nodeID == "chat" })
+        XCTAssertEqual(pages.first?.waitingSince, Date(timeIntervalSince1970: 2_000))
+        let sent = try String(decoding: JSONEncoder().encode(pages), as: UTF8.self)
+        XCTAssertFalse(sent.contains("Stripe") || sent.contains("checkout"))
     }
 
     func testAMachineThatWasNotReadKeepsWhatTheWatchHadOfIt() throws {

@@ -1,6 +1,7 @@
 import { FileTree, Icon, Pill } from '@adecore/ui';
 import clsx from 'clsx';
 import { ArrowDown, ArrowUp, CircleAlert, type LucideIcon } from 'lucide-react';
+import type { ReactNode } from 'react';
 import type { DecorationPart } from './git-tree';
 
 const MARKS: Partial<Record<NonNullable<DecorationPart['kind']>, LucideIcon>> = {
@@ -9,9 +10,11 @@ const MARKS: Partial<Record<NonNullable<DecorationPart['kind']>, LucideIcon>> = 
     'needs-you': CircleAlert
 };
 
-export function GitTreeMarks({ parts }: { parts: readonly DecorationPart[] }) {
+/* `children` stand before the parts. */
+export function GitTreeMarks({ parts, children }: { parts: readonly DecorationPart[]; children?: ReactNode }) {
     return (
         <FileTree.Decoration className="font-mono text-2xs tabular-nums">
+            {children}
             {parts.map((part, index) => {
                 const mark = part.kind === undefined ? undefined : MARKS[part.kind];
                 if (mark !== undefined) {

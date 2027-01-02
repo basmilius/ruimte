@@ -4082,6 +4082,170 @@
       "status": "error"
     }
   ],
+  "chatStop": [
+    {
+      "name": "a finished turn",
+      "info": {
+        "status": "idle"
+      },
+      "stop": null
+    },
+    {
+      "name": "a failed turn",
+      "info": {
+        "status": "idle",
+        "failure": {
+          "at": 5,
+          "kind": "error"
+        }
+      },
+      "stop": {
+        "state": "failed",
+        "kind": "error",
+        "at": 5
+      }
+    },
+    {
+      "name": "a failed turn that left agents working",
+      "info": {
+        "status": "idle",
+        "failure": {
+          "at": 5,
+          "kind": "error"
+        },
+        "delegating": true
+      },
+      "stop": {
+        "state": "failed",
+        "kind": "error",
+        "at": 5
+      }
+    },
+    {
+      "name": "an error of a machine without failure",
+      "info": {
+        "status": "error"
+      },
+      "stop": null
+    },
+    {
+      "name": "a new turn after a failed one",
+      "info": {
+        "status": "running",
+        "failure": {
+          "at": 5,
+          "kind": "error"
+        }
+      },
+      "stop": null
+    },
+    {
+      "name": "a turn that opens after a failed one",
+      "info": {
+        "status": "idle",
+        "activeTurnId": "turn-2",
+        "failure": {
+          "at": 5,
+          "kind": "error"
+        }
+      },
+      "stop": null
+    },
+    {
+      "name": "a question after a failed turn",
+      "info": {
+        "status": "needs-you",
+        "failure": {
+          "at": 5,
+          "kind": "error"
+        }
+      },
+      "stop": null
+    },
+    {
+      "name": "a plan limit without a time",
+      "info": {
+        "status": "idle",
+        "limit": {
+          "kind": "usage"
+        },
+        "failure": {
+          "at": 5,
+          "kind": "usage"
+        }
+      },
+      "stop": {
+        "state": "paused",
+        "limit": {
+          "kind": "usage"
+        }
+      }
+    },
+    {
+      "name": "a plan limit it takes up again",
+      "info": {
+        "status": "idle",
+        "limit": {
+          "kind": "usage",
+          "resetsAt": 9
+        },
+        "resumeAt": 10
+      },
+      "stop": {
+        "state": "paused",
+        "limit": {
+          "kind": "usage",
+          "resetsAt": 9
+        },
+        "resumeAt": 10
+      }
+    },
+    {
+      "name": "an overload it tries again",
+      "info": {
+        "status": "idle",
+        "limit": {
+          "kind": "overload"
+        },
+        "resumeAt": 10
+      },
+      "stop": {
+        "state": "paused",
+        "limit": {
+          "kind": "overload"
+        },
+        "resumeAt": 10
+      }
+    },
+    {
+      "name": "an overload nobody tries again",
+      "info": {
+        "status": "idle",
+        "limit": {
+          "kind": "overload"
+        },
+        "failure": {
+          "at": 5,
+          "kind": "overload"
+        }
+      },
+      "stop": {
+        "state": "failed",
+        "kind": "overload",
+        "at": 5
+      }
+    },
+    {
+      "name": "an overload of a machine without failure",
+      "info": {
+        "status": "idle",
+        "limit": {
+          "kind": "overload"
+        }
+      },
+      "stop": null
+    }
+  ],
   "sidebar": {
     "shared": [
       "board",
@@ -4208,16 +4372,6 @@
           "edges": []
         },
         "listed": true,
-        "head": {
-          "id": "board",
-          "name": "Board",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": true,
-          "flag": "red"
-        },
-        "self": null,
         "row": {
           "id": "board",
           "name": "Board",
@@ -4296,15 +4450,6 @@
           "edges": []
         },
         "listed": false,
-        "head": {
-          "id": "elsewhere",
-          "name": "Other machine",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": null,
         "row": null
       },
       {
@@ -4317,15 +4462,6 @@
           "edges": []
         },
         "listed": true,
-        "head": {
-          "id": "bare",
-          "name": "Bare",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": null,
         "row": {
           "id": "bare",
           "name": "Bare",
@@ -4348,20 +4484,6 @@
           }
         },
         "listed": true,
-        "head": {
-          "id": "shell",
-          "name": "Shell",
-          "icon": null,
-          "provider": "codex",
-          "path": null,
-          "shared": false
-        },
-        "self": {
-          "id": "shell",
-          "title": "Shell",
-          "kind": "terminal",
-          "provider": "codex"
-        },
         "row": {
           "id": "shell",
           "name": "Shell",
@@ -4387,20 +4509,6 @@
           "node": {}
         },
         "listed": true,
-        "head": {
-          "id": "plain-shell",
-          "name": "Plain shell",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": {
-          "id": "plain-shell",
-          "title": "Plain shell",
-          "kind": "terminal",
-          "provider": null
-        },
         "row": {
           "id": "plain-shell",
           "name": "Plain shell",
@@ -4428,21 +4536,6 @@
           }
         },
         "listed": true,
-        "head": {
-          "id": "talk",
-          "name": "Talk",
-          "icon": null,
-          "provider": "claude",
-          "path": null,
-          "shared": true,
-          "flag": "blue"
-        },
-        "self": {
-          "id": "talk",
-          "title": "Talk",
-          "kind": "chat",
-          "provider": "claude"
-        },
         "row": {
           "id": "talk",
           "name": "Talk",
@@ -4469,20 +4562,6 @@
           "node": {}
         },
         "listed": true,
-        "head": {
-          "id": "talk-fixed",
-          "name": "Fixed",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": {
-          "id": "talk-fixed",
-          "title": "Fixed",
-          "kind": "chat",
-          "provider": null
-        },
         "row": {
           "id": "talk-fixed",
           "name": "Fixed",
@@ -4509,20 +4588,6 @@
           "empty": true
         },
         "listed": false,
-        "head": {
-          "id": "talk-empty",
-          "name": "Nobody wrote here",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": {
-          "id": "talk-empty",
-          "title": "Nobody wrote here",
-          "kind": "chat",
-          "provider": null
-        },
         "row": null
       },
       {
@@ -4534,20 +4599,6 @@
           "hidden": true
         },
         "listed": false,
-        "head": {
-          "id": "talk-hidden",
-          "name": "Inline edit",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": {
-          "id": "talk-hidden",
-          "title": "Inline edit",
-          "kind": "chat",
-          "provider": null
-        },
         "row": null
       },
       {
@@ -4559,20 +4610,6 @@
           "drawnBy": "pets"
         },
         "listed": false,
-        "head": {
-          "id": "talk-drawn",
-          "name": "Drawn by an extension",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": {
-          "id": "talk-drawn",
-          "title": "Drawn by an extension",
-          "kind": "chat",
-          "provider": null
-        },
         "row": null
       },
       {
@@ -4585,20 +4622,6 @@
           "hidden": true
         },
         "listed": false,
-        "head": {
-          "id": "talk-empty-hidden",
-          "name": "Both",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": {
-          "id": "talk-empty-hidden",
-          "title": "Both",
-          "kind": "chat",
-          "provider": null
-        },
         "row": null
       },
       {
@@ -4610,22 +4633,6 @@
           "titleSource": "user"
         },
         "listed": true,
-        "head": {
-          "id": "web",
-          "name": "Docs",
-          "titleSource": "user",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": {
-          "id": "web",
-          "title": "Docs",
-          "titleSource": "user",
-          "kind": "browser",
-          "provider": null
-        },
         "row": {
           "id": "web",
           "name": "Docs",
@@ -4653,15 +4660,6 @@
           "path": "docs/README.md"
         },
         "listed": true,
-        "head": {
-          "id": "readme",
-          "name": "README",
-          "icon": null,
-          "provider": null,
-          "path": "docs/README.md",
-          "shared": true
-        },
-        "self": null,
         "row": {
           "id": "readme",
           "name": "README",
@@ -4682,15 +4680,6 @@
           "path": "/etc/hosts"
         },
         "listed": true,
-        "head": {
-          "id": "outside",
-          "name": "Outside",
-          "icon": null,
-          "provider": null,
-          "path": "/etc/hosts",
-          "shared": false
-        },
-        "self": null,
         "row": {
           "id": "outside",
           "name": "Outside",
@@ -4710,15 +4699,6 @@
           "name": "Sketch"
         },
         "listed": true,
-        "head": {
-          "id": "sketch",
-          "name": "Sketch",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": null,
         "row": {
           "id": "sketch",
           "name": "Sketch",
@@ -4738,15 +4718,6 @@
           "name": "Flow"
         },
         "listed": true,
-        "head": {
-          "id": "flow",
-          "name": "Flow",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": null,
         "row": {
           "id": "flow",
           "name": "Flow",
@@ -4766,15 +4737,6 @@
           "name": "sep"
         },
         "listed": true,
-        "head": {
-          "id": "sep",
-          "name": "sep",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": null,
         "row": {
           "id": "sep",
           "name": "sep",
@@ -4794,15 +4756,6 @@
           "name": "Later"
         },
         "listed": true,
-        "head": {
-          "id": "sub",
-          "name": "Later",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": null,
         "row": {
           "id": "sub",
           "name": "Later",
@@ -4816,5 +4769,1654 @@
         }
       }
     ]
-  }
+  },
+  "diffPatches": {
+    "small": "diff --git a/cart.ts b/cart.ts\n--- a/cart.ts\n+++ b/cart.ts\n@@ -4,3 +4,4 @@\n keep\n-old\n+fresh\n+more\n tail\n",
+    "moved": "diff --git a/cart.ts b/cart.ts\n--- a/cart.ts\n+++ b/cart.ts\n@@ -4,3 +4,5 @@\n keep\n-old\n+added\n+fresh\n+more\n tail\n",
+    "changed": "diff --git a/cart.ts b/cart.ts\n--- a/cart.ts\n+++ b/cart.ts\n@@ -4,3 +4,4 @@\n keep\n-old\n+other\n+more\n tail\n",
+    "twice": "diff --git a/cart.ts b/cart.ts\n--- a/cart.ts\n+++ b/cart.ts\n@@ -1,6 +1,8 @@\n a {\n+return null;\n }\n \n b {\n+return null;\n }\n end\n",
+    "far": "diff --git a/cart.ts b/cart.ts\n--- a/cart.ts\n+++ b/cart.ts\n@@ -9,3 +9,3 @@\n line 9\n-line 10\n+ten\n line 11\n@@ -29,3 +29,3 @@\n line 29\n-line 30\n+thirty\n line 31\n"
+  },
+  "diffComments": [
+    {
+      "patch": "small",
+      "from": 0,
+      "to": 0,
+      "comment": {
+        "side": "new",
+        "startLine": 4,
+        "endLine": 4,
+        "lines": [
+          "keep"
+        ],
+        "above": [],
+        "below": [
+          "fresh",
+          "more",
+          "tail"
+        ]
+      },
+      "stands": {
+        "small": "line 4, row 0",
+        "moved": "line 4, row 0",
+        "changed": "line 4, row 0",
+        "twice": "line 4, row 3",
+        "far": "line 4, row 0"
+      }
+    },
+    {
+      "patch": "small",
+      "from": 0,
+      "to": 2,
+      "comment": {
+        "side": "new",
+        "startLine": 4,
+        "endLine": 5,
+        "lines": [
+          "keep",
+          "fresh"
+        ],
+        "patch": [
+          " keep",
+          "-old",
+          "+fresh"
+        ],
+        "above": [],
+        "below": [
+          "more",
+          "tail"
+        ]
+      },
+      "stands": {
+        "small": "line 4, row 2",
+        "moved": "line 4, row 2",
+        "changed": "line 4, row 2",
+        "twice": "line 4, row 4",
+        "far": "line 4, row 0"
+      }
+    },
+    {
+      "patch": "small",
+      "from": 1,
+      "to": 1,
+      "comment": {
+        "side": "old",
+        "startLine": 5,
+        "endLine": 5,
+        "lines": [
+          "old"
+        ],
+        "above": [
+          "keep"
+        ],
+        "below": [
+          "tail"
+        ]
+      },
+      "stands": {
+        "small": "line 5, row 1",
+        "moved": "line 5, row 1",
+        "changed": "line 5, row 1",
+        "twice": "line 5, row 6",
+        "far": "line 5, row 0"
+      }
+    },
+    {
+      "patch": "small",
+      "from": 1,
+      "to": 3,
+      "comment": {
+        "side": "new",
+        "startLine": 5,
+        "endLine": 6,
+        "lines": [
+          "fresh",
+          "more"
+        ],
+        "patch": [
+          "-old",
+          "+fresh",
+          "+more"
+        ],
+        "above": [
+          "keep"
+        ],
+        "below": [
+          "tail"
+        ]
+      },
+      "stands": {
+        "small": "line 5, row 3",
+        "moved": "line 6, row 4",
+        "changed": "line 5, row 3",
+        "twice": "line 5, row 5",
+        "far": "line 5, row 0"
+      }
+    },
+    {
+      "patch": "small",
+      "from": 2,
+      "to": 2,
+      "comment": {
+        "side": "new",
+        "startLine": 5,
+        "endLine": 5,
+        "lines": [
+          "fresh"
+        ],
+        "above": [
+          "keep"
+        ],
+        "below": [
+          "more",
+          "tail"
+        ]
+      },
+      "stands": {
+        "small": "line 5, row 2",
+        "moved": "line 6, row 3",
+        "changed": "line 5, row 2",
+        "twice": "line 5, row 4",
+        "far": "line 5, row 0"
+      }
+    },
+    {
+      "patch": "small",
+      "from": 2,
+      "to": 4,
+      "comment": {
+        "side": "new",
+        "startLine": 5,
+        "endLine": 7,
+        "lines": [
+          "fresh",
+          "more",
+          "tail"
+        ],
+        "above": [
+          "keep"
+        ],
+        "below": []
+      },
+      "stands": {
+        "small": "line 5, row 4",
+        "moved": "line 5, row 4",
+        "changed": "line 5, row 4",
+        "twice": "line 5, row 6",
+        "far": "line 5, row 0"
+      }
+    },
+    {
+      "patch": "small",
+      "from": 3,
+      "to": 3,
+      "comment": {
+        "side": "new",
+        "startLine": 6,
+        "endLine": 6,
+        "lines": [
+          "more"
+        ],
+        "above": [
+          "fresh",
+          "keep"
+        ],
+        "below": [
+          "tail"
+        ]
+      },
+      "stands": {
+        "small": "line 6, row 3",
+        "moved": "line 7, row 4",
+        "changed": "line 6, row 3",
+        "twice": "line 6, row 5",
+        "far": "line 6, row 0"
+      }
+    },
+    {
+      "patch": "small",
+      "from": 4,
+      "to": 4,
+      "comment": {
+        "side": "new",
+        "startLine": 7,
+        "endLine": 7,
+        "lines": [
+          "tail"
+        ],
+        "above": [
+          "more",
+          "fresh",
+          "keep"
+        ],
+        "below": []
+      },
+      "stands": {
+        "small": "line 7, row 4",
+        "moved": "line 7, row 4",
+        "changed": "line 7, row 4",
+        "twice": "line 7, row 6",
+        "far": "line 7, row 0"
+      }
+    },
+    {
+      "patch": "moved",
+      "from": 0,
+      "to": 0,
+      "comment": {
+        "side": "new",
+        "startLine": 4,
+        "endLine": 4,
+        "lines": [
+          "keep"
+        ],
+        "above": [],
+        "below": [
+          "added",
+          "fresh",
+          "more"
+        ]
+      },
+      "stands": {
+        "small": "line 4, row 0",
+        "moved": "line 4, row 0",
+        "changed": "line 4, row 0",
+        "twice": "line 4, row 3",
+        "far": "line 4, row 0"
+      }
+    },
+    {
+      "patch": "moved",
+      "from": 0,
+      "to": 2,
+      "comment": {
+        "side": "new",
+        "startLine": 4,
+        "endLine": 5,
+        "lines": [
+          "keep",
+          "added"
+        ],
+        "patch": [
+          " keep",
+          "-old",
+          "+added"
+        ],
+        "above": [],
+        "below": [
+          "fresh",
+          "more",
+          "tail"
+        ]
+      },
+      "stands": {
+        "small": "line 4, row 2",
+        "moved": "line 4, row 2",
+        "changed": "line 4, row 2",
+        "twice": "line 4, row 4",
+        "far": "line 4, row 0"
+      }
+    },
+    {
+      "patch": "moved",
+      "from": 1,
+      "to": 1,
+      "comment": {
+        "side": "old",
+        "startLine": 5,
+        "endLine": 5,
+        "lines": [
+          "old"
+        ],
+        "above": [
+          "keep"
+        ],
+        "below": [
+          "tail"
+        ]
+      },
+      "stands": {
+        "small": "line 5, row 1",
+        "moved": "line 5, row 1",
+        "changed": "line 5, row 1",
+        "twice": "line 5, row 6",
+        "far": "line 5, row 0"
+      }
+    },
+    {
+      "patch": "moved",
+      "from": 1,
+      "to": 3,
+      "comment": {
+        "side": "new",
+        "startLine": 5,
+        "endLine": 6,
+        "lines": [
+          "added",
+          "fresh"
+        ],
+        "patch": [
+          "-old",
+          "+added",
+          "+fresh"
+        ],
+        "above": [
+          "keep"
+        ],
+        "below": [
+          "more",
+          "tail"
+        ]
+      },
+      "stands": {
+        "small": "line 5, row 3",
+        "moved": "line 5, row 3",
+        "changed": "line 5, row 3",
+        "twice": "line 5, row 5",
+        "far": "line 5, row 0"
+      }
+    },
+    {
+      "patch": "moved",
+      "from": 2,
+      "to": 2,
+      "comment": {
+        "side": "new",
+        "startLine": 5,
+        "endLine": 5,
+        "lines": [
+          "added"
+        ],
+        "above": [
+          "keep"
+        ],
+        "below": [
+          "fresh",
+          "more",
+          "tail"
+        ]
+      },
+      "stands": {
+        "small": "line 5, row 2",
+        "moved": "line 5, row 2",
+        "changed": "line 5, row 2",
+        "twice": "line 5, row 4",
+        "far": "line 5, row 0"
+      }
+    },
+    {
+      "patch": "moved",
+      "from": 2,
+      "to": 4,
+      "comment": {
+        "side": "new",
+        "startLine": 5,
+        "endLine": 7,
+        "lines": [
+          "added",
+          "fresh",
+          "more"
+        ],
+        "above": [
+          "keep"
+        ],
+        "below": [
+          "tail"
+        ]
+      },
+      "stands": {
+        "small": "line 5, row 4",
+        "moved": "line 5, row 4",
+        "changed": "line 5, row 4",
+        "twice": "line 5, row 6",
+        "far": "line 5, row 0"
+      }
+    },
+    {
+      "patch": "moved",
+      "from": 3,
+      "to": 3,
+      "comment": {
+        "side": "new",
+        "startLine": 6,
+        "endLine": 6,
+        "lines": [
+          "fresh"
+        ],
+        "above": [
+          "added",
+          "keep"
+        ],
+        "below": [
+          "more",
+          "tail"
+        ]
+      },
+      "stands": {
+        "small": "line 5, row 2",
+        "moved": "line 6, row 3",
+        "changed": "line 6, row 3",
+        "twice": "line 6, row 5",
+        "far": "line 6, row 0"
+      }
+    },
+    {
+      "patch": "moved",
+      "from": 3,
+      "to": 5,
+      "comment": {
+        "side": "new",
+        "startLine": 6,
+        "endLine": 8,
+        "lines": [
+          "fresh",
+          "more",
+          "tail"
+        ],
+        "above": [
+          "added",
+          "keep"
+        ],
+        "below": []
+      },
+      "stands": {
+        "small": "line 6, row 4",
+        "moved": "line 6, row 5",
+        "changed": "line 6, row 4",
+        "twice": "line 6, row 7",
+        "far": "line 6, row 0"
+      }
+    },
+    {
+      "patch": "moved",
+      "from": 4,
+      "to": 4,
+      "comment": {
+        "side": "new",
+        "startLine": 7,
+        "endLine": 7,
+        "lines": [
+          "more"
+        ],
+        "above": [
+          "fresh",
+          "added",
+          "keep"
+        ],
+        "below": [
+          "tail"
+        ]
+      },
+      "stands": {
+        "small": "line 6, row 3",
+        "moved": "line 7, row 4",
+        "changed": "line 6, row 3",
+        "twice": "line 7, row 6",
+        "far": "line 7, row 0"
+      }
+    },
+    {
+      "patch": "moved",
+      "from": 5,
+      "to": 5,
+      "comment": {
+        "side": "new",
+        "startLine": 8,
+        "endLine": 8,
+        "lines": [
+          "tail"
+        ],
+        "above": [
+          "more",
+          "fresh",
+          "added"
+        ],
+        "below": []
+      },
+      "stands": {
+        "small": "line 8, row 4",
+        "moved": "line 8, row 5",
+        "changed": "line 8, row 4",
+        "twice": "line 8, row 7",
+        "far": "line 8, row 0"
+      }
+    },
+    {
+      "patch": "changed",
+      "from": 0,
+      "to": 0,
+      "comment": {
+        "side": "new",
+        "startLine": 4,
+        "endLine": 4,
+        "lines": [
+          "keep"
+        ],
+        "above": [],
+        "below": [
+          "other",
+          "more",
+          "tail"
+        ]
+      },
+      "stands": {
+        "small": "line 4, row 0",
+        "moved": "line 4, row 0",
+        "changed": "line 4, row 0",
+        "twice": "line 4, row 3",
+        "far": "line 4, row 0"
+      }
+    },
+    {
+      "patch": "changed",
+      "from": 0,
+      "to": 2,
+      "comment": {
+        "side": "new",
+        "startLine": 4,
+        "endLine": 5,
+        "lines": [
+          "keep",
+          "other"
+        ],
+        "patch": [
+          " keep",
+          "-old",
+          "+other"
+        ],
+        "above": [],
+        "below": [
+          "more",
+          "tail"
+        ]
+      },
+      "stands": {
+        "small": "line 4, row 2",
+        "moved": "line 4, row 2",
+        "changed": "line 4, row 2",
+        "twice": "line 4, row 4",
+        "far": "line 4, row 0"
+      }
+    },
+    {
+      "patch": "changed",
+      "from": 1,
+      "to": 1,
+      "comment": {
+        "side": "old",
+        "startLine": 5,
+        "endLine": 5,
+        "lines": [
+          "old"
+        ],
+        "above": [
+          "keep"
+        ],
+        "below": [
+          "tail"
+        ]
+      },
+      "stands": {
+        "small": "line 5, row 1",
+        "moved": "line 5, row 1",
+        "changed": "line 5, row 1",
+        "twice": "line 5, row 6",
+        "far": "line 5, row 0"
+      }
+    },
+    {
+      "patch": "changed",
+      "from": 1,
+      "to": 3,
+      "comment": {
+        "side": "new",
+        "startLine": 5,
+        "endLine": 6,
+        "lines": [
+          "other",
+          "more"
+        ],
+        "patch": [
+          "-old",
+          "+other",
+          "+more"
+        ],
+        "above": [
+          "keep"
+        ],
+        "below": [
+          "tail"
+        ]
+      },
+      "stands": {
+        "small": "line 5, row 3",
+        "moved": "line 5, row 3",
+        "changed": "line 5, row 3",
+        "twice": "line 5, row 5",
+        "far": "line 5, row 0"
+      }
+    },
+    {
+      "patch": "changed",
+      "from": 2,
+      "to": 2,
+      "comment": {
+        "side": "new",
+        "startLine": 5,
+        "endLine": 5,
+        "lines": [
+          "other"
+        ],
+        "above": [
+          "keep"
+        ],
+        "below": [
+          "more",
+          "tail"
+        ]
+      },
+      "stands": {
+        "small": "line 5, row 2",
+        "moved": "line 5, row 2",
+        "changed": "line 5, row 2",
+        "twice": "line 5, row 4",
+        "far": "line 5, row 0"
+      }
+    },
+    {
+      "patch": "changed",
+      "from": 2,
+      "to": 4,
+      "comment": {
+        "side": "new",
+        "startLine": 5,
+        "endLine": 7,
+        "lines": [
+          "other",
+          "more",
+          "tail"
+        ],
+        "above": [
+          "keep"
+        ],
+        "below": []
+      },
+      "stands": {
+        "small": "line 5, row 4",
+        "moved": "line 5, row 4",
+        "changed": "line 5, row 4",
+        "twice": "line 5, row 6",
+        "far": "line 5, row 0"
+      }
+    },
+    {
+      "patch": "changed",
+      "from": 3,
+      "to": 3,
+      "comment": {
+        "side": "new",
+        "startLine": 6,
+        "endLine": 6,
+        "lines": [
+          "more"
+        ],
+        "above": [
+          "other",
+          "keep"
+        ],
+        "below": [
+          "tail"
+        ]
+      },
+      "stands": {
+        "small": "line 6, row 3",
+        "moved": "line 7, row 4",
+        "changed": "line 6, row 3",
+        "twice": "line 6, row 5",
+        "far": "line 6, row 0"
+      }
+    },
+    {
+      "patch": "changed",
+      "from": 4,
+      "to": 4,
+      "comment": {
+        "side": "new",
+        "startLine": 7,
+        "endLine": 7,
+        "lines": [
+          "tail"
+        ],
+        "above": [
+          "more",
+          "other",
+          "keep"
+        ],
+        "below": []
+      },
+      "stands": {
+        "small": "line 7, row 4",
+        "moved": "line 7, row 4",
+        "changed": "line 7, row 4",
+        "twice": "line 7, row 6",
+        "far": "line 7, row 0"
+      }
+    },
+    {
+      "patch": "twice",
+      "from": 0,
+      "to": 0,
+      "comment": {
+        "side": "new",
+        "startLine": 1,
+        "endLine": 1,
+        "lines": [
+          "a {"
+        ],
+        "above": [],
+        "below": [
+          "return null;",
+          "}",
+          ""
+        ]
+      },
+      "stands": {
+        "small": "line 1, row 0",
+        "moved": "line 1, row 0",
+        "changed": "line 1, row 0",
+        "twice": "line 1, row 0",
+        "far": "line 1, row 0"
+      }
+    },
+    {
+      "patch": "twice",
+      "from": 0,
+      "to": 2,
+      "comment": {
+        "side": "new",
+        "startLine": 1,
+        "endLine": 3,
+        "lines": [
+          "a {",
+          "return null;",
+          "}"
+        ],
+        "above": [],
+        "below": [
+          "",
+          "b {",
+          "return null;"
+        ]
+      },
+      "stands": {
+        "small": "line 1, row 0",
+        "moved": "line 1, row 0",
+        "changed": "line 1, row 0",
+        "twice": "line 1, row 2",
+        "far": "line 1, row 0"
+      }
+    },
+    {
+      "patch": "twice",
+      "from": 1,
+      "to": 1,
+      "comment": {
+        "side": "new",
+        "startLine": 2,
+        "endLine": 2,
+        "lines": [
+          "return null;"
+        ],
+        "above": [
+          "a {"
+        ],
+        "below": [
+          "}",
+          "",
+          "b {"
+        ]
+      },
+      "stands": {
+        "small": "line 2, row 0",
+        "moved": "line 2, row 0",
+        "changed": "line 2, row 0",
+        "twice": "line 2, row 1",
+        "far": "line 2, row 0"
+      }
+    },
+    {
+      "patch": "twice",
+      "from": 1,
+      "to": 3,
+      "comment": {
+        "side": "new",
+        "startLine": 2,
+        "endLine": 4,
+        "lines": [
+          "return null;",
+          "}",
+          ""
+        ],
+        "above": [
+          "a {"
+        ],
+        "below": [
+          "b {",
+          "return null;",
+          "}"
+        ]
+      },
+      "stands": {
+        "small": "line 2, row 0",
+        "moved": "line 2, row 0",
+        "changed": "line 2, row 0",
+        "twice": "line 2, row 3",
+        "far": "line 2, row 0"
+      }
+    },
+    {
+      "patch": "twice",
+      "from": 2,
+      "to": 2,
+      "comment": {
+        "side": "new",
+        "startLine": 3,
+        "endLine": 3,
+        "lines": [
+          "}"
+        ],
+        "above": [
+          "return null;",
+          "a {"
+        ],
+        "below": [
+          "",
+          "b {",
+          "return null;"
+        ]
+      },
+      "stands": {
+        "small": "line 3, row 0",
+        "moved": "line 3, row 0",
+        "changed": "line 3, row 0",
+        "twice": "line 3, row 2",
+        "far": "line 3, row 0"
+      }
+    },
+    {
+      "patch": "twice",
+      "from": 2,
+      "to": 4,
+      "comment": {
+        "side": "new",
+        "startLine": 3,
+        "endLine": 5,
+        "lines": [
+          "}",
+          "",
+          "b {"
+        ],
+        "above": [
+          "return null;",
+          "a {"
+        ],
+        "below": [
+          "return null;",
+          "}",
+          "end"
+        ]
+      },
+      "stands": {
+        "small": "line 3, row 2",
+        "moved": "line 3, row 2",
+        "changed": "line 3, row 2",
+        "twice": "line 3, row 4",
+        "far": "line 3, row 0"
+      }
+    },
+    {
+      "patch": "twice",
+      "from": 3,
+      "to": 3,
+      "comment": {
+        "side": "new",
+        "startLine": 4,
+        "endLine": 4,
+        "lines": [
+          ""
+        ],
+        "above": [
+          "}",
+          "return null;",
+          "a {"
+        ],
+        "below": [
+          "b {",
+          "return null;",
+          "}"
+        ]
+      },
+      "stands": {
+        "small": "line 4, row 0",
+        "moved": "line 4, row 0",
+        "changed": "line 4, row 0",
+        "twice": "line 4, row 3",
+        "far": "line 4, row 0"
+      }
+    },
+    {
+      "patch": "twice",
+      "from": 3,
+      "to": 5,
+      "comment": {
+        "side": "new",
+        "startLine": 4,
+        "endLine": 6,
+        "lines": [
+          "",
+          "b {",
+          "return null;"
+        ],
+        "above": [
+          "}",
+          "return null;",
+          "a {"
+        ],
+        "below": [
+          "}",
+          "end"
+        ]
+      },
+      "stands": {
+        "small": "line 4, row 3",
+        "moved": "line 4, row 3",
+        "changed": "line 4, row 3",
+        "twice": "line 4, row 5",
+        "far": "line 4, row 0"
+      }
+    },
+    {
+      "patch": "twice",
+      "from": 4,
+      "to": 4,
+      "comment": {
+        "side": "new",
+        "startLine": 5,
+        "endLine": 5,
+        "lines": [
+          "b {"
+        ],
+        "above": [
+          "",
+          "}",
+          "return null;"
+        ],
+        "below": [
+          "return null;",
+          "}",
+          "end"
+        ]
+      },
+      "stands": {
+        "small": "line 5, row 2",
+        "moved": "line 5, row 2",
+        "changed": "line 5, row 2",
+        "twice": "line 5, row 4",
+        "far": "line 5, row 0"
+      }
+    },
+    {
+      "patch": "twice",
+      "from": 4,
+      "to": 6,
+      "comment": {
+        "side": "new",
+        "startLine": 5,
+        "endLine": 7,
+        "lines": [
+          "b {",
+          "return null;",
+          "}"
+        ],
+        "above": [
+          "",
+          "}",
+          "return null;"
+        ],
+        "below": [
+          "end"
+        ]
+      },
+      "stands": {
+        "small": "line 5, row 4",
+        "moved": "line 5, row 4",
+        "changed": "line 5, row 4",
+        "twice": "line 5, row 6",
+        "far": "line 5, row 0"
+      }
+    },
+    {
+      "patch": "twice",
+      "from": 5,
+      "to": 5,
+      "comment": {
+        "side": "new",
+        "startLine": 6,
+        "endLine": 6,
+        "lines": [
+          "return null;"
+        ],
+        "above": [
+          "b {",
+          "",
+          "}"
+        ],
+        "below": [
+          "}",
+          "end"
+        ]
+      },
+      "stands": {
+        "small": "line 6, row 3",
+        "moved": "line 6, row 3",
+        "changed": "line 6, row 3",
+        "twice": "line 6, row 5",
+        "far": "line 6, row 0"
+      }
+    },
+    {
+      "patch": "twice",
+      "from": 5,
+      "to": 7,
+      "comment": {
+        "side": "new",
+        "startLine": 6,
+        "endLine": 8,
+        "lines": [
+          "return null;",
+          "}",
+          "end"
+        ],
+        "above": [
+          "b {",
+          "",
+          "}"
+        ],
+        "below": []
+      },
+      "stands": {
+        "small": "line 6, row 4",
+        "moved": "line 6, row 5",
+        "changed": "line 6, row 4",
+        "twice": "line 6, row 7",
+        "far": "line 6, row 0"
+      }
+    },
+    {
+      "patch": "twice",
+      "from": 6,
+      "to": 6,
+      "comment": {
+        "side": "new",
+        "startLine": 7,
+        "endLine": 7,
+        "lines": [
+          "}"
+        ],
+        "above": [
+          "return null;",
+          "b {",
+          ""
+        ],
+        "below": [
+          "end"
+        ]
+      },
+      "stands": {
+        "small": "line 7, row 4",
+        "moved": "line 7, row 4",
+        "changed": "line 7, row 4",
+        "twice": "line 7, row 6",
+        "far": "line 7, row 0"
+      }
+    },
+    {
+      "patch": "twice",
+      "from": 7,
+      "to": 7,
+      "comment": {
+        "side": "new",
+        "startLine": 8,
+        "endLine": 8,
+        "lines": [
+          "end"
+        ],
+        "above": [
+          "}",
+          "return null;",
+          "b {"
+        ],
+        "below": []
+      },
+      "stands": {
+        "small": "line 8, row 4",
+        "moved": "line 8, row 5",
+        "changed": "line 8, row 4",
+        "twice": "line 8, row 7",
+        "far": "line 8, row 0"
+      }
+    },
+    {
+      "patch": "far",
+      "from": 0,
+      "to": 0,
+      "comment": {
+        "side": "new",
+        "startLine": 9,
+        "endLine": 9,
+        "lines": [
+          "line 9"
+        ],
+        "above": [],
+        "below": [
+          "ten",
+          "line 11"
+        ]
+      },
+      "stands": {
+        "small": "line 9, row 4",
+        "moved": "line 9, row 5",
+        "changed": "line 9, row 4",
+        "twice": "line 9, row 7",
+        "far": "line 9, row 0"
+      }
+    },
+    {
+      "patch": "far",
+      "from": 0,
+      "to": 2,
+      "comment": {
+        "side": "new",
+        "startLine": 9,
+        "endLine": 10,
+        "lines": [
+          "line 9",
+          "ten"
+        ],
+        "patch": [
+          " line 9",
+          "-line 10",
+          "+ten"
+        ],
+        "above": [],
+        "below": [
+          "line 11"
+        ]
+      },
+      "stands": {
+        "small": "line 9, row 4",
+        "moved": "line 9, row 5",
+        "changed": "line 9, row 4",
+        "twice": "line 9, row 7",
+        "far": "line 9, row 2"
+      }
+    },
+    {
+      "patch": "far",
+      "from": 1,
+      "to": 1,
+      "comment": {
+        "side": "old",
+        "startLine": 10,
+        "endLine": 10,
+        "lines": [
+          "line 10"
+        ],
+        "above": [
+          "line 9"
+        ],
+        "below": [
+          "line 11"
+        ]
+      },
+      "stands": {
+        "small": "line 10, row 4",
+        "moved": "line 10, row 5",
+        "changed": "line 10, row 4",
+        "twice": "line 10, row 7",
+        "far": "line 10, row 1"
+      }
+    },
+    {
+      "patch": "far",
+      "from": 1,
+      "to": 3,
+      "comment": {
+        "side": "new",
+        "startLine": 10,
+        "endLine": 11,
+        "lines": [
+          "ten",
+          "line 11"
+        ],
+        "patch": [
+          "-line 10",
+          "+ten",
+          " line 11"
+        ],
+        "above": [
+          "line 9"
+        ],
+        "below": []
+      },
+      "stands": {
+        "small": "line 10, row 4",
+        "moved": "line 10, row 5",
+        "changed": "line 10, row 4",
+        "twice": "line 10, row 7",
+        "far": "line 10, row 3"
+      }
+    },
+    {
+      "patch": "far",
+      "from": 2,
+      "to": 2,
+      "comment": {
+        "side": "new",
+        "startLine": 10,
+        "endLine": 10,
+        "lines": [
+          "ten"
+        ],
+        "above": [
+          "line 9"
+        ],
+        "below": [
+          "line 11"
+        ]
+      },
+      "stands": {
+        "small": "line 10, row 4",
+        "moved": "line 10, row 5",
+        "changed": "line 10, row 4",
+        "twice": "line 10, row 7",
+        "far": "line 10, row 2"
+      }
+    },
+    {
+      "patch": "far",
+      "from": 2,
+      "to": 4,
+      "comment": {
+        "side": "new",
+        "startLine": 10,
+        "endLine": 29,
+        "lines": [
+          "ten",
+          "line 11",
+          "[lines the diff does not show]",
+          "line 29"
+        ],
+        "above": [],
+        "below": []
+      },
+      "stands": {
+        "small": "line 10, row 4",
+        "moved": "line 10, row 5",
+        "changed": "line 10, row 4",
+        "twice": "line 10, row 7",
+        "far": "line 10, row 4"
+      }
+    },
+    {
+      "patch": "far",
+      "from": 3,
+      "to": 3,
+      "comment": {
+        "side": "new",
+        "startLine": 11,
+        "endLine": 11,
+        "lines": [
+          "line 11"
+        ],
+        "above": [
+          "ten",
+          "line 9"
+        ],
+        "below": []
+      },
+      "stands": {
+        "small": "line 11, row 4",
+        "moved": "line 11, row 5",
+        "changed": "line 11, row 4",
+        "twice": "line 11, row 7",
+        "far": "line 11, row 3"
+      }
+    },
+    {
+      "patch": "far",
+      "from": 3,
+      "to": 5,
+      "comment": {
+        "side": "new",
+        "startLine": 11,
+        "endLine": 29,
+        "lines": [
+          "line 11",
+          "[lines the diff does not show]",
+          "line 29"
+        ],
+        "patch": [
+          " line 11",
+          "[lines the diff does not show]",
+          " line 29",
+          "-line 30"
+        ],
+        "above": [],
+        "below": []
+      },
+      "stands": {
+        "small": "line 11, row 4",
+        "moved": "line 11, row 5",
+        "changed": "line 11, row 4",
+        "twice": "line 11, row 7",
+        "far": "line 11, row 4"
+      }
+    },
+    {
+      "patch": "far",
+      "from": 4,
+      "to": 4,
+      "comment": {
+        "side": "new",
+        "startLine": 29,
+        "endLine": 29,
+        "lines": [
+          "line 29"
+        ],
+        "above": [],
+        "below": [
+          "thirty",
+          "line 31"
+        ]
+      },
+      "stands": {
+        "small": "line 29, row 4",
+        "moved": "line 29, row 5",
+        "changed": "line 29, row 4",
+        "twice": "line 29, row 7",
+        "far": "line 29, row 4"
+      }
+    },
+    {
+      "patch": "far",
+      "from": 4,
+      "to": 6,
+      "comment": {
+        "side": "new",
+        "startLine": 29,
+        "endLine": 30,
+        "lines": [
+          "line 29",
+          "thirty"
+        ],
+        "patch": [
+          " line 29",
+          "-line 30",
+          "+thirty"
+        ],
+        "above": [],
+        "below": [
+          "line 31"
+        ]
+      },
+      "stands": {
+        "small": "line 29, row 4",
+        "moved": "line 29, row 5",
+        "changed": "line 29, row 4",
+        "twice": "line 29, row 7",
+        "far": "line 29, row 6"
+      }
+    },
+    {
+      "patch": "far",
+      "from": 5,
+      "to": 5,
+      "comment": {
+        "side": "old",
+        "startLine": 30,
+        "endLine": 30,
+        "lines": [
+          "line 30"
+        ],
+        "above": [
+          "line 29"
+        ],
+        "below": [
+          "line 31"
+        ]
+      },
+      "stands": {
+        "small": "line 30, row 4",
+        "moved": "line 30, row 5",
+        "changed": "line 30, row 4",
+        "twice": "line 30, row 7",
+        "far": "line 30, row 5"
+      }
+    },
+    {
+      "patch": "far",
+      "from": 5,
+      "to": 7,
+      "comment": {
+        "side": "new",
+        "startLine": 30,
+        "endLine": 31,
+        "lines": [
+          "thirty",
+          "line 31"
+        ],
+        "patch": [
+          "-line 30",
+          "+thirty",
+          " line 31"
+        ],
+        "above": [
+          "line 29"
+        ],
+        "below": []
+      },
+      "stands": {
+        "small": "line 30, row 4",
+        "moved": "line 30, row 5",
+        "changed": "line 30, row 4",
+        "twice": "line 30, row 7",
+        "far": "line 30, row 7"
+      }
+    },
+    {
+      "patch": "far",
+      "from": 6,
+      "to": 6,
+      "comment": {
+        "side": "new",
+        "startLine": 30,
+        "endLine": 30,
+        "lines": [
+          "thirty"
+        ],
+        "above": [
+          "line 29"
+        ],
+        "below": [
+          "line 31"
+        ]
+      },
+      "stands": {
+        "small": "line 30, row 4",
+        "moved": "line 30, row 5",
+        "changed": "line 30, row 4",
+        "twice": "line 30, row 7",
+        "far": "line 30, row 6"
+      }
+    },
+    {
+      "patch": "far",
+      "from": 7,
+      "to": 7,
+      "comment": {
+        "side": "new",
+        "startLine": 31,
+        "endLine": 31,
+        "lines": [
+          "line 31"
+        ],
+        "above": [
+          "thirty",
+          "line 29"
+        ],
+        "below": []
+      },
+      "stands": {
+        "small": "line 31, row 4",
+        "moved": "line 31, row 5",
+        "changed": "line 31, row 4",
+        "twice": "line 31, row 7",
+        "far": "line 31, row 7"
+      }
+    }
+  ],
+  "diffMessages": [
+    {
+      "comments": [
+        {
+          "path": "src/cart.ts",
+          "side": "new",
+          "startLine": 3,
+          "endLine": 3,
+          "lines": [
+            "fresh"
+          ],
+          "text": "Rename this."
+        }
+      ],
+      "folder": null,
+      "message": "Comments on the changes. The line numbers are from when each comment was written, so go by the quoted code:\n\nsrc/cart.ts:3\n```\nfresh\n```\nRename this."
+    },
+    {
+      "comments": [
+        {
+          "path": "src/cart.ts",
+          "side": "new",
+          "startLine": 9,
+          "endLine": 10,
+          "lines": [
+            "a",
+            "b"
+          ],
+          "text": "Second."
+        },
+        {
+          "path": "readme.md",
+          "side": "new",
+          "startLine": 1,
+          "endLine": 2,
+          "lines": [
+            "````",
+            "code",
+            "",
+            ""
+          ],
+          "text": "Two\nlines."
+        },
+        {
+          "path": "src/cart.ts",
+          "side": "old",
+          "startLine": 3,
+          "endLine": 3,
+          "lines": [
+            "gone"
+          ],
+          "text": "Why?"
+        },
+        {
+          "path": "src/cart.ts",
+          "side": "new",
+          "startLine": 3,
+          "endLine": 3,
+          "lines": [
+            "fresh"
+          ],
+          "text": "Rename this."
+        },
+        {
+          "path": "src/cart.ts",
+          "side": "new",
+          "startLine": 20,
+          "endLine": 21,
+          "lines": [
+            "is"
+          ],
+          "patch": [
+            "-was",
+            "+is"
+          ],
+          "text": "Third."
+        }
+      ],
+      "folder": "/trees/cart",
+      "message": "Comments on the changes in /trees/cart. The line numbers are from when each comment was written, so go by the quoted code:\n\nsrc/cart.ts:3 (before the change)\n```\ngone\n```\nWhy?\n\nsrc/cart.ts:3\n```\nfresh\n```\nRename this.\n\nsrc/cart.ts:9-10\n```\na\nb\n```\nSecond.\n\nsrc/cart.ts:20-21\n```diff\n-was\n+is\n```\nThird.\n\nreadme.md:1-2\n`````\n````\ncode\n`````\nTwo\nlines."
+    },
+    {
+      "comments": [
+        {
+          "path": "readme.md",
+          "side": "new",
+          "startLine": 1,
+          "endLine": 2,
+          "lines": [
+            "````",
+            "code",
+            "",
+            ""
+          ],
+          "text": "Two\nlines."
+        },
+        {
+          "path": "src/cart.ts",
+          "side": "new",
+          "startLine": 3,
+          "endLine": 3,
+          "lines": [
+            "fresh"
+          ],
+          "text": "Rename this."
+        }
+      ],
+      "folder": null,
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "message": "Comments on commit aaaaaaaaaaaa:\n\nreadme.md:1-2\n`````\n````\ncode\n`````\nTwo\nlines.\n\nsrc/cart.ts:3\n```\nfresh\n```\nRename this."
+    },
+    {
+      "comments": [
+        {
+          "path": "src/cart.ts",
+          "side": "new",
+          "startLine": 20,
+          "endLine": 21,
+          "lines": [
+            "is"
+          ],
+          "patch": [
+            "-was",
+            "+is"
+          ],
+          "text": "Third."
+        }
+      ],
+      "folder": "packages/shop",
+      "commit": "abc",
+      "message": "Comments on commit abc in packages/shop:\n\nsrc/cart.ts:20-21\n```diff\n-was\n+is\n```\nThird."
+    }
+  ]
 }

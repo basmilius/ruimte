@@ -5,6 +5,7 @@ import { memo, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { deleteNodesAction } from '@/action-port/person-actions';
 import { accentColor } from '@/canvas-model/accents';
+import { textDecorationOf } from '@/canvas-model/text-decoration';
 import { MoveToSubmenu } from '@/canvas/MoveToSubmenu';
 import { onScreen } from '@/canvas/on-screen';
 import { FONT_STACK } from '@/canvas/text-font';
@@ -54,12 +55,7 @@ export const TextElementView = memo(function TextElementView({ id }: { id: strin
         if (ref.current) {
             ref.current.textContent = '';
         }
-        canvasStore.getState().updateText(id, value);
-        canvasStore.getState().setEditingText(null);
-        if (value === '') {
-            canvasStore.getState().select([id]);
-            canvasStore.getState().deleteSelected();
-        }
+        canvasStore.getState().commitText(id, value);
     };
 
     return (
@@ -87,7 +83,7 @@ export const TextElementView = memo(function TextElementView({ id }: { id: strin
                     whiteSpace: text.maxWidth ? 'pre-wrap' : 'pre',
                     overflowWrap: 'anywhere',
                     textAlign: text.align ?? 'left',
-                    textDecorationLine: decorationOf(text)
+                    textDecorationLine: textDecorationOf(text)
                 }}
                 contentEditable={editing ? 'plaintext-only' : false}
                 suppressContentEditableWarning
@@ -101,7 +97,7 @@ export const TextElementView = memo(function TextElementView({ id }: { id: strin
                         return;
                     }
                     e.stopPropagation();
-                    if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey)) {
+                    if (!e.nativeEvent.isComposing && (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey))) {
                         e.preventDefault();
                         ref.current?.blur();
                     }
@@ -141,7 +137,3 @@ export const TextElementView = memo(function TextElementView({ id }: { id: strin
         </ContextMenu.Root>
     );
 });
-
-function decorationOf(text: { underline?: boolean; strikethrough?: boolean }): string {
-    return [text.underline && 'underline', text.strikethrough && 'line-through'].filter(Boolean).join(' ') || 'none';
-}

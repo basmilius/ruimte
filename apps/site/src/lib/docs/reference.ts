@@ -17,7 +17,7 @@ export interface SlotEntry {
 }
 
 const DECLARATION = /^(?:export\s+)?(?:declare\s+)?(function|const|interface|type)\s+(\w+)/;
-const REEXPORT = /^export\s+\*\s+from\s+'([^']+)'/;
+const REEXPORT = /^export\s+(?:\*|(?:type\s+)?\{[^}]*\})\s+from\s+'([^']+)'/;
 
 function docText(lines: readonly string[]): string {
     return lines
@@ -53,20 +53,20 @@ function depthChange(line: string): number {
 }
 
 function entryOf(statement: readonly string[], doc: string | null): ReferenceEntry | null {
-    const first = statement[0]?.trim() ?? '';
-    const reexport = REEXPORT.exec(first);
+    const code = statement.join('\n');
+    const reexport = REEXPORT.exec(code);
 
     if (reexport !== null) {
-        return { name: reexport[1] ?? '', kind: 'export', doc, code: first };
+        return { name: (reexport[1] ?? '').replace(/^\.\//, '@ruimte/extension/'), kind: 'export', doc, code };
     }
 
-    const declaration = DECLARATION.exec(first);
+    const declaration = DECLARATION.exec(code);
 
     if (declaration === null) {
         return null;
     }
 
-    return { name: declaration[2] ?? '', kind: declaration[1] as ReferenceEntry['kind'], doc, code: statement.join('\n') };
+    return { name: declaration[2] ?? '', kind: declaration[1] as ReferenceEntry['kind'], doc, code };
 }
 
 /* Every top-level declaration of a `.d.ts`, with the doc comment above it. Overloads of one name become one entry. */
@@ -134,22 +134,23 @@ export function slotsOf(entries: readonly ReferenceEntry[]): SlotEntry[] {
     }
 
     const slots: SlotEntry[] = [];
-    let doc: string | null = null;
+    let doc: string[] = [];
+    let inDoc = false;
 
     for (const line of contexts.code.split('\n').slice(1, -1)) {
         const trimmed = line.trim();
-        const doced = /^\/\*\*\s*(.*?)\s*\*\/$/.exec(trimmed);
 
-        if (doced !== null) {
-            doc = doced[1] ?? null;
+        if (inDoc || trimmed.startsWith('/**')) {
+            doc.push(line);
+            inDoc = !trimmed.endsWith('*/');
             continue;
         }
 
         const member = /^(\w+):\s*(.*);$/.exec(trimmed);
 
         if (member !== null) {
-            slots.push({ name: member[1] ?? '', context: member[2] ?? '', doc });
-            doc = null;
+            slots.push({ name: member[1] ?? '', context: member[2] ?? '', doc: doc.length === 0 ? null : docText(doc) });
+            doc = [];
         }
     }
 

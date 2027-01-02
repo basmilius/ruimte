@@ -14,7 +14,7 @@ struct ShareView: View {
                 case .choosing where !model.hasChats:
                     ContentUnavailableView(
                         "No chats yet", systemImage: "bubble.left",
-                        description: Text("Open Ruimte once, and your chats show here."))
+                        description: Text("Open Ruimte once, and your chats appear here."))
                 case .choosing: form
                 case .waiting:
                     ContentUnavailableView(

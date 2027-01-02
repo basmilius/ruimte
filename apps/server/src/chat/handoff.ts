@@ -12,12 +12,8 @@ const HANDOFF_WINDOW_SHARE = 0.025;
 // A rough average for English text and code; the budget only needs the order of magnitude.
 const BYTES_PER_TOKEN = 4;
 
-export function handoffBudget(contextWindow: number | null | undefined): number {
-    const tokens = contextWindow ?? 0;
-    if (!Number.isFinite(tokens) || tokens <= 0) {
-        return HANDOFF_FLOOR_BYTES;
-    }
-    const share = Math.floor(tokens * HANDOFF_WINDOW_SHARE * BYTES_PER_TOKEN);
+export function handoffBudget(contextWindow: number | null): number {
+    const share = Math.floor((contextWindow ?? 0) * HANDOFF_WINDOW_SHARE * BYTES_PER_TOKEN);
     return Math.min(HANDOFF_CEILING_BYTES, Math.max(HANDOFF_FLOOR_BYTES, share));
 }
 
@@ -32,6 +28,8 @@ export interface HandoffMeta {
     at: number;
     cwd: string;
     worktree: { branch: string; afterTurn: boolean } | null;
+    /* Set when a copy of the original's plans goes along and one has open steps; `newer` when turns after the cut may have moved it. */
+    plan?: { newer: boolean };
     /* Set when the conversation ran on another machine, which names it: that machine cannot be read from here, so no line says how to. */
     remote?: { machine: string };
 }
@@ -63,6 +61,13 @@ export function handoffText(items: readonly ChatItem[], meta: HandoffMeta, budge
               `Folder: ${folder}`,
               `The original is readable with context_read on ${meta.originalId} (tail 200 for the last part); only its turns up to turn ${meta.turnNumber} happened here. What follows is ${extent}, as text. The tool lines are what ${meta.fromName} ran, not you, so check the files before you assume.`
           ];
+    if (meta.plan !== undefined) {
+        const newer = meta.plan.newer ? ` The copy is the plan as it stands now, so it may be ahead of turn ${meta.turnNumber}.` : '';
+        lines.push(
+            `The original keeps a plan with open steps, and you have a copy of it: read it with plan_read and go on with it instead of making a new one.${newer}`
+        );
+    }
+
     const text = [...lines, '---', transcript, '---', "Continue from here. The person's next message follows."].join('\n');
     return { text, turns, all };
 }

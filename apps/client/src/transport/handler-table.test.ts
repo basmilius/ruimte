@@ -27,18 +27,20 @@ describe('the handlers a client fans a stream out to', () => {
         expect(heard).toEqual(['first']);
     });
 
-    // A frame handler that unsubscribes itself used to change the set being walked.
-    test('a listener that stops while it runs does not cut the fan-out short', () => {
+    test('a listener that stops or starts another while it runs does not change who hears this frame', () => {
         const table = new HandlerTable<string>();
         const heard: string[] = [];
         const stop = table.listen('a', (value) => {
             heard.push(`first ${value}`);
             stop();
+            table.listen('a', (later) => heard.push(`third ${later}`));
         });
         table.listen('a', (value) => heard.push(`second ${value}`));
 
-        table.fanOut('a', 'frame');
+        table.fanOut('a', 'one');
+        expect(heard).toEqual(['first one', 'second one']);
 
-        expect(heard).toEqual(['first frame', 'second frame']);
+        table.fanOut('a', 'two');
+        expect(heard).toEqual(['first one', 'second one', 'second two', 'third two']);
     });
 });

@@ -7,7 +7,7 @@ interface Navigation {
 }
 
 /* As much of a guest's web contents as a sign-in uses, so a test hands in a plainer one. */
-export interface SignInGuest {
+interface SignInGuest {
     on(event: 'did-start-navigation' | 'did-redirect-navigation', listener: (details: Navigation) => void): unknown;
     on(event: 'did-stop-loading' | 'destroyed', listener: () => void): unknown;
 }

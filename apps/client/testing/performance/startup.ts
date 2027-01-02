@@ -1,9 +1,8 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { extname, join } from 'node:path';
-import { measureDialogs } from './bench';
+import { join } from 'node:path';
+import { measureDialogs, serveBuiltClient } from './bench';
 
-const root = process.env.BENCH_CLIENT_DIST ?? join(import.meta.dir, '../../dist');
 const runs = Number(process.env.BENCH_RUNS ?? 9);
 const language = process.env.BENCH_LANGUAGE ?? 'en';
 const latency = Number(process.env.BENCH_LATENCY ?? 0);
@@ -14,31 +13,9 @@ if (!Number.isFinite(cpuRate) || cpuRate < 1) {
 }
 const profile = await mkdtemp(join(tmpdir(), 'ruimte-startup-bench-'));
 const samples: unknown[] = [];
-const types: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.woff2': 'font/woff2' };
-const server = Bun.serve({
-    hostname: '127.0.0.1',
-    port: 0,
-    async fetch(request) {
-        const path = new URL(request.url).pathname;
-        if (path === '/ws') {
-            return new Response(null, { status: 503 });
-        }
-        const file = Bun.file(join(root, path === '/' ? 'index.html' : path));
-        if (!(await file.exists())) {
-            return new Response(null, { status: 404 });
-        }
-        if (path === '/') {
-            const html = await file.text();
-            return new Response(
-                html.replace(
-                    '<head>',
-                    `<head><script>
-                    performance.setResourceTimingBufferSize(10000);
-                    Object.defineProperty(navigator,'languages',{value:[${JSON.stringify(language)}]});
+const server = serveBuiltClient(
+    `Object.defineProperty(navigator,'languages',{value:[${JSON.stringify(language)}]});
                     ${screens ? "Object.defineProperty(navigator,'connection',{value:{saveData:true}});" : ''}
-                    window.benchErrors=[];
-                    addEventListener('error',e=>window.benchErrors.push(e.message));
-                    addEventListener('unhandledrejection',e=>window.benchErrors.push(String(e.reason)));
                     window.benchReady=new Promise((resolve,reject)=>{
                         const timeout=setTimeout(()=>reject(new Error('Start screen did not appear')),10000);
                         new MutationObserver((_,observer)=>{
@@ -48,18 +25,9 @@ const server = Bun.serve({
                             const resources=performance.getEntriesByType('resource').filter(r=>r.name.endsWith('.js')).map(r=>({name:r.name,bytes:r.decodedBodySize}));
                             requestAnimationFrame(()=>resolve({ready:performance.now(),resources,language:document.documentElement.lang,errors:window.benchErrors}));
                         }
-                    }).observe(document.documentElement,{childList:true,subtree:true});});
-                </script>`
-                ),
-                { headers: { 'content-type': 'text/html', 'cache-control': 'no-store' } }
-            );
-        }
-        if (latency > 0) {
-            await Bun.sleep(latency);
-        }
-        return new Response(file, { headers: { 'content-type': types[extname(path)] ?? file.type, 'cache-control': 'no-store' } });
-    }
-});
+                    }).observe(document.documentElement,{childList:true,subtree:true});});`,
+    () => latency
+);
 try {
     for (let i = 0; i < runs; i++) {
         const view = new Bun.WebView({ backend: { type: 'chrome', url: false }, headless: true, dataStore: { directory: join(profile, String(i)) } });

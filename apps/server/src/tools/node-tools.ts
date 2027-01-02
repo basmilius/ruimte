@@ -1,5 +1,5 @@
 import { ToolRefusal } from '@adecore/agents/context';
-import { LAYOUT_GAP_MAX, type ActionInput } from '@ruimte/actions';
+import { ARRANGE_LAYOUTS, LAYOUT_GAP_MAX, type ActionInput } from '@ruimte/actions';
 import {
     ARRANGE_ALIGNS,
     CANVAS_GRID,
@@ -20,9 +20,8 @@ import { field, placeOf, requiredField, titleField } from '../agent-calls/host.t
 import { OFF_CANVAS, OPENING_OFF_CANVAS } from '../canvas/canvases.ts';
 import { JSON_NODE_KINDS, NODE_NEW_KINDS, kindLine } from '../canvas/node-kinds.ts';
 import { idList } from '../canvas/nodes.ts';
-import { ARRANGE_LAYOUTS, type ArrangeLayout } from '../canvas/placement.ts';
-import { canvasIdFor, defineActionTool, pointedCanvas, runAction } from './action-tool.ts';
-import { ONE_WRITE, idsInput, jsonBatch, oneWrite } from './batch.ts';
+import { canvasIdFor, canvasIdOfNodes, defineActionTool, runAction } from './action-tool.ts';
+import { ONE_WRITE, idsInput, jsonBatch, oneWrite, refuseBesideJson } from './batch.ts';
 import { defineTool, defineToolkit, PROJECT_INPUT, REVISION_INPUT, VIEW_INPUT } from './tool.ts';
 
 const KIND_MESSAGE = `node_new needs a kind: ${NODE_NEW_KINDS.join(', ')}`;
@@ -40,6 +39,37 @@ const PLACE_FIELDS = {
     h: z.number({ error: 'h is a number, the height' }).optional()
 };
 
+/* What a single `node_new` and a node in its `json` both take. */
+const NODE_FIELDS = {
+    title: titleField('title', 'title needs a title').optional(),
+    text: z.string().optional().describe('For a note'),
+    url: z.string().min(1, 'url needs an http or https address').optional().describe('For a browser'),
+    path: z.string().min(1, 'path needs the path of a file').optional().describe('For a file'),
+    source: z.string().min(1, 'source needs the id of a drawing or diagram view').optional().describe('For a drawing or diagram, a view of that kind'),
+    device: z.string().min(1, 'device needs the id of a device of this machine').optional().describe('For a device'),
+    cwd: z.string().min(1, 'cwd needs the path of a directory').optional().describe('For a terminal or chat'),
+    beside: z.string().min(1, 'beside needs the id of a node on that canvas').optional().describe('The node it goes beside'),
+    ...PLACE_FIELDS
+};
+
+function nodeFieldsOf(input: z.output<z.ZodObject<typeof NODE_FIELDS>>) {
+    return {
+        title: input.title ?? null,
+        content: input.text ?? null,
+        url: input.url ?? null,
+        path: input.path ?? null,
+        source: input.source ?? null,
+        device: input.device ?? null,
+        cwd: input.cwd ?? null,
+        beside: input.beside ?? null,
+        side: input.side ?? null,
+        x: input.x ?? null,
+        y: input.y ?? null,
+        w: input.w ?? null,
+        h: input.h ?? null
+    };
+}
+
 const GAP_INPUT = z
     .number({ error: 'gap is a whole number, the room between two nodes' })
     .int('gap is a whole number')
@@ -48,7 +78,7 @@ const GAP_INPUT = z
     .optional();
 
 const JsonPlaceSchema = z.strictObject({
-    id: z.string({ error: 'id needs the id of a node or group' }).min(1, 'id needs the id of a node or group'),
+    id: requiredField('id needs the id of a node or group'),
     ...PLACE_FIELDS,
     beside: z.string().min(1, 'beside needs the id of a node on that canvas').optional(),
     gap: GAP_INPUT
@@ -62,22 +92,14 @@ const OVERLAP_LINES_MAX = 20;
 const JsonNodeSchema = z.strictObject({
     // An artifact or a routine node is left out: it names what it shows with fields of its own.
     kind: z.enum(JSON_NODE_KINDS, { error: `node_new needs a kind: ${JSON_NODE_KINDS.join(', ')}` }),
-    title: titleField('title', 'title needs a title').optional(),
-    text: z.string().optional(),
-    url: z.string().min(1, 'url needs an http or https address').optional(),
-    path: z.string().min(1, 'path needs the path of a file').optional(),
-    source: z.string().min(1, 'source needs the id of a drawing or diagram view').optional(),
-    device: z.string().min(1, 'device needs the id of a device of this machine').optional(),
-    cwd: z.string().min(1, 'cwd needs the path of a directory').optional(),
-    beside: z.string().min(1, 'beside needs the id of a node on that canvas').optional(),
-    ...PLACE_FIELDS,
+    ...NODE_FIELDS,
     color: z.enum(NODE_ACCENT_NAMES, { error: `color takes one of the ${NODE_ACCENT_NAMES.length} colors` }).optional()
 });
 
 const NODES_EXAMPLE = '[{"kind":"note","title":"Idea","text":"Body","color":"teal"},{"kind":"browser","url":"https://example.com"}]';
 
 const JsonEditSchema = z.strictObject({
-    id: z.string({ error: 'id needs the id of a note' }).min(1, 'id needs the id of a note'),
+    id: requiredField('id needs the id of a note'),
     text: z.string({ error: 'text needs the body to write' }),
     append: z.boolean({ error: 'append is true or false' }).optional()
 });
@@ -155,19 +177,11 @@ const nodeNew = defineActionTool('node', {
     description: 'Adds one node to a canvas, with a line from you into it.',
     input: z.object({
         kind: z.enum(NODE_NEW_KINDS, { error: KIND_MESSAGE }).optional(),
-        title: titleField('title', 'title needs a title').optional(),
-        text: z.string().optional().describe('For a note'),
-        url: z.string().min(1, 'url needs an http or https address').optional().describe('For a browser'),
-        path: z.string().min(1, 'path needs the path of a file').optional().describe('For a file'),
-        source: z.string().min(1, 'source needs the id of a drawing or diagram view').optional().describe('For a drawing or diagram, a view of that kind'),
-        device: z.string().min(1, 'device needs the id of a device of this machine').optional().describe('For a device'),
-        cwd: z.string().min(1, 'cwd needs the path of a directory').optional().describe('For a terminal or chat'),
+        ...NODE_FIELDS,
         artifact: z.string().min(1, 'artifact needs the id of an artifact').optional().describe('For an artifact'),
         version: z.string().min(1, 'version needs the id of a version').optional().describe('For an artifact, a version to stay on'),
         routine: z.string().min(1, 'routine needs the id of a routine').optional().describe('For a routine'),
         view: VIEW_INPUT,
-        beside: z.string().min(1, 'beside needs the id of a node on that canvas').optional().describe('The node it goes beside'),
-        ...PLACE_FIELDS,
         color: z.string().min(1, 'color needs one of the colors').optional(),
         json: z.string().min(1, 'json needs an array of nodes').optional().describe('Several nodes at once. Format: guide topic nodes'),
         dry_run: z.boolean().optional()
@@ -176,11 +190,7 @@ const nodeNew = defineActionTool('node', {
         const dryRun = input.dry_run === true;
 
         if (input.json !== undefined) {
-            const single = SINGLE_NODE_FIELDS.filter((key) => input[key] !== undefined);
-
-            if (single.length > 0) {
-                throw new ToolRefusal('bad-arguments', `json carries every node with its own fields; leave out ${single.join(', ')}`);
-            }
+            refuseBesideJson(input, SINGLE_NODE_FIELDS, 'node');
 
             const nodes = jsonBatch(input.json, JsonNodeSchema, NODES_EXAMPLE, 'node');
             const made = await runAction(
@@ -188,23 +198,7 @@ const nodeNew = defineActionTool('node', {
                 'node.createMany',
                 {
                     viewId: await canvasIdFor(call, placeOf(call), input.view, OPENING_OFF_CANVAS),
-                    nodes: nodes.map((node) => ({
-                        kind: node.kind,
-                        title: node.title ?? null,
-                        content: node.text ?? null,
-                        url: node.url ?? null,
-                        path: node.path ?? null,
-                        source: node.source ?? null,
-                        cwd: node.cwd ?? null,
-                        beside: node.beside ?? null,
-                        side: node.side ?? null,
-                        x: node.x ?? null,
-                        y: node.y ?? null,
-                        w: node.w ?? null,
-                        h: node.h ?? null,
-                        device: node.device ?? null,
-                        color: node.color ?? null
-                    }))
+                    nodes: nodes.map((node) => ({ ...nodeFieldsOf(node), kind: node.kind, color: node.color ?? null }))
                 },
                 dryRun
             );
@@ -226,24 +220,12 @@ const nodeNew = defineActionTool('node', {
             call,
             'node.create',
             {
+                ...nodeFieldsOf(input),
                 viewId,
                 kind: input.kind,
-                title: input.title ?? null,
-                content: input.text ?? null,
-                url: input.url ?? null,
                 command: null,
-                path: input.path ?? null,
                 provider: null,
                 at: null,
-                source: input.source ?? null,
-                device: input.device ?? null,
-                cwd: input.cwd ?? null,
-                beside: input.beside ?? null,
-                side: input.side ?? null,
-                x: input.x ?? null,
-                y: input.y ?? null,
-                w: input.w ?? null,
-                h: input.h ?? null,
                 color,
                 artifact: input.artifact ?? null,
                 artifactVersion: input.version ?? null,
@@ -277,15 +259,11 @@ const nodeEdit = defineActionTool('node', {
         const append = input.append === true;
 
         if (input.json !== undefined) {
-            const single = (['node_id', 'text', 'append'] as const).filter((key) => input[key] !== undefined);
-
-            if (single.length > 0) {
-                throw new ToolRefusal('bad-arguments', `json carries every note with its own fields; leave out ${single.join(', ')}`);
-            }
+            refuseBesideJson(input, ['node_id', 'text', 'append'], 'note');
 
             const edits = jsonBatch(input.json, JsonEditSchema, NOTES_EXAMPLE, 'note');
             const ids = edits.map((edit) => edit.id);
-            const viewId = input.view ?? pointedCanvas(call, ids, 'note') ?? (await canvasIdFor(call, placeOf(call), undefined, OFF_CANVAS));
+            const viewId = await canvasIdOfNodes(call, input.view, ids, 'note');
             const edited = await runAction(call, 'node.updateMany', {
                 viewId,
                 nodes: edits.map((edit) => ({ nodeId: edit.id, text: edit.text, append: edit.append ?? false }))
@@ -303,7 +281,7 @@ const nodeEdit = defineActionTool('node', {
         }
 
         const id = input.node_id;
-        const viewId = input.view ?? pointedCanvas(call, [id], 'note') ?? (await canvasIdFor(call, placeOf(call), undefined, OFF_CANVAS));
+        const viewId = await canvasIdOfNodes(call, input.view, [id], 'note');
         const edited = await runAction(call, 'node.update', { viewId, nodeId: id, text: input.text, append });
 
         return [`edited\t${id}\t${edited.lines}\t${edited.characters}`];
@@ -315,7 +293,7 @@ const nodeUpdate = defineTool('node', {
     name: 'node_update',
     description: 'Renames a node or changes its color; give only what changes.',
     input: z.object({
-        node_id: z.string({ error: 'node_update needs node_id, the id of a node' }).min(1, 'node_update needs node_id, the id of a node'),
+        node_id: requiredField('node_update needs node_id, the id of a node'),
         view: VIEW_INPUT,
         revision: REVISION_INPUT,
         title: titleField('title', 'title needs a title').optional(),
@@ -338,7 +316,7 @@ const nodeUpdate = defineTool('node', {
             }
 
             if (color !== undefined) {
-                const viewId = input.view ?? pointedCanvas(write, [id]) ?? (await canvasIdFor(write, placeOf(write), undefined, OFF_CANVAS));
+                const viewId = await canvasIdOfNodes(write, input.view, [id]);
                 const colored = await runAction(write, 'node.setColor', { viewId, nodeId: id, color });
                 lines.push(['colored', id, colored.kind, colored.color ?? '-'].join('\t'));
             }
@@ -375,13 +353,8 @@ const nodeDelete = defineActionTool('node', {
 
         // The action refuses a node on no canvas before it reads the canvas, so any id stands in for one there.
         const deleted = await runAction(call, 'node.delete', { viewId: holders[0]?.viewId ?? place.canvasId ?? ids[0]!, nodeIds: ids });
-        const removed = deleted.removed ?? [];
 
-        if (removed.length !== ids.length) {
-            throw new Error(`node_delete removed ${removed.length} of ${ids.join(', ')}`);
-        }
-
-        return removed.flatMap((node) => [
+        return (deleted.removed ?? []).flatMap((node) => [
             `deleted\t${node.nodeId}\t${node.kind}\t${field(node.title)}`,
             ...(node.ended ? [`ended\t${node.nodeId}\t${node.kind}`] : []),
             `edges\t${node.edges}`,
@@ -425,7 +398,7 @@ const nodeMove = defineActionTool('node', {
     description: 'Moves nodes to another canvas, sessions kept.',
     input: z.object({
         nodes: requiredField(NODES_NEEDED),
-        to: z.string({ error: 'to needs the id of a canvas' }).min(1, 'to needs the id of a canvas').describe('The canvas they go to'),
+        to: requiredField('to needs the id of a canvas').describe('The canvas they go to'),
         view: VIEW_INPUT,
         drop_lines: z.boolean({ error: 'drop_lines is true or false' }).optional().describe('Removes lines to what stays'),
         dry_run: z.boolean({ error: 'dry_run is true or false' }).optional()
@@ -457,8 +430,6 @@ const nodeMove = defineActionTool('node', {
     }
 });
 
-const DEFAULT_LAYOUT: ArrangeLayout = 'grid';
-
 const nodeArrange = defineActionTool('node', {
     name: 'node_arrange',
     action: 'node.arrange',
@@ -484,7 +455,7 @@ const nodeArrange = defineActionTool('node', {
         const arranged = await runAction(call, 'node.arrange', {
             viewId,
             nodeIds,
-            layout: input.layout ?? DEFAULT_LAYOUT,
+            layout: input.layout ?? 'grid',
             columns: input.cols ?? null,
             gap: input.gap ?? null,
             align: input.align ?? null,
@@ -528,11 +499,7 @@ const nodeLayout = defineActionTool('node', {
 /* The rows of a call: every node of `nodes` at the one size, or the rows `json` spells out. */
 function layoutRows(input: { nodes?: string; w?: number; h?: number; json?: string }): ActionInput<'node.layout'>['nodes'] {
     if (input.json !== undefined) {
-        const single = (['nodes', 'w', 'h'] as const).filter((key) => input[key] !== undefined);
-
-        if (single.length > 0) {
-            throw new ToolRefusal('bad-arguments', `json carries every node with its own fields; leave out ${single.join(', ')}`);
-        }
+        refuseBesideJson(input, ['nodes', 'w', 'h'], 'node');
 
         return jsonBatch(input.json, JsonPlaceSchema, LAYOUT_EXAMPLE, 'node').map(({ id, ...place }) => ({ nodeId: id, ...place }));
     }

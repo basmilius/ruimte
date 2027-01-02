@@ -6,9 +6,12 @@ import { DRAWN_DEADLINE_MS, GONE_GRACE_MS } from '@/capture/sources/opened';
 import { openerFor, screenshotOf, wholePixels, type SourceEnv } from '@/capture/sources/sources';
 import type { SourceEndReason } from '@/capture/types';
 import type { CanvasNode } from '@/state/canvas';
+import { ManualTimers } from '../../../testing/manual-timers';
+import { settleAll } from '../../../testing/settle';
 
 const KEY = 'local:web';
-const PNG = new Uint8Array([137, 80, 78, 71]);
+const PAGE_PNG = new Uint8Array([137, 80, 78, 71, 1]);
+const WINDOW_PNG = new Uint8Array([137, 80, 78, 71, 2]);
 
 class FakeTrack extends EventTarget {
     stopped = false;
@@ -40,9 +43,7 @@ function fakeStream(track: FakeTrack): MediaStream {
     return { getTracks: () => [track], getVideoTracks: () => [track] } as unknown as MediaStream;
 }
 
-let clock: number;
-let timers: Map<number, { run: () => void; at: number }>;
-let nextTimer: number;
+let timers: ManualTimers;
 let snapshots: PageSnapshots;
 let armed: CaptureTarget[];
 let ended: number[];
@@ -53,35 +54,6 @@ let zoom: number;
 let collapsed: boolean;
 let pageGone: boolean;
 let captured: string[];
-
-function tick(ms: number): void {
-    clock += ms;
-
-    for (const [id, timer] of [...timers]) {
-        if (timer.at <= clock) {
-            timers.delete(id);
-            timer.run();
-        }
-    }
-}
-
-async function settleAll(): Promise<void> {
-    for (let i = 0; i < 10; i++) {
-        await Promise.resolve();
-    }
-}
-
-const fakeTimers = {
-    set: (run: () => void, ms: number) => {
-        nextTimer += 1;
-        timers.set(nextTimer, { run, at: clock + ms });
-
-        return nextTimer;
-    },
-    clear: (timer: unknown) => {
-        timers.delete(timer as number);
-    }
-};
 
 /*
  * The parking layer in one function: a page held by a recording is drawn at its size before the camera,
@@ -149,11 +121,11 @@ function env(): SourceEnv {
     };
 
     return {
-        bridge: { ...stream.bridge, captureWindow: async () => PNG },
+        bridge: { ...stream.bridge, captureWindow: async () => WINDOW_PNG },
         stream,
         world: world(),
         pages: snapshots,
-        timers: fakeTimers,
+        timers,
         pageKey: (nodeId) => (nodeId === 'web' && !pageGone ? KEY : null),
         webContentsId: () => 42,
         element: () => null,
@@ -164,9 +136,7 @@ function env(): SourceEnv {
 
 beforeEach(() => {
     usePageSnapshots.setState({ byKey: {} });
-    clock = 0;
-    timers = new Map();
-    nextTimer = 0;
+    timers = new ManualTimers();
     armed = [];
     ended = [];
     grant = { route: 'display-media', id: 1, expiresInMs: 10_000 };
@@ -181,14 +151,12 @@ beforeEach(() => {
         capture: async (key) => {
             captured.push(key);
 
-            return PNG;
+            return PAGE_PNG;
         },
         shrink: async () => new Blob(['webp']),
         createUrl: () => 'blob:1',
         revokeUrl: () => undefined,
-        setTimer: fakeTimers.set,
-        clearTimer: fakeTimers.clear,
-        now: () => clock,
+        timers,
         drawn: async () => undefined
     });
 
@@ -200,7 +168,7 @@ async function hiddenAtZoom(value: number): Promise<void> {
     zoom = value;
     layerPass();
     await settleAll();
-    tick(300);
+    timers.tick(300);
     await settleAll();
     layerPass();
     expect(snapshots.of(KEY).far).toBe(true);
@@ -236,7 +204,7 @@ describe('recording a browser node', () => {
 
         // Let go, the page is back under the distance rule and goes again.
         await settleAll();
-        tick(300);
+        timers.tick(300);
         await settleAll();
         layerPass();
         expect(snapshots.of(KEY).far).toBe(true);
@@ -261,7 +229,7 @@ describe('recording a browser node', () => {
             failure = error;
         });
 
-        tick(1500);
+        timers.tick(1500);
         await settleAll();
         expect(String(failure)).toContain('page-not-drawn');
         expect(armed).toEqual([]);
@@ -272,13 +240,13 @@ describe('recording a browser node', () => {
         layerPass();
         const source = await openerFor(aim, settings, env())(new AbortController().signal);
         const heard: Array<[SourceEndReason, boolean]> = [];
-        source.onEnded?.((reason) => heard.push([reason, tracks[0]!.stopped]));
+        source.onEnded((reason) => heard.push([reason, tracks[0]!.stopped]));
         collapsed = true;
         layerPass();
-        tick(GONE_GRACE_MS - 1);
+        timers.tick(GONE_GRACE_MS - 1);
         expect(heard).toEqual([]);
 
-        tick(1);
+        timers.tick(1);
         expect(heard).toEqual([['hidden', false]]);
         expect(tracks[0]!.stopped).toBe(true);
 
@@ -289,18 +257,18 @@ describe('recording a browser node', () => {
         layerPass();
         const source = await openerFor(aim, settings, env())(new AbortController().signal);
         const heard: SourceEndReason[] = [];
-        source.onEnded?.((reason) => heard.push(reason));
+        source.onEnded((reason) => heard.push(reason));
         collapsed = true;
         layerPass();
-        tick(100);
+        timers.tick(100);
         collapsed = false;
         layerPass();
-        tick(GONE_GRACE_MS);
+        timers.tick(GONE_GRACE_MS);
         expect(heard).toEqual([]);
 
         pageGone = true;
         layerPass();
-        tick(GONE_GRACE_MS);
+        timers.tick(GONE_GRACE_MS);
         expect(heard).toEqual(['gone']);
 
         source.close();
@@ -310,7 +278,7 @@ describe('recording a browser node', () => {
         layerPass();
         const source = await openerFor(aim, settings, env())(new AbortController().signal);
         const heard: SourceEndReason[] = [];
-        source.onEnded?.((reason) => heard.push(reason));
+        source.onEnded((reason) => heard.push(reason));
         tracks[0]!.dispatchEvent(new Event('ended'));
         expect(heard).toEqual(['gone']);
 
@@ -355,7 +323,7 @@ describe('recording the window', () => {
         await settleAll();
         expect(armed).toEqual([]);
 
-        tick(DRAWN_DEADLINE_MS);
+        timers.tick(DRAWN_DEADLINE_MS);
         await settleAll();
         expect(armed).toEqual([{ kind: 'window' }]);
         expect(source).not.toBeNull();
@@ -413,8 +381,8 @@ describe('recording a part of the window', () => {
     test('goes on for a loose tab, which is no view of the project', async () => {
         const source = await openerFor({ kind: 'view', viewId: 'src/main.ts' }, settings, cutEnv())(new AbortController().signal);
         const heard: SourceEndReason[] = [];
-        source.onEnded?.((reason) => heard.push(reason));
-        tick(GONE_GRACE_MS * 2);
+        source.onEnded((reason) => heard.push(reason));
+        timers.tick(GONE_GRACE_MS * 2);
         expect(heard).toEqual([]);
 
         source.close();
@@ -424,9 +392,9 @@ describe('recording a part of the window', () => {
 describe('a screenshot', () => {
     test('of a browser node is of its page, and of the window is the window', async () => {
         layerPass();
-        expect(await screenshotOf(aim, env())).toBe(PNG);
+        expect(await screenshotOf(aim, env())).toBe(PAGE_PNG);
         expect(captured).toEqual([KEY]);
-        expect(await screenshotOf({ kind: 'window' }, env())).toBe(PNG);
+        expect(await screenshotOf({ kind: 'window' }, env())).toBe(WINDOW_PNG);
     });
 
     test('of a node takes its rectangle in whole pixels, grown outward but not for the camera noise', () => {

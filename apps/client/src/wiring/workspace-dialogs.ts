@@ -1,5 +1,4 @@
 import { AGENT_WORKSPACE_DIALOGS } from '@/agents/workspace-dialogs';
-import { ATTENTION_DIALOGS } from '@/attention/dialogs';
 import { CANVAS_DIALOGS } from '@/canvas/dialogs';
 import { CAPTURE_DIALOGS } from '@/capture/dialogs';
 import { CHAT_WORKSPACE_DIALOGS } from '@/chat/workspace-dialogs';
@@ -10,6 +9,9 @@ import { DEVICE_DIALOGS } from '@/devices/dialogs';
 import { FILE_DIALOGS } from '@/files/dialogs';
 import { LAUNCH_DIALOGS } from '@/launches/dialogs';
 import { MACHINE_DIALOGS } from '@/machine-ui/dialogs';
+import { NODE_DIALOGS } from '@/nodes/dialogs';
+import { ATTENTION_DIALOGS } from '@/overview/dialogs';
+import { PALETTE_WORKSPACE_DIALOGS } from '@/palette/workspace-dialogs';
 import { PROJECT_DIALOGS } from '@/project/dialogs';
 import { workspaceDialogs } from '@/registry/dialogs';
 import { ROUTINE_DIALOGS } from '@/routines/dialogs';
@@ -21,6 +23,7 @@ export function installWorkspaceDialogs(): void {
     workspaceDialogs.add(
         ...CANVAS_DIALOGS,
         ...CHAT_WORKSPACE_DIALOGS,
+        ...NODE_DIALOGS,
         ...VIEW_DIALOGS,
         ...AGENT_WORKSPACE_DIALOGS,
         ...FILE_DIALOGS,
@@ -34,6 +37,7 @@ export function installWorkspaceDialogs(): void {
         ...ROUTINE_DIALOGS,
         ...DESIGN_DIALOGS,
         ...ATTENTION_DIALOGS,
+        ...PALETTE_WORKSPACE_DIALOGS,
         // Last, so the picker lies over every other dialog of the project.
         ...CAPTURE_DIALOGS
     );

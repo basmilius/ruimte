@@ -1,11 +1,13 @@
+import { LineCard } from '@adecore/agents-react/chat/ui';
+import { Button, Icon } from '@adecore/ui';
 import type { ArtifactSummary, ArtifactVersion } from '@ruimte/contracts';
-import { Fragment, useContext } from 'react';
+import { useContext, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { startArtifactDrag } from '@/output/artifact-drag';
-import { useOpenArtifact } from '@/output/artifact-opener';
+import { useOpenArtifact, useOutputMachineId } from '@/output/artifact-opener';
 import { OutputShownBesideContext } from '@/output/chat-scope';
-import { KindTile } from '@/output/look';
-import { savedPreviewOf } from '@/output/saved-preview';
+import { kindIcon } from '@/output/kinds';
+import { savedPreviewOf, type SavedPreviewOf } from '@/output/saved-preview';
 import { SavedPreview } from '@/output/SavedPreview';
 
 export interface Saved {
@@ -15,45 +17,59 @@ export interface Saved {
 }
 
 /*
- * The versions a turn of a chat saved, as one block of tight rows; the timeline gives it the room around it.
- * An artifact's last version in the block shows what it holds under its row when one of its files draws inline.
+ * The versions a turn of a chat saved, a card each; the timeline gives them the room around them. An artifact's last
+ * version among them shows what it holds when one of its files draws inline.
  */
 export function SavedCard({ endpointId, saved }: { endpointId: string; saved: readonly Saved[] }) {
     const shownBeside = useContext(OutputShownBesideContext);
+
     return (
-        <div className="flex flex-col">
+        <div className="flex flex-col gap-1.5">
             {saved.map((entry, index) => {
                 const preview =
                     entry.artifact.artifactId === shownBeside || saved.slice(index + 1).some((later) => later.artifact.artifactId === entry.artifact.artifactId)
                         ? null
                         : savedPreviewOf(entry.version);
-                return (
-                    <Fragment key={entry.version.versionId}>
-                        <SavedRow {...entry} />
-                        {preview !== null && <SavedPreview endpointId={endpointId} entry={entry} preview={preview} />}
-                    </Fragment>
-                );
+
+                return <SavedVersion key={entry.version.versionId} endpointId={endpointId} entry={entry} preview={preview} />;
             })}
         </div>
     );
 }
 
-function SavedRow({ artifact, version, latest }: Saved) {
+/* One version. It stands open where it has something to show, since the agent's reply leaves out what this shows. */
+function SavedVersion({ endpointId, entry, preview }: { endpointId: string; entry: Saved; preview: SavedPreviewOf | null }) {
     const { t } = useTranslation('output');
-    const open = useOpenArtifact();
-    const what = version.number === 1 ? t('card.saved') : t('card.savedVersion', { number: version.number });
+    const [expanded, setExpanded] = useState(true);
+    const openArtifact = useOpenArtifact();
+    const machineId = useOutputMachineId(endpointId);
+    const { artifact, version, latest } = entry;
+    const draggable = machineId === undefined;
+    const number = version.number === 1 ? undefined : t('card.version', { number: version.number });
+    const what = number === undefined ? t('card.saved') : `${t('card.saved')}, ${number}`;
+    const open = (): void => openArtifact(artifact.artifactId, artifact.title, latest ? null : version.versionId, version.versionId, machineId);
+
     return (
-        <button
-            type="button"
+        <LineCard
+            icon={<Icon icon={kindIcon(artifact.kind)} size={12} />}
+            name={artifact.title}
+            detail={t('card.saved')}
+            side={number}
+            open={preview !== null && expanded}
+            folds={preview !== null}
             aria-label={t('card.row', { title: artifact.title, what })}
-            className="-mx-1 flex h-8 w-[calc(100%+8px)] min-w-0 items-center gap-2 rounded-md px-1 text-left text-sm text-text-muted hover:bg-surface-hover"
-            onClick={() => open(artifact.artifactId, artifact.title, latest ? null : version.versionId, version.versionId)}
-            draggable
-            onDragStart={(event) => startArtifactDrag(event.dataTransfer, artifact)}
+            onClick={preview === null ? open : () => setExpanded(!expanded)}
+            draggable={draggable}
+            onDragStart={(event) => draggable && startArtifactDrag(event.dataTransfer, artifact)}
         >
-            <KindTile kind={artifact.kind} size="sm" />
-            <span className="min-w-0 shrink truncate font-medium text-text">{artifact.title}</span>
-            <span className="shrink-0">{what}</span>
-        </button>
+            {preview !== null && (
+                <div className="flex flex-col gap-2">
+                    <SavedPreview endpointId={endpointId} entry={entry} preview={preview} />
+                    <Button size="xs" variant="secondary" className="self-start" onClick={open}>
+                        {t('menu.open')}
+                    </Button>
+                </div>
+            )}
+        </LineCard>
     );
 }

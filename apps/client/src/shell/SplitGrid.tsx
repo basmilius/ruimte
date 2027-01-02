@@ -1,12 +1,12 @@
 import { rectDropPreview, SplitView, tabDropPreview, tabGapAt, type SplitRect, type TabDrop } from '@adecore/ui';
 import { isCanvasView } from '@ruimte/contracts';
-import { useEffect, useState, type DragEvent as ReactDragEvent, type ReactElement } from 'react';
+import { memo, useEffect, useState, type DragEvent as ReactDragEvent, type ReactElement } from 'react';
 import { placeFilesAction, placeViewAction } from '@/action-port/person-actions';
 import { PromptStack } from '@/canvas/PromptStack';
 import { cellsMoved, registerCell } from '@/layout/cell-rects';
 import { pinScroll } from '@/layout/pin-scroll';
 import { canDropAsTab, canMoveCell, canSplit, cellAt, cellViewIds, locateView, MIN_SHARE, splitTree, type CellAt, type SplitZone } from '@/layout/split';
-import { clampTabLeft, DEFAULT_TAB_WIDTH, gapLeft, positionAfterLifting } from '@/layout/tab-drop';
+import { clampTabLeft, DEFAULT_TAB_WIDTH, gapLeft } from '@/layout/tab-drop';
 import { CellToolbar } from '@/shell/CellToolbar';
 import { Dock } from '@/shell/Dock';
 import { useCellView } from '@/shell/use-cell-view';
@@ -28,6 +28,7 @@ import {
     draggingWholeCell,
     isNowhereDrop,
     pathZoneAt,
+    setDragging,
     setGridTakesPath,
     shapeOf,
     shapeRect,
@@ -110,9 +111,6 @@ function watchCell(viewId: string, element: HTMLElement | null): void {
         return;
     }
     unpins.set(viewId, pinScroll(element));
-    if (typeof ResizeObserver === 'undefined') {
-        return;
-    }
     const observer = new ResizeObserver(() => cellsMoved());
     observer.observe(element);
     observers.set(viewId, observer);
@@ -121,21 +119,27 @@ function watchCell(viewId: string, element: HTMLElement | null): void {
 /*
  * A view and its cell chrome share a stable host while the grid moves them. The context selects
  * its canvas, drawing and diagram stores independently of which pane currently has focus.
+ *
+ * `SplitView` calls `renderView` on every step of a divider or the window, out of the compiler's sight, so the memo is by
+ * hand and the place comes as two numbers: a cell draws again only when it moved or changed, not when it got wider.
  */
-function Cell({
-    at,
+const Cell = memo(function Cell({
+    column,
+    cell,
     viewId,
     focused,
     filling,
     hidden
 }: {
-    at: CellAt;
+    column: number;
+    cell: number;
     viewId: string;
     focused: boolean;
     filling: boolean;
     /* Behind a maximized cell. Still mounted, so its session and its page keep running. */
     hidden: boolean;
 }) {
+    const at: CellAt = { column, cell };
     const view = useCellView(viewId);
     const [dockHidden, setDockHidden] = useState(false);
     const tabs = useDocument((s) => (s.layout === null ? undefined : cellAt(s.layout, at)?.tabs));
@@ -198,12 +202,6 @@ function Cell({
         };
     };
 
-    const tabIndexFor = (gap: number, moving: string): number | null => {
-        const layout = useDocument.getState().layout;
-        const cell = layout === null ? null : cellAt(layout, at);
-        return cell?.tabs === undefined ? null : positionAfterLifting(cell.tabs, gap, moving);
-    };
-
     /* Where the drag would land, or null for a drop the grid cannot take: the pointer then reads
        `no-drop` and nothing lights up. A target that is not there needs no explanation. */
     const zoneFor = (event: ReactDragEvent<HTMLElement>): SplitZone | null => {
@@ -261,16 +259,18 @@ function Cell({
         }
         event.preventDefault();
         event.stopPropagation();
-        if (takeTabDrop(event.dataTransfer, at, 'center', (moving) => tabIndexFor(tab.gap, moving))) {
+        const index = tabs === undefined ? null : tab.gap;
+
+        if (takeTabDrop(event.dataTransfer, at, 'center', index)) {
             return;
         }
         if (usesPaths(event)) {
-            placeFilesAction(pathsOf(event), viewId, 'center', tabs === undefined ? null : tab.gap);
+            placeFilesAction(pathsOf(event), viewId, 'center', index);
             return;
         }
         const dragged = draggedViewId(event.dataTransfer);
         if (dragged !== null) {
-            useDocument.getState().dropViewAsTab(dragged, at, tabIndexFor(tab.gap, dragged));
+            useDocument.getState().dropViewAsTab(dragged, at, index);
         }
     };
 
@@ -372,7 +372,16 @@ function Cell({
                         hideDropPreview(true);
                     }
                 }}
-                onDrop={(event) => (overBar(event) ? dropOnBar(event) : dropInZone(event))}
+                onDrop={(event) => {
+                    if (overBar(event)) {
+                        dropOnBar(event);
+                    } else {
+                        dropInZone(event);
+                    }
+
+                    // A tab that moved is out of the page before its `dragend`, which then never reaches the window.
+                    setDragging(null);
+                }}
             >
                 <CellToolbar at={at} view={view} focused={focused} hidden={hidden}>
                     {body}
@@ -380,7 +389,7 @@ function Cell({
             </div>
         </CellViewContext.Provider>
     );
-}
+});
 
 /*
  * The views of one project beside each other: columns of cells, at most three by three. The model
@@ -425,7 +434,8 @@ export function SplitGrid(): ReactElement | null {
                 }
                 return (
                     <Cell
-                        at={at}
+                        column={at.column}
+                        cell={at.cell}
                         viewId={viewId}
                         focused={value.focused === info.paneId && info.active}
                         filling={value.maximized === info.paneId}

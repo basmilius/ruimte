@@ -4,7 +4,6 @@ import { CHAT_MOVE_PREFIX } from '@/chat/menu-extras';
 import { behaviorOf } from '@/commands/behavior';
 import { generatedOf } from '@/commands/generated';
 import { commandIds as tableIds, commandKey, commandSpec, isCommandId, menuPlacesOf } from '@/commands/registry';
-import { isPaletteId } from '@/commands/run';
 import { LANGUAGE_COMMAND_IDS } from '@/language/command-table';
 import { EDITOR_COMMAND_IDS, editorCommandRows } from '@/language/editor-commands';
 import { languageCommandRows } from '@/language/language-commands';
@@ -86,6 +85,7 @@ function context(patch: Partial<MenuContext> = {}): MenuContext {
         scratch: false,
         routines: false,
         chat: false,
+        chatAgents: false,
         chatTextSize: null,
         terminalKeys: false,
         terminalFind: false,
@@ -145,6 +145,7 @@ const EVERY_CONTEXT: MenuContext[] = [
                     view,
                     apple,
                     host,
+                    editorAvailable: view === 'file',
                     offers: {
                         ...NO_OFFERS,
                         duplicate: true,
@@ -585,8 +586,6 @@ describe('the commands behind the menu', () => {
         }
         expect(languageCommandRows().map((row) => row.id)).toEqual([...LANGUAGE_COMMAND_IDS]);
         expect(editorCommandRows().map((row) => row.id)).toEqual([...EDITOR_COMMAND_IDS]);
-        expect(isPaletteId('layout-apply-Review')).toBe(true);
-        expect(isPaletteId('go-view-2')).toBe(false);
     });
 });
 

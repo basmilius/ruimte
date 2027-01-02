@@ -1,9 +1,10 @@
-import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname } from 'node:path';
 import type { ChatCore } from '@adecore/agents/chat';
 import type { AgentLineageStore, NoticeStore, TaskStore } from '@adecore/agents/coordination';
-import { chatIsWorking, type ChatInfo } from '@ruimte/contracts';
+import { isWithin } from '@adecore/utils/path';
+import { chatIsWorking, isHiddenChatView, type ChatInfo } from '@ruimte/contracts';
+import type { Artifacts } from '../artifacts/artifacts.ts';
 import { ChatError } from '../chat/errors.ts';
 import { moveChat, type MoveChatDeps } from '../chat/move-chat.ts';
 import { chatMoveInfo, type MoveInfoDeps } from '../chat/move-info.ts';
@@ -11,36 +12,44 @@ import type { MoveJournal } from '../chat/move-journal.ts';
 import { moveRefusal, type MoveRefusalDeps } from '../chat/move-refusal.ts';
 import { repairInterruptedMoves, type MoveRepairDeps } from '../chat/move-repair.ts';
 import { ownFolderOf } from '../chat/own-files.ts';
+import { isDirectory } from '../disk/is-directory.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
-import { gitOrThrow, readGit } from '../git/run.ts';
-import { repositoryRoot } from '../git/status.ts';
+import { gitOrThrow, readGit, repositoryRoot } from '../git/run.ts';
 import type { ChatMoveHandlers } from '../handlers/chat.ts';
 import type { OutboxStore } from '../outbox/outbox.ts';
+import type { HiddenAgent } from '../projects/hidden-agents.ts';
+import type { MovedTaskStore } from '../projects/moved-tasks.ts';
 import type { ProjectProposals } from '../projects/project-proposals.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import type { SnoozeStore } from '../push/snoozes.ts';
+import type { SessionManager } from '../sessions/manager.ts';
 
 export interface ChatMoveWiring {
     chats: ChatCore;
     store: ProjectStore;
     lineage: AgentLineageStore;
     tasks: TaskStore;
+    movedTasks: MovedTaskStore;
     outbox: OutboxStore;
     notices: NoticeStore;
+    sessions: Pick<SessionManager, 'get'>;
     machineHome: Pick<MachineHome, 'refuse'>;
     journal: MoveJournal;
     snoozes: SnoozeStore;
     /* The suggestions that hold a chat at `needs-you`, and that a move settles. */
     proposals: Pick<ProjectProposals, 'stands' | 'moved' | 'pauseHold'>;
+    /* Whose lists of a project change with the chats in it. */
+    artifacts: Pick<Artifacts, 'chatMoved'>;
 }
 
+/* Whether a chat a person sees stands in Chats. The one of Home stands there out of sight, and belongs to no project. */
 export function chatIsInChats(store: Pick<ProjectStore, 'index' | 'scratchFolder'>, chatId: string): boolean {
     const place = store.index.locate(chatId);
     return (
         place !== null &&
         place.folder === store.scratchFolder &&
         place.canvasId === null &&
-        (store.index.viewsOf(place.projectId) ?? []).some((view) => view.id === chatId && view.kind === 'chat')
+        (store.index.viewsOf(place.projectId) ?? []).some((view) => view.id === chatId && view.kind === 'chat' && !isHiddenChatView(view))
     );
 }
 
@@ -48,7 +57,7 @@ export function chatIsInChats(store: Pick<ProjectStore, 'index' | 'scratchFolder
 async function repositoryAbove(directory: string): Promise<string | null> {
     let current = directory;
     for (;;) {
-        if ((await stat(current).catch(() => null))?.isDirectory()) {
+        if (await isDirectory(current)) {
             return repositoryRoot(current);
         }
         const parent = dirname(current);
@@ -65,7 +74,11 @@ async function branchOf(folder: string): Promise<string | null> {
 }
 
 function chatMoveRefusalDeps(wiring: ChatMoveWiring): MoveRefusalDeps {
-    const { chats, store, lineage, tasks, outbox, notices } = wiring;
+    const { chats, store, lineage, tasks, outbox, notices, sessions } = wiring;
+    const agentsUnder = (chatId: string): HiddenAgent[] => {
+        const projectId = store.index.projectOfFolder(store.scratchFolder);
+        return projectId === null ? [] : store.hiddenAgents.openedUnder(projectId, chatId);
+    };
     return {
         inChats: (chatId) => chatIsInChats(store, chatId),
         working: (chatId) => {
@@ -77,6 +90,30 @@ function chatMoveRefusalDeps(wiring: ChatMoveWiring): MoveRefusalDeps {
             return session.busy || chatIsWorking(session.info, wiring.proposals.stands(chatId));
         },
         lineage,
+        agents: {
+            under: (chatId) => agentsUnder(chatId).map((agent) => agent.node.id),
+            rooted: (chatId) => {
+                const agents = agentsUnder(chatId);
+                const visibleInChats = (nodeId: string): boolean =>
+                    store.hiddenAgents.get(nodeId) === undefined && store.index.locate(nodeId)?.folder === store.scratchFolder;
+                return (
+                    agents.some(({ node }) => node.cwd !== undefined && !isWithin(store.scratchFolder, node.cwd)) ||
+                    [chatId, ...agents.map((agent) => agent.node.id)].some((opener) => lineage.openedCount(opener, visibleInChats) > 0)
+                );
+            },
+            working: (agentId) => {
+                const chat = chats.get(agentId);
+                const terminal = sessions.get(agentId)?.agent?.status;
+                // One that is held for the move is busy by the move itself.
+                return (
+                    (chat !== undefined && !chat.isRelocating && (chat.busy || chatIsWorking(chat.info))) ||
+                    // The shell of a terminal agent outlives its CLI, and an idle CLI has no Stop a person could press.
+                    terminal === 'running' ||
+                    terminal === 'needs-you' ||
+                    outbox.ofTarget(agentId).length > 0
+                );
+            }
+        },
         tasks,
         outbox,
         notices
@@ -118,6 +155,8 @@ export function chatMover(wiring: ChatMoveWiring): ChatMover {
         journal: wiring.journal,
         projects: { known: () => store.known(), mutate: (projectId, apply) => store.mutate(projectId, apply) },
         index: store.index,
+        hiddenAgents: store.hiddenAgents,
+        movedTasks: wiring.movedTasks,
         lineage: wiring.lineage,
         snoozes: wiring.snoozes,
         ownFolder: (chatId) => ownFolderOf(store.scratchFolder, chatId),
@@ -133,13 +172,13 @@ export function chatMover(wiring: ChatMoveWiring): ChatMover {
 
 /* The pieces of both requests over the daemon's stores; a test replaces one to make a step fail. */
 export function chatMoveDeps(wiring: ChatMoveWiring): { info: MoveInfoDeps; move: MoveChatDeps } {
-    const { chats, store } = wiring;
+    const { chats, store, movedTasks } = wiring;
     const refusalDeps = chatMoveRefusalDeps(wiring);
     const registry = async (): Promise<Array<{ projectId: string; name: string; folder: string; available: boolean }>> =>
         await Promise.all(
             (await store.known()).map(async (project) => ({
                 ...project,
-                available: (await stat(project.folder).catch(() => null))?.isDirectory() ?? false
+                available: await isDirectory(project.folder)
             }))
         );
     const infoDeps: MoveInfoDeps = {
@@ -163,7 +202,13 @@ export function chatMoveDeps(wiring: ChatMoveWiring): { info: MoveInfoDeps; move
         refuseFolder: (folder) => wiring.machineHome.refuse(folder)
     };
     const moveDeps: MoveChatDeps = {
-        refusal: (chatId, recheck) => moveRefusal(chatId, recheck === true ? { ...refusalDeps, inChats: () => true, working: () => false } : refusalDeps),
+        refusal: (chatId, moving) =>
+            moveRefusal(
+                chatId,
+                moving === undefined
+                    ? refusalDeps
+                    : { ...refusalDeps, inChats: () => true, working: () => false, agents: { ...refusalDeps.agents, under: () => moving } }
+            ),
         scratchFolder: store.scratchFolder,
         ownFolder: infoDeps.ownFolder,
         refuseFolder: infoDeps.refuseFolder,
@@ -203,8 +248,14 @@ export function chatMoveDeps(wiring: ChatMoveWiring): { info: MoveInfoDeps; move
                 return putBack;
             }
         },
+        hiddenAgents: store.hiddenAgents,
         lineage: wiring.lineage,
-        moved: (chatId, project) => wiring.proposals.moved(chatId, project),
+        movedTasks,
+        tasksMoved: (taskIds) => movedTasks.tell(taskIds),
+        moved: (chatId, project) => {
+            wiring.artifacts.chatMoved(chatId);
+            wiring.proposals.moved(chatId, project);
+        },
         journal: wiring.journal,
         snoozes: wiring.snoozes
     };

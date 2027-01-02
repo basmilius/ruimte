@@ -4,7 +4,7 @@
     "version": "0.0.0",
     "type": "module",
     "scripts": {
-        "dev": "bun ../computer-use/scripts/build.ts && bun scripts/dev.ts",
+        "dev": "bun ../computer-use/scripts/build.ts && bun ../webkit-pages/scripts/build.ts && bun scripts/dev.ts",
         "start": "bun src/main.ts",
         "typecheck": "bun check --no-script --incremental",
         "compile": "bun scripts/compile.ts",
@@ -27,7 +27,7 @@
         "@adecore/plan": "catalog:",
         "@adecore/service": "catalog:",
         "@adecore/utils": "catalog:",
-        "@clack/prompts": "^1.9.0",
+        "@clack/prompts": "^1.9.1",
         "@modelcontextprotocol/client": "^2.6.0",
         "@modelcontextprotocol/server": "^2.6.0",
         "@ruimte/actions": "workspace:*",
@@ -36,18 +36,18 @@
         "@ruimte/service": "workspace:*",
         "@ruimte/telemetry": "workspace:*",
         "@ruimte/voice": "workspace:*",
-        "@sentry/bun": "11.28.0",
+        "@sentry/bun": "11.29.0",
         "@xterm/addon-serialize": "^0.14.0",
         "@xterm/addon-unicode11": "^0.9.0",
         "@xterm/headless": "^6.0.0",
         "commander": "^15.1.0",
         "reflect-metadata": "0.2.2",
         "serve-sim": "0.1.50",
-        "werift": "^0.27.0",
+        "werift": "^0.29.4",
         "zod": "^4.6.7"
     },
     "devDependencies": {
-        "@types/bun": "^1.4.5",
+        "@types/bun": "^1.5.0",
         "typescript": "^7.1.2"
     }
 }

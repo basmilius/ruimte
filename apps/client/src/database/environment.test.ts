@@ -1,15 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { DesktopBridge } from '@/desktop/bridge';
+import { memoryStorage } from '../../testing/memory-storage';
 import { databaseBrowse, databaseFiles, databaseStorage, databaseStorageKey } from './environment.ts';
-
-function memoryArea(): Map<string, string> & { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void } {
-    const items = new Map<string, string>();
-    return Object.assign(items, {
-        getItem: (key: string) => items.get(key) ?? null,
-        setItem: (key: string, value: string) => void items.set(key, value),
-        removeItem: (key: string) => void items.delete(key)
-    });
-}
 
 function bridge(): { bridge: DesktopBridge; asked: unknown[] } {
     const asked: unknown[] = [];
@@ -30,16 +22,16 @@ function bridge(): { bridge: DesktopBridge; asked: unknown[] } {
 
 describe('what the database views remember', () => {
     test('is kept per machine and project, since a connection id is only unique within its project', () => {
-        const area = memoryArea();
+        const area = memoryStorage();
         const one = databaseStorage(area, 'local', 'project-1');
         const other = databaseStorage(area, 'local', 'project-2');
         one.set('database:explorer:shop', '["shop"]');
         expect(one.get('database:explorer:shop')).toBe('["shop"]');
         expect(other.get('database:explorer:shop')).toBeNull();
-        expect([...area.keys()]).toEqual([databaseStorageKey('local', 'project-1', 'database:explorer:shop')]);
+        expect([...area.values.keys()]).toEqual([databaseStorageKey('local', 'project-1', 'database:explorer:shop')]);
         expect(databaseStorageKey('local', 'project-1', 'database:workbench')).toBe('ruimte.database:local:project-1:database:workbench');
         one.set('database:explorer:shop', null);
-        expect(area.size).toBe(0);
+        expect(area.values.size).toBe(0);
     });
 
     test('storage that refuses forgets quietly', () => {

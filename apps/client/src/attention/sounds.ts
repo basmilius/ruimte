@@ -1,12 +1,13 @@
+import { endpointKey } from '@/state/keys';
 import { useSettings } from '@/state/settings';
-import { isBuiltInPack, projectSoundKey, soundFor, type SoundChoice, type SoundEvent } from '@/state/sounds';
+import { isBuiltInPack, soundFor, type SoundChoice, type SoundEvent } from '@/state/sounds';
 import { customSoundFiles } from './custom-sounds';
 
 /* The same sound within this long plays once, so a team that finishes together sounds once. */
 const REPEAT_MS = 1_000;
 
 /* What playing stands on, so a test hears what would have sounded without a speaker, a clock or a second window. */
-export interface SoundPorts {
+interface SoundPorts {
     play(url: string): Promise<void>;
     now(): number;
 
@@ -102,7 +103,7 @@ export function playSound(choice: SoundChoice, tag?: string): void {
 
 /* Plays what an event sounds like for a project, if it sounds at all there. A null project is an event no project owns. */
 export function playEventSound(event: SoundEvent, project: { endpointId: string; projectId: string } | null, tag?: string): void {
-    const choice = soundFor(useSettings.getState(), event, project === null ? null : projectSoundKey(project.endpointId, project.projectId));
+    const choice = soundFor(useSettings.getState(), event, project === null ? null : endpointKey(project.endpointId, project.projectId));
 
     if (choice !== null) {
         playSound(choice, tag);

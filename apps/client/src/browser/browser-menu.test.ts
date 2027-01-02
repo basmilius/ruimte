@@ -10,12 +10,11 @@ function input(patch: Partial<BrowserMenuInput> = {}): BrowserMenuInput {
         linkText: '',
         srcURL: '',
         mediaType: 'none',
-        isEditable: false,
         selectionText: '',
-        editFlags: { canCut: false, canCopy: false, canPaste: false, canSelectAll: false },
-        pageURL: 'https://bas.dev/',
+        editFlags: { canCopy: false },
         canGoBack: false,
         canGoForward: false,
+        capture: { screenshot: false, video: false },
         ...patch
     };
 }
@@ -75,18 +74,15 @@ describe('buildBrowserMenu', () => {
         expect(find(menu, 'image-save')?.action).toEqual({ kind: 'save-image', url: 'https://bas.dev/a.png' });
     });
 
-    test("an editable field is the shell's own native menu, whatever else the click landed on", () => {
-        expect(buildBrowserMenu(input({ isEditable: true, linkURL: 'https://bas.dev/', mediaType: 'image', srcURL: 'https://bas.dev/a.png' }))).toEqual([]);
-    });
-
     test('a selection copies and searches, and never next to the edit rows', () => {
         const menu = buildBrowserMenu(
             input({
                 selectionText: 'the  quick brown fox jumps over the lazy dog',
-                editFlags: { canCut: false, canCopy: true, canPaste: false, canSelectAll: true }
+                editFlags: { canCopy: true }
             })
         );
-        expect(ids(menu)[1]).toEqual(['copy', 'search']);
+        expect(ids(menu)[1]).toEqual(['copy', 'add-to-chat', 'search']);
+        expect(find(menu, 'add-to-chat')?.action).toEqual({ kind: 'add-to-chat', text: 'the  quick brown fox jumps over the lazy dog' });
         expect(find(menu, 'copy')?.disabled).toBe(false);
         expect(find(menu, 'search')?.label).toBe('Search the web for "the quick brown fox jump…"');
         expect(find(menu, 'search')?.action).toEqual({
@@ -95,16 +91,22 @@ describe('buildBrowserMenu', () => {
         });
     });
 
+    test('a long selection is cut between two characters, never inside an emoji', () => {
+        const menu = buildBrowserMenu(input({ selectionText: `${'a'.repeat(23)}😀 and more` }));
+
+        expect(find(menu, 'search')?.label).toBe(`Search the web for "${'a'.repeat(23)}…"`);
+    });
+
     test("a page of another machine's local server hands nothing to the system browser", () => {
         const menu = buildBrowserMenu(input({ external: false, linkURL: 'http://localhost:5173/next', selectionText: 'word' }));
 
         expect(ids(menu)[1]).toEqual(['link-node', 'link-address']);
-        expect(ids(menu)[2]).toEqual(['copy']);
+        expect(ids(menu)[2]).toEqual(['copy', 'add-to-chat']);
     });
 });
 
 describe('buildPreviewMenu', () => {
-    const preview = (patch: Partial<BrowserMenuInput> = {}): BrowserMenuInput => input({ guest: 'preview', pageURL: 'file:///work/site/index.html', ...patch });
+    const preview = (patch: Partial<BrowserMenuInput> = {}): BrowserMenuInput => input({ guest: 'preview', ...patch });
 
     test('a click on nothing copies and selects, with no history and no inspector', () => {
         const menu = buildPreviewMenu(preview());
@@ -114,7 +116,7 @@ describe('buildPreviewMenu', () => {
     });
 
     test('a selection is copied by the guest itself', () => {
-        const menu = buildPreviewMenu(preview({ selectionText: 'hello', editFlags: { canCut: false, canCopy: true, canPaste: false, canSelectAll: true } }));
+        const menu = buildPreviewMenu(preview({ selectionText: 'hello', editFlags: { canCopy: true } }));
         expect(find(menu, 'copy')?.disabled).toBe(false);
         expect(find(menu, 'copy')?.action).toEqual({ kind: 'copy-selection' });
     });
@@ -132,9 +134,5 @@ describe('buildPreviewMenu', () => {
     test('an image is copied and nothing else', () => {
         const menu = buildPreviewMenu(preview({ mediaType: 'image', srcURL: 'file:///work/site/a.png' }));
         expect(ids(menu)).toEqual([['image-copy'], ['copy', 'select-all']]);
-    });
-
-    test("an editable field is the shell's own native menu", () => {
-        expect(buildPreviewMenu(preview({ isEditable: true }))).toEqual([]);
     });
 });

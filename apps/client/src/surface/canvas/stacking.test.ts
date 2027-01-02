@@ -59,6 +59,19 @@ describe('nodesOverBrowsers', () => {
         expect(over(nodes, ['page', 'other'], empty, new Set(['other']))).toEqual({ page: [{ x: 48, y: 48, w: 104, h: 104, radius: 14 }] });
     });
 
+    test('leaves room for the frame of a bold node, and for the gap and the ring around it once it is selected', () => {
+        const nodes = { page: at('browser', 0, 0), other: { ...at('terminal', 50, 50), accent: 'blue', accentStrength: 'bold' } };
+        expect(over(nodes, ['page', 'other'])).toEqual({ page: [{ x: 47, y: 47, w: 106, h: 106, radius: 15 }] });
+        expect(over(nodes, ['page', 'other'], empty, new Set(['other']))).toEqual({ page: [{ x: 43, y: 43, w: 114, h: 114, radius: 19 }] });
+    });
+
+    test('a bold node beside a page still gets room for what reaches over it, and more for its ring zoomed out', () => {
+        const beside = { page: at('browser', 0, 0), other: { ...at('terminal', 101, 0), accent: 'blue', accentStrength: 'bold' } };
+        expect(over(beside, ['page', 'other']).page).toEqual([{ x: 98, y: -3, w: 106, h: 106, radius: 15 }]);
+        expect(over({ ...beside, other: at('terminal', 101, 0) }, ['page', 'other'])).toEqual({});
+        expect(nodesOverBrowsers(beside, ['page', 'other'], empty, new Set(['other']), 4).page).toEqual([{ x: 83, y: -18, w: 136, h: 136, radius: 30 }]);
+    });
+
     test('a node inside a collapsed group covers nothing', () => {
         const nodes = { page: at('browser', 0, 0), other: at('terminal', 50, 50) };
         expect(over(nodes, ['page', 'other'], new Set(['other']))).toEqual({});

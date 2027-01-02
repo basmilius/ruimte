@@ -1,7 +1,8 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseSync, Visitor, type Expression, type Super } from 'oxc-parser';
+import { workingTreeFiles } from './working-tree-files.ts';
 
 /*
  * No test in the default run depends on wall-clock time or starts a process. `bun lint` has no rule that
@@ -32,16 +33,26 @@ function isSetup(callee: Expression | Super): boolean {
     return name !== null && (SETUPS.has(name) || /clock$/i.test(name));
 }
 
-export interface ClockRead {
+/* Something a check refuses, at its offset in the text. */
+interface Match {
+    start: number;
+    what: string;
+}
+
+interface Finding {
     line: number;
     what: string;
 }
 
+function located(text: string, matches: readonly Match[]): Finding[] {
+    return matches.map(({ start, what }) => ({ line: text.slice(0, start).split('\n').length, what })).sort((left, right) => left.line - right.line);
+}
+
 /* Every read of the wall clock in a test file, outside the arguments of a fake-clock setup. */
-export function clockReads(path: string, text: string): ClockRead[] {
+export function clockReads(path: string, text: string): Finding[] {
     const program = parseSync(path, text).program;
     const exempt: Array<[number, number]> = [];
-    const found: Array<{ start: number; what: string }> = [];
+    const found: Match[] = [];
     const noteSetup = (node: { callee: Expression | Super; arguments: ReadonlyArray<{ start: number; end: number }> }): void => {
         if (isSetup(node.callee)) {
             for (const argument of node.arguments) {
@@ -71,11 +82,10 @@ export function clockReads(path: string, text: string): ClockRead[] {
             }
         }
     }).visit(program);
-    const lineOf = (start: number): number => text.slice(0, start).split('\n').length;
-    return found
-        .filter(({ start }) => !exempt.some(([from, to]) => start >= from && start < to))
-        .map(({ start, what }) => ({ line: lineOf(start), what }))
-        .sort((left, right) => left.line - right.line);
+    return located(
+        text,
+        found.filter(({ start }) => !exempt.some(([from, to]) => start >= from && start < to))
+    );
 }
 
 const TIMERS = new Set(['setTimeout', 'setInterval']);
@@ -84,18 +94,13 @@ function isPositiveNumber(node: { type: string; value?: unknown } | undefined): 
     return node?.type === 'Literal' && typeof node.value === 'number' && node.value > 0;
 }
 
-export interface TimerWait {
-    line: number;
-    what: string;
-}
-
 /*
  * Every timer a test file waits out on the real clock: a literal delay above zero. A zero delay is a turn
  * of the event loop, and a file that sets up fake timers runs its timers on them.
  */
-export function timerWaits(path: string, text: string): TimerWait[] {
+export function timerWaits(path: string, text: string): Finding[] {
     const program = parseSync(path, text).program;
-    const found: Array<{ start: number; what: string }> = [];
+    const found: Match[] = [];
     let faked = false;
     const sleeps = new Set<string>();
 
@@ -142,9 +147,7 @@ export function timerWaits(path: string, text: string): TimerWait[] {
         return [];
     }
 
-    const lineOf = (start: number): number => text.slice(0, start).split('\n').length;
-
-    return found.map(({ start, what }) => ({ line: lineOf(start), what })).sort((left, right) => left.line - right.line);
+    return located(text, found);
 }
 
 const PROCESS_MODULES = new Set(['child_process', 'node:child_process']);
@@ -155,15 +158,10 @@ const PROCESS_HELPERS = /(^|\/)test-repo(\.ts)?$/;
 // What `bun` exports that starts a process: `$` runs a real shell.
 const BUN_STARTERS = new Set(['spawn', 'spawnSync', '$']);
 
-export interface ProcessStart {
-    line: number;
-    what: string;
-}
-
 /* Every place a test file starts a process itself: `Bun.spawn`, Bun's shell, `node:child_process` or the git fixtures. */
-export function processStarts(path: string, text: string): ProcessStart[] {
+export function processStarts(path: string, text: string): Finding[] {
     const program = parseSync(path, text).program;
-    const found: Array<{ start: number; what: string }> = [];
+    const found: Match[] = [];
     const noteModule = (start: number, source: string): void => {
         if (PROCESS_MODULES.has(source) || PROCESS_HELPERS.test(source)) {
             found.push({ start, what: source });
@@ -207,26 +205,18 @@ export function processStarts(path: string, text: string): ProcessStart[] {
                 return;
             }
 
-            if (node.property.name === 'spawn' || node.property.name === 'spawnSync' || node.property.name === '$') {
+            if (BUN_STARTERS.has(node.property.name)) {
                 found.push({ start: node.start, what: `Bun.${node.property.name}` });
             }
         }
     }).visit(program);
 
-    const lineOf = (start: number): number => text.slice(0, start).split('\n').length;
-
-    return found.map(({ start, what }) => ({ line: lineOf(start), what })).sort((left, right) => left.line - right.line);
+    return located(text, found);
 }
 
 function testFiles(): string[] {
-    const listed = Bun.spawnSync(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', '*.test.ts', '*.test.tsx'], { cwd: ROOT });
-    if (listed.exitCode !== 0) {
-        throw new Error(`git ls-files failed: ${listed.stderr.toString()}`);
-    }
-    return listed.stdout
-        .toString()
-        .split('\0')
-        .filter((path) => path !== '' && !/\.integration\.test\.tsx?$/.test(path) && existsSync(join(ROOT, path)))
+    return workingTreeFiles(ROOT, '*.test.ts', '*.test.tsx')
+        .filter((path) => !/\.integration\.test\.tsx?$/.test(path))
         .sort();
 }
 

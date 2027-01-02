@@ -36,8 +36,7 @@ struct VoiceTimelineList: View {
         case .line(let line):
             VoiceLineRow(
                 line: line,
-                streaming: line.speaker == .model && line.id == voice.transcript.current?.id && voice.speaking,
-                subtitle: line.id == lastVoiceLine)
+                streaming: line.speaker == .model && line.id == voice.transcript.current?.id && voice.speaking)
         case .action(let action):
             if let question = action.question, let scene = voice.owner {
                 VoiceQuestionCard(
@@ -50,13 +49,6 @@ struct VoiceTimelineList: View {
             }
         case .ended: VoiceEndedRow(problem: problem)
         }
-    }
-
-    private var lastVoiceLine: VoiceUtterance.ID? {
-        for case .line(let line) in items.reversed() where line.speaker == .model {
-            return line.id
-        }
-        return nil
     }
 
     /// Lines and actions are rows with a hairline between them; a question card and the end stand apart.
@@ -74,14 +66,11 @@ struct VoiceTimelineList: View {
     }
 }
 
-/// A line of the conversation as a row: who spoke by its glyph and under it, and what they said on one line. Voice's
-/// last line stays whole, since it is what a person reads along with.
+/// A line of the conversation as a row: who spoke by its glyph and under it, and all they said.
 private struct VoiceLineRow: View {
     let line: VoiceUtterance
     /// The reply still comes in, so a cursor stands at its end.
     let streaming: Bool
-    /// The last thing Voice said, which stands whole.
-    let subtitle: Bool
 
     private var person: Bool { line.speaker == .person }
 
@@ -92,7 +81,7 @@ private struct VoiceLineRow: View {
                 .frame(width: 24)
                 .centeredOnFirstLine(of: .callout)
             VStack(alignment: .leading, spacing: 2) {
-                Text(text).font(.callout).lineLimit(subtitle ? nil : 1)
+                Text(text).font(.callout)
                     .textSelection(.enabled)
                 Text(speaker).font(.footnote).foregroundStyle(MobileStyle.muted)
             }
@@ -129,7 +118,7 @@ private struct VoiceActionRow: View {
                 .frame(width: 24)
                 .centeredOnFirstLine(of: .callout)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.callout).lineLimit(1)
+                Text(title).font(.callout)
                 Text("Voice").font(.footnote).foregroundStyle(MobileStyle.muted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

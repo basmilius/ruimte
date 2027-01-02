@@ -4,7 +4,7 @@ import type { CaptureProblem } from '@/capture/types';
 
 /*
  * What a person reads about a capture that failed or ended on its own. The recorder, the sources and the
- * shell fail with short codes; these are the sentences for them.
+ * output fail with short codes; these are the sentences for them.
  */
 
 const PROBLEMS: Record<CaptureProblem, string> = {
@@ -17,11 +17,10 @@ const PROBLEMS: Record<CaptureProblem, string> = {
     'memory-limit': 'shell:capture.problem.memoryLimit',
     'source-ended': 'shell:capture.problem.sourceEnded',
     'source-gone': 'shell:capture.problem.sourceGone',
-    'source-hidden': 'shell:capture.problem.sourceHidden',
-    'save-failed': 'shell:capture.problem.saveFailed'
+    'source-hidden': 'shell:capture.problem.sourceHidden'
 };
 
-/* The codes the sources, the output and the shell throw with, by what a person can do about them. */
+/* The codes the sources and the output throw with, by what a person can do about them. */
 const ERRORS: Record<string, string> = {
     'page-gone': 'shell:capture.problem.notOnScreen',
     'page-hidden': 'shell:capture.problem.notOnScreen',
@@ -42,13 +41,13 @@ function isProblem(value: string): value is CaptureProblem {
     return Object.hasOwn(PROBLEMS, value);
 }
 
-export function problemText(problem: string): string {
-    return isProblem(problem) ? i18next.t(PROBLEMS[problem]) : problem;
+export function problemText(problem: CaptureProblem): string {
+    return i18next.t(PROBLEMS[problem]);
 }
 
 export function captureErrorText(error: unknown): string {
-    // A `CaptureError` of the recorder carries its problem.
-    if (error instanceof Error && 'problem' in error && typeof error.problem === 'string') {
+    // A `CaptureError`, known by its shape: importing its class would pull the recorder out of its own chunk.
+    if (error instanceof Error && 'problem' in error && typeof error.problem === 'string' && isProblem(error.problem)) {
         return problemText(error.problem);
     }
 
@@ -59,8 +58,5 @@ export function captureErrorText(error: unknown): string {
         return i18next.t('shell:capture.problem.notDrawn');
     }
 
-    // The shell's errors reach the page with a prefix of Electron's before the code.
-    const known = Object.entries(ERRORS).find(([code]) => message === code || message.endsWith(` ${code}`));
-
-    return known === undefined ? message : i18next.t(known[1]);
+    return Object.hasOwn(ERRORS, message) ? i18next.t(ERRORS[message]) : message;
 }

@@ -2,24 +2,22 @@
 
 import type { LucideIcon } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { type CSSProperties, type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { EASE, usePlayback } from '../film/playback.ts';
 
-/** `.icon-btn` and its sizes from the client's `styles.css`. */
+/** `.icon-btn` and its sizes from `@adecore/ui/theme.css`. */
 export function IconButton({
     icon: Icon,
     size = 'md',
-    active = false,
-    className = ''
+    active = false
 }: {
     readonly icon: LucideIcon;
     readonly size?: 'md' | 'sm' | 'xs';
     readonly active?: boolean;
-    readonly className?: string;
 }) {
     const box = size === 'md' ? 'size-8 rounded-lg' : size === 'sm' ? 'size-7 rounded-md' : 'size-6 rounded-md';
     return (
-        <span className={`inline-flex shrink-0 items-center justify-center text-text-muted ${box} ${active ? 'bg-surface-active text-text' : ''} ${className}`}>
+        <span className={`inline-flex shrink-0 items-center justify-center text-text-muted ${box} ${active ? 'bg-surface-active text-text' : ''}`}>
             <Icon size={size === 'md' ? 16 : size === 'sm' ? 14 : 12} strokeWidth={1.75} />
         </span>
     );
@@ -29,7 +27,7 @@ export function Separator() {
     return <span className="h-4 w-px shrink-0 bg-border" />;
 }
 
-/** `ui/Button.tsx`: ghost by default, inverse for the one action a card asks for. */
+/** `Button` of `@adecore/ui`: ghost by default, inverse for the one action a card asks for. */
 export function Button({
     variant = 'ghost',
     size = 'sm',
@@ -68,11 +66,11 @@ export function TrafficLights({ className = '' }: { readonly className?: string 
 }
 
 /** A project's letter on a tint of its color, as the project menu draws it. */
-export function ProjectGlyph({ letter, color, size = 16 }: { readonly letter: string; readonly color: string; readonly size?: number }) {
+export function ProjectGlyph({ letter, color }: { readonly letter: string; readonly color: string }) {
     return (
         <span
-            className="inline-flex shrink-0 items-center justify-center rounded-sm font-semibold"
-            style={{ width: size, height: size, fontSize: Math.max(12, size * 0.68), color, background: `color-mix(in srgb, ${color} 20%, transparent)` }}
+            className="inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-[12px] font-semibold"
+            style={{ color, background: `color-mix(in srgb, ${color} 20%, transparent)` }}
         >
             {letter}
         </span>
@@ -94,10 +92,9 @@ interface TypedProps {
     readonly words?: boolean;
     readonly caret?: boolean;
     readonly className?: string;
-    readonly style?: CSSProperties;
 }
 
-function TypedText({ text, speed = 28, words = false, caret = false, className = '', style }: TypedProps) {
+function TypedText({ text, speed = 28, words = false, caret = false, className = '' }: TypedProps) {
     const { playing, still } = usePlayback();
     const [count, setCount] = useState(0);
     const done = still || count >= text.length;
@@ -112,7 +109,7 @@ function TypedText({ text, speed = 28, words = false, caret = false, className =
     }, [playing, done, count, speed, text, words]);
 
     return (
-        <span className={className} style={style}>
+        <span className={className}>
             {still ? text : text.slice(0, count)}
             {caret && !done && <span className="caret ml-px inline-block h-[1em] w-[0.5em] translate-y-[0.15em] bg-current" />}
         </span>
@@ -124,14 +121,12 @@ export function Reveal({
     delay = 0,
     y = 6,
     className = '',
-    style,
     children
 }: {
     readonly shown: boolean;
     readonly delay?: number;
     readonly y?: number;
     readonly className?: string;
-    readonly style?: CSSProperties;
     readonly children: ReactNode;
 }) {
     // Out of the layout while hidden, so a line still to come leaves no gap in a thread.
@@ -140,7 +135,6 @@ export function Reveal({
             {shown && (
                 <motion.div
                     className={className}
-                    style={style}
                     initial={{ opacity: 0, y }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, transition: { duration: 0.15 } }}

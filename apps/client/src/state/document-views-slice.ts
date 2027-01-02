@@ -149,7 +149,7 @@ export function createDocumentViewsSlice({
         },
 
         addStandaloneView(request) {
-            const id = request.id ?? nextId(request.kind);
+            const id = nextId(request.kind);
             return addView(
                 request.kind === 'browser' || request.kind === 'device'
                     ? request.kind === 'browser'
@@ -178,8 +178,8 @@ export function createDocumentViewsSlice({
             return true;
         },
 
-        addArtifactView(name, artifact, opens = true) {
-            return addView({ kind: 'artifact', id: nextId('view'), name, node: { artifact } }, opens);
+        addArtifactView(name, artifact) {
+            return addView({ kind: 'artifact', id: nextId('view'), name, node: { artifact } }, false);
         },
 
         renameView(id, name, source = 'user') {

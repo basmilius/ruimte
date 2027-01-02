@@ -3,10 +3,10 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { peerStatementMessage, type PeerStatement } from '@ruimte/pulsar';
-import { generateKeyPair, signMessage } from '../../auth/keys.ts';
+import { generateKeyPair } from '../../auth/keys.ts';
 import { freePort } from '../../free-port-test-helpers.ts';
 import { TEST_STATEMENT_KEY_VARIABLE } from '../../pulsar/statement.ts';
+import { signedPeerStatement } from '../../pulsar/test-helpers.ts';
 import { waitForAsync } from '../../sessions/test-helpers.ts';
 import type { PeerLink } from './peer-connection.ts';
 import { PeerKey } from './peer-key.ts';
@@ -67,24 +67,17 @@ beforeAll(async () => {
     const peerKey = new PeerKey(homeA);
     const peerPublicKey = await peerKey.publicKey();
     const issuedAt = Date.now();
-    const expiresAt = issuedAt + 600_000;
-    const peerMachinePublicKey = generateKeyPair().publicKey;
-    const nonce = 'allow-list-nonce'.padEnd(22, 'n');
-    const statement: PeerStatement = {
+    const statement = signedPeerStatement(addressBook.privateKey, {
         machineId: machine.id,
         machinePublicKey: machine.publicKey,
         accountId: 'owner',
         peerPublicKey,
         peerMachineId: 'machine-a',
-        peerMachinePublicKey,
-        nonce,
+        peerMachinePublicKey: generateKeyPair().publicKey,
+        nonce: 'allow-list-nonce'.padEnd(22, 'n'),
         issuedAt,
-        expiresAt,
-        signature: signMessage(
-            addressBook.privateKey,
-            peerStatementMessage(machine.id, machine.publicKey, 'owner', peerPublicKey, 'machine-a', peerMachinePublicKey, nonce, issuedAt, expiresAt)
-        )
-    };
+        expiresAt: issuedAt + 600_000
+    });
     const dialer = brokerDialer({ signer: peerKey, defaultBroker: () => brokerUrl, label: () => 'Studio', timeoutMs: 30_000 });
     link = await dialer.dial({ machineId: machine.id, publicKey: machine.publicKey, linkedAt: issuedAt }, statement);
 }, 120_000);

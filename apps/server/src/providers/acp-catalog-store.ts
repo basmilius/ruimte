@@ -4,6 +4,7 @@ import type { AcpCatalogStore } from '@adecore/agents/providers';
 import { isNotFound } from '@adecore/utils/errors';
 import { writeAtomicSync } from '@adecore/utils/fs';
 import type { AgentKind } from '@ruimte/contracts';
+import { jsonOrNull } from '../json-or-null.ts';
 
 /* Where the models and commands an ACP agent reported are kept, in the machine's own state and never handed to a client. */
 export function acpCatalogPath(home: string, kind: AgentKind): string {
@@ -31,11 +32,7 @@ export function acpCatalogStore(home: string, kind: AgentKind): AcpCatalogStore 
                 throw e;
             }
 
-            try {
-                return JSON.parse(text);
-            } catch {
-                return null;
-            }
+            return jsonOrNull(text);
         },
         save(value: unknown): void {
             mkdirSync(dirname(path), { recursive: true, mode: 0o700 });

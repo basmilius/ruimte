@@ -7,13 +7,8 @@ import XCTest
 /// write by calling the real TypeScript on every case. A rule that moves there fails `check:swift` until the fixture is
 /// written again, and fails here until the copy reads the new answer.
 final class AdecorePortTests: XCTestCase {
-    private func fixture(_ name: String) throws -> JSONValue {
-        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: "json"), name)
-        return try JSONValue.decode(Data(contentsOf: url))
-    }
-
     private func cases(_ file: String, _ group: String) throws -> [JSONValue] {
-        try XCTUnwrap(try fixture(file)[group]?.arrayValue, group)
+        try XCTUnwrap(try jsonFixture(file)[group]?.arrayValue, group)
     }
 
     private func lines(_ value: JSONValue?) -> [String] {
@@ -49,9 +44,11 @@ final class AdecorePortTests: XCTestCase {
             let expected = try XCTUnwrap(entry["blocks"]?.arrayValue)
             let blocks = ThreeWayMerge.splitBlocks(base: base, ours: ours, theirs: theirs)
             XCTAssertEqual(blocks, expected.map(block), label)
-            XCTAssertEqual(blocks.map(ThreeWayMerge.fingerprint), expected.compactMap { $0["fingerprint"]?.stringValue }, label)
             XCTAssertEqual(
-                blocks.map(ThreeWayMerge.wandLines), expected.map { $0["wand"]?.arrayValue == nil ? nil : lines($0["wand"]) }, label)
+                blocks.map(ThreeWayMerge.fingerprint), expected.compactMap { $0["fingerprint"]?.stringValue }, label)
+            XCTAssertEqual(
+                blocks.map(ThreeWayMerge.wandLines),
+                expected.map { $0["wand"]?.arrayValue == nil ? nil : lines($0["wand"]) }, label)
             XCTAssertEqual(blocks.flatMap { ThreeWayMerge.autoLines($0) ?? $0.ours }, lines(entry["draft"]), label)
         }
     }
@@ -117,7 +114,8 @@ extension AdecorePortTests {
         XCTAssertGreaterThan(all.count, 500)
         for entry in all {
             let children = lines(entry["states"])
-            XCTAssertEqual(try planStep(state: nil, children: children).state.rawValue, entry["state"]?.stringValue, "\(children)")
+            XCTAssertEqual(
+                try planStep(state: nil, children: children).state.rawValue, entry["state"]?.stringValue, "\(children)")
         }
         for entry in try cases("ports-plan", "leafStates") {
             XCTAssertEqual(try planStep(state: entry["state"]?.stringValue).state.rawValue, entry["read"]?.stringValue)
@@ -150,7 +148,8 @@ extension AdecorePortTests {
             XCTAssertEqual(Double(document.progress.total), progress.number("total"), label)
             XCTAssertEqual(Double(document.progress.finished), progress.number("finished"), label)
             for state in PlanStepState.allCases {
-                XCTAssertEqual(Double(document.progress.count(state)), progress.number(state.rawValue), "\(label) \(state)")
+                XCTAssertEqual(
+                    Double(document.progress.count(state)), progress.number(state.rawValue), "\(label) \(state)")
             }
             var steps: [PlanStep] = []
             func collect(_ step: PlanStep) {
@@ -163,7 +162,8 @@ extension AdecorePortTests {
             for step in steps {
                 XCTAssertEqual(step.state.rawValue, states[step.id]?.stringValue, "\(label) \(step.id)")
                 XCTAssertEqual(
-                    PlanCopyText.stepLine(step) { "said \($0.rawValue)" }, copies[step.id]?.stringValue, "\(label) \(step.id)")
+                    PlanCopyText.stepLine(step) { "said \($0.rawValue)" }, copies[step.id]?.stringValue,
+                    "\(label) \(step.id)")
             }
             XCTAssertEqual(Set(steps.map(\.id)), Set(states.objectValue?.keys.map { $0 } ?? []), label)
         }
@@ -173,40 +173,92 @@ extension AdecorePortTests {
 // MARK: Chat timeline of @adecore/agents-react
 
 extension AdecorePortTests {
-    private static let messageKinds: Set<String> = [
-        "user", "assistant", "thinking", "approval", "question", "message", "note", "compaction", "report", "sent",
-        "workflow", "work", "work-live",
-    ]
-
-    private func rowClass(_ kind: String) -> String {
-        if Self.messageKinds.contains(kind) { return "message" }
-        switch kind {
-        case "work-group": return "tools"
-        case "turn-fold": return "turnFold"
-        case "turn-start": return "turnStart"
-        case "selection-switch": return "selectionSwitch"
-        case "changed-files": return "changedFiles"
-        case "live-thought": return "liveThought"
-        case "working": return "activity"
-        default: return kind
+    /// The kind the desktop gives the row of an item that is an entry of its own.
+    @MainActor private func messageKind(_ record: ChatItemState) -> String {
+        switch record.item {
+        case .tool(let tool):
+            if ChatSubagents.handbackReport(record.item) != nil { return "report" }
+            if record.sent != nil { return "sent" }
+            if tool.workflow != nil { return "workflow" }
+            return tool.state == .running ? "work-live" : "work"
+        case .note(let note): return note.message == nil ? "note" : "message"
+        default: return record.item.kind
         }
     }
 
-    private func entryClass(_ entry: ChatTimelineEntry) -> String {
+    private func counts(_ counts: ChatTurnCounts?) -> String {
+        guard let counts else { return "" }
+        let numbers = [
+            ("steps", counts.steps), ("thoughts", counts.thoughts), ("questions", counts.questions),
+            ("subagents", counts.subagents), ("tasks", counts.tasks), ("messages", counts.messages),
+            ("errors", counts.errors),
+        ]
+        let words = numbers.filter { $0.1 != 0 }.map { "\($0.0)=\($0.1)" }
+        let failed = counts.failedTasks.isEmpty ? [] : ["failedTasks=\(counts.failedTasks.joined(separator: "+"))"]
+        return (words + failed).joined(separator: " ")
+    }
+
+    /// An entry as the line of words `describeRow` in `generate-port-chat.ts` writes of the desktop's row.
+    @MainActor private func describe(_ entry: ChatTimelineEntry) -> String {
+        let turn = entry.items.first?.item.turnItem
+        var words: [String]
         switch entry.kind {
-        case .message: "message"
-        case .tools: "tools"
-        case .activity: "activity"
-        case .turnFold: "turnFold"
-        case .turnStart: "turnStart"
-        case .selectionSwitch: "selectionSwitch"
-        case .changedFiles: "changedFiles"
-        case .subagent: "subagent"
-        case .forks: "forks"
-        case .visual: "visual"
-        case .liveThought: "liveThought"
-        case .output: "output"
+        case .message: words = [entry.items.first.map(messageKind) ?? "", entry.id]
+        case .call:
+            let running = entry.items.first?.item.toolItem?.state == .running
+            words = [running ? "work-live" : "work", entry.id]
+            if entry.nested { words.append("nested") }
+            if entry.expanded { words.append("open") }
+            if let holds = entry.holds { words.append("holds=\(holds)") }
+        case .tools:
+            words = [
+                "work-group", entry.id, entry.items.map(\.id).joined(separator: ","),
+                entry.expanded ? "expanded" : "folded", "toggle=\(entry.toggleID ?? "")",
+                "\"\(ChatToolPresentation.groupLabel(entry.items.compactMap(\.item.toolItem)).text)\"",
+            ]
+        case .activity: words = ["working", entry.id, counts(entry.counts)]
+        case .turnFold:
+            let label = turn.map { ChatPresentation.turnLabel($0, items: entry.items.map(\.item)) } ?? ""
+            words = [
+                "turn-fold", entry.id, "\"\(label)\"",
+                entry.expandable ? entry.expanded ? "expanded" : "folded" : "label", counts(entry.counts),
+            ]
+        case .turnStart: words = ["turn-start", entry.id, "\"\(turn.map(ChatPresentation.agentTurnLabel) ?? "")\""]
+        case .subagent: words = ["subagent", entry.id, entry.branch.map { branchShape($0) } ?? ""]
+        case .changedFiles:
+            words = ["changed-files", entry.id, entry.items.dropFirst().map(\.id).joined(separator: ",")]
+        case .todos:
+            words = [
+                "todos", entry.id,
+                (entry.todos?.todos ?? []).map { "\($0.state) \($0.text)" }.joined(separator: ","),
+                entry.todos?.closes == true ? "folded" : "expanded",
+            ]
+        case .forks: words = ["forks", entry.id]
+        case .selectionSwitch: words = ["selection-switch", entry.id]
+        case .limit: words = ["limit", entry.id] + limitWords(entry)
+        case .visual, .output, .computer, .browser: words = ["\(entry.kind)", entry.id]
         }
+        if let start = entry.start?.item.turnItem {
+            words.append("start=\"\(ChatPresentation.agentTurnLabel(start))\"")
+        }
+        if let thought = entry.thought { words.append("thought=\(thought.id)") }
+        if entry.opens { words.append("opens") }
+        return words.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    private func limitWords(_ entry: ChatTimelineEntry) -> [String] {
+        guard let run = entry.limit else { return [] }
+        let failures = run.failures.map { failure in
+            [
+                failure.itemIDs.joined(separator: "+"), failure.toolUseID, failure.turn?.id, failure.agent?.name,
+                "\"\(failure.text)\"",
+            ].map { $0 ?? "-" }.joined(separator: "/")
+        }
+        return [
+            run.limit ?? "", entry.expanded ? "expanded" : "folded",
+            "toggle=\(run.toggleIDs.joined(separator: "+"))",
+            "agents=\(run.agentsRefused.map(String.init) ?? "-")", run.recovered ? "recovered" : "",
+        ] + failures
     }
 
     @MainActor private func branchShape(_ branch: ChatSubagentBranch) -> String {
@@ -215,10 +267,19 @@ extension AdecorePortTests {
         return "\(branch.record.id)[\(children)][\(nested)]"
     }
 
-    private func branchShape(_ value: JSONValue) -> String {
-        let children = lines(value["children"]).joined(separator: ",")
-        let nested = (value["nested"]?.arrayValue ?? []).map(branchShape).joined(separator: ",")
-        return "\(value.text("id"))[\(children)][\(nested)]"
+    @MainActor func testALongToDoListShortensAroundTheStepTheAgentIsOn() throws {
+        for entry in try cases("ports-chat", "shortTodos") {
+            let states = lines(entry["states"])
+            let todos = states.enumerated().map { index, state in
+                ChatTodo(text: "\(index)", state: state == "done" ? .done : state == "active" ? .active : .open)
+            }
+            let short = ChatTodoList(id: "list", todos: todos, running: true).short
+            let expected = entry["short"]
+            XCTAssertEqual(short?.done, expected?["done"]?.numberValue.map { Int($0) }, "\(states)")
+            XCTAssertEqual(short?.more, expected?["more"]?.numberValue.map { Int($0) }, "\(states)")
+            XCTAssertEqual(
+                short?.shown.map(\.text), expected?["shown"]?.arrayValue?.compactMap(\.stringValue), "\(states)")
+        }
     }
 
     @MainActor func testTheThreadIsDrawnAsRowsTheWayTheDesktopDrawsIt() throws {
@@ -227,51 +288,24 @@ extension AdecorePortTests {
         var mismatches: [String] = []
         for entry in all {
             let name = entry.text("name")
-            let presentation = ChatPresentation()
-            let active = entry["activeTurnId"]?.stringValue
-            presentation.replace(
-                try XCTUnwrap(entry["items"]?.arrayValue).map(\.chatItem),
-                info: active.map { ChatWire.info(["activeTurnId": .string($0)]).chatInfo })
-            lines(entry["expandedTurns"]).forEach(presentation.toggleTurn)
-            presentation.setForks(Dictionary(uniqueKeysWithValues: lines(entry["forkedTurns"]).map { ($0, ["fork"]) }))
-            let expected = try XCTUnwrap(entry["rows"]?.arrayValue)
-            let actual = presentation.entries
-            let expectedIDs = expected.map { $0.text("id") }
-            guard actual.map(\.id) == expectedIDs else {
-                mismatches.append("\(name): \(actual.map(\.id)) != \(expectedIDs)")
-                continue
-            }
-            for (row, entry) in zip(expected, actual) {
-                let kind = row.text("kind")
-                guard rowClass(kind) == entryClass(entry) else {
-                    mismatches.append("\(name) \(entry.id): \(entryClass(entry)) != \(rowClass(kind))")
-                    continue
-                }
-                switch kind {
-                case "subagent":
-                    if let branch = entry.branch, branchShape(branch) != branchShape(row) {
-                        mismatches.append("\(name) \(entry.id): \(branchShape(branch)) != \(branchShape(row))")
-                    }
-                case "changed-files":
-                    let tools = entry.items.dropFirst().map(\.id)
-                    if tools != lines(row["tools"]) { mismatches.append("\(name) \(entry.id): edits \(tools)") }
-                case "turn-fold":
-                    guard case .turn(let turn)? = entry.items.first?.item else { continue }
-                    let label = ChatPresentation.turnLabel(turn, items: Array(entry.items.map(\.item)))
-                    if label != row.text("label") {
-                        mismatches.append("\(name) \(entry.id): label \(label) != \(row.text("label"))")
-                    }
-                case "turn-start":
-                    guard case .turn(let turn)? = entry.items.first?.item else { continue }
-                    let label = ChatPresentation.agentTurnLabel(turn)
-                    if label != row.text("label") {
-                        mismatches.append("\(name) \(entry.id): start \(label) != \(row.text("label"))")
-                    }
-                default: break
-                }
+            let records = try XCTUnwrap(entry["items"]?.arrayValue).map { ChatItemState($0.chatItem) }
+            let rows = ChatTimelineRows(
+                activeTurnID: entry["activeTurnId"]?.stringValue, expandedTurns: Set(lines(entry["expandedTurns"])),
+                expandedGroups: Set(lines(entry["expandedGroups"])), openCalls: Set(lines(entry["openCalls"])),
+                hidesToolCalls: entry["hideTools"]?.boolValue == true, forkedTurns: Set(lines(entry["forkedTurns"]))
+            ).rows(records)
+            let actual = rows.map(describe)
+            let gathered = (entry["limitRows"]?.objectValue ?? [:]).compactMapValues(\.stringValue)
+            XCTAssertEqual(ChatLimitRefusals.rowIDs(rows), gathered, name)
+            let expected = lines(entry["rows"])
+            if actual != expected {
+                mismatches.append(
+                    "\(name):\n  phone   \(actual.joined(separator: "\n          "))\n  desktop \(expected.joined(separator: "\n          "))"
+                )
             }
         }
-        XCTAssertTrue(mismatches.isEmpty, "\(mismatches.count) differ:\n" + mismatches.prefix(40).joined(separator: "\n"))
+        XCTAssertTrue(
+            mismatches.isEmpty, "\(mismatches.count) differ:\n" + mismatches.prefix(40).joined(separator: "\n"))
     }
 }
 
@@ -282,16 +316,19 @@ extension AdecorePortTests {
         let fields = ChatWire.item([
             "id": entry["id"] ?? .string("tool"), "kind": .string("tool"), "name": entry["name"] ?? .string("Read"),
             "input": entry["input"] ?? .null, "state": entry["state"] ?? .string("done"),
+            "changes": entry["changes"] ?? .null,
         ])
         return try XCTUnwrap(fields.chatItem.toolItem)
     }
 
-    func testEachToolHasTheMarkAndTheSentenceTheDesktopGivesIt() throws {
+    @MainActor func testEachToolHasTheMarkAndTheSentenceTheDesktopGivesIt() throws {
         for entry in try cases("ports-chat", "toolTable") {
             let name = entry.text("name")
             // The desktop draws a generated image as a row of its own and never asks for its mark.
             if name == "ImageGeneration" { continue }
-            XCTAssertEqual(ChatToolPresentation.icon(name), entry.text("icon"), name)
+            let icon = ChatToolPresentation.icon(name)
+            XCTAssertEqual(icon, entry.text("icon"), name)
+            XCTAssertNotNil(LucideNames.icon(named: icon), icon)
             XCTAssertEqual(ChatToolPresentation.changesFiles(name), entry["changesFiles"]?.boolValue, name)
         }
     }
@@ -302,11 +339,13 @@ extension AdecorePortTests {
             let input = entry["input"] ?? .null
             let label = "\(name) \(input)"
             XCTAssertEqual(ChatToolPresentation.summary(name: name, input: input), entry.text("summary"), label)
-            XCTAssertEqual(ChatToolPresentation.summaryIsPath(name: name, input: input), entry["isPath"]?.boolValue, label)
+            XCTAssertEqual(ChatToolPresentation.line(name: name, input: input), entry.text("line"), label)
+            XCTAssertEqual(
+                ChatToolPresentation.summaryIsPath(name: name, input: input), entry["isPath"]?.boolValue, label)
         }
     }
 
-    func testARunOfCallsReadsAsTheDesktopReadsIt() throws {
+    @MainActor func testARunOfCallsReadsAsTheDesktopReadsIt() throws {
         let all = try cases("ports-chat", "sentences")
         XCTAssertGreaterThan(all.count, 500)
         var mismatches: [String] = []
@@ -315,10 +354,28 @@ extension AdecorePortTests {
             let names = tools.map { "\($0.name):\($0.state.rawValue)" }.joined(separator: " ")
             let group = ChatToolPresentation.groupLabel(tools).text
             if group != entry.text("group") { mismatches.append("group \(names): \(group) != \(entry.text("group"))") }
-            let turn = ChatToolPresentation.turnSummary(tools).map(\.text)
-            if turn != lines(entry["turn"]) { mismatches.append("turn \(names): \(turn) != \(lines(entry["turn"]))") }
+            let did = counts(ChatTurnCounts(tools.map { ChatItemState(.tool($0)) }))
+            if did != entry.text("counts") { mismatches.append("turn \(names): \(did) != \(entry.text("counts"))") }
         }
-        XCTAssertTrue(mismatches.isEmpty, "\(mismatches.count) differ:\n" + mismatches.prefix(40).joined(separator: "\n"))
+        XCTAssertTrue(
+            mismatches.isEmpty, "\(mismatches.count) differ:\n" + mismatches.prefix(40).joined(separator: "\n"))
+    }
+
+    func testAThoughtSplitsIntoItsTitleAndTheRestAsOnTheDesktop() throws {
+        for entry in try cases("ports-chat", "thoughts") {
+            let thought = ChatThought.split(entry.text("text"))
+            XCTAssertEqual(thought.title, entry.text("title"))
+            XCTAssertEqual(thought.body, entry.text("body"), entry.text("title"))
+        }
+    }
+
+    func testTheLinesACallChangedAreCountedAsOnTheDesktop() throws {
+        for entry in try cases("ports-chat", "changedLines") {
+            let lines = ChatFileChanges.changedLines(try toolItem(entry))
+            let label = "\(entry["input"] ?? .null) \(entry["changes"] ?? .null)".prefix(300)
+            XCTAssertEqual(lines?.added, entry["lines"]?["added"]?.numberValue.map { Int($0) }, String(label))
+            XCTAssertEqual(lines?.removed, entry["lines"]?["removed"]?.numberValue.map { Int($0) }, String(label))
+        }
     }
 
     func testACallNamesTheFilesItChangesAsTheDesktopReadsThem() throws {
@@ -337,8 +394,15 @@ extension AdecorePortTests {
                 let before = piece.text("before")
                 let after = piece.text("after")
                 XCTAssertEqual(change.path, edit.text("path"), "\(name) \(input)")
-                XCTAssertEqual(change.deleted, before.isEmpty ? 0 : before.components(separatedBy: "\n").count, "\(name) \(input)")
-                XCTAssertEqual(change.added, after.isEmpty ? 0 : after.components(separatedBy: "\n").count, "\(name) \(input)")
+                let lines = change.diff.components(separatedBy: "\n").dropFirst()
+                let side = { (sign: Character) in
+                    lines.filter { $0.first == " " || $0.first == sign }.map { String($0.dropFirst()) }
+                        .joined(separator: "\n")
+                }
+                // Lines say nothing of an end both sides have.
+                let ends = { (text: String) in text.hasSuffix("\n") ? String(text.dropLast()) : text }
+                XCTAssertEqual(ends(side("-")), ends(before), "\(name) \(input)")
+                XCTAssertEqual(ends(side("+")), ends(after), "\(name) \(input)")
             }
         }
     }
@@ -351,7 +415,8 @@ extension AdecorePortTests {
             XCTAssertEqual(actual.count, expected.count, source.debugDescription)
             for (command, want) in zip(actual, expected) {
                 XCTAssertEqual(command.words.map(\.text), lines(want["words"]), source.debugDescription)
-                XCTAssertEqual(command.program.map { Double($0) }, want["program"]?["index"]?.numberValue, source.debugDescription)
+                XCTAssertEqual(
+                    command.program.map { Double($0) }, want["program"]?["index"]?.numberValue, source.debugDescription)
                 XCTAssertEqual(command.programName, want["program"]?["name"]?.stringValue, source.debugDescription)
                 XCTAssertEqual(command.heredoc, want.number("heredocs") > 0, source.debugDescription)
             }
@@ -366,24 +431,12 @@ extension AdecorePortTests {
         try XCTUnwrap(value.chatItem.subagentItem)
     }
 
-    func testTheSubagentChipSpeaksAsTheDesktopDoes() throws {
-        for entry in try cases("ports-chat", "subagentWords") {
-            let words = lines(entry["words"]).compactMap { SubagentStatusWord(rawValue: $0) }
-            XCTAssertEqual(ChatSubagents.summaryWord(words).rawValue, entry.text("summary"), "\(words)")
-            XCTAssertEqual(Double(ChatSubagents.badgeCount(words)), entry.number("badge"), "\(words)")
-        }
-        for entry in try cases("ports-chat", "subagentProgress") {
-            let states = lines(entry["states"]).compactMap { TaskRowState(rawValue: $0) }
-            let progress = ChatSubagents.progress(states)
-            XCTAssertEqual(Double(progress.done), entry.number("done"), "\(states)")
-            XCTAssertEqual(Double(progress.total), entry.number("total"), "\(states)")
-            XCTAssertEqual(Double(progress.waiting), entry.number("waiting"), "\(states)")
-            XCTAssertEqual(Double(progress.active), entry.number("active"), "\(states)")
-        }
+    func testASubagentReadsAsOnTheDesktop() throws {
         for entry in try cases("ports-chat", "taskRows") {
             let row = try XCTUnwrap(entry["row"])
             XCTAssertEqual(
-                ChatSubagents.taskID(id: row.text("id"), origin: row["origin"]?.stringValue), entry["taskId"]?.stringValue,
+                ChatSubagents.taskID(id: row.text("id"), origin: row["origin"]?.stringValue),
+                entry["taskId"]?.stringValue,
                 "\(row)")
         }
         for entry in try cases("ports-chat", "subagentStatuses") {
@@ -407,7 +460,8 @@ extension AdecorePortTests {
 
     private func phaseShape(_ phases: [WorkflowPhaseView]) -> [String] {
         phases.map { phase in
-            "\(phase.id)|\(phase.title ?? "-")|" + phase.agents.map { "\($0.agent.index):\($0.state.rawValue)" }.joined(separator: ",")
+            "\(phase.id)|\(phase.title ?? "-")|"
+                + phase.agents.map { "\($0.agent.index):\($0.state.rawValue)" }.joined(separator: ",")
         }
     }
 
@@ -422,7 +476,8 @@ extension AdecorePortTests {
             let expected = try XCTUnwrap(entry["phases"]?.arrayValue)
             let shape = expected.map { phase in
                 "\(phase.text("key"))|\(phase["title"]?.stringValue ?? "-")|"
-                    + (phase["agents"]?.arrayValue ?? []).map { "\(Int($0.number("index"))):\($0.text("state"))" }.joined(separator: ",")
+                    + (phase["agents"]?.arrayValue ?? []).map { "\(Int($0.number("index"))):\($0.text("state"))" }
+                    .joined(separator: ",")
             }
             guard phaseShape(phases) == shape else {
                 mismatches.append("\(phaseShape(phases)) != \(shape)")
@@ -431,7 +486,9 @@ extension AdecorePortTests {
             for (phase, want) in zip(phases, expected) {
                 for (view, agent) in zip(phase.agents, want["agents"]?.arrayValue ?? []) {
                     let label = "\(view.agent.index) \(view.state)"
-                    if ChatWorkflowLayout.time(view) != agent["time"]?.stringValue { mismatches.append("time \(label)") }
+                    if ChatWorkflowLayout.time(view) != agent["time"]?.stringValue {
+                        mismatches.append("time \(label)")
+                    }
                     let preview = ChatWorkflowLayout.preview(view)
                     if preview.tool != agent["preview"]?["tool"]?.stringValue { mismatches.append("tool \(label)") }
                     if preview.text != agent["preview"]?["text"]?.stringValue { mismatches.append("text \(label)") }
@@ -439,11 +496,14 @@ extension AdecorePortTests {
             }
             let counts = ChatWorkflowLayout.counts(phases)
             let want = try XCTUnwrap(entry["counts"])
-            let have: [Double] = [counts.total, counts.running, counts.waiting, counts.stopped, counts.done, counts.failed].map(Double.init)
+            let have: [Double] = [
+                counts.total, counts.running, counts.waiting, counts.stopped, counts.done, counts.failed,
+            ].map(Double.init)
             let wanted = ["total", "running", "waiting", "stopped", "done", "failed"].map { want.number($0) }
             if have != wanted { mismatches.append("counts \(have) != \(wanted)") }
         }
-        XCTAssertTrue(mismatches.isEmpty, "\(mismatches.count) differ:\n" + mismatches.prefix(40).joined(separator: "\n"))
+        XCTAssertTrue(
+            mismatches.isEmpty, "\(mismatches.count) differ:\n" + mismatches.prefix(40).joined(separator: "\n"))
         for entry in try cases("ports-chat", "workflowDescriptions") {
             XCTAssertEqual(
                 ChatWorkflowLayout.description(entry["input"] ?? .null), entry["description"]?.stringValue,

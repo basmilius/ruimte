@@ -4,7 +4,6 @@ import i18next from 'i18next';
 import { useEffect, useState } from 'react';
 import { WebviewParking } from '@/browser/WebviewParking';
 import { WORKSPACE_CHAT_HOST } from '@/chat/workspace-host';
-import { hasLogoMenu } from '@/desktop/bridge';
 import { SlotRow } from '@/extensions/SlotSurfaces';
 import { useServerPrompts } from '@/language/use-server-prompts';
 import { MachineLostScreen } from '@/machine-ui/MachineLostScreen';
@@ -15,18 +14,17 @@ import { ProjectSwitchScreen } from '@/project/ProjectSwitchScreen';
 import { workspaceDialogs } from '@/registry/dialogs';
 import { workspaceEffects } from '@/registry/workspace-effects';
 import { RenderStage } from '@/render/stage';
-import { StationMenu } from '@/shell/menu/StationMenu';
+import { useGlow } from '@/shell/glow';
 import { Panel } from '@/shell/Panel';
 import { ShellRail } from '@/shell/ShellRail';
 import { TopRow } from '@/shell/TopRow';
 import { ViewHost } from '@/shell/ViewHost';
 import { useWorkspaceShortcuts } from '@/shell/workspace-shortcuts';
 import { Sidebar } from '@/sidebar/Sidebar';
-import { shownFolderOf, useProject } from '@/state/project';
+import { isScratchProject, shownFolderOf, useProject } from '@/state/project';
 import { setProjectAccent, useSettings } from '@/state/settings';
 import { useShownPanel, useUi } from '@/state/ui';
 import { auxWindowId } from '@/state/window-target';
-import { IS_STATION } from '@/station';
 import { CellOverlayLayer } from '@/surface/CellOverlay';
 import { FileToolbarSlotProvider } from '@/surface/panels/file-toolbar-slot';
 import { FLOATING_FAILURE, failed } from '@/surface/surface-failure';
@@ -90,6 +88,10 @@ export function WorkspaceShell({ workspace }: { workspace: Workspace }) {
         setProjectAccent(projectColor);
     }, [projectColor]);
     useEffect(() => () => setProjectAccent(null), []);
+    const scratch = useProject((state) => isScratchProject(state.current));
+    // A project without a color, which a project file may also hold as an empty one, glows in the accent.
+    const light = useGlow(scratch ? null : projectColor || 'var(--accent)');
+
     return (
         <ChatHostProvider host={WORKSPACE_CHAT_HOST}>
             <ConnectionProvider connection={workspace.connection}>
@@ -100,26 +102,39 @@ export function WorkspaceShell({ workspace }: { workspace: Workspace }) {
                         className="workspace"
                         layout={layout}
                         sidebarWidth="auto"
+                        sidebarPlacement="outside"
                         sidebarOpen={sidebarOpen}
                         sidebar={
                             !aux && (
-                                <ErrorBoundary label={i18next.t('common:state.sidebarFailed')} className="h-full w-[248px] shrink-0 border-r border-border">
-                                    <Sidebar brandMenu={IS_STATION || hasLogoMenu() ? <StationMenu variant="wordmark" /> : undefined} />
+                                <ErrorBoundary label={i18next.t('common:state.sidebarFailed')} className="h-full w-[248px] shrink-0">
+                                    <Sidebar />
                                 </ErrorBoundary>
                             )
                         }
                         toolbar={
-                            <ErrorBoundary label={failed('toolbar')} resetKeys={[workspace]} compact className="shrink-0">
-                                {aux ? <AuxTopRow /> : <TopRow />}
-                            </ErrorBoundary>
-                        }
-                        rail={
-                            !aux && (
-                                <ErrorBoundary label={failed('toolbar')} resetKeys={[workspace]} compact className="w-12 shrink-0">
-                                    <ShellRail />
+                            aux && (
+                                <ErrorBoundary label={failed('toolbar')} resetKeys={[workspace]} compact className="shrink-0">
+                                    <AuxTopRow />
                                 </ErrorBoundary>
                             )
                         }
+                        rails={
+                            aux
+                                ? undefined
+                                : {
+                                      top: (
+                                          <ErrorBoundary label={failed('toolbar')} resetKeys={[workspace]} compact className="shrink-0">
+                                              <TopRow />
+                                          </ErrorBoundary>
+                                      ),
+                                      right: (
+                                          <ErrorBoundary label={failed('toolbar')} resetKeys={[workspace]} compact className="w-12 shrink-0">
+                                              <ShellRail />
+                                          </ErrorBoundary>
+                                      )
+                                  }
+                        }
+                        {...light}
                         sidePanelWidth="auto"
                         sidePanelOpen={planOpen || panelOpen}
                         sidePanel={

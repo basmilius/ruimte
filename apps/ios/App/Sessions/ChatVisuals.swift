@@ -17,22 +17,18 @@ struct ChatVisual: Equatable, Identifiable {
     let maxHeight: Double
     /// Measured at publish in CSS pixels, ascending by width; empty while nobody measured the page.
     let heights: [Measure]
-    let size: Double
-    let turnID: String?
     /// Asked for by an agent for a mockup or a dashboard: the whole width of the thread rather than the reply column's.
     let wide: Bool
 
     init(
         id: String, title: String, at: Double, maxHeight: Double = ChatVisualContract.maxHeight,
-        heights: [Measure] = [], size: Double = 0, turnID: String? = nil, wide: Bool = false
+        heights: [Measure] = [], wide: Bool = false
     ) {
         self.id = id
         self.title = title
         self.at = at
         self.maxHeight = maxHeight
         self.heights = heights
-        self.size = size
-        self.turnID = turnID
         self.wide = wide
     }
 
@@ -47,7 +43,6 @@ struct ChatVisual: Equatable, Identifiable {
                 else { return nil }
                 return Measure(width: width, height: height)
             },
-            size: value.number("size"), turnID: value["turnId"]?.stringValue,
             wide: value["layout"]?.stringValue == "wide")
     }
 }
@@ -64,30 +59,28 @@ enum ChatVisuals {
     static func parse(_ values: [JSONValue]) -> [ChatVisual] { values.compactMap(ChatVisual.init) }
 
     /// When what a row shows began, as the desktop's timeline reads it; nil for a row that only follows the one
-    /// before it (a turn's changed files and forks, a selection switch, a note, a report, a message the agent sent).
-    /// The working row closes its turn.
+    /// before it (a turn's changed files and forks, a selection switch, a note, refused requests, a report, a message
+    /// the agent sent).
     @MainActor static func rowTime(_ entry: ChatTimelineEntry) -> Double? {
         switch entry.kind {
-        case .activity: return .infinity
-        case .turnFold, .turnStart, .subagent, .tools: return entry.items.first?.item.createdAt
-        case .changedFiles, .forks, .visual, .output, .selectionSwitch: return nil
-        // It stands for the call it is repeated over, which it carries after the thought.
-        case .liveThought: return entry.items.last?.item.createdAt
+        case .activity: return entry.startedAt
+        case .turnFold, .turnStart, .subagent, .call, .tools, .todos, .computer, .browser:
+            return entry.items.first?.item.createdAt
+        case .changedFiles, .forks, .visual, .output, .selectionSwitch, .limit: return nil
         case .message:
             guard let item = entry.items.first?.item else { return nil }
             switch item {
-            case .user, .assistant, .thinking, .approval, .question, .unknown: return item.createdAt
+            case .user, .assistant, .thinking, .approval, .question, .secret: return item.createdAt
             case .tool(let tool):
                 return ChatSubagents.handbackReport(item) == nil && RuimteCommandLook.sent(of: tool) == nil
                     ? item.createdAt : nil
-            case .subagent, .turn, .note, .compaction, .secret: return nil
+            case .subagent, .turn, .note, .compaction, .unknown: return nil
             }
         }
     }
 
     /// The thread's rows with the visuals and Output cards among them, each right before the first row that began
-    /// after it: in a folded turn under the fold and above the answer, in a running one between its calls, and always
-    /// above the working row. A visual comes first among those of the same moment. While an earlier page of the thread
+    /// after it: in a folded turn under the fold and above the answer, in a running one between its calls. A visual comes first among those of the same moment. While an earlier page of the thread
     /// is not read yet, a visual from before `heldFrom` waits for it.
     @MainActor static func placed(
         _ rows: [ChatTimelineEntry], visuals: [ChatVisual], cards: [ChatOutputCard] = [], heldFrom: Double?
@@ -171,9 +164,17 @@ enum ChatVisualHeights {
     private var order: [String] = []
     private var reading: [String: Task<Data, Error>] = [:]
 
-    func page(_ id: String, read: @escaping @MainActor () async throws -> Data) async throws -> Data {
+    /// A visual's page, read the way any attachment of the chat is.
+    func page(_ id: String, client: any MachineRequesting, chatID: String) async throws -> Data {
         if let page = pages[id] { return page }
-        let task = reading[id] ?? Task { try await read() }
+        let task =
+            reading[id]
+            ?? Task {
+                try await client.readResource(
+                    .chatAttachment(chatID: chatID, id: id), maxBytes: ChatVisualContract.maxBytes
+                )
+                .data
+            }
         reading[id] = task
         do {
             let page = try await task.value
@@ -183,16 +184,6 @@ enum ChatVisualHeights {
         } catch {
             reading[id] = nil
             throw error
-        }
-    }
-
-    /// A visual's page, read the way any attachment of the chat is.
-    func page(_ id: String, client: any MachineRequesting, chatID: String) async throws -> Data {
-        try await page(id) {
-            try await client.readResource(
-                .chatAttachment(chatID: chatID, id: id), maxBytes: ChatVisualContract.maxBytes
-            )
-            .data
         }
     }
 

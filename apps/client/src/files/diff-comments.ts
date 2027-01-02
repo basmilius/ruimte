@@ -1,6 +1,6 @@
 import { create } from 'zustand';
+import { lineRangeLabel, selectionBlock } from '@/chat-offer/selection-to-chat';
 import type { CommentedLines } from '@/files/diff-comment-rows';
-import { lineRangeLabel, selectionBlock } from '@/language/selection-to-chat';
 import { endpointKey } from '@/state/keys';
 
 /* A comment a person put on lines of a diff, waiting to go to a chat with the others of its review. */

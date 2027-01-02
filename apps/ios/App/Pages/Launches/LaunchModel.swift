@@ -1,21 +1,11 @@
 import Foundation
 import RuimtePulsar
-import RuimteShared
 
 /// One launch of a project as the machine hands it over. `raw` keeps the entry whole, so a field a newer release
 /// writes survives a save; every read goes through `config`.
 struct LaunchEntry: Equatable, Identifiable {
     let raw: JSONValue
     let config: LaunchConfigEntry
-
-    init(raw: JSONValue, config: LaunchConfigEntry) {
-        self.raw = raw
-        self.config = config
-    }
-
-    init(raw: JSONValue) throws {
-        self.init(raw: raw, config: try raw.decoded(as: LaunchConfigEntry.self))
-    }
 
     var id: String { config.id }
     var name: String { config.name }
@@ -131,6 +121,35 @@ extension LaunchHeld {
     static let secretReference = "ruimte:secret"
 
     var label: String { name ?? launchId }
+
+    /// Its variables as a card shows them. The port of the worktree comes first and names the value it replaces, which
+    /// the approval covers and the port itself does not.
+    var shownVariables: [LaunchHeldVariable] {
+        let env = env ?? [:]
+        let variables = env.filter { $0.key != worktreePort?.variable }.sorted { $0.key < $1.key }
+            .map { LaunchHeldVariable(name: $0.key, value: Self.shown($0.value)) }
+        guard let worktreePort else { return variables }
+
+        let note =
+            if let replaced = env[worktreePort.variable] {
+                String(localized: "the port of this worktree, instead of \(Self.shown(replaced))")
+            } else {
+                String(localized: "the port of this worktree")
+            }
+        return [LaunchHeldVariable(name: worktreePort.variable, value: String(worktreePort.port), note: note)]
+            + variables
+    }
+
+    private static func shown(_ value: String) -> String {
+        value == secretReference ? String(localized: "Secret, kept on this machine") : VisibleText.of(value)
+    }
+}
+
+/// A variable of a held launch: its value ready to read, and what Ruimte adds about it.
+struct LaunchHeldVariable: Equatable {
+    let name: String
+    let value: String
+    var note: String?
 }
 
 extension LaunchApproval: Identifiable {
@@ -276,29 +295,5 @@ enum LaunchLogic {
         }
         if text.hasSuffix("/") { text.removeLast() }
         return text
-    }
-
-    /// The line under a launch's command in the list: its state, and the port it holds or when it ended. `now` is in
-    /// milliseconds.
-    static func stateLine(_ view: LaunchView, now: Double) -> String {
-        let ago = { (ended: Double) in Format.ago(milliseconds: now - ended) }
-        switch view.phase {
-        case .held: return String(localized: "Needs approval")
-        case .starting: return String(localized: "Starting…")
-        case .stopping: return String(localized: "Stopping…")
-        case .running:
-            return ([String(localized: "Running")] + (view.port.map { [":\($0)"] } ?? [])).joined(separator: " · ")
-        case .passed:
-            return view.status?.endedAt.map {
-                String(localized: "Passed \(ago($0))", comment: "%@ is a relative time, like 5 minutes ago")
-            } ?? String(localized: "Passed", comment: "A task that ended successfully")
-        case .failed:
-            let code = view.status?.exit.map(String.init) ?? "?"
-            return String(localized: "Failed · exit \(code)", comment: "%@ is the exit code of a process")
-        case .idle:
-            return view.status?.endedAt.map {
-                String(localized: "Stopped \(ago($0))", comment: "%@ is a relative time, like 5 minutes ago")
-            } ?? String(localized: "Not running")
-        }
     }
 }

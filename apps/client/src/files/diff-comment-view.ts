@@ -11,7 +11,7 @@ export const COMMENT_ACTION = 'comment';
 /* Fixed, so the other pane of a split diff can leave exactly as much room; a longer comment scrolls in its card. */
 const CARD_PX = 112;
 
-export interface ShownDiff {
+interface ShownDiff {
     readonly review: string;
     /* Relative to the checkout. */
     readonly path: string;

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { OutboxWorker, type OutboxHandlers } from '@adecore/agents/coordination';
 import { ManualClock } from '@adecore/agents/testing';
 import { refusingHandlers } from '../../outbox/outbox-test-helpers.ts';
-import { machineOwed, OutboxStore, type ConnectPeerEntry, type OutboxWork } from '../../outbox/outbox.ts';
+import { OutboxStore, type ConnectPeerEntry, type OutboxWork } from '../../outbox/outbox.ts';
 import { ConnectPeer, PEERS_PROJECT, RECONNECT_LIFETIME_MS, RECONNECT_MAX_MS, RECONNECT_START_MS, peerLane, restartConnectPeers } from './connect-peer.ts';
 import { RemoteRefusal } from './remote-connections.ts';
 
@@ -281,9 +281,15 @@ describe('the reconnect of a link to another machine', () => {
 });
 
 describe('the work owed to another machine', () => {
-    test('is told by its kind and the machine in its payload', () => {
-        expect(machineOwed({ kind: 'start-remote-agent', payload: { machineId: MACHINE } })).toBe(MACHINE);
-        expect(machineOwed({ kind: 'start-agent', payload: { machineId: MACHINE } })).toBeNull();
-        expect(machineOwed({ kind: 'start-remote-agent', payload: {} })).toBeNull();
+    test('is told by its kind and the machine in its payload', async () => {
+        worker.stop();
+        await outbox.put('project-1', 'chat-1', { kind: 'take-remote-result', payload: { machineId: MACHINE, taskId: 'task-1' } }, clock.now());
+        await outbox.put('project-1', 'chat-2', { kind: 'take-remote-result', payload: { machineId: 'machine-c', taskId: 'task-2' } }, clock.now());
+        await outbox.put('project-1', 'chat-3', { kind: 'start-agent', payload: { node: 'chat', provider: 'claude', cwd: null } }, clock.now());
+        // The reconnect names the machine too, but is no work it waits for.
+        await reconnect.owe(MACHINE);
+
+        expect(connectEntries()).toHaveLength(1);
+        expect(outbox.targetsOwedTo(MACHINE)).toEqual(['chat-1']);
     });
 });

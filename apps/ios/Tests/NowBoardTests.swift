@@ -48,10 +48,127 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(board.needsYou.map(\.target.itemID), ["chat-a"])
         XCTAssertEqual(board.working.map(\.target.itemID), ["term", "chat-b"])
         XCTAssertEqual(board.finished.map(\.target.itemID), ["chat-c"])
-        XCTAssertFalse(board.namesMachines)
         XCTAssertEqual(board.working.first?.target.viewID, "canvas")
         XCTAssertEqual(board.working.first?.title, "bun dev")
         XCTAssertEqual(board.needsYou.first?.projectName, "Recept Maker")
+    }
+
+    func testALaterChatOfADesignStandsAsItselfAndOpensInTheDesign() throws {
+        func holding(_ chats: [String], _ item: JSONValue) -> JSONValue {
+            item.setting("chats", .array(chats.map(JSONValue.string)))
+        }
+        let design = view("site", kind: "unknown", name: "Lighthouse site").setting("design", .bool(true))
+            .setting("self", holding(["later", "idle"], node("site", kind: "chat", title: "Lighthouse site")))
+        let canvas = view(
+            "canvas", kind: "canvas", name: "Main",
+            nodes: [holding(["board-later"], node("board", kind: "chat", title: "Board"))])
+        let projects = [project("app", name: "Lighthouse", opened: 1, views: [design, canvas])]
+        let attention = NowAttention(statuses: ["later": .running, "board-later": .needsYou])
+        let board = NowBoard.build([
+            NowMachineInput(machineID: "mac", machineName: "MacBook Pro", projects: projects, attention: attention)
+        ])
+        XCTAssertEqual(board.working.map(\.target.itemID), ["later"])
+        XCTAssertEqual(board.working.first?.title, "Lighthouse site")
+        XCTAssertEqual(board.working.first?.target.viewID, "site")
+        XCTAssertEqual(board.needsYou.map(\.target.itemID), ["board-later"])
+        let glyph = try XCTUnwrap(ProjectKinds.row("design")?.icon)
+        XCTAssertEqual(board.working.first?.iconName, glyph)
+        XCTAssertEqual(board.needsYou.first?.iconName, glyph)
+
+        let target = try XCTUnwrap(NowBoard.locate("later", machineID: "mac", in: projects))
+        XCTAssertEqual(target.viewID, "site")
+        XCTAssertEqual(NowBoard.preview(target, in: projects)?.item.id, "site")
+        let onCanvas = try XCTUnwrap(NowBoard.locate("board-later", machineID: "mac", in: projects))
+        XCTAssertEqual(onCanvas.viewID, "canvas")
+        XCTAssertEqual(NowBoard.preview(onCanvas, in: projects)?.item.id, "board")
+
+        let activity = ProjectOverview.activity(
+            views: projects[0].views ?? [], attention: attention, snoozed: [])
+        XCTAssertEqual(activity.working, 1)
+        XCTAssertEqual(activity.needsYou, 1)
+    }
+
+    @MainActor func testTheFirstChatOfADesignIsAnsweredWhereItWaits() throws {
+        let design = view("site", kind: "unknown", name: "Lighthouse site").setting("design", .bool(true))
+            .setting("self", node("site", kind: "chat", title: "Lighthouse site"))
+        let request = try XCTUnwrap(
+            NowRequest(
+                .object([
+                    "requestId": .string("r1"), "itemId": .string("i1"), "kind": .string("approval"),
+                    "createdAt": .number(5),
+                    "approval": .object([
+                        "toolName": .string("Bash"), "subject": .string("bun install"), "description": .null,
+                        "command": .string("bun install"), "canAllowAlways": .bool(false),
+                    ]),
+                ])))
+        let board = NowBoard.build([
+            NowMachineInput(
+                machineID: "mac", machineName: "MacBook Pro",
+                projects: [project("app", name: "Lighthouse", opened: 1, views: [design])],
+                attention: NowAttention(statuses: ["site": .needsYou], requests: ["site": [request]]))
+        ])
+        XCTAssertNotNil(NowModel().request(of: try XCTUnwrap(board.needsYou.first)))
+    }
+
+    private func board(_ ids: [String], _ attention: NowAttention, snoozes: [String: Date] = [:]) -> NowBoard {
+        NowBoard.build([
+            NowMachineInput(
+                machineID: "mac", machineName: "MacBook Pro",
+                projects: [project("app", name: "App", opened: 1, views: ids.map { view($0, kind: "chat") })],
+                attention: attention, snoozes: snoozes)
+        ])
+    }
+
+    private func ids(_ entries: [ProjectViewEntry]) -> [String] { entries.map(\.target.itemID) }
+
+    func testEveryAgentStandsInTheOneGroupTheDesktopPutsItIn() {
+        let paused = NodeStop.paused(overload: false, resetsAt: nil, resumeAt: 9_000)
+        let board = board(
+            [
+                "asks", "failed", "failed-delegating", "old-error", "seen-error", "silent", "silent-idle", "paused",
+                "paused-delegating", "works", "shell", "done", "rest",
+            ],
+            NowAttention(
+                statuses: [
+                    "asks": .needsYou, "failed": .idle, "failed-delegating": .idle, "old-error": .error,
+                    "seen-error": .error, "silent": .running, "silent-idle": .idle, "paused": .idle,
+                    "paused-delegating": .idle, "works": .running, "shell": .idle, "done": .idle, "rest": .idle,
+                ],
+                unseen: ["failed", "old-error", "paused", "done", "shell"],
+                delegating: ["failed-delegating", "paused-delegating"],
+                activity: ["shell": ChatActivity(background: [.init(description: "bun dev", startedAt: 1)])],
+                finishedAt: ["failed": 5_000, "done": 6_000, "rest": 4_000, "paused": 3_000, "seen-error": 2_000],
+                stops: [
+                    "asks": .failed(at: 1), "failed": .failed(at: 5_000), "failed-delegating": .failed(at: 1),
+                    "paused": paused, "paused-delegating": paused,
+                ],
+                silentSince: ["silent": 7_000, "silent-idle": 7_000]))
+        XCTAssertEqual(ids(board.needsYou), ["asks"])
+        XCTAssertEqual(ids(board.failed), ["failed", "failed-delegating", "old-error"])
+        XCTAssertEqual(ids(board.silent), ["silent"])
+        XCTAssertEqual(ids(board.paused), ["paused", "paused-delegating"])
+        XCTAssertEqual(ids(board.working), ["works", "shell"])
+        XCTAssertEqual(ids(board.finished), ["done"])
+        // What failed or stands still is no finished turn, so it leaves the list of those.
+        XCTAssertEqual(ids(board.recentlyFinished), ["done", "rest", "seen-error"])
+    }
+
+    func testARowSaysSinceWhenItFailedOrWentSilentAndAPausedOneNothing() {
+        let board = board(
+            ["failed", "silent", "paused"],
+            NowAttention(
+                statuses: ["failed": .idle, "silent": .running, "paused": .idle], finishedAt: ["paused": 60_000],
+                stops: [
+                    "failed": .failed(at: 120_000), "paused": .paused(overload: true, resetsAt: nil, resumeAt: 1),
+                ], silentSince: ["silent": 180_000]))
+        XCTAssertEqual(ProjectOverview.tone(board.failed[0]), .failed)
+        XCTAssertEqual(ProjectOverview.moment(board.failed[0]), Date(timeIntervalSince1970: 120))
+        XCTAssertEqual(ProjectOverview.tone(board.silent[0]), .silent)
+        XCTAssertEqual(ProjectOverview.moment(board.silent[0]), Date(timeIntervalSince1970: 180))
+        XCTAssertEqual(ProjectOverview.tone(board.paused[0]), .paused)
+        XCTAssertNil(ProjectOverview.moment(board.paused[0]))
+        let project = UnifiedProjectRow.ID(machineID: "mac", projectID: "app")
+        XCTAssertEqual(ids(ProjectOverview.moving(project, board: board)), ["silent", "failed", "paused"])
     }
 
     func testTheBadgeLeavesOutAFinishedAgentNoProjectLists() throws {
@@ -77,7 +194,7 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(keys, Set(expected))
     }
 
-    func testRecentlyFinishedListsTheLastTenThatStoppedReadOrNotTheLatestFirst() {
+    func testRecentlyFinishedListsWhatStoppedReadOrNotTheLatestFirst() {
         let ids = (1...12).map { "done-\($0)" }
         let projects = [
             project(
@@ -95,8 +212,8 @@ final class NowBoardTests: XCTestCase {
                     statuses: ["running": .running, "asks": .needsYou], unseen: ["done-1", "done-12"],
                     finishedAt: finishedAt))
         ])
-        XCTAssertEqual(board.recentlyFinished.map(\.target.itemID), (3...12).reversed().map { "done-\($0)" })
-        XCTAssertEqual(board.recentlyFinished.map(\.unseen).filter { $0 }.count, 1)
+        XCTAssertEqual(board.recentlyFinished.map(\.target.itemID), (1...12).reversed().map { "done-\($0)" })
+        XCTAssertEqual(board.recentlyFinished.map(\.unseen).filter { $0 }.count, 2)
         XCTAssertEqual(board.finished.map(\.target.itemID), ["done-1", "done-12"])
     }
 
@@ -129,10 +246,8 @@ final class NowBoardTests: XCTestCase {
         XCTAssertNil(NowCard.childLine(board.needsYou[1]))
     }
 
-    /// A child stopped on a usage limit asks nothing, and when no resume is owed it stays paused long after the limit
-    /// lifted. Its parent stood in Needs you with "Waiting for your answer" and no question to answer; on the desktop it
-    /// works on with a paused mark, and so it does here.
-    @MainActor func testAParentWhoseChildIsPausedOnALimitWorksOnAndNeedsNoAnswer() {
+    /// A child stopped on a usage limit asks nothing, so a parent another child works for stays among the working.
+    @MainActor func testAParentWithOneChildPausedOnALimitAndAnotherAtWorkNeedsNoAnswer() {
         let projects = [
             project("app", name: "Recept Maker", opened: 10, views: [view("lead", kind: "chat", name: "Release plan")])
         ]
@@ -190,7 +305,7 @@ final class NowBoardTests: XCTestCase {
             ]).needsYou.first?.requestChatID, "lead")
     }
 
-    func testProjectsOpenedLastComeFirstAndMachinesAreNamedOnlyWhenSeveral() {
+    func testProjectsOpenedLastComeFirstAcrossMachines() {
         let mac = NowMachineInput(
             machineID: "mac", machineName: "MacBook Pro",
             projects: [project("old", name: "Old", opened: 1, views: [view("one", kind: "chat")])],
@@ -205,7 +320,6 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(board.working.map(\.target.itemID), ["two", "one"])
         XCTAssertEqual(board.working.first?.projectName, "Chats")
         XCTAssertEqual(board.working.first?.title, "Terminal")
-        XCTAssertTrue(board.namesMachines)
     }
 
     func testDividersUnreadableProjectsAndUnknownSessionsStayOut() {
@@ -243,10 +357,9 @@ final class NowBoardTests: XCTestCase {
             entries["canvas"]?.artwork,
             ViewArtworkReference(
                 machineID: "mac", projectID: "app", viewID: "canvas",
-                image: ViewImage(light: .init(digest: digest, ext: "png"))))
+                image: ViewImage(light: .init(digest: digest, ext: "png"), dark: nil)))
         XCTAssertNil(entries["agent"]?.artwork)
         XCTAssertNil(entries["plain"]?.artwork)
-        XCTAssertEqual(entries["canvas"].map(SidebarShownView.init)?.artwork, entries["canvas"]?.artwork)
     }
 
     func testLocateFindsAViewOrTheCanvasHoldingANode() {
@@ -346,12 +459,12 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(board.snoozed.first?.snoozedUntil, sooner)
     }
 
-    func testACardCarriesItsChatsRequestsAndWhetherADenialTakesAMessage() throws {
-        let request = try XCTUnwrap(
+    private func question(_ id: String, at createdAt: Double) throws -> NowRequest {
+        try XCTUnwrap(
             NowRequest(
                 .object([
-                    "requestId": .string("r1"), "itemId": .string("i1"), "kind": .string("question"),
-                    "createdAt": .number(1),
+                    "requestId": .string(id), "itemId": .string("i"), "kind": .string("question"),
+                    "createdAt": .number(createdAt),
                     "question": .object([
                         "questions": .array([
                             .object([
@@ -361,6 +474,10 @@ final class NowBoardTests: XCTestCase {
                         ])
                     ]),
                 ])))
+    }
+
+    func testACardCarriesItsChatsRequestsAndWhetherADenialTakesAMessage() throws {
+        let request = try question("r1", at: 1)
         let projects = [
             project("app", name: "App", opened: 1, views: [view("a", kind: "chat"), view("b", kind: "chat")])
         ]
@@ -374,6 +491,91 @@ final class NowBoardTests: XCTestCase {
         ])
         XCTAssertEqual(board.needsYou.map(\.requests), [[request], []])
         XCTAssertEqual(board.needsYou.map(\.repliesWithMessage), [true, false])
+    }
+
+    private func secret(_ id: String, chat: String, at createdAt: Double) throws -> WaitingCard {
+        try .secret(
+            JSONValue.object([
+                "requestId": .string(id), "nodeId": .string(chat), "projectId": .string("app"),
+                "label": .string("Stripe test key"), "reason": .string("To try the checkout"),
+                "replaces": .bool(false), "createdAt": .number(createdAt), "expiresAt": .number(createdAt + 600),
+            ]).decoded(as: SecretRequest.self))
+    }
+
+    private func launch(_ id: String, at createdAt: Double) throws -> LaunchApproval {
+        try JSONValue.object([
+            "requestId": .string(id), "projectId": .string("app"), "launchId": .string("dev"),
+            "name": .string("Dev server"), "held": .array([]), "restart": .bool(false), "changed": .bool(false),
+            "createdAt": .number(createdAt), "expiresAt": .number(createdAt + 600),
+        ]).decoded(as: LaunchApproval.self)
+    }
+
+    func testTheOldestOfARequestAndACardIsShownAndTheOtherWaitsBehindIt() throws {
+        let request = try question("r", at: 5)
+        let projects = [
+            project("app", name: "App", opened: 1, views: [view("a", kind: "chat"), view("b", kind: "chat")])
+        ]
+        let entries = try NowBoard.build([
+            NowMachineInput(
+                machineID: "mac", machineName: "MacBook Pro", projects: projects,
+                attention: NowAttention(
+                    statuses: ["a": .needsYou, "b": .needsYou], requests: ["a": [request], "b": [request]],
+                    cards: ["a": [secret("old", chat: "a", at: 2)], "b": [secret("new", chat: "b", at: 9)]]))
+        ]).needsYou
+        let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.target.itemID, $0) })
+        let old = try secret("old", chat: "a", at: 2)
+        XCTAssertEqual(byID["a"]?.asks, [.card(old), .request(request)])
+        XCTAssertEqual(byID["a"]?.shownAsk(held: nil), .card(old))
+        XCTAssertEqual(
+            byID["a"]?.shownAsk(held: WaitingAsk.request(request).id), .request(request),
+            "an older one that comes in later takes no place from what is on screen")
+        XCTAssertEqual(byID["a"]?.shownAsk(held: "request:settled"), .card(old))
+        XCTAssertEqual(byID["a"]?.waitingSince, 2)
+        XCTAssertEqual(byID["b"]?.shownAsk(held: nil), .request(request))
+    }
+
+    @MainActor func testAParentsCardShowsTheCardOfItsHiddenChildUnlessItHasOneItself() throws {
+        let projects = [project("app", name: "App", opened: 1, views: [view("lead", kind: "chat")])]
+        func shown(_ cards: [String: [WaitingCard]], held: String? = nil) -> ProjectViewEntry? {
+            NowBoard.build([
+                NowMachineInput(
+                    machineID: "mac", machineName: "MacBook Pro", projects: projects,
+                    attention: NowAttention(
+                        statuses: ["lead": .needsYou, "hidden": .needsYou], cards: cards, delegating: ["lead"],
+                        waitingChildren: ["lead": WaitingChild(id: "hidden", title: "Install", reason: .person)]),
+                    held: held.map { ["lead": $0] } ?? [:])
+            ]).needsYou.first
+        }
+        let child = try secret("child", chat: "hidden", at: 1)
+        let own = try secret("own", chat: "lead", at: 2)
+        XCTAssertEqual(shown(["hidden": [child]])?.cards, [child])
+        XCTAssertEqual(shown(["hidden": [child], "lead": [own]])?.cards, [own])
+        let reading = shown(["hidden": [child], "lead": [own]], held: WaitingAsk.card(child).id)
+        XCTAssertEqual(reading?.cards, [child], "what a person reads stays until it is settled")
+        XCTAssertEqual(reading?.requestChatID, "hidden")
+        XCTAssertEqual(reading.flatMap(NowCard.childLine), "Sub-agent: Install")
+        XCTAssertEqual(shown(["lead": [own]], held: WaitingAsk.card(child).id)?.cards, [own])
+    }
+
+    func testALaunchWithoutAChatWaitsAsAnEntryOfItsOwn() throws {
+        let board = try NowBoard.build([
+            NowMachineInput(
+                machineID: "mac", machineName: "MacBook Pro",
+                projects: [project("app", name: "Recept Maker", opened: 1, views: [view("a", kind: "chat")])],
+                attention: NowAttention(statuses: ["a": .needsYou]),
+                launches: [launch("later", at: 7), launch("first", at: 3)])
+        ])
+        XCTAssertEqual(board.needsYou.map(\.target.itemID), ["a", "launch:first", "launch:later"])
+        let entry = try XCTUnwrap(board.needsYou.first { $0.target.isLaunch })
+        XCTAssertEqual(entry.title, "Dev server")
+        XCTAssertEqual(entry.projectName, "Recept Maker")
+        let first = try launch("first", at: 3)
+        XCTAssertEqual(entry.cards, [.proposal(.launch(first))])
+        XCTAssertFalse(entry.canSnooze, "the machine has no node to snooze")
+        XCTAssertTrue(
+            ProjectOverview.moving(.init(machineID: "mac", projectID: "app"), board: board).allSatisfy {
+                !$0.target.isLaunch
+            }, "it is no view of its project")
     }
 
     func testTheWidgetsGetWhatNeedsYouWithWhatEachWaitsOnAndHowManyWork() throws {
@@ -393,24 +595,197 @@ final class NowBoardTests: XCTestCase {
                 views: [
                     view("a", kind: "chat", name: "Refactor"), view("b", kind: "chat", name: "Old"),
                     view("c", kind: "terminal", name: "Shell"), view("d", kind: "chat", name: "Busy"),
+                    view("e", kind: "chat", name: "Checkout"),
                 ])
         ]
-        let board = NowBoard.build([
+        let board = try NowBoard.build([
             NowMachineInput(
                 machineID: "mac", machineName: "MacBook Pro", projects: projects,
                 attention: NowAttention(
-                    statuses: ["a": .needsYou, "b": .needsYou, "c": .needsYou, "d": .running],
-                    requests: ["a": [edit]]))
+                    statuses: ["a": .needsYou, "b": .needsYou, "c": .needsYou, "d": .running, "e": .needsYou],
+                    requests: ["a": [edit]],
+                    cards: ["e": [secret("s", chat: "e", at: 1), secret("t", chat: "e", at: 2)]]),
+                launches: [launch("l", at: 1)])
         ])
         let snapshot = NeedsYouWidgetRecorder.snapshot(board, at: Date(timeIntervalSince1970: 1))
         XCTAssertEqual(
-            snapshot.items.map(\.detail), ["Edit pool.ts", "Waiting for your answer", "Waiting in the terminal"])
-        XCTAssertEqual(snapshot.items.map(\.target), ["chat", "chat", "terminal"])
+            snapshot.items.map(\.detail),
+            [
+                "Wants to edit a file", "Waiting for your answer", "Waiting in the terminal",
+                "Asks for a secret, and 1 more", "Wants to start a launch",
+            ])
+        XCTAssertEqual(snapshot.items.map(\.target), ["chat", "chat", "terminal", "chat", "chat"])
         XCTAssertEqual(snapshot.working, 1)
         XCTAssertEqual(snapshot.workingProjects, 1)
-        XCTAssertEqual(snapshot.projects, 1)
         XCTAssertEqual(snapshot.items[0].url?.absoluteString, "ruimte://node?machine=mac&node=a&target=chat")
         XCTAssertTrue(snapshot.says(NeedsYouWidgetRecorder.snapshot(board, at: Date(timeIntervalSince1970: 2))))
+    }
+
+    func testACardSaysItsKindInTheWordsOfThePushAndNothingItHolds() throws {
+        func merge(hooks: [String]) throws -> WaitingAsk {
+            let proposal = try JSONValue.object([
+                "proposalId": .string("m"), "chatId": .string("chat"), "branch": .string("ruimte/secret-branch"),
+                "into": .string("main"),
+                "strategy": .string("merge"), "target": .string("/Users/person/repo"),
+                "hooks": .array(
+                    hooks.map { .object(["name": .string($0), "events": .array([.string($0)])]) }),
+                "stale": .bool(false),
+                "createdAt": .number(1), "expiresAt": .number(601),
+            ]).decoded(as: MergeProposal.self)
+            return try .card(.proposal(XCTUnwrap(ChatProposal(merge: proposal))))
+        }
+        func tunnel(_ action: String) throws -> WaitingAsk {
+            let proposal = try JSONValue.object([
+                "proposalId": .string("t"), "chatId": .string("chat"), "action": .string(action),
+                "kind": .string("dev"), "hostname": .string("app.example.com"), "port": .number(5173),
+                "reason": .string("Try"), "stale": .bool(false), "createdAt": .number(1), "expiresAt": .number(601),
+            ]).decoded(as: TunnelProposal.self)
+            return try .card(.proposal(XCTUnwrap(ChatProposal(tunnel: proposal))))
+        }
+        // The lines of `apps/server/src/push/wait-text.ts`.
+        XCTAssertEqual(try merge(hooks: []).line, "Wants to merge a branch")
+        XCTAssertEqual(try merge(hooks: ["pre-merge-commit"]).line, "Wants to merge, runs 1 hook")
+        XCTAssertEqual(try merge(hooks: ["pre-merge-commit", "post-merge"]).line, "Wants to merge, runs 2 hooks")
+        XCTAssertEqual(try tunnel("add").line, "Wants to open a public address")
+        XCTAssertEqual(try tunnel("off").line, "Wants to change a tunnel")
+        XCTAssertEqual(try WaitingAsk.card(secret("s", chat: "chat", at: 1)).line, "Asks for a secret")
+        XCTAssertEqual(
+            try WaitingAsk.card(.proposal(.launch(launch("l", at: 1)))).line, "Wants to start a launch")
+    }
+
+    func testTheNeedsYouWidgetKeepsWhatWasKnownOfAMachineThatDidNotAnswerYet() {
+        let board = NowBoard.build([
+            NowMachineInput(
+                machineID: "mac", machineName: "MacBook Pro",
+                projects: [
+                    project(
+                        "app", name: "App", opened: 1,
+                        views: [view("asks", kind: "chat"), view("busy", kind: "chat")])
+                ], attention: NowAttention(statuses: ["asks": .needsYou, "busy": .running]))
+        ])
+        let before = NeedsYouWidgetSnapshot(
+            items: ["mac", "away"].map {
+                NeedsYouWidgetItem(
+                    machineID: $0, projectID: "old", nodeID: "old", target: "chat", title: "Old", projectName: "Old",
+                    detail: "")
+            }, workingByMachine: ["mac": ["old": 4], "away": ["old": 2]], updatedAt: .distantPast)
+        let snapshot = NeedsYouWidgetRecorder.snapshot(board, unheard: ["away"], before: before)
+        XCTAssertEqual(snapshot.items.map(\.id), ["mac:asks", "away:old"])
+        XCTAssertEqual(snapshot.working, 3)
+        XCTAssertEqual(snapshot.workingProjects, 2)
+
+        let answered = NeedsYouWidgetRecorder.snapshot(board, before: snapshot)
+        XCTAssertEqual(answered.items.map(\.id), ["mac:asks"])
+        XCTAssertEqual(answered.working, 1)
+    }
+
+    func testTheWidgetsKeepSinceWhenAnAgentWorksOnlyWhileItGoesOn() {
+        let busy = NowMachineInput(
+            machineID: "mac", machineName: "MacBook Pro",
+            projects: [
+                project("app", name: "App", opened: 1, views: [view("busy", kind: "chat"), view("done", kind: "chat")])
+            ], attention: NowAttention(statuses: ["busy": .running, "done": .idle]))
+        let since = Date(timeIntervalSince1970: 60)
+        let before = NeedsYouWidgetSnapshot(
+            items: [], workingByMachine: ["mac": ["app": 2]],
+            workingSince: ["mac": ["busy": since, "done": .distantPast], "away": ["old": since]], told: ["mac": 7],
+            updatedAt: .distantPast)
+        let snapshot = NeedsYouWidgetRecorder.snapshot(NowBoard.build([busy]), unheard: ["away"], before: before)
+        XCTAssertEqual(snapshot.workingSince, ["mac": ["busy": since], "away": ["old": since]])
+        XCTAssertEqual(snapshot.told, ["mac": 7])
+
+        let known = ProjectWidgetProject(
+            machineID: "mac", projectID: "app", name: "App", machineName: "MacBook Pro",
+            views: ["busy", "done"].map {
+                ProjectWidgetView(id: $0, title: $0, icon: "message-square", state: .working, since: since)
+            })
+        let views = ProjectWidgetRecorder.snapshot(NowBoard.entries([busy]), before: [known]).projects[0].views
+        XCTAssertEqual(views.map(\.since), [since, nil])
+    }
+
+    func testTheWidgetAnswersTheOneRequestAChatWaitsOnWhenItShowsItWhole() throws {
+        func request(_ id: String, _ description: String) throws -> NowRequest {
+            let value = JSONValue.object([
+                "requestId": .string(id), "itemId": .string(id), "kind": .string("approval"), "createdAt": .number(1),
+                "approval": .object([
+                    "toolName": .string("Bash"), "subject": .string("bun test"), "description": .string(description),
+                    "reason": .string("It leaves the folder"), "canAllowAlways": .bool(false),
+                ]),
+            ])
+            return try XCTUnwrap(NowRequest(value.decoded(as: ChatInfoRequestsItem.self)))
+        }
+        func approval(_ requests: [NowRequest]) -> PushWidgetApproval? {
+            NeedsYouWidgetRecorder.snapshot(
+                NowBoard.build([
+                    NowMachineInput(
+                        machineID: "mac", machineName: "MacBook Pro",
+                        projects: [project("app", name: "App", opened: 1, views: [view("a", kind: "chat")])],
+                        attention: NowAttention(statuses: ["a": .needsYou], requests: ["a": requests]))
+                ])
+            ).items.first?.approval
+        }
+        let short = try request("r", "Run tests")
+        XCTAssertEqual(
+            approval([short]),
+            PushWidgetApproval(nodeId: "a", requestId: "r", text: "Bash: Run tests\nIt leaves the folder"))
+        XCTAssertNil(approval([short, try request("s", "Run tests")]))
+        XCTAssertNil(approval([try request("r", String(repeating: "x", count: 120))]))
+    }
+
+    func testTheNeedsYouWidgetKeepsARunUntilTheRoutinesOfItsMachineAreRead() {
+        func item(_ id: String) -> NeedsYouWidgetItem {
+            NeedsYouWidgetItem(
+                machineID: "mac", projectID: "app", nodeID: id, target: "chat", title: id, projectName: "App",
+                detail: "")
+        }
+        let before = NeedsYouWidgetSnapshot(
+            items: ["run", "answered", "launch:gone"].map(item), workingByMachine: [:], updatedAt: .distantPast)
+        let unread = NeedsYouWidgetRecorder.snapshot(
+            NowBoard(), unreadRoutines: ["mac"], listed: ["mac:answered"], before: before)
+        XCTAssertEqual(unread.items.map(\.nodeID), ["run"])
+        XCTAssertEqual(NeedsYouWidgetRecorder.snapshot(NowBoard(), before: before).items, [])
+    }
+
+    func testTheNeedsYouWidgetSaysNothingWaitsOnlyOnceEveryMachineWasRead() {
+        XCTAssertFalse(NeedsYouWidgetRecorder.snapshot(NowBoard(), unreadRoutines: ["mac"]).nothingWaits)
+        XCTAssertFalse(NeedsYouWidgetRecorder.snapshot(NowBoard(), unheard: ["mac"]).nothingWaits)
+        XCTAssertTrue(NeedsYouWidgetRecorder.snapshot(NowBoard()).nothingWaits)
+        XCTAssertTrue(
+            NeedsYouWidgetRecorder.snapshot(NowBoard(), unheard: ["mac"], unreadRoutines: ["mac"], lost: ["mac"])
+                .nothingWaits, "A machine that sleeps leaves the answer of the others standing")
+        XCTAssertFalse(
+            NeedsYouWidgetRecorder.snapshot(NowBoard(), unreadRoutines: ["mac"]).says(
+                NeedsYouWidgetRecorder.snapshot(NowBoard())))
+    }
+
+    /// The routines of a machine may be read before its projects, and every change is written over the last one.
+    func testTheNeedsYouWidgetHoldsWhatAMachineToldInPartOnlyOnce() {
+        let board = NowBoard.build([
+            NowMachineInput(
+                machineID: "mac", machineName: "MacBook Pro",
+                projects: [
+                    project(
+                        "app", name: "App", opened: 1,
+                        views: [view("asks", kind: "chat"), view("busy", kind: "chat")])
+                ], attention: NowAttention(statuses: ["asks": .needsYou, "busy": .running]))
+        ])
+        var snapshot = NeedsYouWidgetRecorder.snapshot(board)
+        for _ in 0..<3 { snapshot = NeedsYouWidgetRecorder.snapshot(board, unheard: ["mac"], before: snapshot) }
+        XCTAssertEqual(snapshot.items.map(\.id), ["mac:asks"])
+        XCTAssertEqual(snapshot.working, 1)
+
+        // One an earlier version wrote more than once.
+        let twice = NeedsYouWidgetSnapshot(
+            items: snapshot.items + snapshot.items, workingByMachine: [:], updatedAt: .distantPast)
+        let kept = NeedsYouWidgetRecorder.snapshot(NowBoard(), unheard: ["mac"], before: twice)
+        XCTAssertEqual(kept.items.map(\.id), ["mac:asks"])
+    }
+
+    func testAPushOfAMachineThatDidNotAnswerYetStillFindsItsProject() {
+        let map = NotificationSounds.nodeProjects(
+            [(machineID: "mac", nodeID: "chat", projectID: "app")], unheard: ["away"],
+            before: ["mac:gone": "app", "away:chat": "site"])
+        XCTAssertEqual(map, ["mac:chat": "app", "away:chat": "site"])
     }
 
     func testAWorkingRowSaysOnlyWhatTheMachineToldAndTimesOnlyWorkWithAStart() {
@@ -449,22 +824,6 @@ final class NowBoardTests: XCTestCase {
     }
 
     func testACardSaysHowLongItsOldestRequestWaitsAndAFinishedRowWhenItEnded() throws {
-        func question(_ id: String, at createdAt: Double) throws -> NowRequest {
-            try XCTUnwrap(
-                NowRequest(
-                    .object([
-                        "requestId": .string(id), "itemId": .string("i"), "kind": .string("question"),
-                        "createdAt": .number(createdAt),
-                        "question": .object([
-                            "questions": .array([
-                                .object([
-                                    "id": .string("q"), "header": .string(""), "question": .string("Which?"),
-                                    "choices": .array([]), "multiSelect": .bool(false),
-                                ])
-                            ])
-                        ]),
-                    ])))
-        }
         let projects = [
             project("app", name: "score-engine", opened: 1, views: [view("a", kind: "chat"), view("b", kind: "chat")])
         ]
@@ -482,37 +841,6 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(NowCard.subtitle(card), "score-engine")
         XCTAssertEqual(MobileTime.since(Date(timeIntervalSince1970: 120), now: Date(timeIntervalSince1970: 240)), "2m")
         XCTAssertEqual(board.finished.first?.finishedAt, 60_000)
-    }
-
-    func testComingUpMergesSnoozesWithTheNextRoutinesByTime() throws {
-        let start = Date(timeIntervalSince1970: 1_793_000_000)
-        let projects = [project("app", name: "App", opened: 1, views: [view("a", kind: "chat")])]
-        let board = NowBoard.build([
-            NowMachineInput(
-                machineID: "mac", machineName: "MacBook Pro", projects: projects,
-                attention: NowAttention(statuses: ["a": .needsYou]),
-                snoozes: ["a": start.addingTimeInterval(2 * 3_600)])
-        ])
-        func routine(_ id: String, in hours: Double) -> ScheduledItem {
-            let next = start.addingTimeInterval(hours * 3_600).timeIntervalSince1970 * 1000
-            return ScheduledItem(
-                machineID: "mac", machineName: "MacBook Pro",
-                entry: RoutineWire.entry(id, project: "p", next: next).routineEntry)
-        }
-        var scheduled = ScheduledBoard()
-        scheduled.today = [routine("render", in: 1), routine("changelog", in: 3)]
-        scheduled.overnight = [routine("nightly", in: 14)]
-        scheduled.later = [routine("weekly", in: 60)]
-        let items = NowComingUp.build(snoozed: board.snoozed, scheduled: scheduled, routines: 2)
-        XCTAssertEqual(items.map(\.id), ["routine:mac:p:render", "snoozed:mac:app:a", "routine:mac:p:changelog"])
-        XCTAssertEqual(items.map(\.at), [1, 2, 3].map { start.addingTimeInterval($0 * 3_600) })
-    }
-
-    func testTheCardGridHasOneColumnPerCountWithAGapOnlyBetweenThem() {
-        XCTAssertEqual(NowSections.grid(columns: 1).map(\.spacing), [nil])
-        XCTAssertEqual(NowSections.grid(columns: 2).map(\.spacing), [MobileSpacing.medium, nil])
-        XCTAssertEqual(NowSections.grid(columns: 3).map(\.spacing), [MobileSpacing.medium, MobileSpacing.medium, nil])
-        XCTAssertEqual(NowSections.grid(columns: 0).count, 1, "A count under one is the phone's single column")
     }
 
     @MainActor func testADerivedValueIsBuiltOnceUntilWhatItReadChanges() {

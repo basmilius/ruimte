@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 import { ProjectLocalSchema } from '@ruimte/contracts';
-import { panelRegistry } from '@/registry/panels';
 import { parsePanels, serializePanels, stripOf, type PanelsState } from './panel-state.ts';
 
 const defaults: PanelsState = {
@@ -65,34 +64,23 @@ describe('panels in the machine-local file', () => {
         expect(parsePanels({ panel: { open: false, kind: 'files' } }, other)).toEqual({ ...other, panel: { open: false, kind: 'files' } });
     });
 
-    test('a panel an older client does not know rides beside a kind it reads, also before the workspace registers its panels', () => {
-        const registered = panelRegistry.all();
-        panelRegistry.clear();
-        try {
-            for (const [kind, flag] of [
-                ['launches', 'launchesPanel'],
-                ['databases', 'databasesPanel'],
-                ['output', 'outputPanel']
-            ] as const) {
-                const open: PanelsState = { ...defaults, panel: { open: true, kind } };
-                expect(serializePanels(open)).toMatchObject({ panel: { open: true, kind: 'files' }, [flag]: true });
-                expect(parsePanels({ panel: { open: true, kind: 'files' }, [flag]: true }, defaults).panel).toEqual({ open: true, kind });
-            }
-            expect(serializePanels({ ...defaults, panel: { open: true, kind: 'problems' } }).panel).toEqual({ open: false, kind: 'files' });
-        } finally {
-            panelRegistry.add(...registered);
+    test('a panel an older client does not know rides beside a kind it reads', () => {
+        for (const [kind, flag] of [
+            ['launches', 'launchesPanel'],
+            ['databases', 'databasesPanel'],
+            ['output', 'outputPanel']
+        ] as const) {
+            const open: PanelsState = { ...defaults, panel: { open: true, kind } };
+            expect(serializePanels(open)).toMatchObject({ panel: { open: true, kind: 'files' }, [flag]: true });
+            expect(parsePanels({ panel: { open: true, kind: 'files' }, [flag]: true }, defaults).panel).toEqual({ open: true, kind });
         }
+
+        expect(serializePanels({ ...defaults, panel: { open: true, kind: 'problems' } }).panel).toEqual({ open: false, kind: 'files' });
     });
 
-    test('the strip keeps the order of every kind, and a client from before it reads the file tabs alone', () => {
+    test('the strip keeps the order of every kind', () => {
         const stored = serializePanels(full);
         expect(stored.strip?.map((tab) => (tab as { kind: string }).kind)).toEqual(['file', 'file', 'table', 'file', 'table', 'file', 'structure', 'designer']);
-        expect(stored.tabs?.map((tab) => tab.path)).toEqual([
-            '/repo/readme.md',
-            '/repo/src/main.ts',
-            '/repo/src/main.ts',
-            '/repo/.ruimte/private/consoles/shop 1.sql'
-        ]);
         expect(stored.strip?.[2]).toEqual({ kind: 'table', id: 't1', pinned: true, connectionId: 'shop', schema: 'shop', table: 'orders', tableKind: 'table' });
         expect(stored).not.toHaveProperty('databases');
     });
@@ -227,14 +215,13 @@ describe('serializePanels with tabs of this session only', () => {
     test('leaves neither the tabs nor their place in front in the local file', () => {
         const stored = serializePanels({ ...defaults, tabs: [...session, full.tabs[0]!], active: 'compare:one' });
 
-        expect(stored.tabs).toEqual([{ path: '/repo/readme.md', pinned: true }]);
-        expect(stored.strip).toHaveLength(1);
+        expect(stored.strip).toEqual([{ kind: 'file', path: '/repo/readme.md', pinned: true }]);
         expect(stored.activeTab).toBe('/repo/readme.md');
         expect(JSON.stringify(stored)).not.toContain('compare:');
         expect(JSON.stringify(stored)).not.toContain('snapshot:');
     });
 
     test('writes no tab at all when only those are open', () => {
-        expect(serializePanels({ ...defaults, tabs: session, active: 'snapshot:one' })).toMatchObject({ tabs: [], strip: [], activeTab: null });
+        expect(serializePanels({ ...defaults, tabs: session, active: 'snapshot:one' })).toMatchObject({ strip: [], activeTab: null });
     });
 });

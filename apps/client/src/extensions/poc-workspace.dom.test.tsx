@@ -8,6 +8,7 @@ import { baseContext } from '@/extensions/slots';
 import { useContributions } from '@/state/extension-registry';
 import { useToasts } from '@/state/toasts';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { buttonWithText } from '../../testing/dom-helpers';
 import { loadPoc } from '../../testing/poc';
 
 let extension: LoadedExtension;
@@ -82,7 +83,7 @@ describe('poc-workspace', () => {
         // In Ruimte's own format, around what the extension draws.
         expect(document.querySelector('[role="dialog"] header')?.textContent).toContain('POC overlay');
 
-        await clickOn([...document.querySelectorAll('button')].find((button) => button.textContent === 'The second') ?? null);
+        await clickOn(buttonWithText('The second'));
         await pending;
 
         expect(JSON.stringify(useToasts.getState())).toContain('The second');

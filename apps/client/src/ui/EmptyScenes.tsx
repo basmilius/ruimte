@@ -53,7 +53,7 @@ export function DrawingScene() {
         <EmptyScene>
             <g className="drawing-scene-loop">
                 <path className="scene-line drawing-scene-ink" pathLength={1} d={DRAWN_LINE} />
-                <g className="drawing-scene-pencil">
+                <g className="drawing-scene-pencil" style={{ offsetPath: `path('${DRAWN_LINE}')` }}>
                     <g className="drawing-scene-lift">
                         <g className="drawing-scene-tilt">
                             <g className="scene-lift">

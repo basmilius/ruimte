@@ -1,16 +1,14 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { useProviderAccountsStore } from '@adecore/agents-react/state';
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
+import { runtimeModeLabel, useChatPreferences } from '@adecore/agents-react/chat';
 import type { EventMap, ProjectNode } from '@ruimte/contracts';
 import { act } from 'react';
 import { windowWorkspace } from '@/workspace/window';
-import { clickOn, mount, openSubmenu, until, type Mounted } from '../../testing/dom';
+import { savedNodes } from '../../testing/canvas-page';
+import { clickOn, mount, openSubmenu, pressKey, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { fakeProvider } from '../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas } from '../../testing/project-fixtures';
-
-// The endpoint `openFakeWorkspace` puts the machine behind.
-const FAKE_MACHINE = 'fake-machine';
 
 const MAIN = emptyCanvas();
 
@@ -43,6 +41,7 @@ async function start(answer: () => ProviderAccounts | Promise<ProviderAccounts> 
     workspace = await openFakeWorkspace(machine, { views: [MAIN] }, { activeViewId: MAIN.id, views: {} });
     page = mount();
     await page.renderApp();
+    await until(() => page!.host.querySelector('[aria-label="Add"]') !== null);
 }
 
 async function accountsChange(accounts: Accounts): Promise<void> {
@@ -53,11 +52,9 @@ function menuItems(): HTMLElement[] {
     return [...document.querySelectorAll('[role="menu"] [role="menuitem"]')] as HTMLElement[];
 }
 
-/* What a row says, without the hint a terminal row carries at its end. */
+/* What a row says, without how much of the account is used at its end. */
 function labelOf(item: HTMLElement): string {
-    const text = item.textContent ?? '';
-    const hint = item.lastElementChild;
-    return (hint?.tagName === 'SPAN' ? text.slice(0, text.length - (hint.textContent ?? '').length) : text).trim();
+    return (item.textContent ?? '').replace(/\d+%$/, '').trim();
 }
 
 function submenuRows(): HTMLElement[] {
@@ -80,14 +77,6 @@ function menuItem(text: string): HTMLElement | null {
 function groupRows(provider: string): string[] {
     const group = [...document.querySelectorAll('[role="menu"] [role="group"]')].find((candidate) => candidate.textContent?.startsWith(provider));
     return group === undefined ? [] : ([...group.querySelectorAll('[role="menuitem"]')] as HTMLElement[]).map(labelOf);
-}
-
-function savedNodes(): ProjectNode[] {
-    const view = machine
-        .requests('project.save')
-        .at(-1)
-        ?.content.views.find((candidate) => candidate.id === MAIN.id);
-    return view?.kind === 'canvas' ? (view.nodes ?? []) : [];
 }
 
 type Surface = 'dock' | 'canvas' | 'sidebar';
@@ -115,8 +104,49 @@ async function pick(label: string, kind: 'chat' | 'terminal'): Promise<ProjectNo
         await until(() => machine.chatsMade().length > 0);
     }
     await act(async () => windowWorkspace()!.connection.projects.flush());
-    await until(() => savedNodes().some((node) => node.kind === kind));
-    return savedNodes().find((node) => node.kind === kind);
+    await until(() => savedNodes(machine).some((node) => node.kind === kind));
+    return savedNodes(machine).find((node) => node.kind === kind);
+}
+
+const NOW = 1_800_000_000_000;
+
+function limitsOf(kind: 'claude' | 'codex' | 'antigravity', id: string, windows: Array<[label: string, used: number]>, failed = false) {
+    return {
+        kind,
+        ...(id === kind ? {} : { account: { id, label: id } }),
+        plan: null,
+        // A row says how old its numbers are once they are, so only a failed read is.
+        checkedAt: NOW - (failed ? 15 : 1) * 60_000,
+        source: 'probe' as const,
+        windows: windows.map(([label, used], index) => ({
+            id: String(index),
+            kind: index === 0 ? ('session' as const) : ('weekly' as const),
+            label,
+            used,
+            resetsAt: null,
+            durationMs: null
+        })),
+        cost: null,
+        unavailable: failed ? { reason: 'failed' as const, message: null } : null
+    };
+}
+
+/* What a screen reader says after the name of a row. */
+function descriptionOf(item: HTMLElement): string {
+    const ids = item.getAttribute('aria-describedby')?.split(' ') ?? [];
+    return ids.map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
+}
+
+function tooltips(): string[] {
+    return [...document.querySelectorAll('[role="tooltip"]')].map((tooltip) => tooltip.textContent ?? '');
+}
+
+async function hover(item: HTMLElement): Promise<void> {
+    await act(async () => {
+        item.dispatchEvent(new PointerEvent('pointerenter', { bubbles: true, pointerType: 'mouse' }));
+        item.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+        item.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, movementX: 1 }));
+    });
 }
 
 beforeEach(() => {
@@ -132,8 +162,6 @@ beforeEach(() => {
 afterEach(async () => {
     await page?.unmount();
     workspace?.close();
-    // The next test's window has not heard from the machine yet either.
-    useProviderAccountsStore.getState().forget(FAKE_MACHINE);
 });
 
 describe('the agent submenu', () => {
@@ -173,6 +201,71 @@ describe('the agent submenu', () => {
     });
 });
 
+describe('how much of an account is used', () => {
+    beforeEach(() => setSystemTime(NOW));
+    afterEach(() => setSystemTime());
+
+    const ONE_FAILED = {
+        providers: [
+            limitsOf('claude', 'claude_work', [
+                ['Session', 0.08],
+                ['Weekly', 0.71]
+            ]),
+            limitsOf('claude', 'claude_side', [['Weekly', 0.5]], true),
+            limitsOf('codex', 'codex', [['Weekly', 0.17]])
+        ]
+    };
+
+    test('the machine is asked for it once a submenu is open, and every row ends in it, also that of a CLI with one account', async () => {
+        machine.answer('usage.limits', () => ONE_FAILED);
+        await start(() => ({ accounts: DEFAULT_OFF, statuses: [] }));
+        await clickOn(page!.host.querySelector('[aria-label="Add"]') as HTMLElement);
+        await until(() => document.querySelector('[role="menu"]') !== null);
+        expect(machine.requests('usage.limits')).toHaveLength(0);
+
+        await openSubmenu('Agent (Chat)');
+        await until(() => submenuRows().some((row) => row.textContent?.endsWith('%')));
+        expect(submenuRows().map((row) => row.textContent)).toEqual(['Side', 'Work71%', 'Codex17%']);
+        expect(machine.requests('usage.limits')).toHaveLength(1);
+        expect(await pick('Work', 'chat')).toMatchObject({ provider: 'claude', account: 'claude_work' });
+    });
+
+    test('a row shows every window in a tooltip, on hover and under the arrow keys', async () => {
+        machine.answer('usage.limits', () => ONE_FAILED);
+        await start(() => ({ accounts: DEFAULT_OFF, statuses: [] }));
+        await openAgentMenu('Agent (Chat)');
+        await until(() => menuItem('Codex')?.textContent === 'Codex17%');
+
+        await hover(menuItem('Work')!);
+        await until(() => tooltips().includes('Session8%-Weekly71%-'));
+
+        await act(async () => menuItem('Work')!.focus());
+        await pressKey(document.activeElement!, 'ArrowDown');
+        await until(() => tooltips().includes('Weekly17%-'));
+        expect(document.activeElement).toBe(menuItem('Codex'));
+
+        await act(async () => menuItem('Side')!.focus());
+        await until(() => tooltips().some((text) => text.startsWith('Could not check the limits. Last known numbers, 15m ago.')));
+    });
+
+    test('Agent (Terminal) says the permission mode once above the rows, whose end is for the use', async () => {
+        machine.answer('usage.limits', () => ONE_FAILED);
+        await start(() => ({ accounts: DEFAULT_OFF, statuses: [] }));
+        await openAgentMenu('Agent (Terminal)');
+        await until(() => menuItem('Codex')?.textContent === 'Codex17%');
+        expect(submenuRows().map((row) => row.textContent)).toEqual(['Side', 'Work71%', 'Codex17%']);
+        const menu = [...document.querySelectorAll('[role="menu"]')].at(-1)!;
+        const mode = `Permissions ${runtimeModeLabel(useChatPreferences.getState().terminalRuntimeMode)}`;
+        expect(menu.textContent).toStartWith(`${mode}Claude Code`);
+        // The row under the focus also has its tooltip in the description.
+        expect(submenuRows().every((row) => descriptionOf(row).startsWith(mode))).toBe(true);
+
+        await act(async () => menuItem('Codex')!.focus());
+        await until(() => tooltips().includes('Weekly17%-'));
+        expect(descriptionOf(menuItem('Codex')!)).toBe(`${mode} Weekly17%-`);
+    });
+});
+
 describe('a turned-off default account', () => {
     test('Agent (Terminal) lists only the accounts that are on, and a pick starts the terminal on it', async () => {
         await start(() => ({ accounts: DEFAULT_OFF, statuses: [] }));
@@ -180,8 +273,8 @@ describe('a turned-off default account', () => {
         await until(() => groupRows('Claude Code').length > 0);
         expect(groupRows('Claude Code')).toEqual(['Side', 'Work']);
         expect(submenuLabels()).not.toContain('Personal');
-        // The group stands apart from the row of Codex.
-        expect(submenuSeparators()).toBe(1);
+        // One under the permission mode, and one that sets the group apart from the row of Codex.
+        expect(submenuSeparators()).toBe(2);
         expect(await pick('Work', 'terminal')).toMatchObject({ provider: 'claude', account: 'claude_work' });
     });
 

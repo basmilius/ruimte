@@ -6,7 +6,7 @@
  * No distance is stricter than `standard`, which is the zoom attention counts as seen
  * (`SEEN_ZOOM` in `state/in-sight.ts`): a node a person counts as having seen is always drawn live.
  * Nothing sits between `far` and `unlimited` near 0.1 either, since the camera stops there
- * (`clampZoom` in `canvas/math.ts`) and such a distance would be `unlimited` under another name.
+ * (`clampZoom` in `canvas-model/math.ts`) and such a distance would be `unlimited` under another name.
  */
 export const RENDER_DISTANCES = ['standard', 'far', 'unlimited'] as const;
 

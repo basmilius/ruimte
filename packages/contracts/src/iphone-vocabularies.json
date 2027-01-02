@@ -9,13 +9,16 @@
         "signed-out",
         "unavailable"
     ],
+    "event.browserRun.status #/properties/sessions/items/properties/pages/items/properties/state": [
+        "failed",
+        "idle",
+        "missing",
+        "starting",
+        "working"
+    ],
     "event.chat.event #/properties/event/oneOf/0/properties/item/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/links/additionalProperties/properties/state": [
         "chip",
         "plain"
-    ],
-    "event.chat.event #/properties/event/oneOf/0/properties/item/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/places/additionalProperties/properties/state": [
-        "found",
-        "missing"
     ],
     "event.chat.event #/properties/event/oneOf/0/properties/item/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/readings/additionalProperties/properties/state": [
         "failed",
@@ -47,14 +50,11 @@
     "event.chat.event #/properties/event/oneOf/0/properties/item/oneOf/7/properties/origin": ["agent", "user"],
     "event.chat.event #/properties/event/oneOf/0/properties/item/oneOf/7/properties/state": ["aborted", "done", "error", "running"],
     "event.chat.event #/properties/event/oneOf/0/properties/item/oneOf/8/properties/level": ["error", "info", "warning"],
+    "event.chat.event #/properties/event/oneOf/0/properties/item/oneOf/8/properties/limit/properties/kind": ["overload", "usage"],
     "event.chat.event #/properties/event/oneOf/0/properties/item/oneOf/8/properties/message/properties/state": ["dropped", "waiting"],
     "event.chat.event #/properties/event/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/links/additionalProperties/properties/state": [
         "chip",
         "plain"
-    ],
-    "event.chat.event #/properties/event/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/places/additionalProperties/properties/state": [
-        "found",
-        "missing"
     ],
     "event.chat.event #/properties/event/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/readings/additionalProperties/properties/state": [
         "failed",
@@ -62,6 +62,7 @@
         "refused"
     ],
     "event.chat.event #/properties/event/oneOf/2/properties/info/properties/background/items/properties/kind": ["monitor", "shell"],
+    "event.chat.event #/properties/event/oneOf/2/properties/info/properties/failure/properties/kind": ["error", "overload", "usage"],
     "event.chat.event #/properties/event/oneOf/2/properties/info/properties/goal/properties/status": [
         "active",
         "blocked",
@@ -71,9 +72,12 @@
         "usage-limited"
     ],
     "event.chat.event #/properties/event/oneOf/2/properties/info/properties/limit/properties/kind": ["overload", "usage"],
+    "event.chat.event #/properties/event/oneOf/2/properties/info/properties/queue/items/properties/undelivered": ["unsent", "unsure"],
+    "event.chat.event #/properties/event/oneOf/2/properties/info/properties/queueStarted/items/properties/state": ["done", "failed", "running", "stopped"],
     "event.chat.event #/properties/event/oneOf/2/properties/info/properties/subagents/items/properties/origin": ["native", "ruimte"],
     "event.chat.event #/properties/event/oneOf/2/properties/info/properties/subagents/items/properties/status": ["done", "failed", "running"],
     "event.chat.event #/properties/event/oneOf/3/properties/info/properties/background/items/properties/kind": ["monitor", "shell"],
+    "event.chat.event #/properties/event/oneOf/3/properties/info/properties/failure/properties/kind": ["error", "overload", "usage"],
     "event.chat.event #/properties/event/oneOf/3/properties/info/properties/goal/properties/status": [
         "active",
         "blocked",
@@ -83,15 +87,13 @@
         "usage-limited"
     ],
     "event.chat.event #/properties/event/oneOf/3/properties/info/properties/limit/properties/kind": ["overload", "usage"],
+    "event.chat.event #/properties/event/oneOf/3/properties/info/properties/queue/items/properties/undelivered": ["unsent", "unsure"],
+    "event.chat.event #/properties/event/oneOf/3/properties/info/properties/queueStarted/items/properties/state": ["done", "failed", "running", "stopped"],
     "event.chat.event #/properties/event/oneOf/3/properties/info/properties/subagents/items/properties/origin": ["native", "ruimte"],
     "event.chat.event #/properties/event/oneOf/3/properties/info/properties/subagents/items/properties/status": ["done", "failed", "running"],
     "event.chat.event #/properties/event/oneOf/3/properties/items/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/links/additionalProperties/properties/state": [
         "chip",
         "plain"
-    ],
-    "event.chat.event #/properties/event/oneOf/3/properties/items/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/places/additionalProperties/properties/state": [
-        "found",
-        "missing"
     ],
     "event.chat.event #/properties/event/oneOf/3/properties/items/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/readings/additionalProperties/properties/state": [
         "failed",
@@ -123,15 +125,20 @@
     "event.chat.event #/properties/event/oneOf/3/properties/items/items/oneOf/7/properties/origin": ["agent", "user"],
     "event.chat.event #/properties/event/oneOf/3/properties/items/items/oneOf/7/properties/state": ["aborted", "done", "error", "running"],
     "event.chat.event #/properties/event/oneOf/3/properties/items/items/oneOf/8/properties/level": ["error", "info", "warning"],
+    "event.chat.event #/properties/event/oneOf/3/properties/items/items/oneOf/8/properties/limit/properties/kind": ["overload", "usage"],
     "event.chat.event #/properties/event/oneOf/3/properties/items/items/oneOf/8/properties/message/properties/state": ["dropped", "waiting"],
     "event.chat.status #/properties/info/properties/background/items/properties/kind": ["monitor", "shell"],
+    "event.chat.status #/properties/info/properties/failure/properties/kind": ["error", "overload", "usage"],
     "event.chat.status #/properties/info/properties/goal/properties/status": ["active", "blocked", "budget-limited", "complete", "paused", "usage-limited"],
     "event.chat.status #/properties/info/properties/limit/properties/kind": ["overload", "usage"],
+    "event.chat.status #/properties/info/properties/queue/items/properties/undelivered": ["unsent", "unsure"],
+    "event.chat.status #/properties/info/properties/queueStarted/items/properties/state": ["done", "failed", "running", "stopped"],
     "event.chat.status #/properties/info/properties/subagents/items/properties/origin": ["native", "ruimte"],
     "event.chat.status #/properties/info/properties/subagents/items/properties/status": ["done", "failed", "running"],
     "event.chat.visuals #/properties/visuals/items/properties/layout": ["inline", "wide"],
     "event.computer.approvals #/properties/approvals/items/properties/surface": ["chat", "terminal"],
     "event.computer.status #/properties/session/anyOf/0/properties/mode": ["paused", "running", "takenOver"],
+    "event.computer.status #/properties/sessions/items/properties/mode": ["paused", "running", "takenOver"],
     "event.database.agentAccess.changed #/properties/access/additionalProperties": ["off", "read", "write"],
     "event.device.frame #/properties/format": ["h264", "hevc", "jpeg"],
     "event.device.frame #/properties/platform": ["android", "ios"],
@@ -372,26 +379,21 @@
     "event.endpoint.changed #/properties/agentIntegrations/properties/providers/items/properties/state": ["off", "on", "unset"],
     "event.endpoint.changed #/properties/keepAwake": ["always", "off", "working"],
     "event.endpoint.changed #/properties/nameSource": ["chosen", "default"],
-    "event.git.progress #/properties/phase": [
-        "branch",
-        "commit",
-        "done",
-        "failed",
-        "fetch",
-        "merge",
-        "pull",
-        "push",
-        "rebase",
-        "stage",
-        "start",
-        "stash"
+    "event.git.mergeProposals #/properties/proposals/items/properties/worktree/properties/tests/properties/pending/properties/state": [
+        "approval",
+        "running",
+        "waiting"
     ],
+    "event.git.progress #/properties/phase": ["branch", "commit", "done", "failed", "fetch", "merge", "pull", "push", "rebase", "stage", "start", "stash"],
     "event.git.status #/properties/status/properties/files/items/properties/state": ["conflicted", "staged", "unstaged", "untracked"],
     "event.git.status #/properties/status/properties/operation": ["cherry-pick", "merge", "rebase", "revert"],
+    "event.home.changed #/properties/document/properties/cards/items/properties/column": ["first", "second"],
     "event.language.status #/properties/status/properties/sidecars/items/properties/state": ["crashed", "idle", "ready", "starting"],
     "event.language.status #/properties/status/properties/state": ["crashed", "indexing", "installing", "not-installed", "ready", "starting", "stopped"],
     "event.launch.status #/properties/kind": ["group", "service", "task"],
     "event.launch.status #/properties/state": ["exited", "running", "starting", "stopping"],
+    "event.launch.worktreeStatus #/properties/kind": ["group", "service", "task"],
+    "event.launch.worktreeStatus #/properties/state": ["exited", "running", "starting", "stopping"],
     "event.launches.changed #/properties/document/properties/launches/items/properties/kind": ["group", "service", "task"],
     "event.plan.changed #/properties/plan/properties/items/items/oneOf/0/properties/items/items/oneOf/1/properties/by": ["agent", "person"],
     "event.plan.changed #/properties/plan/properties/items/items/oneOf/0/properties/items/items/oneOf/1/properties/checks": ["agent", "anyone", "person"],
@@ -647,14 +649,31 @@
         "routine"
     ],
     "request.artifact.list.result #/properties/artifacts/items/properties/latest/properties/provenance/properties/maker": ["agent", "person", "routine"],
+    "request.artifact.list.result #/properties/elsewhere/items/properties/latest/properties/origin/properties/provenance/properties/maker": [
+        "agent",
+        "person",
+        "routine"
+    ],
+    "request.artifact.list.result #/properties/elsewhere/items/properties/latest/properties/provenance/properties/maker": ["agent", "person", "routine"],
     "request.auth.sessions.result #/properties/sessions/items/properties/origin": ["link", "statement"],
+    "request.browser.errors.result #/properties/pageErrors/anyOf/0/properties/entries/items/properties/level": ["error", "warning"],
+    "request.browserRun.control.result #/properties/sessions/items/properties/pages/items/properties/state": [
+        "failed",
+        "idle",
+        "missing",
+        "starting",
+        "working"
+    ],
+    "request.browserRun.status.result #/properties/sessions/items/properties/pages/items/properties/state": [
+        "failed",
+        "idle",
+        "missing",
+        "starting",
+        "working"
+    ],
     "request.chat.attach.result #/properties/events/items/oneOf/0/properties/item/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/links/additionalProperties/properties/state": [
         "chip",
         "plain"
-    ],
-    "request.chat.attach.result #/properties/events/items/oneOf/0/properties/item/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/places/additionalProperties/properties/state": [
-        "found",
-        "missing"
     ],
     "request.chat.attach.result #/properties/events/items/oneOf/0/properties/item/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/readings/additionalProperties/properties/state": [
         "failed",
@@ -696,14 +715,11 @@
     "request.chat.attach.result #/properties/events/items/oneOf/0/properties/item/oneOf/7/properties/origin": ["agent", "user"],
     "request.chat.attach.result #/properties/events/items/oneOf/0/properties/item/oneOf/7/properties/state": ["aborted", "done", "error", "running"],
     "request.chat.attach.result #/properties/events/items/oneOf/0/properties/item/oneOf/8/properties/level": ["error", "info", "warning"],
+    "request.chat.attach.result #/properties/events/items/oneOf/0/properties/item/oneOf/8/properties/limit/properties/kind": ["overload", "usage"],
     "request.chat.attach.result #/properties/events/items/oneOf/0/properties/item/oneOf/8/properties/message/properties/state": ["dropped", "waiting"],
     "request.chat.attach.result #/properties/events/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/links/additionalProperties/properties/state": [
         "chip",
         "plain"
-    ],
-    "request.chat.attach.result #/properties/events/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/places/additionalProperties/properties/state": [
-        "found",
-        "missing"
     ],
     "request.chat.attach.result #/properties/events/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/readings/additionalProperties/properties/state": [
         "failed",
@@ -711,6 +727,7 @@
         "refused"
     ],
     "request.chat.attach.result #/properties/events/items/oneOf/2/properties/info/properties/background/items/properties/kind": ["monitor", "shell"],
+    "request.chat.attach.result #/properties/events/items/oneOf/2/properties/info/properties/failure/properties/kind": ["error", "overload", "usage"],
     "request.chat.attach.result #/properties/events/items/oneOf/2/properties/info/properties/goal/properties/status": [
         "active",
         "blocked",
@@ -720,9 +737,17 @@
         "usage-limited"
     ],
     "request.chat.attach.result #/properties/events/items/oneOf/2/properties/info/properties/limit/properties/kind": ["overload", "usage"],
+    "request.chat.attach.result #/properties/events/items/oneOf/2/properties/info/properties/queue/items/properties/undelivered": ["unsent", "unsure"],
+    "request.chat.attach.result #/properties/events/items/oneOf/2/properties/info/properties/queueStarted/items/properties/state": [
+        "done",
+        "failed",
+        "running",
+        "stopped"
+    ],
     "request.chat.attach.result #/properties/events/items/oneOf/2/properties/info/properties/subagents/items/properties/origin": ["native", "ruimte"],
     "request.chat.attach.result #/properties/events/items/oneOf/2/properties/info/properties/subagents/items/properties/status": ["done", "failed", "running"],
     "request.chat.attach.result #/properties/events/items/oneOf/3/properties/info/properties/background/items/properties/kind": ["monitor", "shell"],
+    "request.chat.attach.result #/properties/events/items/oneOf/3/properties/info/properties/failure/properties/kind": ["error", "overload", "usage"],
     "request.chat.attach.result #/properties/events/items/oneOf/3/properties/info/properties/goal/properties/status": [
         "active",
         "blocked",
@@ -732,22 +757,30 @@
         "usage-limited"
     ],
     "request.chat.attach.result #/properties/events/items/oneOf/3/properties/info/properties/limit/properties/kind": ["overload", "usage"],
+    "request.chat.attach.result #/properties/events/items/oneOf/3/properties/info/properties/queue/items/properties/undelivered": ["unsent", "unsure"],
+    "request.chat.attach.result #/properties/events/items/oneOf/3/properties/info/properties/queueStarted/items/properties/state": [
+        "done",
+        "failed",
+        "running",
+        "stopped"
+    ],
     "request.chat.attach.result #/properties/events/items/oneOf/3/properties/info/properties/subagents/items/properties/origin": ["native", "ruimte"],
     "request.chat.attach.result #/properties/events/items/oneOf/3/properties/info/properties/subagents/items/properties/status": ["done", "failed", "running"],
     "request.chat.attach.result #/properties/events/items/oneOf/3/properties/items/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/links/additionalProperties/properties/state": [
         "chip",
         "plain"
     ],
-    "request.chat.attach.result #/properties/events/items/oneOf/3/properties/items/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/places/additionalProperties/properties/state": [
-        "found",
-        "missing"
-    ],
     "request.chat.attach.result #/properties/events/items/oneOf/3/properties/items/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/readings/additionalProperties/properties/state": [
         "failed",
         "fresh",
         "refused"
     ],
-    "request.chat.attach.result #/properties/events/items/oneOf/3/properties/items/items/oneOf/10/properties/outcome": ["cancelled", "declined", "saved", "timed-out"],
+    "request.chat.attach.result #/properties/events/items/oneOf/3/properties/items/items/oneOf/10/properties/outcome": [
+        "cancelled",
+        "declined",
+        "saved",
+        "timed-out"
+    ],
     "request.chat.attach.result #/properties/events/items/oneOf/3/properties/items/items/oneOf/3/properties/changes/items/properties/kind": [
         "add",
         "delete",
@@ -787,8 +820,10 @@
     "request.chat.attach.result #/properties/events/items/oneOf/3/properties/items/items/oneOf/7/properties/origin": ["agent", "user"],
     "request.chat.attach.result #/properties/events/items/oneOf/3/properties/items/items/oneOf/7/properties/state": ["aborted", "done", "error", "running"],
     "request.chat.attach.result #/properties/events/items/oneOf/3/properties/items/items/oneOf/8/properties/level": ["error", "info", "warning"],
+    "request.chat.attach.result #/properties/events/items/oneOf/3/properties/items/items/oneOf/8/properties/limit/properties/kind": ["overload", "usage"],
     "request.chat.attach.result #/properties/events/items/oneOf/3/properties/items/items/oneOf/8/properties/message/properties/state": ["dropped", "waiting"],
     "request.chat.attach.result #/properties/info/properties/background/items/properties/kind": ["monitor", "shell"],
+    "request.chat.attach.result #/properties/info/properties/failure/properties/kind": ["error", "overload", "usage"],
     "request.chat.attach.result #/properties/info/properties/goal/properties/status": [
         "active",
         "blocked",
@@ -798,15 +833,13 @@
         "usage-limited"
     ],
     "request.chat.attach.result #/properties/info/properties/limit/properties/kind": ["overload", "usage"],
+    "request.chat.attach.result #/properties/info/properties/queue/items/properties/undelivered": ["unsent", "unsure"],
+    "request.chat.attach.result #/properties/info/properties/queueStarted/items/properties/state": ["done", "failed", "running", "stopped"],
     "request.chat.attach.result #/properties/info/properties/subagents/items/properties/origin": ["native", "ruimte"],
     "request.chat.attach.result #/properties/info/properties/subagents/items/properties/status": ["done", "failed", "running"],
     "request.chat.attach.result #/properties/items/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/links/additionalProperties/properties/state": [
         "chip",
         "plain"
-    ],
-    "request.chat.attach.result #/properties/items/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/places/additionalProperties/properties/state": [
-        "found",
-        "missing"
     ],
     "request.chat.attach.result #/properties/items/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/readings/additionalProperties/properties/state": [
         "failed",
@@ -827,14 +860,11 @@
     "request.chat.attach.result #/properties/items/items/oneOf/7/properties/origin": ["agent", "user"],
     "request.chat.attach.result #/properties/items/items/oneOf/7/properties/state": ["aborted", "done", "error", "running"],
     "request.chat.attach.result #/properties/items/items/oneOf/8/properties/level": ["error", "info", "warning"],
+    "request.chat.attach.result #/properties/items/items/oneOf/8/properties/limit/properties/kind": ["overload", "usage"],
     "request.chat.attach.result #/properties/items/items/oneOf/8/properties/message/properties/state": ["dropped", "waiting"],
     "request.chat.attach.result #/properties/outline/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/links/additionalProperties/properties/state": [
         "chip",
         "plain"
-    ],
-    "request.chat.attach.result #/properties/outline/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/places/additionalProperties/properties/state": [
-        "found",
-        "missing"
     ],
     "request.chat.attach.result #/properties/outline/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/readings/additionalProperties/properties/state": [
         "failed",
@@ -866,14 +896,11 @@
     "request.chat.attach.result #/properties/outline/items/oneOf/7/properties/origin": ["agent", "user"],
     "request.chat.attach.result #/properties/outline/items/oneOf/7/properties/state": ["aborted", "done", "error", "running"],
     "request.chat.attach.result #/properties/outline/items/oneOf/8/properties/level": ["error", "info", "warning"],
+    "request.chat.attach.result #/properties/outline/items/oneOf/8/properties/limit/properties/kind": ["overload", "usage"],
     "request.chat.attach.result #/properties/outline/items/oneOf/8/properties/message/properties/state": ["dropped", "waiting"],
     "request.chat.attach.result #/properties/pending/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/links/additionalProperties/properties/state": [
         "chip",
         "plain"
-    ],
-    "request.chat.attach.result #/properties/pending/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/places/additionalProperties/properties/state": [
-        "found",
-        "missing"
     ],
     "request.chat.attach.result #/properties/pending/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/readings/additionalProperties/properties/state": [
         "failed",
@@ -905,6 +932,7 @@
     "request.chat.attach.result #/properties/pending/items/oneOf/7/properties/origin": ["agent", "user"],
     "request.chat.attach.result #/properties/pending/items/oneOf/7/properties/state": ["aborted", "done", "error", "running"],
     "request.chat.attach.result #/properties/pending/items/oneOf/8/properties/level": ["error", "info", "warning"],
+    "request.chat.attach.result #/properties/pending/items/oneOf/8/properties/limit/properties/kind": ["overload", "usage"],
     "request.chat.attach.result #/properties/pending/items/oneOf/8/properties/message/properties/state": ["dropped", "waiting"],
     "request.chat.attach.result #/properties/subagents/items/properties/origin": ["native", "ruimte"],
     "request.chat.attach.result #/properties/subagents/items/properties/status": ["done", "failed", "running"],
@@ -913,11 +941,15 @@
     "request.chat.attach.result #/properties/workflows/items/properties/state": ["done", "error", "running"],
     "request.chat.attach.result #/properties/workflows/items/properties/workflow/properties/agents/items/properties/status": ["done", "failed", "running"],
     "request.chat.configure.result #/properties/background/items/properties/kind": ["monitor", "shell"],
+    "request.chat.configure.result #/properties/failure/properties/kind": ["error", "overload", "usage"],
     "request.chat.configure.result #/properties/goal/properties/status": ["active", "blocked", "budget-limited", "complete", "paused", "usage-limited"],
     "request.chat.configure.result #/properties/limit/properties/kind": ["overload", "usage"],
+    "request.chat.configure.result #/properties/queue/items/properties/undelivered": ["unsent", "unsure"],
+    "request.chat.configure.result #/properties/queueStarted/items/properties/state": ["done", "failed", "running", "stopped"],
     "request.chat.configure.result #/properties/subagents/items/properties/origin": ["native", "ruimte"],
     "request.chat.configure.result #/properties/subagents/items/properties/status": ["done", "failed", "running"],
     "request.chat.continueOn.result #/properties/fork/properties/info/properties/background/items/properties/kind": ["monitor", "shell"],
+    "request.chat.continueOn.result #/properties/fork/properties/info/properties/failure/properties/kind": ["error", "overload", "usage"],
     "request.chat.continueOn.result #/properties/fork/properties/info/properties/goal/properties/status": [
         "active",
         "blocked",
@@ -927,14 +959,21 @@
         "usage-limited"
     ],
     "request.chat.continueOn.result #/properties/fork/properties/info/properties/limit/properties/kind": ["overload", "usage"],
+    "request.chat.continueOn.result #/properties/fork/properties/info/properties/queue/items/properties/undelivered": ["unsent", "unsure"],
+    "request.chat.continueOn.result #/properties/fork/properties/info/properties/queueStarted/items/properties/state": ["done", "failed", "running", "stopped"],
     "request.chat.continueOn.result #/properties/fork/properties/info/properties/subagents/items/properties/origin": ["native", "ruimte"],
     "request.chat.continueOn.result #/properties/fork/properties/info/properties/subagents/items/properties/status": ["done", "failed", "running"],
     "request.chat.create.result #/properties/background/items/properties/kind": ["monitor", "shell"],
+    "request.chat.create.result #/properties/failure/properties/kind": ["error", "overload", "usage"],
     "request.chat.create.result #/properties/goal/properties/status": ["active", "blocked", "budget-limited", "complete", "paused", "usage-limited"],
     "request.chat.create.result #/properties/limit/properties/kind": ["overload", "usage"],
+    "request.chat.create.result #/properties/queue/items/properties/undelivered": ["unsent", "unsure"],
+    "request.chat.create.result #/properties/queueStarted/items/properties/state": ["done", "failed", "running", "stopped"],
     "request.chat.create.result #/properties/subagents/items/properties/origin": ["native", "ruimte"],
     "request.chat.create.result #/properties/subagents/items/properties/status": ["done", "failed", "running"],
+    "request.chat.editQueued.result #/properties/message/anyOf/0/properties/undelivered": ["unsent", "unsure"],
     "request.chat.fork.result #/properties/info/properties/background/items/properties/kind": ["monitor", "shell"],
+    "request.chat.fork.result #/properties/info/properties/failure/properties/kind": ["error", "overload", "usage"],
     "request.chat.fork.result #/properties/info/properties/goal/properties/status": [
         "active",
         "blocked",
@@ -944,15 +983,13 @@
         "usage-limited"
     ],
     "request.chat.fork.result #/properties/info/properties/limit/properties/kind": ["overload", "usage"],
+    "request.chat.fork.result #/properties/info/properties/queue/items/properties/undelivered": ["unsent", "unsure"],
+    "request.chat.fork.result #/properties/info/properties/queueStarted/items/properties/state": ["done", "failed", "running", "stopped"],
     "request.chat.fork.result #/properties/info/properties/subagents/items/properties/origin": ["native", "ruimte"],
     "request.chat.fork.result #/properties/info/properties/subagents/items/properties/status": ["done", "failed", "running"],
     "request.chat.history.result #/properties/items/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/links/additionalProperties/properties/state": [
         "chip",
         "plain"
-    ],
-    "request.chat.history.result #/properties/items/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/places/additionalProperties/properties/state": [
-        "found",
-        "missing"
     ],
     "request.chat.history.result #/properties/items/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/readings/additionalProperties/properties/state": [
         "failed",
@@ -977,8 +1014,10 @@
     "request.chat.history.result #/properties/items/items/oneOf/7/properties/origin": ["agent", "user"],
     "request.chat.history.result #/properties/items/items/oneOf/7/properties/state": ["aborted", "done", "error", "running"],
     "request.chat.history.result #/properties/items/items/oneOf/8/properties/level": ["error", "info", "warning"],
+    "request.chat.history.result #/properties/items/items/oneOf/8/properties/limit/properties/kind": ["overload", "usage"],
     "request.chat.history.result #/properties/items/items/oneOf/8/properties/message/properties/state": ["dropped", "waiting"],
     "request.chat.list.result #/properties/chats/items/properties/background/items/properties/kind": ["monitor", "shell"],
+    "request.chat.list.result #/properties/chats/items/properties/failure/properties/kind": ["error", "overload", "usage"],
     "request.chat.list.result #/properties/chats/items/properties/goal/properties/status": [
         "active",
         "blocked",
@@ -988,26 +1027,17 @@
         "usage-limited"
     ],
     "request.chat.list.result #/properties/chats/items/properties/limit/properties/kind": ["overload", "usage"],
+    "request.chat.list.result #/properties/chats/items/properties/queue/items/properties/undelivered": ["unsent", "unsure"],
+    "request.chat.list.result #/properties/chats/items/properties/queueStarted/items/properties/state": ["done", "failed", "running", "stopped"],
     "request.chat.list.result #/properties/chats/items/properties/subagents/items/properties/origin": ["native", "ruimte"],
     "request.chat.list.result #/properties/chats/items/properties/subagents/items/properties/status": ["done", "failed", "running"],
     "request.chat.move.result #/properties/summary/properties/nameSource": ["chosen", "folder"],
-    "request.chat.moveInfo.result #/properties/refusal/anyOf/0/properties/reason": [
-        "agents",
-        "messages",
-        "not-in-chats",
-        "owed",
-        "tasks",
-        "working"
-    ],
+    "request.chat.moveInfo.result #/properties/refusal/anyOf/0/properties/reason": ["agents", "messages", "not-in-chats", "owed", "tasks", "working"],
     "request.chat.removeVisual.result #/properties/visuals/items/properties/layout": ["inline", "wide"],
     "request.chat.search.result #/properties/hits/items/properties/author": ["agent", "person"],
     "request.chat.subagent.result #/properties/items/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/links/additionalProperties/properties/state": [
         "chip",
         "plain"
-    ],
-    "request.chat.subagent.result #/properties/items/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/places/additionalProperties/properties/state": [
-        "found",
-        "missing"
     ],
     "request.chat.subagent.result #/properties/items/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/readings/additionalProperties/properties/state": [
         "failed",
@@ -1039,19 +1069,37 @@
     "request.chat.subagent.result #/properties/items/items/oneOf/7/properties/origin": ["agent", "user"],
     "request.chat.subagent.result #/properties/items/items/oneOf/7/properties/state": ["aborted", "done", "error", "running"],
     "request.chat.subagent.result #/properties/items/items/oneOf/8/properties/level": ["error", "info", "warning"],
+    "request.chat.subagent.result #/properties/items/items/oneOf/8/properties/limit/properties/kind": ["overload", "usage"],
     "request.chat.subagent.result #/properties/items/items/oneOf/8/properties/message/properties/state": ["dropped", "waiting"],
     "request.chat.subagent.result #/properties/pending/items/anyOf/0/properties/decision": ["allow", "allow-always", "cancelled", "deny", "pending"],
     "request.chat.subagent.result #/properties/pending/items/anyOf/1/properties/state": ["answered", "cancelled", "dismissed", "pending"],
     "request.chat.subagent.result #/properties/source": ["claude-transcript", "codex-thread"],
     "request.chat.turnDiff.result #/properties/diff/anyOf/0/properties/files/items/properties/kind": ["add", "delete", "update"],
     "request.chat.turnDiff.result #/properties/diff/anyOf/0/properties/files/items/properties/omitted": ["binary", "too-large"],
+    "request.chat.unqueue.result #/properties/message/properties/undelivered": ["unsent", "unsure"],
     "request.client.list.result #/properties/clients/items/properties/reachability": ["lan", "loopback", "public", "tunnel"],
     "request.computer.approvals.result #/properties/approvals/items/properties/surface": ["chat", "terminal"],
     "request.computer.control.result #/properties/session/anyOf/0/properties/mode": ["paused", "running", "takenOver"],
+    "request.computer.control.result #/properties/sessions/items/properties/mode": ["paused", "running", "takenOver"],
     "request.computer.requestGrant.result #/properties/session/anyOf/0/properties/mode": ["paused", "running", "takenOver"],
+    "request.computer.requestGrant.result #/properties/sessions/items/properties/mode": ["paused", "running", "takenOver"],
     "request.computer.restart.result #/properties/session/anyOf/0/properties/mode": ["paused", "running", "takenOver"],
+    "request.computer.restart.result #/properties/sessions/items/properties/mode": ["paused", "running", "takenOver"],
+    "request.computer.setAgentScreen.result #/properties/session/anyOf/0/properties/mode": ["paused", "running", "takenOver"],
+    "request.computer.setAgentScreen.result #/properties/sessions/items/properties/mode": ["paused", "running", "takenOver"],
     "request.computer.setEnabled.result #/properties/session/anyOf/0/properties/mode": ["paused", "running", "takenOver"],
+    "request.computer.setEnabled.result #/properties/sessions/items/properties/mode": ["paused", "running", "takenOver"],
     "request.computer.status.result #/properties/session/anyOf/0/properties/mode": ["paused", "running", "takenOver"],
+    "request.computer.status.result #/properties/sessions/items/properties/mode": ["paused", "running", "takenOver"],
+    "request.consent.answer.result #/properties/credential/anyOf/0/properties/grant/properties/tier": ["machine", "read", "work"],
+    "request.consent.answer.result #/properties/credential/anyOf/0/properties/kind": ["bearer", "oauth"],
+    "request.consent.list.result #/properties/requests/items/properties/defaults/properties/tier": ["machine", "read", "work"],
+    "request.credential.create.result #/properties/credential/properties/grant/properties/tier": ["machine", "read", "work"],
+    "request.credential.create.result #/properties/credential/properties/kind": ["bearer", "oauth"],
+    "request.credential.list.result #/properties/credentials/items/properties/grant/properties/tier": ["machine", "read", "work"],
+    "request.credential.list.result #/properties/credentials/items/properties/kind": ["bearer", "oauth"],
+    "request.credential.update.result #/properties/credential/properties/grant/properties/tier": ["machine", "read", "work"],
+    "request.credential.update.result #/properties/credential/properties/kind": ["bearer", "oauth"],
     "request.database.agentAccess.result #/properties/access/additionalProperties": ["off", "read", "write"],
     "request.database.agentAccess.set.result #/properties/access/additionalProperties": ["off", "read", "write"],
     "request.device.action.result #/properties/platform": ["android", "ios"],
@@ -1445,10 +1493,6 @@
         "chip",
         "plain"
     ],
-    "request.extension.chatDocument.result #/properties/items/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/places/additionalProperties/properties/state": [
-        "found",
-        "missing"
-    ],
     "request.extension.chatDocument.result #/properties/items/items/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/readings/additionalProperties/properties/state": [
         "failed",
         "fresh",
@@ -1457,7 +1501,11 @@
     "request.extension.chatDocument.result #/properties/items/items/oneOf/10/properties/outcome": ["cancelled", "declined", "saved", "timed-out"],
     "request.extension.chatDocument.result #/properties/items/items/oneOf/3/properties/changes/items/properties/kind": ["add", "delete", "update"],
     "request.extension.chatDocument.result #/properties/items/items/oneOf/3/properties/state": ["done", "error", "running"],
-    "request.extension.chatDocument.result #/properties/items/items/oneOf/3/properties/workflow/properties/agents/items/properties/status": ["done", "failed", "running"],
+    "request.extension.chatDocument.result #/properties/items/items/oneOf/3/properties/workflow/properties/agents/items/properties/status": [
+        "done",
+        "failed",
+        "running"
+    ],
     "request.extension.chatDocument.result #/properties/items/items/oneOf/4/properties/origin": ["native", "ruimte"],
     "request.extension.chatDocument.result #/properties/items/items/oneOf/4/properties/status": ["done", "failed", "running"],
     "request.extension.chatDocument.result #/properties/items/items/oneOf/5/properties/decision": ["allow", "allow-always", "cancelled", "deny", "pending"],
@@ -1467,11 +1515,15 @@
         "delete",
         "update"
     ],
-    "request.extension.chatDocument.result #/properties/items/items/oneOf/7/properties/checkpointDiff/properties/files/items/properties/omitted": ["binary", "too-large"],
+    "request.extension.chatDocument.result #/properties/items/items/oneOf/7/properties/checkpointDiff/properties/files/items/properties/omitted": [
+        "binary",
+        "too-large"
+    ],
     "request.extension.chatDocument.result #/properties/items/items/oneOf/7/properties/limit/properties/kind": ["overload", "usage"],
     "request.extension.chatDocument.result #/properties/items/items/oneOf/7/properties/origin": ["agent", "user"],
     "request.extension.chatDocument.result #/properties/items/items/oneOf/7/properties/state": ["aborted", "done", "error", "running"],
     "request.extension.chatDocument.result #/properties/items/items/oneOf/8/properties/level": ["error", "info", "warning"],
+    "request.extension.chatDocument.result #/properties/items/items/oneOf/8/properties/limit/properties/kind": ["overload", "usage"],
     "request.extension.chatDocument.result #/properties/items/items/oneOf/8/properties/message/properties/state": ["dropped", "waiting"],
     "request.extension.install.result #/properties/status": ["crashed", "disabled", "idle", "running"],
     "request.extension.list.result #/properties/extensions/items/properties/status": ["crashed", "disabled", "idle", "running"],
@@ -1492,12 +1544,29 @@
     "request.git.diff.result #/properties/kind": ["add", "delete", "update"],
     "request.git.diff.result #/properties/omitted": ["binary", "too-large"],
     "request.git.identity.result #/properties/identities/items/anyOf/1/properties/error": ["not-a-repository", "timed-out"],
+    "request.git.mergeProposals.result #/properties/proposals/items/properties/worktree/properties/tests/properties/pending/properties/state": [
+        "approval",
+        "running",
+        "waiting"
+    ],
     "request.git.refs.result #/properties/refs/items/properties/kind": ["local", "remote"],
     "request.git.repos.result #/properties/repos/items/properties/kind": ["nested", "root", "submodule"],
     "request.git.status.result #/properties/files/items/properties/state": ["conflicted", "staged", "unstaged", "untracked"],
     "request.git.status.result #/properties/operation": ["cherry-pick", "merge", "rebase", "revert"],
     "request.git.watch.result #/properties/status/properties/files/items/properties/state": ["conflicted", "staged", "unstaged", "untracked"],
     "request.git.watch.result #/properties/status/properties/operation": ["cherry-pick", "merge", "rebase", "revert"],
+    "request.git.worktree-add.result #/properties/worktree/properties/tests/properties/pending/properties/state": ["approval", "running", "waiting"],
+    "request.git.worktree-list.result #/properties/worktrees/items/properties/tests/properties/pending/properties/state": ["approval", "running", "waiting"],
+    "request.git.worktreePort.result #/properties/taken/properties/by": ["launch", "other", "ruimte", "worktree"],
+    "request.git.worktreeSets.result #/properties/sets/items/properties/members/items/properties/tests/properties/pending/properties/state": [
+        "approval",
+        "running",
+        "waiting"
+    ],
+    "request.home.link.result #/properties/state": ["chip", "plain"],
+    "request.home.query.result #/properties/state": ["failed", "fresh", "refused"],
+    "request.home.take.result #/properties/document/properties/cards/items/properties/column": ["first", "second"],
+    "request.home.watch.result #/properties/document/properties/cards/items/properties/column": ["first", "second"],
     "request.language.install.result #/properties/status/properties/sidecars/items/properties/state": ["crashed", "idle", "ready", "starting"],
     "request.language.install.result #/properties/status/properties/state": [
         "crashed",
@@ -1572,6 +1641,8 @@
     "request.launch.approve.result #/properties/start/properties/outcome": ["busy", "held", "started"],
     "request.launch.list.result #/properties/launches/items/properties/kind": ["group", "service", "task"],
     "request.launch.list.result #/properties/launches/items/properties/state": ["exited", "running", "starting", "stopping"],
+    "request.launch.list.result #/properties/worktrees/items/properties/kind": ["group", "service", "task"],
+    "request.launch.list.result #/properties/worktrees/items/properties/state": ["exited", "running", "starting", "stopping"],
     "request.launch.restart.result #/properties/outcome": ["busy", "held", "started"],
     "request.launch.start.result #/properties/outcome": ["busy", "held", "started"],
     "request.launches.detect.result #/properties/suggestions/items/properties/launch/properties/kind": ["group", "service", "task"],
@@ -1768,9 +1839,19 @@
         "terminal",
         "unknown"
     ],
-    "request.project.sidebar.result #/properties/projects/items/properties/drawn/items/properties/nodes/items/properties/kind": ["browser", "chat", "device", "terminal"],
+    "request.project.sidebar.result #/properties/projects/items/properties/drawn/items/properties/nodes/items/properties/kind": [
+        "browser",
+        "chat",
+        "device",
+        "terminal"
+    ],
     "request.project.sidebar.result #/properties/projects/items/properties/drawn/items/properties/nodes/items/properties/titleSource": ["auto", "user"],
-    "request.project.sidebar.result #/properties/projects/items/properties/drawn/items/properties/self/anyOf/0/properties/kind": ["browser", "chat", "device", "terminal"],
+    "request.project.sidebar.result #/properties/projects/items/properties/drawn/items/properties/self/anyOf/0/properties/kind": [
+        "browser",
+        "chat",
+        "device",
+        "terminal"
+    ],
     "request.project.sidebar.result #/properties/projects/items/properties/drawn/items/properties/self/anyOf/0/properties/titleSource": ["auto", "user"],
     "request.project.sidebar.result #/properties/projects/items/properties/drawn/items/properties/titleSource": ["auto", "user"],
     "request.project.sidebar.result #/properties/projects/items/properties/summary/properties/nameSource": ["chosen", "folder"],
@@ -1806,6 +1887,7 @@
         "user"
     ],
     "request.project.sidebar.result #/properties/projects/items/properties/views/anyOf/0/items/properties/titleSource": ["auto", "user"],
+    "request.provenance.files.result #/properties/files/items/properties/chats/items/properties/via": ["checkpoint", "tool"],
     "request.provenance.read.result #/properties/runs/items/properties/review": ["kept", "pending", "undone"],
     "request.provenance.read.result #/properties/runs/items/properties/via": ["checkpoint", "tool"],
     "request.provider.detect.result #/properties/providers/items/properties/capabilities/properties/compaction": ["native", "none", "prompt"],
@@ -1865,9 +1947,170 @@
     "request.task.list.result #/properties/tasks/items/properties/result/anyOf/0/properties/source": ["done", "exit", "turn"],
     "request.task.list.result #/properties/tasks/items/properties/status": ["cancelled", "done", "failed", "open"],
     "request.task.list.result #/properties/tasks/items/properties/wake": ["none", "pending", "sent"],
+    "request.task.read.result #/properties/task/anyOf/0/properties/paused/properties/kind": ["overload", "usage"],
+    "request.task.read.result #/properties/task/anyOf/0/properties/result/anyOf/0/properties/source": ["done", "exit", "turn"],
+    "request.task.read.result #/properties/task/anyOf/0/properties/status": ["cancelled", "done", "failed", "open"],
+    "request.task.read.result #/properties/task/anyOf/0/properties/wake": ["none", "pending", "sent"],
     "request.template.list.result #/properties/personal/properties/postfix/items/properties/expression": ["any", "statement"],
     "request.template.list.result #/properties/project/anyOf/0/properties/postfix/items/properties/expression": ["any", "statement"],
     "request.template.save.result #/oneOf/1/properties/template/properties/expression": ["any", "statement"],
+    "request.tunnel.add.result #/properties/rows/items/properties/kind": ["dev", "mcp"],
+    "request.tunnel.add.result #/properties/stage": [
+        "cannot-install",
+        "checking",
+        "failed",
+        "installing",
+        "no-token",
+        "no-tunnel",
+        "not-installed",
+        "running",
+        "starting"
+    ],
+    "request.tunnel.add.result #/properties/tunnel/anyOf/0/properties/runner/anyOf/0": ["other", "ruimte"],
+    "request.tunnel.clearToken.result #/properties/rows/items/properties/kind": ["dev", "mcp"],
+    "request.tunnel.clearToken.result #/properties/stage": [
+        "cannot-install",
+        "checking",
+        "failed",
+        "installing",
+        "no-token",
+        "no-tunnel",
+        "not-installed",
+        "running",
+        "starting"
+    ],
+    "request.tunnel.clearToken.result #/properties/tunnel/anyOf/0/properties/runner/anyOf/0": ["other", "ruimte"],
+    "request.tunnel.install.result #/properties/rows/items/properties/kind": ["dev", "mcp"],
+    "request.tunnel.install.result #/properties/stage": [
+        "cannot-install",
+        "checking",
+        "failed",
+        "installing",
+        "no-token",
+        "no-tunnel",
+        "not-installed",
+        "running",
+        "starting"
+    ],
+    "request.tunnel.install.result #/properties/tunnel/anyOf/0/properties/runner/anyOf/0": ["other", "ruimte"],
+    "request.tunnel.link.result #/properties/rows/items/properties/kind": ["dev", "mcp"],
+    "request.tunnel.link.result #/properties/stage": [
+        "cannot-install",
+        "checking",
+        "failed",
+        "installing",
+        "no-token",
+        "no-tunnel",
+        "not-installed",
+        "running",
+        "starting"
+    ],
+    "request.tunnel.link.result #/properties/tunnel/anyOf/0/properties/runner/anyOf/0": ["other", "ruimte"],
+    "request.tunnel.proposals.result #/properties/proposals/items/properties/kind": ["dev", "mcp"],
+    "request.tunnel.remove.result #/properties/rows/items/properties/kind": ["dev", "mcp"],
+    "request.tunnel.remove.result #/properties/stage": [
+        "cannot-install",
+        "checking",
+        "failed",
+        "installing",
+        "no-token",
+        "no-tunnel",
+        "not-installed",
+        "running",
+        "starting"
+    ],
+    "request.tunnel.remove.result #/properties/tunnel/anyOf/0/properties/runner/anyOf/0": ["other", "ruimte"],
+    "request.tunnel.retry.result #/properties/rows/items/properties/kind": ["dev", "mcp"],
+    "request.tunnel.retry.result #/properties/stage": [
+        "cannot-install",
+        "checking",
+        "failed",
+        "installing",
+        "no-token",
+        "no-tunnel",
+        "not-installed",
+        "running",
+        "starting"
+    ],
+    "request.tunnel.retry.result #/properties/tunnel/anyOf/0/properties/runner/anyOf/0": ["other", "ruimte"],
+    "request.tunnel.setMcp.result #/properties/rows/items/properties/kind": ["dev", "mcp"],
+    "request.tunnel.setMcp.result #/properties/stage": [
+        "cannot-install",
+        "checking",
+        "failed",
+        "installing",
+        "no-token",
+        "no-tunnel",
+        "not-installed",
+        "running",
+        "starting"
+    ],
+    "request.tunnel.setMcp.result #/properties/tunnel/anyOf/0/properties/runner/anyOf/0": ["other", "ruimte"],
+    "request.tunnel.setToken.result #/properties/rows/items/properties/kind": ["dev", "mcp"],
+    "request.tunnel.setToken.result #/properties/stage": [
+        "cannot-install",
+        "checking",
+        "failed",
+        "installing",
+        "no-token",
+        "no-tunnel",
+        "not-installed",
+        "running",
+        "starting"
+    ],
+    "request.tunnel.setToken.result #/properties/tunnel/anyOf/0/properties/runner/anyOf/0": ["other", "ruimte"],
+    "request.tunnel.setup.result #/properties/rows/items/properties/kind": ["dev", "mcp"],
+    "request.tunnel.setup.result #/properties/stage": [
+        "cannot-install",
+        "checking",
+        "failed",
+        "installing",
+        "no-token",
+        "no-tunnel",
+        "not-installed",
+        "running",
+        "starting"
+    ],
+    "request.tunnel.setup.result #/properties/tunnel/anyOf/0/properties/runner/anyOf/0": ["other", "ruimte"],
+    "request.tunnel.state.result #/properties/rows/items/properties/kind": ["dev", "mcp"],
+    "request.tunnel.state.result #/properties/stage": [
+        "cannot-install",
+        "checking",
+        "failed",
+        "installing",
+        "no-token",
+        "no-tunnel",
+        "not-installed",
+        "running",
+        "starting"
+    ],
+    "request.tunnel.state.result #/properties/tunnel/anyOf/0/properties/runner/anyOf/0": ["other", "ruimte"],
+    "request.tunnel.unlink.result #/properties/rows/items/properties/kind": ["dev", "mcp"],
+    "request.tunnel.unlink.result #/properties/stage": [
+        "cannot-install",
+        "checking",
+        "failed",
+        "installing",
+        "no-token",
+        "no-tunnel",
+        "not-installed",
+        "running",
+        "starting"
+    ],
+    "request.tunnel.unlink.result #/properties/tunnel/anyOf/0/properties/runner/anyOf/0": ["other", "ruimte"],
+    "request.tunnel.update.result #/properties/rows/items/properties/kind": ["dev", "mcp"],
+    "request.tunnel.update.result #/properties/stage": [
+        "cannot-install",
+        "checking",
+        "failed",
+        "installing",
+        "no-token",
+        "no-tunnel",
+        "not-installed",
+        "running",
+        "starting"
+    ],
+    "request.tunnel.update.result #/properties/tunnel/anyOf/0/properties/runner/anyOf/0": ["other", "ruimte"],
     "request.ui.diff.result #/properties/state": ["patch", "refused"],
     "request.ui.link.result #/properties/state": ["chip", "plain"],
     "request.ui.query.result #/properties/state": ["failed", "fresh", "refused"],
@@ -1950,171 +2193,5 @@
         "zh"
     ],
     "request.voice.setPreferences.result #/properties/preferences/anyOf/0/properties/speechEagerness": ["high", "low", "medium"],
-    "request.voice.setPreferences.result #/properties/preferences/anyOf/0/properties/voice": ["cedar", "marin"],
-    "request.tunnel.state.result #/properties/stage": [
-        "cannot-install",
-        "checking",
-        "failed",
-        "installing",
-        "no-token",
-        "no-tunnel",
-        "not-installed",
-        "running",
-        "starting"
-    ],
-    "request.tunnel.state.result #/properties/rows/items/properties/kind": ["dev", "mcp"],
-    "request.tunnel.state.result #/properties/tunnel/anyOf/0/properties/runner/anyOf/0": ["other", "ruimte"],
-    "request.tunnel.install.result #/properties/stage": [
-        "cannot-install",
-        "checking",
-        "failed",
-        "installing",
-        "no-token",
-        "no-tunnel",
-        "not-installed",
-        "running",
-        "starting"
-    ],
-    "request.tunnel.install.result #/properties/rows/items/properties/kind": ["dev", "mcp"],
-    "request.tunnel.install.result #/properties/tunnel/anyOf/0/properties/runner/anyOf/0": ["other", "ruimte"],
-    "request.tunnel.setToken.result #/properties/stage": [
-        "cannot-install",
-        "checking",
-        "failed",
-        "installing",
-        "no-token",
-        "no-tunnel",
-        "not-installed",
-        "running",
-        "starting"
-    ],
-    "request.tunnel.setToken.result #/properties/rows/items/properties/kind": ["dev", "mcp"],
-    "request.tunnel.setToken.result #/properties/tunnel/anyOf/0/properties/runner/anyOf/0": ["other", "ruimte"],
-    "request.tunnel.clearToken.result #/properties/stage": [
-        "cannot-install",
-        "checking",
-        "failed",
-        "installing",
-        "no-token",
-        "no-tunnel",
-        "not-installed",
-        "running",
-        "starting"
-    ],
-    "request.tunnel.clearToken.result #/properties/rows/items/properties/kind": ["dev", "mcp"],
-    "request.tunnel.clearToken.result #/properties/tunnel/anyOf/0/properties/runner/anyOf/0": ["other", "ruimte"],
-    "request.tunnel.setup.result #/properties/stage": [
-        "cannot-install",
-        "checking",
-        "failed",
-        "installing",
-        "no-token",
-        "no-tunnel",
-        "not-installed",
-        "running",
-        "starting"
-    ],
-    "request.tunnel.setup.result #/properties/rows/items/properties/kind": ["dev", "mcp"],
-    "request.tunnel.setup.result #/properties/tunnel/anyOf/0/properties/runner/anyOf/0": ["other", "ruimte"],
-    "request.tunnel.link.result #/properties/stage": [
-        "cannot-install",
-        "checking",
-        "failed",
-        "installing",
-        "no-token",
-        "no-tunnel",
-        "not-installed",
-        "running",
-        "starting"
-    ],
-    "request.tunnel.link.result #/properties/rows/items/properties/kind": ["dev", "mcp"],
-    "request.tunnel.link.result #/properties/tunnel/anyOf/0/properties/runner/anyOf/0": ["other", "ruimte"],
-    "request.tunnel.unlink.result #/properties/stage": [
-        "cannot-install",
-        "checking",
-        "failed",
-        "installing",
-        "no-token",
-        "no-tunnel",
-        "not-installed",
-        "running",
-        "starting"
-    ],
-    "request.tunnel.unlink.result #/properties/rows/items/properties/kind": ["dev", "mcp"],
-    "request.tunnel.unlink.result #/properties/tunnel/anyOf/0/properties/runner/anyOf/0": ["other", "ruimte"],
-    "request.tunnel.add.result #/properties/stage": [
-        "cannot-install",
-        "checking",
-        "failed",
-        "installing",
-        "no-token",
-        "no-tunnel",
-        "not-installed",
-        "running",
-        "starting"
-    ],
-    "request.tunnel.add.result #/properties/rows/items/properties/kind": ["dev", "mcp"],
-    "request.tunnel.add.result #/properties/tunnel/anyOf/0/properties/runner/anyOf/0": ["other", "ruimte"],
-    "request.tunnel.update.result #/properties/stage": [
-        "cannot-install",
-        "checking",
-        "failed",
-        "installing",
-        "no-token",
-        "no-tunnel",
-        "not-installed",
-        "running",
-        "starting"
-    ],
-    "request.tunnel.update.result #/properties/rows/items/properties/kind": ["dev", "mcp"],
-    "request.tunnel.update.result #/properties/tunnel/anyOf/0/properties/runner/anyOf/0": ["other", "ruimte"],
-    "request.tunnel.remove.result #/properties/stage": [
-        "cannot-install",
-        "checking",
-        "failed",
-        "installing",
-        "no-token",
-        "no-tunnel",
-        "not-installed",
-        "running",
-        "starting"
-    ],
-    "request.tunnel.remove.result #/properties/rows/items/properties/kind": ["dev", "mcp"],
-    "request.tunnel.remove.result #/properties/tunnel/anyOf/0/properties/runner/anyOf/0": ["other", "ruimte"],
-    "request.tunnel.retry.result #/properties/stage": [
-        "cannot-install",
-        "checking",
-        "failed",
-        "installing",
-        "no-token",
-        "no-tunnel",
-        "not-installed",
-        "running",
-        "starting"
-    ],
-    "request.tunnel.retry.result #/properties/rows/items/properties/kind": ["dev", "mcp"],
-    "request.tunnel.retry.result #/properties/tunnel/anyOf/0/properties/runner/anyOf/0": ["other", "ruimte"],
-    "request.tunnel.setMcp.result #/properties/stage": [
-        "cannot-install",
-        "checking",
-        "failed",
-        "installing",
-        "no-token",
-        "no-tunnel",
-        "not-installed",
-        "running",
-        "starting"
-    ],
-    "request.tunnel.setMcp.result #/properties/rows/items/properties/kind": ["dev", "mcp"],
-    "request.tunnel.setMcp.result #/properties/tunnel/anyOf/0/properties/runner/anyOf/0": ["other", "ruimte"],
-    "request.tunnel.proposals.result #/properties/proposals/items/properties/kind": ["dev", "mcp"],
-    "request.credential.list.result #/properties/credentials/items/properties/kind": ["bearer", "oauth"],
-    "request.credential.list.result #/properties/credentials/items/properties/grant/properties/tier": ["machine", "read", "work"],
-    "request.credential.create.result #/properties/credential/properties/kind": ["bearer", "oauth"],
-    "request.credential.create.result #/properties/credential/properties/grant/properties/tier": ["machine", "read", "work"],
-    "request.credential.update.result #/properties/credential/properties/kind": ["bearer", "oauth"],
-    "request.credential.update.result #/properties/credential/properties/grant/properties/tier": ["machine", "read", "work"],
-    "request.consent.list.result #/properties/requests/items/properties/defaults/properties/tier": ["machine", "read", "work"],
-    "request.consent.answer.result #/properties/credential/anyOf/0/properties/kind": ["bearer", "oauth"],
-    "request.consent.answer.result #/properties/credential/anyOf/0/properties/grant/properties/tier": ["machine", "read", "work"]
+    "request.voice.setPreferences.result #/properties/preferences/anyOf/0/properties/voice": ["cedar", "marin"]
 }

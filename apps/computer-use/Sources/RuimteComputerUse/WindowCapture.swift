@@ -1,3 +1,4 @@
+import ApplicationServices
 import ComputerUseCore
 import CoreGraphics
 import Foundation
@@ -8,7 +9,27 @@ enum WindowCapture {
     struct Shot {
         let result: CaptureResult
         let windowID: CGWindowID
-        let onScreen: Bool
+    }
+
+    /// What a window looks like now, and the global area it shows.
+    struct Picture {
+        let image: CGImage
+        let region: CGRect
+        let title: String?
+        let windowID: CGWindowID
+    }
+
+    static func capture(pid: pid_t, windowID: CGWindowID, windowFrame: CGRect, label: String, maxWidth: CGFloat, directory: URL) async throws -> Shot {
+        let picture = try await picture(pid: pid, windowID: windowID, windowFrame: windowFrame, maxWidth: maxWidth)
+        let path = try writePNG(picture.image, label: label, directory: directory)
+        let result = CaptureResult(
+            path: path,
+            pixelWidth: picture.image.width,
+            pixelHeight: picture.image.height,
+            origin: picture.region.origin,
+            pointSize: picture.region.size
+        )
+        return Shot(result: result, windowID: picture.windowID)
     }
 
     /// Captures a window by itself, so what covers it never shows and a window behind the person's work is
@@ -16,33 +37,45 @@ enum WindowCapture {
     /// its own and cannot be captured alone: a sheet comes back over its parent shrunk into the sheet's size.
     /// With one of those up, the app's windows are composed on their display instead, which only an app's windows
     /// on screen can be, and which leaves the windows of other apps out all the same. The overlay is in neither.
-    static func capture(pid: pid_t, windowID: CGWindowID, windowFrame: CGRect, label: String, maxWidth: CGFloat, directory: URL) async throws -> Shot {
+    static func picture(pid: pid_t, windowID: CGWindowID, windowFrame: CGRect, maxWidth: CGFloat) async throws -> Picture {
+        let aim = try await aim(pid: pid, windowID: windowID, windowFrame: windowFrame, maxWidth: maxWidth)
+        let image = try await SCScreenshotManager.captureImage(contentFilter: aim.filter, configuration: aim.configuration)
+        return Picture(image: image, region: aim.region, title: aim.title, windowID: aim.windowID)
+    }
+
+    /// What to point a capture at: the window alone, or with what the app shows over it.
+    struct Aim {
+        let filter: SCContentFilter
+        let configuration: SCStreamConfiguration
+        let region: CGRect
+        let title: String?
+        let windowID: CGWindowID
+    }
+
+    static func aim(pid: pid_t, windowID: CGWindowID, windowFrame: CGRect, maxWidth: CGFloat) async throws -> Aim {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         let own = content.windows.filter { $0.owningApplication?.processID == pid }
         guard let root = own.first(where: { $0.windowID == windowID && $0.windowLayer == 0 && $0.frame.intersects(windowFrame) }) else {
             throw AgentError("no window of this app to capture (on another Space?)")
         }
         let above = root.isOnScreen ? windowsAbove(root.windowID, pid: pid) : []
-        let extras = above.compactMap { id in own.first { $0.windowID == id } }
-        let image: CGImage
+        let extras = above.compactMap { window in own.first { $0.windowID == window.id } }
+        let filter: SCContentFilter
+        let configuration: SCStreamConfiguration
         let region: CGRect
         if extras.isEmpty {
             region = root.frame
-            let filter = SCContentFilter(desktopIndependentWindow: root)
-            let scale = min(CGFloat(filter.pointPixelScale), maxWidth / max(1, region.width))
-            let configuration = configured(size: region.size, scale: scale)
+            filter = SCContentFilter(desktopIndependentWindow: root)
+            configuration = configured(size: region.size, scale: min(CGFloat(filter.pointPixelScale), maxWidth / max(1, region.width)))
             configuration.ignoreShadowsSingleWindow = true
-            image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
         } else {
-            (image, region) = try await captureComposed([root] + extras, content: content, maxWidth: maxWidth)
+            (filter, configuration, region) = try composed([root] + extras, content: content, maxWidth: maxWidth)
         }
-        let path = try writePNG(image, label: label, directory: directory)
-        let result = CaptureResult(path: path, pixelWidth: image.width, pixelHeight: image.height, origin: region.origin, pointSize: region.size)
-        return Shot(result: result, windowID: root.windowID, onScreen: root.isOnScreen)
+        return Aim(filter: filter, configuration: configuration, region: region, title: root.title, windowID: root.windowID)
     }
 
     /// The windows as their display shows them, over the area of the first; menus and popovers may hang outside it.
-    private static func captureComposed(_ windows: [SCWindow], content: SCShareableContent, maxWidth: CGFloat) async throws -> (CGImage, CGRect) {
+    private static func composed(_ windows: [SCWindow], content: SCShareableContent, maxWidth: CGFloat) throws -> (SCContentFilter, SCStreamConfiguration, CGRect) {
         let rootFrame = windows[0].frame
         guard let display = content.displays.first(where: { $0.frame.contains(rootFrame.center) }) ?? content.displays.first else {
             throw AgentError("no display to capture from")
@@ -59,7 +92,7 @@ enum WindowCapture {
         let scale = min(CGFloat(filter.pointPixelScale), maxWidth / region.width)
         let configuration = configured(size: region.size, scale: scale)
         configuration.sourceRect = region.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
-        return (try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration), region)
+        return (filter, configuration, region)
     }
 
     private static func configured(size: CGSize, scale: CGFloat) -> SCStreamConfiguration {
@@ -72,14 +105,15 @@ enum WindowCapture {
     }
 
     /// The app's windows in front of the window: its sheets, open menus and popovers.
-    private static func windowsAbove(_ id: CGWindowID, pid: pid_t) -> [CGWindowID] {
+    static func windowsAbove(_ id: CGWindowID, pid: pid_t) -> [StackedWindow] {
         let list = CGWindowListCopyWindowInfo([.optionOnScreenAboveWindow], id) as? [[String: Any]] ?? []
-        return list.compactMap { entry in
-            guard (entry[kCGWindowOwnerPID as String] as? Int).map(pid_t.init) == pid else {
-                return nil
-            }
-            return (entry[kCGWindowNumber as String] as? Int).map(CGWindowID.init)
-        }
+        return list.compactMap(stackedWindow).filter { $0.pid == pid }
+    }
+
+    /// The title a window has now, which changes under a film without the window changing.
+    static func title(of id: CGWindowID) -> String? {
+        let list = CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]] ?? []
+        return list.first { ($0[kCGWindowNumber as String] as? Int).map(CGWindowID.init) == id }?[kCGWindowName as String] as? String
     }
 
     static func onScreenStack() -> [StackedWindow] {
@@ -89,22 +123,38 @@ enum WindowCapture {
     static func stack(includingOtherSpaces: Bool) -> [StackedWindow] {
         let scope: CGWindowListOption = includingOtherSpaces ? .optionAll : .optionOnScreenOnly
         let list = CGWindowListCopyWindowInfo([scope, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-        return list.compactMap { entry in
-            guard let id = entry[kCGWindowNumber as String] as? Int,
-                  let pid = entry[kCGWindowOwnerPID as String] as? Int,
-                  let bounds = entry[kCGWindowBounds as String] as? NSDictionary,
-                  let frame = CGRect(dictionaryRepresentation: bounds) else {
-                return nil
-            }
-            return StackedWindow(
-                id: CGWindowID(id),
-                pid: pid_t(pid),
-                layer: entry[kCGWindowLayer as String] as? Int ?? 0,
-                frame: frame,
-                alpha: entry[kCGWindowAlpha as String] as? Double ?? 1,
-                onScreen: !includingOtherSpaces || entry[kCGWindowIsOnscreen as String] as? Bool == true
-            )
+        return list.compactMap(stackedWindow)
+    }
+
+    private static func stackedWindow(_ entry: [String: Any]) -> StackedWindow? {
+        guard let id = entry[kCGWindowNumber as String] as? Int,
+              let pid = entry[kCGWindowOwnerPID as String] as? Int,
+              let bounds = entry[kCGWindowBounds as String] as? NSDictionary,
+              let frame = CGRect(dictionaryRepresentation: bounds) else {
+            return nil
         }
+        return StackedWindow(
+            id: CGWindowID(id),
+            pid: pid_t(pid),
+            layer: entry[kCGWindowLayer as String] as? Int ?? 0,
+            frame: frame,
+            alpha: entry[kCGWindowAlpha as String] as? Double ?? 1,
+            onScreen: entry[kCGWindowIsOnscreen as String] as? Bool == true
+        )
+    }
+
+    /// One normal window by its number, on any Space. Cheap enough to ask every frame, and it answers while the app hangs.
+    static func window(id: CGWindowID, pid: pid_t) -> StackedWindow? {
+        let list = CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]] ?? []
+        return list.compactMap(stackedWindow).first { $0.id == id && $0.pid == pid && $0.layer == 0 && $0.alpha > 0 }
+    }
+
+    /// The window server's window of an accessibility window, on any Space: by its number, else by its frame.
+    static func window(of element: AXUIElement, pid: pid_t, frame: CGRect?) -> StackedWindow? {
+        if let number = PrivateAPI.windowNumber(of: element) {
+            return window(id: number, pid: pid)
+        }
+        return frame.flatMap { WindowStack.cursorTarget(pid: pid, frame: $0, in: stack(includingOtherSpaces: true)) }
     }
 
     private static func writePNG(_ image: CGImage, label: String, directory: URL) throws -> String {

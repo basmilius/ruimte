@@ -2,8 +2,8 @@ import { Camera, Square, Video } from 'lucide-react';
 import { type CommandSpec } from '@/commands/types';
 
 /*
- * Record and Take screenshot open the picker; while a recording runs, Record's key stops it, so one key
- * starts and ends a clip. The rows sit in the View menu, so a page that holds the keyboard still has them.
+ * Screenshot or recording opens the picker on the kind last chosen, Take screenshot always on a screenshot.
+ * While a recording runs the first one's key stops it, so one key starts and ends a clip. The rows sit in the View menu, so a page that holds the keyboard still has them.
  */
 export const CAPTURE_COMMANDS = {
     'capture-record': {

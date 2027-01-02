@@ -11,14 +11,14 @@ import {
     type ChatCheckpointFile,
     type GitDiffFile,
     type GitDiffResult,
-    type GitDiffScope
+    type GitDiffScope,
+    type WorktreeSize
 } from '@ruimte/contracts';
 import { bestEffort } from '../best-effort.ts';
 import { addAll } from './add-all.ts';
 import { GIT } from './bare-repository.ts';
 import { readCommit } from './log.ts';
-import { nativePath } from './native-path.ts';
-import { git, leavingOut, runGit, runGitBytes, toplevel, verifyRev, GitError, LEAVE_NOTHING_OUT, type LeftOut } from './run.ts';
+import { git, gitDirsOf, leavingOut, pinCommit, runGit, runGitBytes, toplevel, verifyRev, GitError, LEAVE_NOTHING_OUT, type LeftOut } from './run.ts';
 import { collectSinglePatch, collectTreePatches } from './tree-patches.ts';
 
 interface DiffCaps {
@@ -162,6 +162,23 @@ export async function diffTrees(
     return { files, truncated: counts.length > files.length };
 }
 
+/* How many files and lines differ between two trees, without the patches. */
+export async function sizeBetween(top: string, from: string, to: string): Promise<WorktreeSize | null> {
+    const numstat = await git(['diff', '--numstat', '-z', ...TREE_ARGS, from, to], top);
+
+    if (numstat === null) {
+        return null;
+    }
+
+    const files = parseNumstat(numstat);
+
+    return {
+        files: files.length,
+        added: files.reduce((sum, file) => sum + file.added, 0),
+        deleted: files.reduce((sum, file) => sum + file.deleted, 0)
+    };
+}
+
 function* patchBatches(files: ChatCheckpointFile[]): Generator<ChatCheckpointFile[]> {
     let batch: ChatCheckpointFile[] = [];
     let bytes = 0;
@@ -238,9 +255,16 @@ export interface DiffOptions {
     omitNewText?: boolean;
 }
 
-async function isTracked(top: string, path: string): Promise<boolean> {
-    const listed = await git(['ls-files', '-z', '--', `:(literal)${path}`], top);
-    return listed !== null && listed !== '';
+/* How the index has a path: not at all, as one version, or as the sides of a conflict. */
+async function indexed(top: string, path: string): Promise<'absent' | 'tracked' | 'conflicted'> {
+    const listed = (await git(['ls-files', '--stage', '-z', '--', `:(literal)${path}`], top)) ?? '';
+
+    if (listed === '') {
+        return 'absent';
+    }
+
+    // `<mode> <object> <stage>\t<path>`, where only the sides of a conflict have a stage above 0.
+    return /^\d+ \w+ [1-3]\t/.test(listed) ? 'conflicted' : 'tracked';
 }
 
 /*
@@ -266,16 +290,22 @@ export async function stagedRenames(top: string): Promise<Map<string, string>> {
  * consult. `base` diffs the merge base against the working tree, so a file the panel lists shows
  * everything this branch did to it, committed or not.
  */
-async function diffArgs(top: string, path: string, options: DiffOptions, mergeBase: string | null, oldPath: string | null): Promise<string[]> {
+async function diffArgs(
+    top: string,
+    path: string,
+    options: DiffOptions,
+    mergeBase: string | null,
+    oldPath: string | null,
+    untracked: boolean
+): Promise<string[]> {
     const args = [...PATCH_ARGS, ...(options.ignoreWhitespace ? ['--ignore-all-space'] : [])];
-    // Only the working tree can hold a file git has never seen; in history every path is tracked.
-    if (options.scope === 'worktree' && !(await isTracked(top, path))) {
+    if (untracked) {
         return ['diff', ...args, '--no-index', '--', '/dev/null', path];
     }
     // A revision comes from a client, so a name like `--output=<file>` must never parse as an option.
     if (options.scope === 'commit') {
         const commit = options.commit ?? 'HEAD';
-        return ['diff', ...args, '--end-of-options', `${commit}^`, commit, '--', `:(literal)${path}`];
+        return ['diff', ...args, '--end-of-options', await parentOf(top, commit), commit, '--', `:(literal)${path}`];
     }
     if (options.scope === 'base') {
         return ['diff', ...args, mergeBase ?? 'HEAD', '--', `:(literal)${path}`];
@@ -325,7 +355,7 @@ async function readBlob(top: string, name: string): Promise<string | null> {
  * way is followed. The file itself may be gone, so the nearest folder of it that exists resolves.
  * A symlink at the end is diffed as its target's name and never read through.
  */
-export async function insideCheckout(top: string, path: string): Promise<boolean> {
+async function insideCheckout(top: string, path: string): Promise<boolean> {
     const root = await realpath(top);
     if (isAbsolute(path) || !isWithin(root, join(root, path))) {
         return false;
@@ -349,12 +379,33 @@ export async function assertInsideCheckout(top: string, path: string): Promise<v
     }
 }
 
-/* The counts and the binary flag of a file's diff, with the patch itself still to be read. */
-async function countedResult(top: string, path: string, args: string[]): Promise<GitDiffResult> {
-    const counts = await runGit(asNumstat(args), top);
-    const stat = counts.code > 1 ? null : (parseNumstat(counts.stdout)[0] ?? null);
+/* `--no-index` answers 1 when the two sides differ, which is the normal outcome, so only a code above that is a failure. */
+async function readDiff(top: string, args: string[]): Promise<string> {
+    const { code, stdout, stderr } = await runGit(args, top);
 
-    return { path, diff: '', added: stat?.added ?? 0, deleted: stat?.deleted ?? 0, binary: stat?.binary ?? false };
+    if (code > 1) {
+        throw new GitError('git-failed', stderr.trim() || 'git diff failed');
+    }
+
+    return stdout;
+}
+
+/* The counts and the patch of one file, under the caps of the panel. */
+async function cappedPatch(top: string, path: string, args: string[]): Promise<GitDiffResult> {
+    const stat = parseNumstat(await readDiff(top, asNumstat(args)))[0];
+    const result: GitDiffResult = { path, diff: '', added: stat?.added ?? 0, deleted: stat?.deleted ?? 0, binary: stat?.binary ?? false };
+
+    if (result.binary) {
+        return { ...result, omitted: 'binary' };
+    }
+
+    if (result.added + result.deleted > PANEL_CAPS.fileLines) {
+        return { ...result, omitted: 'too-large' };
+    }
+
+    const diff = await readDiff(top, args);
+
+    return diff.length > PANEL_CAPS.fileBytes ? { ...result, omitted: 'too-large' } : { ...result, diff };
 }
 
 /*
@@ -405,41 +456,32 @@ async function readSides(
     return moved || patchFits(patch, oldText, newText, ignoreWhitespace) ? { oldText, newText } : null;
 }
 
-/*
- * One file's diff for the git panel. `--no-index` answers 1 when the two sides differ, which is the
- * normal outcome and not a failure, so only a code above that means the diff could not be read.
- */
+/* One file's diff for the git panel, with the two whole texts beside it where they can be read. */
 export async function diffFile(cwd: string, path: string, options: DiffOptions, mergeBase: string | null): Promise<GitDiffResult> {
     const top = await toplevel(cwd);
     // An untracked file is read through `--no-index`, which follows any path it is handed.
     await assertInsideCheckout(top, path);
+    const state = options.scope === 'worktree' ? await indexed(top, path) : 'tracked';
+
+    if (state === 'conflicted') {
+        // Git answers a conflict with a combined patch, which no client reads; against HEAD it is an ordinary one.
+        return await diffFile(top, path, { ...options, scope: 'base', staged: false }, 'HEAD');
+    }
+
     const oldPath = options.scope === 'worktree' && options.staged ? ((await stagedRenames(top)).get(path) ?? null) : null;
-    const args = await diffArgs(top, path, options, mergeBase, oldPath);
-    const result = await countedResult(top, path, args);
+    // A staged deletion is absent from the index as well, and is read from there all the same.
+    const args = await diffArgs(top, path, options, mergeBase, oldPath, state === 'absent' && !options.staged);
+    const result = await cappedPatch(top, path, args);
 
     if (oldPath !== null) {
         result.oldPath = oldPath;
     }
 
-    if (result.binary) {
-        result.omitted = 'binary';
-        return result;
-    }
-    if (result.added + result.deleted > PANEL_CAPS.fileLines) {
-        result.omitted = 'too-large';
-        return result;
-    }
-    const patch = await runGit(args, top);
-    if (patch.code > 1 || patch.stdout.length > PANEL_CAPS.fileBytes) {
-        result.omitted = 'too-large';
-        return result;
-    }
-    result.diff = patch.stdout;
-    const sides = patch.stdout === '' ? null : sidesOf(path, options, mergeBase, oldPath);
-    const texts = sides === null ? null : await readSides(top, patch.stdout, sides, options.ignoreWhitespace);
+    const sides = result.diff === '' ? null : sidesOf(path, options, mergeBase, oldPath);
+    const texts = sides === null ? null : await readSides(top, result.diff, sides, options.ignoreWhitespace);
     if (texts !== null) {
         result.oldText = texts.oldText;
-        if (options.omitNewText === true && texts.newText !== '' && applyUnifiedDiff(texts.oldText, patch.stdout) === texts.newText) {
+        if (options.omitNewText === true && texts.newText !== '' && applyUnifiedDiff(texts.oldText, result.diff) === texts.newText) {
             result.newTextOmitted = true;
             result.newTextCheck = textCheck(texts.newText);
         } else {
@@ -470,38 +512,16 @@ export async function fileChange(cwd: string, path: string, options: FileChangeO
     if (from === undefined) {
         return to === undefined
             ? await diffFile(cwd, path, { scope: 'worktree', staged, ignoreWhitespace }, null)
-            : await diffFile(cwd, path, { scope: 'commit', commit: await commitHash(cwd, to), staged: false, ignoreWhitespace }, null);
+            : await diffFile(cwd, path, { scope: 'commit', commit: await pinCommit(cwd, to), staged: false, ignoreWhitespace }, null);
     }
 
     const top = await toplevel(cwd);
 
     await assertInsideCheckout(top, path);
 
-    const revisions = [await commitHash(top, from), ...(to === undefined ? [] : [await commitHash(top, to)])];
-    const args = ['diff', ...PATCH_ARGS, ...(ignoreWhitespace ? ['--ignore-all-space'] : []), ...revisions, '--', `:(literal)${path}`];
-    const result = await countedResult(top, path, args);
+    const revisions = [await pinCommit(top, from), ...(to === undefined ? [] : [await pinCommit(top, to)])];
 
-    if (result.binary) {
-        return { ...result, omitted: 'binary' };
-    }
-
-    if (result.added + result.deleted > PANEL_CAPS.fileLines) {
-        return { ...result, omitted: 'too-large' };
-    }
-
-    const patch = await runGit(args, top);
-
-    return patch.code > 1 || patch.stdout.length > PANEL_CAPS.fileBytes ? { ...result, omitted: 'too-large' } : { ...result, diff: patch.stdout };
-}
-
-async function commitHash(cwd: string, revision: string): Promise<string> {
-    const hash = await verifyRev(`${revision}^{commit}`, cwd);
-
-    if (hash === null) {
-        throw new GitError('git-failed', `${revision} is not a commit in this repository.`);
-    }
-
-    return hash;
+    return await cappedPatch(top, path, ['diff', ...PATCH_ARGS, ...(ignoreWhitespace ? ['--ignore-all-space'] : []), ...revisions, '--', `:(literal)${path}`]);
 }
 
 // The tree of a repository with nothing in it: what the first commit is diffed against.
@@ -518,10 +538,7 @@ async function parentOf(top: string, commit: string): Promise<string> {
  */
 export async function diffCommit(cwd: string, commit: string, leftOut: LeftOut = LEAVE_NOTHING_OUT): Promise<GitDiffResult> {
     const top = await toplevel(cwd);
-    const hash = await verifyRev(commit, top);
-    if (hash === null) {
-        throw new GitError('git-failed', `${commit} is not a commit in this repository.`);
-    }
+    const hash = await pinCommit(top, commit);
     const [diff, meta] = await Promise.all([
         Promise.all([parentOf(top, hash), leftOut(top)]).then(([parent, paths]) => diffTrees(top, parent, hash, '', PANEL_CAPS, paths)),
         readCommit(top, hash)
@@ -534,17 +551,15 @@ export async function diffCommit(cwd: string, commit: string, leftOut: LeftOut =
  * store, so the working tree and the index stay out of it.
  */
 export async function diffCommits(top: string, from: string, to: string, leftOut: LeftOut = LEAVE_NOTHING_OUT): Promise<GitDiffResult> {
-    const diff = await diffTrees(top, from, to, '', PANEL_CAPS, await leftOut(top));
-
-    if (diff === null) {
-        throw new GitError('git-failed', 'Could not read the difference between the two commits.');
-    }
-
-    return filesResult(diff);
+    return filesResult(await diffTrees(top, from, to, '', PANEL_CAPS, await leftOut(top)));
 }
 
 function filesResult(diff: ChatCheckpointDiff | null): GitDiffResult {
-    const files: GitDiffFile[] = (diff?.files ?? []).map((file) => ({
+    if (diff === null) {
+        throw new GitError('git-failed', 'Could not read what changed.');
+    }
+
+    const files: GitDiffFile[] = diff.files.map((file) => ({
         path: file.path,
         kind: file.kind,
         diff: file.diff,
@@ -560,7 +575,7 @@ function filesResult(diff: ChatCheckpointDiff | null): GitDiffResult {
         deleted: files.reduce((total, file) => total + file.deleted, 0),
         binary: false,
         files,
-        truncated: diff?.truncated ?? false
+        truncated: diff.truncated
     };
 }
 
@@ -576,10 +591,10 @@ export async function diffCheckout(cwd: string, from: string | null, leftOut: Le
     const scratch = await mkdtemp(join(tmpdir(), 'ruimte-diff-'));
     try {
         const index = join(scratch, 'index');
-        const own = (await git(['rev-parse', '--git-path', 'index'], top))?.trim();
-        if (own) {
+        const dirs = await gitDirsOf(top);
+        if (dirs !== null) {
             // A checkout without an index yet starts from an empty one, and git then hashes every file.
-            await bestEffort('copyFile', copyFile(isAbsolute(own) ? nativePath(own) : join(top, own), index));
+            await bestEffort('copyFile', copyFile(join(dirs.own, 'index'), index));
         }
         const env = { GIT_INDEX_FILE: index };
         if (!(await addAll(top, env, paths))) {

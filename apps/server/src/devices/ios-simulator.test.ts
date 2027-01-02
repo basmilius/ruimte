@@ -293,6 +293,22 @@ describe('IosSimulatorBackend', () => {
         expect(calls.filter((call) => call[0] !== 'list')).toEqual([['erase', 'phone-1']]);
     });
 
+    test('forgets the status bar, battery and enrollment it set on a simulator that is erased', async () => {
+        const backend = new IosSimulatorBackend(async (arguments_) => ({ exitCode: 0, stdout: arguments_[0] === 'list' ? listOutput : '', stderr: '' }));
+        const device = { backendId: 'simctl', platform: 'ios', deviceId: 'phone-1' } as const;
+        await backend.action('phone-1', { ...device, action: 'setStatusBar', value: 'clean' });
+        await backend.action('phone-1', { ...device, action: 'setBattery', level: 15, charging: false });
+        await backend.action('phone-1', { ...device, action: 'biometric', sensor: 'face', event: 'enroll' });
+        expect(await backend.detail('phone-1')).toMatchObject({ statusBar: 'clean', battery: { level: 15 }, biometricEnrolled: true });
+
+        await backend.action('phone-1', { ...device, action: 'erase' });
+
+        const detail = await backend.detail('phone-1');
+        expect(detail).not.toHaveProperty('statusBar');
+        expect(detail).not.toHaveProperty('battery');
+        expect(detail).not.toHaveProperty('biometricEnrolled');
+    });
+
     test('runs the status bar, battery, biometric, shake and permission tools as their exact simctl commands', async () => {
         const calls: string[][] = [];
         const backend = new IosSimulatorBackend(async (arguments_) => {

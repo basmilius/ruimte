@@ -8,7 +8,10 @@ export interface DaemonRuntime {
     compiled: boolean;
     /* The server's `src` folder; a wiring module's own `import.meta.dir` is not it. */
     sourceDir: string;
-    /* The `/context` route an agent's session is told about; the MCP endpoint sits beside it (`mcpUrlOf`). */
+    /*
+     * `RUIMTE_CONTEXT_URL` of every session. No route answers it: the MCP URL is resolved against it
+     * (`mcpUrlOf`), and `processes/monitor.ts` knows this daemon's outlived processes by it.
+     */
     contextUrl: string;
     hookUrl: string;
 }

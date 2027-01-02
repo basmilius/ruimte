@@ -20,7 +20,7 @@ export interface PtyProcess {
     resize(cols: number, rows: number): void;
     kill(signal?: NodeJS.Signals): void;
     // Settles once a kill still running is done, so a daemon going down outlives a taskkill on Windows.
-    killSettled?(): Promise<void>;
+    killSettled(): Promise<void>;
     onData(callback: (data: Uint8Array) => void): void;
     onExit(callback: (exitCode: number) => void): void;
     /* Leaves a note with a process that outlives the daemon, which the next daemon reads. */
@@ -51,10 +51,15 @@ export interface PtyAdapter {
     release(how: 'keep' | 'end'): Promise<void>;
 }
 
+/* Finds a program on the PATH of `env`, which Windows spells `Path`. */
+function onPathOf(env: Record<string, string | undefined>): (program: string) => string | null {
+    return (program) => Bun.which(program, { PATH: env.PATH ?? env.Path ?? '' });
+}
+
 export function defaultShell(
     env: Record<string, string | undefined> = process.env,
     platform: string = process.platform,
-    which: (program: string) => string | null = (program) => Bun.which(program, { PATH: env.PATH ?? env.Path ?? '' }),
+    which: (program: string) => string | null = onPathOf(env),
     exists: (path: string) => boolean = existsSync
 ): string {
     // Before $SHELL: a daemon started from Git Bash inherits one that is no Windows path.
@@ -73,7 +78,7 @@ export function personShell(
     choice: TerminalShell | null,
     env: Record<string, string | undefined> = process.env,
     platform: string = process.platform,
-    which: (program: string) => string | null = (program) => Bun.which(program, { PATH: env.PATH ?? env.Path ?? '' })
+    which: (program: string) => string | null = onPathOf(env)
 ): string {
     const fallback = defaultShell(env, platform, which);
     if (platform !== 'win32') {
@@ -102,7 +107,7 @@ function windowsShell(env: Record<string, string | undefined>, which: (program: 
  */
 export function gitBash(
     env: Record<string, string | undefined> = process.env,
-    which: (program: string) => string | null = (program) => Bun.which(program, { PATH: env.PATH ?? env.Path ?? '' }),
+    which: (program: string) => string | null = onPathOf(env),
     exists: (path: string) => boolean = existsSync
 ): string | null {
     const git = which('git');
@@ -160,6 +165,6 @@ export function shellName(shell: string): string {
     return win32.basename(basename(shell)).replace(/\.exe$/i, '');
 }
 
-export function signalExitCode(signal: string, signals: Record<string, number> = constants.signals as Record<string, number>): number {
-    return 128 + (signals[signal] ?? 0);
+export function signalExitCode(signal: string): number {
+    return 128 + ((constants.signals as Record<string, number>)[signal] ?? 0);
 }

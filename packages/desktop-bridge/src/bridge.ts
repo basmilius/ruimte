@@ -8,7 +8,7 @@ import type { MachineModeBridge } from './machine.ts';
 import type { MenuSpec } from './menu.ts';
 import type { MicrophoneBridge } from './microphone.ts';
 import type { OpenedFile, OpenFileRequest } from './open-file.ts';
-import type { KeepAwakeRequest, SystemIdleState } from './power.ts';
+import type { SystemIdleState } from './power.ts';
 import type { PrintDocumentRequest, PrintDocumentResult, RenderDocumentRequest, RenderDocumentResult } from './render.ts';
 import type { BackgroundServiceState } from './service.ts';
 import type { SpeechBridge } from './speech.ts';
@@ -22,7 +22,7 @@ export interface WindowPoint {
 
 /*
  * Electron's context-menu params, trimmed to what a row needs, plus the guest that asked. A click on
- * an editable field stays in the shell for a native menu, so `isEditable` is false in all of these.
+ * an editable field stays in the shell for a native menu.
  */
 export interface BrowserContextParams {
     webContentsId: number;
@@ -38,14 +38,12 @@ export interface BrowserContextParams {
     linkText: string;
     srcURL: string;
     mediaType: string;
-    isEditable: boolean;
     selectionText: string;
-    editFlags: { canCut: boolean; canCopy: boolean; canPaste: boolean; canSelectAll: boolean };
-    pageURL: string;
+    editFlags: { canCopy: boolean };
 }
 
 /* What only the shell can carry out on a guest page, once the client knows which row was picked. */
-export type BrowserShellAction = 'copy' | 'select-all' | 'copy-image' | 'save-image' | 'inspect' | 'open-external';
+type BrowserShellAction = 'copy' | 'select-all' | 'copy-image' | 'save-image' | 'inspect' | 'open-external';
 
 export interface BrowserContextAction {
     webContentsId: number;
@@ -111,6 +109,11 @@ export type CaptureHold = 'recording' | 'unsaved';
 /* What a person chose for the recordings a quit found. */
 export type CaptureHoldAnswer = 'save' | 'discard';
 
+/*
+ * What a page says about its window closing: it answers from now on, it asks the person, or the window may close or has to stay.
+ */
+export type CloseAnswer = 'ready' | 'asking' | 'close' | 'stay';
+
 /* The mouse over a guest being recorded, in CSS pixels of the guest's page, with Chromium's cursor type. */
 export interface CapturePointerSample {
     webContentsId: number;
@@ -160,15 +163,22 @@ export interface CaptureControlsState {
     /* When the first usable frame came, in epoch milliseconds, so the timer counts from there. */
     startedAt: number;
 
-    /* What is being recorded, as the picker named it. */
+    /* What is being recorded, as the picker named it, or a warning about the recording. */
     label: string;
+}
+
+/* What the address book sent the browser back with. The client checks the state; the shell only carries it. */
+export interface LoginCallback {
+    code: string | null;
+    state: string | null;
+    error: string | null;
 }
 
 /*
  * Signing in to the Pulsar address book. The answers are unknown because they crossed a process
  * boundary; `pulsar/desktop.ts` in the client parses each one.
  */
-export interface PulsarBridge {
+interface PulsarBridge {
     addressBook(): Promise<string>;
     /* Opens a loopback listener for the login redirect; a second call gives up on the first. */
     listen(): Promise<{ redirectUri: string }>;
@@ -208,7 +218,7 @@ export interface OpenAiLiveSession {
     transport: { type: 'webrtc'; sdp: string };
 }
 
-export interface OpenAiBridge {
+interface OpenAiBridge {
     credentialStatus(): Promise<OpenAiCredentialStatus>;
     saveApiKey(apiKey: string): Promise<OpenAiCredentialStatus>;
     clearApiKey(): Promise<OpenAiCredentialStatus>;
@@ -244,6 +254,8 @@ export interface DesktopBridge {
        own. Absent under `bun dev`, where Vite's proxy makes the page's own origin the machine, and
        from a shell from before the scheme, whose page the machine served. */
     daemonUrl?: string;
+    /* Whether this window is the one of a cold start that plays the splash screen. */
+    splash?: boolean;
     pickFolder(initialPath?: string): Promise<string | null>;
     openExternal(url: string): Promise<void>;
     /* Opens a pane of System Settings on macOS, only the ones the shell allows (`isSystemSettingsPane`). */
@@ -323,8 +335,10 @@ export interface DesktopBridge {
     /* Opens a window on a project, or raises the window that has it; null opens the start screen.
        A shell from before views ignores the view, and one from before points opens it where it likes. */
     openWindow?(key: string | null, view?: string, at?: WindowPoint): void;
-    /* Another window asked this one to show a view of its project (`openWindow` with a view). */
-    onShowView?(listener: (view: string) => void): () => void;
+    /* Another window asked this one to show a view of its project, an artifact by the key of its tab, or a link to a file, diff
+       or commit (`openWindow` with a view).
+       `project` is the key it is in, which a shell from before it left out. */
+    onShowView?(listener: (view: string, project?: string) => void): () => void;
     /* Hands this window's project to a new window, which has it before this one lets go. True once it
        did, and then this page goes to the start screen. */
     moveToNewWindow?(at?: WindowPoint): Promise<boolean>;
@@ -333,14 +347,18 @@ export interface DesktopBridge {
     setWindowState?(state: string | null): void;
     /* Closes this window when another one is open, and answers whether it did; the last window stays. */
     closeWindowIfOthers?(): Promise<boolean>;
+    /* This window is about to close, or the app quits: the page saves what it holds and answers. The shell asks only a page that said it is `ready`. */
+    onWindowClosing?(listener: () => void): () => void;
+    answerWindowClosing?(answer: CloseAnswer): void;
     /* The projects this window keeps as tabs, which no other window may show. Answers the ones it
        has: a project another window keeps stays there. */
     holdTabs?(keys: string[]): Promise<string[]>;
     /* A tab pressed in this window left it (`start`), as a window of its own that follows the pointer,
        or the window itself when `whole`; `end` when the press lets go, where the shell hands the
-       project to a window whose strip is under the pointer. `grab` is where in the window the pointer
+       project to a window whose strip is under the pointer; `cancel` ends it with the project back in this
+       window, and answers whether another one had taken it. `grab` is where in the window the pointer
        holds it, and `tabWidth` how wide the tab is, so the pointer holds a torn off window by its tab. */
-    tabDrag?(phase: 'start' | 'end', key: string, grab: WindowPoint, whole: boolean, tabWidth?: number): Promise<boolean>;
+    tabDrag?(phase: 'start' | 'end' | 'cancel', key: string, grab: WindowPoint, whole: boolean, tabWidth?: number): Promise<boolean>;
     /* Something asked for a project this window keeps as a tab, and the window came to the front for it. */
     onShowProject?(listener: (key: string) => void): () => void;
     /* A tab dragged from another window came over this one, which keeps its project now and shows
@@ -365,12 +383,6 @@ export interface DesktopBridge {
     postToWindow?(to: string, message: string): Promise<boolean>;
     /* `from` is the key the shell holds for the window that posted. */
     onWindowMessage?(listener: (from: string, message: string) => void): () => void;
-    /* Superseded by `requestKeepAwake`, and still what a shell from before that one understands. The
-       shell drops the block on a reload or when the window goes. */
-    setKeepAwake?(keep: boolean): void;
-    /* What the client wants held, or null for nothing. The shell weighs it against the power source
-       it sees, live, and ignores it off macOS. */
-    requestKeepAwake?(request: KeepAwakeRequest | null): void;
     /* Whether the person used this computer in the last `thresholdSeconds`, in any app, or locked it. */
     idleState?(thresholdSeconds: number): Promise<SystemIdleState>;
     /* Counted by the client (`state/attention.ts`), since only it knows which node holds an agent. The

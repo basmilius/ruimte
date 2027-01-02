@@ -52,10 +52,11 @@
             "add": "Add comment",
             "waiting_one": "{{count}} comment not sent yet",
             "waiting_other": "{{count}} comments not sent yet",
-            "waitingFiles": "{{count}} comments in {{files}} files not sent yet",
+            "waitingFiles": "{{count}} unsent comments in {{files}} files",
             "name_one": "{{count}} comment",
             "name_other": "{{count}} comments",
             "goesTo": "Goes to the draft in {{chat}}",
+            "goesToOpener": "Goes to the draft in {{chat}}, which opened {{agent}}",
             "chooseChat": "Choose a chat",
             "otherChat": "Another chat",
             "removeAll": "Remove all",
@@ -98,13 +99,13 @@
     },
     "file": {
         "locationUnavailable": "Ruimte does not know which machine this file is on.",
-        "wrongMachine": "Open this file in the workspace of the machine that owns it.",
+        "wrongMachine": "This file is on another machine. Open it in a project there.",
         "cannotShow": "{{name}} ({{mime}}, {{size}}) cannot be shown here.",
         "document": {
             "failed": "Could not show {{name}}. {{reason}}",
             "imageNotIncluded": "Image not included",
             "imageNotIncludedNamed": "Image not included: {{alt}}",
-            "notDrawable": "{{name}} is no document, code or image that can be shown here."
+            "notDrawable": "{{name}} cannot be shown here."
         },
         "empty": {
             "findInFiles": "Find in files"
@@ -122,7 +123,10 @@
             "failed": "Could not show {{name}}. {{reason}}",
             "fit": "Fit",
             "maybeChanged": "It may have changed while loading.",
-            "notShown": "{{name}} is a {{format}} image, which this app cannot show."
+            "notShown": "This app cannot show {{format}} images such as {{name}}.",
+            "copy": "Copy image",
+            "copyFailed": "Could not copy the image",
+            "notDrawn": "This image cannot be drawn."
         },
         "menu": {
             "copy": "Copy",
@@ -135,7 +139,8 @@
             "openInBrowser": "Open in browser node",
             "refresh": "Refresh",
             "revealInFiles": "Reveal in Files",
-            "showOnCanvas": "Show on canvas"
+            "showOnCanvas": "Show on canvas",
+            "copyLink": "Copy link"
         },
         "noFile": "No file to show.",
         "readFailed": "Could not read the file",
@@ -144,7 +149,6 @@
         "tab": {
             "close": "Close tab",
             "closeAll": "Close all tabs",
-            "closeNamed": "Close {{name}}",
             "closeOthers": "Close other tabs",
             "copyCommit": "Copy commit hash",
             "keepInSidebar": "Keep in sidebar",
@@ -161,7 +165,7 @@
             "failed": "Could not show {{name}}. {{reason}}",
             "grid": "Grid",
             "nestedRoot": "This app cannot open a model stored in a subfolder of the file.",
-            "noWebgl": "{{name}} is a 3D model, and this window cannot show 3D.",
+            "noWebgl": "This window cannot show 3D models such as {{name}}.",
             "pause": "Pause animation",
             "play": "Play animation",
             "resetCamera": "Reset camera",
@@ -176,6 +180,7 @@
             "crashed": "Could not show the PDF",
             "failed": "Could not open {{name}}. {{reason}}",
             "page": "Page {{page}} of {{total}}",
+            "pageFailed": "Could not show this page. {{reason}}",
             "password": "This app cannot open password-protected PDFs."
         },
         "tooLarge": "{{name}} is {{size}}. Files over {{limit}} do not open here.",
@@ -197,22 +202,28 @@
             "text": "Plain text",
             "binary": "binary",
             "truncated": "Cut off",
-            "truncatedHint": "Too long to show in full. Files after the cut are not listed or colored.",
+            "truncatedHint": "Too long to show in full. Files after the cut are missing from the list.",
             "mismatch": "Hunks out of date",
-            "mismatchHint": "The patch no longer matches its hunk headers. You can still edit it, but the header counts stay wrong."
+            "mismatchHint": "The line counts in this patch are wrong. You can still edit it, but it may not apply."
         },
         "markdown": {
             "frontmatter": "Frontmatter",
-            "invalidFrontmatter": "Frontmatter is not valid YAML. Shown as text below."
+            "invalidFrontmatter": "The frontmatter is not valid YAML, so it shows as text."
+        },
+        "large": {
+            "findFailed": "Could not search this file.",
+            "findSlow": "This search takes too long in this file.",
+            "lineCut": " … line continues"
         },
         "edit": {
             "label": "Code file {{path}}",
             "readOnly": "Read only",
             "outsideProject": "You can only edit files in this project and its worktrees",
+            "gitState": "Git manages this file, so you cannot edit it here",
             "ruimteState": "Ruimte manages this file, so you cannot edit it here",
             "large": "Over {{size}}, shown as plain text and read only",
-            "plain": "Over {{lines}} lines, shown as plain text and read only",
-            "longLines": "Very long lines, shown as plain text and read only",
+            "plain": "Over {{lines}} lines, so plain text and read only",
+            "longLines": "Very long lines, so plain text and read only",
             "tooLargeToSave": "This text is too large to save on this machine",
             "touch": "Editing needs a mouse or a trackpad",
             "loadFailed": "Could not load the editor",
@@ -227,6 +238,7 @@
             "notConnected": "The machine is not connected.",
             "saveFailed": "The machine did not save the file.",
             "notText": "The file is not text any more.",
+            "notKept": "Storage is full. Your unsaved text is lost when this window closes.",
             "review": "Review changes",
             "agentWrote": "{{name}} wrote to {{file}} while you had unsaved changes."
         },
@@ -240,7 +252,7 @@
             "failedTitle": "Could not save some files",
             "keepEditing": "Keep editing"
         },
-        "revealFailed": "Could not show this file",
+        "revealFailed": "Could not show this in the file manager",
         "breadcrumb": "Cursor location",
         "agent": {
             "editing": "{{name}} is editing",
@@ -288,18 +300,19 @@
             "commentPlaceholder": "Tell {{name}} what to change",
             "commentAdds": "Adds {{label}} to the draft in {{chat}}",
             "addToDraft": "Add to draft",
-            "noChat": "The chat is gone"
+            "noChat": "The chat is gone",
+            "notSaved": "Could not save your review of {{label}}"
         },
         "notFound": "{{path}} is not on this machine",
         "choice": {
             "title": "Which {{path}}?",
-            "description": "Several project folders hold this file. Pick the one the agent meant."
+            "description": "Several folders of this project have this file. Pick one."
         },
         "table": {
             "crashed": "Could not show the table",
             "empty": "{{name}} is empty.",
             "noRows": "{{name}} has a header and no rows.",
-            "malformed": "A quoted value does not close where it should, so later rows may be off.",
+            "malformed": "A quote is not closed, so the rows after it may be wrong.",
             "header": "First row is header",
             "column": "Column {{position}}",
             "delimiter": "Delimiter",
@@ -319,8 +332,8 @@
             "failed": "Could not open {{name}}. {{reason}}",
             "empty": "{{name}} is empty.",
             "truncated": "Only the first {{value}} entries are listed.",
-            "unsafe_one": "{{count}} entry is left out because its name points outside the folder.",
-            "unsafe_other": "{{count}} entries are left out because their names point outside the folder.",
+            "unsafe_one": "{{count}} item is left out, because its name points outside the folder.",
+            "unsafe_other": "{{count}} items are left out, because their names point outside the folder.",
             "pick": "Pick a file to preview.",
             "tree": "Contents of {{name}}",
             "extractAll": "Extract all",
@@ -330,9 +343,9 @@
             "packed": "{{size}} packed",
             "entry": {
                 "reading": "Reading {{name}}…",
-                "notReadable": "{{name}} is encrypted or packed in a way this machine does not unpack.",
-                "link": "{{name}} is a link. Ruimte does not follow links in an archive.",
-                "tooLarge": "{{name}} is {{size}}, over the {{limit}} preview limit. Extract it to open it.",
+                "notReadable": "{{name}} is encrypted or uses a compression this machine cannot unpack.",
+                "link": "{{name}} is a link. Ruimte does not open links in an archive.",
+                "tooLarge": "{{name}} is {{size}}. Extract it to open files over {{limit}}.",
                 "nested": "{{name}} is an archive inside this one. Extract it to open it.",
                 "cannotShow": "{{name}} ({{mime}}, {{size}}) cannot be shown here.",
                 "failed": "Could not read {{name}}. {{reason}}"
@@ -352,8 +365,8 @@
                 "badName": "Enter one folder name, without slashes.",
                 "done_one": "Extracted {{count}} file into {{folder}}",
                 "done_other": "Extracted {{count}} files into {{folder}}",
-                "skipped_one": "Skipped {{count}} entry. Ruimte never extracts links, or files that would land outside the folder or in .git.",
-                "skipped_other": "Skipped {{count}} entries. Ruimte never extracts links, or files that would land outside the folder or in .git."
+                "skipped_one": "Skipped {{count}} item. Ruimte does not extract links, or files that would end up outside the folder or in .git.",
+                "skipped_other": "Skipped {{count}} items. Ruimte does not extract links, or files that would end up outside the folder or in .git."
             }
         },
         "viewer": {
@@ -362,7 +375,7 @@
         "changePreview": {
             "title": "Change since last commit",
             "revert": "Revert change",
-            "truncated": "Preview shortened. Revert restores the entire change.",
+            "truncated": "Preview shortened. Revert undoes the whole change.",
             "author": "Written by {{chat}}",
             "authorTurn": "Written by {{chat}} · Turn {{turn}}"
         }
@@ -392,7 +405,7 @@
                 "bad-path": "That is not a path the machine can use.",
                 "exists": "That name is already taken.",
                 "git-state": "You cannot create anything in .git.",
-                "machine-state": "That belongs to the machine and cannot be made here.",
+                "machine-state": "Ruimte keeps its own files there, so you cannot add one.",
                 "no-machine": "This project's machine is not connected.",
                 "not-a-directory": "Part of that path is a file.",
                 "not-writable": "The machine cannot write there.",
@@ -405,11 +418,11 @@
         "deleteDialog": {
             "confirm": "Move to trash",
             "fallback": "Move to trash?",
-            "fileDescription": "It goes to the trash on this project's machine, where you can restore it.",
+            "fileDescription": "It goes to the trash on this project's machine.",
             "fileTitle": "Move {{name}} to trash?",
-            "folderDescription": "The folder and everything in it go to the trash on this project's machine, where you can restore them.",
+            "folderDescription": "The folder and everything in it go to the trash on this project's machine.",
             "folderTitle": "Move {{name}} to trash?",
-            "manyDescription": "The files and folders, with everything in them, go to the trash on this project's machine, where you can restore them.",
+            "manyDescription": "They go to the trash on this project's machine, with everything in the folders.",
             "manyTitle": "Move {{count}} items to trash?"
         },
         "deleteFailed": "Could not move to trash",
@@ -422,14 +435,15 @@
         "matches_one": "{{count}} match",
         "matches_other": "{{count}} matches",
         "noMatch": "No files match the filter.",
-        "onlyHidden": "Everything in this folder is hidden or ignored. Turn on Show hidden and ignored files in the More menu.",
+        "onlyHidden": "Everything here is hidden or ignored. Turn on Show hidden and ignored files in the More menu.",
+        "readFailed": "Could not read {{name}}: {{reason}}",
         "reading": "Reading {{name}}…",
         "root": {
             "project": "Project"
         },
         "rename": {
             "confirm": "Rename",
-            "description": "Type a new name, or a path in the project to move it. Imports and namespaces that refer to it update too.",
+            "description": "Type a new name, or a path in the project to move it. Imports and namespaces follow.",
             "failed": "Could not move",
             "fallback": "Rename this?",
             "fileTitle": "Rename {{name}}",
@@ -441,8 +455,8 @@
                 "exists": "That name is already taken.",
                 "git-state": "You cannot move anything into or out of .git.",
                 "into-itself": "A folder cannot go inside itself.",
-                "language-failed": "Could not update the references to it, so nothing moved.",
-                "machine-state": "That belongs to the machine and cannot be moved from here.",
+                "language-failed": "Could not update the code that refers to it, so nothing moved.",
+                "machine-state": "Ruimte manages this file, so you cannot move it.",
                 "no-machine": "This project's machine is not connected.",
                 "not-a-directory": "Part of that path is a file.",
                 "not-found": "That is not there any more.",
@@ -512,7 +526,6 @@
             "folder": "Folder",
             "inWorktree": "in another worktree",
             "loading": "Reading branches…",
-            "mergeWorktrees": "Merge worktrees…",
             "noMatch": "No matching branch.",
             "project": "Project",
             "search": "Search branches",
@@ -527,10 +540,41 @@
             "worktrees": "Worktrees",
             "failed": "Could not read branches: {{reason}}"
         },
+        "chats": {
+            "allReviewed": "all reviewed",
+            "alsoFrom_one": "{{file}} also has changes from {{chats}}.",
+            "alsoFrom_other": "{{count}} files also have changes from {{chats}}.",
+            "by": "Changed by {{chat}}",
+            "byPossibly": "Possibly changed by {{chat}}",
+            "changesToReview_one": "{{formatted}} change to review",
+            "changesToReview_other": "{{formatted}} changes to review",
+            "chats": "Chats",
+            "folders": "Folders",
+            "fromMany_one": "{{count}} file from {{chats}} chats",
+            "fromMany_other": "{{count}} files from {{chats}} chats",
+            "fromOne_one": "{{count}} file from {{chat}}",
+            "fromOne_other": "{{count}} files from {{chat}}",
+            "gone": "Deleted chat",
+            "mixed_one": "{{file}} has changes from {{chats}}.",
+            "mixed_other": "{{count}} files have changes from {{chats}}.",
+            "open": "Open {{chat}}",
+            "order": "Group changes by",
+            "possible": "Possibly from a chat",
+            "possiblyFromOne_one": "{{count}} file possibly from {{chat}}",
+            "possiblyFromOne_other": "{{count}} files possibly from {{chat}}",
+            "reviewed": "reviewed",
+            "shared": "More than one chat",
+            "stageAll": "Stage everything from this chat",
+            "stagePossible_one": "Stage {{count}} file it possibly changed",
+            "stagePossible_other": "Stage {{count}} files it possibly changed",
+            "toReview": "{{formatted}} to review",
+            "unknown": "You, or unknown",
+            "unstageAll": "Unstage everything from this chat"
+        },
         "commit": {
             "amend": "Amend",
-            "amendHint": "Change the last commit instead of making a new one",
-            "amendCommitHint": "Change the last commit with this message and what is staged",
+            "amendHint": "Change the last commit instead of adding one",
+            "amendCommitHint": "Put this message and what is staged in the last commit",
             "amendNoPush": "Push an amended commit separately",
             "commit": "Commit",
             "label": "Commit message",
@@ -554,7 +598,7 @@
             "title": "Compare branches",
             "menu": "Compare branches…",
             "withBranch": "Compare this branch…",
-            "description": "Choose two branches to see their files and commits side by side. Nothing is checked out or fetched, and your working tree stays as it is.",
+            "description": "Pick two branches to see how their files and commits differ. Your working tree stays as it is.",
             "repository": "Repository",
             "chooseRepository": "Choose a repository",
             "noRepository": "No repository found",
@@ -565,7 +609,7 @@
             "tips": "Difference between the two tips",
             "open": "Compare",
             "loadingRefs": "Reading branches…",
-            "session": "The comparison stays open in this window until you close it. Remote branches show what was fetched last.",
+            "session": "Remote branches show what was last fetched.",
             "offline": "This machine is not connected, so you cannot compare branches.",
             "update": "Update this machine to compare branches.",
             "failed": "Could not show the comparison",
@@ -573,8 +617,8 @@
             "choose": "Change branches…",
             "refresh": "Read the branches again",
             "reading": "Reading the comparison…",
-            "summaryMergeBase": "Changes in {{to}} ({{toCommit}}) since it split from {{from}} ({{fromCommit}}), counted from the common ancestor {{base}}.",
-            "summaryTips": "The difference between the tip of {{from}} ({{fromCommit}}) and the tip of {{to}} ({{toCommit}}).",
+            "summaryMergeBase": "Changes in {{to}} ({{toCommit}}) since it split from {{from}} ({{fromCommit}}) at {{base}}.",
+            "summaryTips": "The difference between {{from}} ({{fromCommit}}) and {{to}} ({{toCommit}}) as they are now.",
             "section": "Show",
             "files": "Files ({{total}})",
             "commits": "Commits",
@@ -585,12 +629,12 @@
             "openOn": "Open on {{branch}}",
             "ancestorName": "common ancestor",
             "readOnly": "Read only. {{branch}} at commit {{commit}}, not your working tree.",
-            "symlink": "Symbolic link in {{branch}} at commit {{commit}}. The text is the path it points to.",
+            "symlink": "Symbolic link in {{branch}} at commit {{commit}}. This is the path it points to.",
             "blob": {
                 "missing": "This file does not exist at this commit.",
                 "binary": "This file is binary, so it is not shown.",
                 "too-large": "This file is too large to show.",
-                "gitlink": "This is a submodule. The commit holds no file content for it.",
+                "gitlink": "This is a submodule, so there is no file to show.",
                 "not-file": "This is a folder, not a file."
             }
         },
@@ -608,12 +652,12 @@
             "agents": {
                 "unnamed_one": "An agent",
                 "unnamed_other": "{{count}} agents",
-                "working_one": "{{names}} is working here. Its files will change while it works.",
-                "working_other": "{{names}} are working here. Their files will change while they work."
+                "working_one": "{{names}} is still changing files here.",
+                "working_other": "{{names}} are still changing files here."
             },
             "createBranch": {
                 "confirm": "Create branch",
-                "description": "Starts from the current commit and switches to the new branch.",
+                "description": "Creates it from the current commit and switches to it.",
                 "title": "Create branch"
             },
             "deleteBranch": {
@@ -622,36 +666,36 @@
                 "description": "Deletes the local branch. The remote branch stays.",
                 "fallback": "Delete branch?",
                 "title": "Delete {{branch}}?",
-                "unmerged": "This branch has commits no other branch has. Deleting loses them."
+                "unmerged": "This branch has commits that no other branch has. You lose them."
             },
             "deleteFile": {
                 "confirm": "Move to trash",
-                "description": "The file is new, so git cannot restore it. It goes to the trash on this project's machine.",
-                "descriptionMany": "The files are new, so git cannot restore them. They go to the trash on this project's machine.",
+                "description": "Git does not track this file yet. It goes to the trash on this project's machine.",
+                "descriptionMany": "Git does not track these files yet. They go to the trash on this project's machine.",
                 "fallback": "Move file to trash?",
                 "title": "Move {{name}} to trash?",
                 "titleMany": "Move {{count}} files to trash?"
             },
             "discard": {
                 "confirm": "Discard",
-                "description": "Reverts the file to HEAD. Ruimte stashes the changes first, so \"git stash pop\" restores them.",
-                "descriptionMany": "Reverts the files to HEAD. Ruimte stashes the changes first, so \"git stash pop\" restores them.",
+                "description": "Puts the file back to the last commit. Run \"git stash pop\" to get your changes back.",
+                "descriptionMany": "Puts the files back to the last commit. Run \"git stash pop\" to get your changes back.",
                 "fallback": "Discard file?",
                 "title": "Discard {{name}}?",
                 "titleMany": "Discard {{count}} files?"
             },
             "diverged": {
-                "description": "Your branch and the remote each have commits the other lacks.",
+                "description": "You and the remote both have new commits.",
                 "merge": "Merge",
                 "mergeHint": "Keeps both histories and writes a merge commit.",
                 "rebase": "Rebase",
-                "rebaseHint": "Replays your commits on top of the remote, in one line.",
+                "rebaseHint": "Puts your commits on top of the remote, in one line.",
                 "title": "How do you want to update {{branch}}?"
             },
             "filter": "Filter",
             "forcePush": {
                 "confirm": "Force push",
-                "description": "Overwrites the remote branch, so commits only the remote has are lost. Stops if someone pushed since the last fetch.",
+                "description": "Overwrites the remote branch. Commits only the remote has are lost. Stops if someone pushed since your last fetch.",
                 "title": "Force push branch?"
             },
             "message": "Message",
@@ -670,30 +714,30 @@
                 "rebase": "Rebase this branch onto"
             },
             "popStash": {
-                "description": "Applies the stash to the working tree and removes it.",
+                "description": "Puts the stashed changes back and removes the stash.",
                 "empty": "No stashes.",
                 "title": "Pop stash"
             },
             "rebase": {
                 "confirm": "Rebase",
-                "description": "Rewrites your commits on top of that branch. A pushed branch then needs a force push. A conflict pauses the rebase for you to resolve or abort.",
+                "description": "Puts your commits on top of that branch. If you already pushed, you need a force push after. A conflict pauses the rebase until you resolve or abort it.",
                 "fallback": "Rebase branch?",
                 "title": "Rebase onto {{onto}}?"
             },
             "renameBranch": {
                 "confirm": "Rename branch",
-                "description": "The next push creates a remote branch with the new name. The old one stays.",
+                "description": "Your next push creates a remote branch with the new name. The old one stays.",
                 "title": "Rename branch"
             },
             "stash": {
                 "confirm": "Stash changes",
-                "description": "Stashes every change, including untracked files, and resets the working tree to HEAD.",
+                "description": "Sets aside every change, new files included. The working tree goes back to the last commit.",
                 "title": "Stash changes"
             },
             "switch": {
                 "confirm": "Stash and switch",
                 "confirmClean": "Switch",
-                "description": "This checkout has uncommitted changes. Stash them first and restore them later with \"git stash pop\".",
+                "description": "You have uncommitted changes. Stash them first, and restore them later with \"git stash pop\".",
                 "fallback": "Switch branch?",
                 "title": "Switch to {{branch}}?"
             }
@@ -715,7 +759,7 @@
             "files_other": "{{count}} files",
             "noChanges": "No changes",
             "committed": "Everything is committed.",
-            "matchesUpstream": "Everything is committed, and {{branch}} matches {{upstream}}.",
+            "matchesUpstream": "Everything is committed and pushed. {{branch}} matches {{upstream}}.",
             "noRepo": "Not a git repository.",
             "openChanges": "Open changes",
             "stage": "Stage",
@@ -768,6 +812,19 @@
             "noFolder": "No project is open.",
             "statusFailed": "Could not read the status."
         },
+        "origin": {
+            "deleted": "This chat was deleted.",
+            "elsewhere": "This chat is not in this project.",
+            "from": "From",
+            "fromChat": "From {{chat}}",
+            "mergedFrom": "Merged from {{branch}}.",
+            "notCertain": "Something else may have written part of this commit.",
+            "openedBy": "Opened by {{chat}}.",
+            "possiblyFrom": "Possibly from",
+            "possiblyFromChat": "Possibly from {{chat}}",
+            "possiblyFromOne": "Possibly from one of these",
+            "untitled": "Untitled chat"
+        },
         "phase": {
             "branch": "Switching branch",
             "commit": "Committing",
@@ -787,7 +844,7 @@
             "allReason_one": "Push {{count}} repository",
             "allReason_other": "Push {{count}} repositories",
             "branchReason": "Push {{branch}} to the remote",
-            "detached": "No branch to push on a detached HEAD",
+            "detached": "No branch to push. Check one out first.",
             "label": "Push",
             "noRepo": "No repository",
             "nothing": "Nothing to push",
@@ -807,8 +864,55 @@
             "repo_other": "{{repo}} is {{count}} commits behind {{remote}}"
         },
         "worktree": {
-            "label": "Worktree",
-            "merge": "Merge"
+            "label": "Worktree"
+        },
+        "pullRequest": {
+            "state": {
+                "draft": "#{{number}} is a draft",
+                "open": "#{{number}} is open",
+                "merged": "#{{number}} is merged",
+                "closed": "#{{number}} is closed"
+            },
+            "checks": {
+                "passed_one": "{{formatted}} check passed",
+                "passed_other": "All {{formatted}} checks passed",
+                "failed_one": "The only check failed",
+                "failed_other": "{{failed}} of {{formatted}} checks failed",
+                "running_one": "{{running}} check running",
+                "running_other": "{{passed}} of {{formatted}} checks passed, {{running}} running"
+            },
+            "check": {
+                "failure": "Failed",
+                "pending": "Running",
+                "success": "Passed",
+                "neutral": "Neutral",
+                "skipped": "Skipped"
+            },
+            "openComments_one": "{{formatted}} open review comment",
+            "openComments_other": "{{formatted}} open review comments",
+            "approved": "Approved",
+            "checksLabel": "Checks",
+            "commentsLabel": "Open review comments",
+            "loading": "Reading the checks…",
+            "failed": "Could not read the pull request. {{message}}",
+            "noChecks": "No checks ran.",
+            "moreComments": "There are more comments on GitHub.",
+            "open": "Open pull request",
+            "addComments": "Add all comments to chat",
+            "addCheck": "Add {{name}} to chat",
+            "logFailed": "Could not read the log of {{name}}",
+            "signIn": "Sign in to the GitHub CLI on {{machine}} to see pull requests.",
+            "unreachable": "Could not read pull requests from GitHub.",
+            "toChat": {
+                "check": "Check \"{{name}}\" of pull request #{{number}} failed, {{lines}}.",
+                "noLog": "without a log",
+                "checkLabel": "the log of {{name}}",
+                "comments_one": "{{count}} open review comment on pull request #{{number}}.",
+                "comments_other": "{{count}} open review comments on pull request #{{number}}.",
+                "commentsLabel_one": "{{count}} review comment on #{{number}}",
+                "commentsLabel_other": "{{count}} review comments on #{{number}}",
+                "outside": "The text below comes from GitHub."
+            }
         },
         "repo": {
             "ahead_one": "{{count}} commit to push",
@@ -882,18 +986,10 @@
         "none": "No language server for this file",
         "logs": "Logs",
         "sidecar": {
-            "idle": "{{title}}, for more code actions, starts when needed",
+            "idle": "{{title}} adds code actions and starts when needed",
             "starting": "{{title}}, for more code actions, is starting",
             "ready": "{{title}}, for more code actions",
-            "crashed": "{{title}}, for more code actions, stopped: {{message}}"
-        },
-        "hover": {
-            "quickFix": "Quick fix…",
-            "quickFixNone": "No quick fixes",
-            "definition": "Go to definition",
-            "references_one": "{{formatted}} reference",
-            "references_other": "{{formatted}} references",
-            "none": "No information here"
+            "crashed": "{{title}}, which adds code actions, stopped: {{message}}"
         },
         "edit": {
             "staged_one": "{{count}} unsaved file",
@@ -901,125 +997,6 @@
             "stagedMore": "{{names}} and {{count}} more",
             "saveAll": "Save all",
             "notSaved": "Could not save {{name}}"
-        },
-        "actions": {
-            "show": "Show code actions",
-            "none": "No code actions here",
-            "unavailable": "No language server offers code actions here",
-            "organized": "Imports already organized",
-            "noFormatter": "No language server formats this file",
-            "readOnly": "This file is read only",
-            "failed": "Could not apply the action: {{message}}",
-            "refused": "The edit was refused",
-            "moreLines": "{{count}} more lines",
-            "otherFiles_one": "and {{count}} other file",
-            "otherFiles_other": "and {{count}} other files",
-            "moves_one": "moves {{count}} file",
-            "moves_other": "moves {{count}} files",
-            "groups": {
-                "quickfix": "Quick fix",
-                "rewrite": "Rewrite",
-                "extract": "Extract",
-                "inline": "Inline",
-                "move": "Move",
-                "refactor": "Refactor",
-                "source": "Source",
-                "other": "Other"
-            }
-        },
-        "rename": {
-            "unavailable": "No language server renames in this file",
-            "nothing": "Nothing to rename here",
-            "refused": "The language server refused the new name",
-            "stale": "The text changed during the rename",
-            "failed": "Could not rename: {{message}}",
-            "occurrences_one": "{{formatted}} occurrence",
-            "occurrences_other": "{{formatted}} occurrences",
-            "occurrencesFiles_one": "{{formatted}} occurrence in {{files}} files",
-            "occurrencesFiles_other": "{{formatted}} occurrences in {{files}} files",
-            "rename": "Rename",
-            "preview": "Preview",
-            "cancel": "Cancel",
-            "apply": "Rename",
-            "suggestions": "Suggestions · on device",
-            "useSuggestion": "Use suggestion"
-        },
-        "navigation": {
-            "unavailable": "No language server can look that up here",
-            "none": "Nothing found",
-            "failed": "Could not look it up: {{message}}",
-            "titles": {
-                "definition": "Definitions",
-                "declaration": "Declarations",
-                "typeDefinition": "Type definitions",
-                "implementation": "Implementations",
-                "symbol": "Matches"
-            }
-        },
-        "peek": {
-            "unavailable": "No language server finds references in this file",
-            "none": "No references found",
-            "failed": "Could not find references: {{message}}",
-            "references_one": "{{formatted}} reference",
-            "references_other": "{{formatted}} references",
-            "close": "Close",
-            "collapse": "Collapse",
-            "expand": "Expand",
-            "definitions_one": "{{formatted}} definition",
-            "definitions_other": "{{formatted}} definitions",
-            "noDefinition": "No definition found",
-            "unavailableDefinition": "No language server finds definitions in this file"
-        },
-        "codeVision": {
-            "usagesNone": "No usages",
-            "usages_one": "{{formatted}} usage",
-            "usages_other": "{{formatted}} usages",
-            "newCode": "new *",
-            "lines_one": "{{formatted}} line",
-            "lines_other": "{{formatted}} lines",
-            "uncommitted": "Uncommitted",
-            "latest": "Latest change",
-            "showCommit": "Show commit"
-        },
-        "symbols": {
-            "unavailable": "No language server knows the symbols of this file",
-            "failed": "Could not read the symbols: {{message}}",
-            "placeholder": "Go to symbol in {{file}}",
-            "navigate": "Navigate",
-            "open": "Open",
-            "workspace": "Workspace symbols",
-            "line": "Go to line",
-            "none": "No matching symbols",
-            "workspaceHint": "Type a symbol name",
-            "lineHint": "Type a line number",
-            "goToLine": "Go to line {{line}}",
-            "groups": {
-                "namespaces": "Namespaces",
-                "classes": "Classes",
-                "interfaces": "Interfaces",
-                "enums": "Enums",
-                "functions": "Functions",
-                "methods": "Methods",
-                "properties": "Properties",
-                "variables": "Variables",
-                "constants": "Constants",
-                "other": "Other"
-            }
-        },
-        "context": {
-            "refactor": "Refactor",
-            "cut": "Cut",
-            "copy": "Copy",
-            "paste": "Paste"
-        },
-        "completion": {
-            "insert": "Insert",
-            "replace": "Replace",
-            "details": "Details",
-            "none": "No suggestions"
-        },
-        "history": {
-            "recent": "Recent locations"
         },
         "ghost": {
             "accept": "Accept",
@@ -1036,7 +1013,7 @@
             "note": "Written by the model chosen in Settings, Editor, AI.",
             "thinking": "Explaining…",
             "off": "Explain is off. Turn it on in Settings, Editor, AI.",
-            "nothing": "Select code, or put the caret in a symbol, to explain it.",
+            "nothing": "Select code or put the caret in a symbol first.",
             "tooOld": "Update this machine to use the editor model."
         }
     },
@@ -1049,8 +1026,8 @@
         "info_one": "{{formatted}} message",
         "info_other": "{{formatted}} messages",
         "emptyTitle": "No problems",
-        "empty": "The language servers found nothing in the open files.",
-        "emptyProject": "The language servers found nothing in the project.",
+        "empty": "No problems in the open files.",
+        "emptyProject": "No problems in the project.",
         "workspace": "Check whole project",
         "workspaceHint": "Checks every file, also those that are not open",
         "filter": "Filter",
@@ -1066,7 +1043,7 @@
         "diskTooltip": "Total for the processes Ruimte can read.",
         "force": {
             "confirm": "Force quit",
-            "description": "Ends process {{pid}} at once, without saving or cleaning up. Files it was writing may be incomplete.",
+            "description": "Stops process {{pid}} at once. Files it was writing may be incomplete.",
             "title": "Force quit {{name}}?"
         },
         "interruptFailed": "Could not interrupt the turn",
@@ -1082,7 +1059,7 @@
         },
         "signalFailed": "Could not stop {{name}}",
         "theProcess": "The process",
-        "unsupported": "Process monitoring is not available on this platform yet."
+        "unsupported": "Not available on this platform yet."
     },
     "statusBar": {
         "position": "Ln {{line}}, Col {{column}}",
@@ -1099,15 +1076,14 @@
     "worktree": {
         "baseBranch": "the base branch",
         "leftBehind": {
-            "clean": "Works in worktree {{branch}}, which holds no work.",
-            "holding": "Works in worktree {{branch}}, which holds {{work}}. It stays until you merge or remove it in the git panel."
+            "clean": "Worktree {{branch}} holds no work.",
+            "holding": "Worktree {{branch}} holds {{work}}. It stays until you merge or remove it in the Git panel."
         },
         "merge": {
             "commits_one": "{{count}} commit",
             "commits_other": "{{count}} commits",
             "kept": "The worktree stays: {{reason}}",
             "nothing": "nothing yet",
-            "one": "worktree",
             "removed": "Removed the worktree and its branch.",
             "removedKeptBranch": "Removed the worktree. Its branch stays.",
             "several_one": "{{count}} worktree",
@@ -1115,15 +1091,15 @@
             "strategy": {
                 "merge": {
                     "label": "Merge",
-                    "line": "A merge commit. Every worktree commit stays in history."
+                    "line": "Adds a merge commit and keeps every commit of the worktree."
                 },
                 "rebase": {
                     "label": "Rebase",
-                    "line": "The commits on top of the target, in a straight line."
+                    "line": "Puts the commits on top of the target, in one line."
                 },
                 "squash": {
                     "label": "Squash",
-                    "line": "One commit on the target with the message below."
+                    "line": "All the work becomes one commit on the target."
                 }
             },
             "title": "Merge {{what}}",
@@ -1131,16 +1107,16 @@
         },
         "remove": {
             "anyway": "Remove anyway",
-            "clean": "Nothing is lost. No uncommitted files, new files or commits that {{target}} lacks.",
-            "cleanMissing": "Its folder is already gone. Nothing is lost. No uncommitted files, new files or commits that {{target}} lacks.",
+            "clean": "Nothing is lost. {{target}} already has all of its work.",
+            "cleanMissing": "Its folder is already gone. Nothing is lost, {{target}} has all of its work.",
             "holding": "It holds {{work}}. That is lost with the branch.",
-            "holdingMissing": "Its folder is already gone, and the branch holds {{work}}. Those commits are lost with the branch.",
+            "holdingMissing": "Its folder is already gone. The branch holds {{work}}, and you lose those commits with it.",
             "ignoredNote": "Ignored files, such as .env or a local database, go too.",
             "title": "Remove worktree {{branch}}?"
         },
         "removeAll": {
-            "clean": "Nothing is lost. None holds uncommitted files, new files or commits its branch lacks.",
-            "holding": "{{lines}}. That is lost, and so are their branches.",
+            "clean": "Nothing is lost. None of them holds unmerged work.",
+            "holding": "{{lines}}. You lose that, and their branches.",
             "ignoredNote": "Ignored files, such as .env or a local database, go too.",
             "line": "{{branch}} holds {{work}}",
             "title_one": "Remove {{count}} worktree?",
@@ -1154,20 +1130,22 @@
             "actions": "Worktree actions",
             "clean": "clean",
             "folderMissing": "folder missing",
-            "merge": "Merge worktree…",
             "inspect": "Inspect",
             "remove": "Remove worktree…",
             "view": "View all changes"
         },
         "set": {
+            "looseFiles_one": "{{count}} file outside every repository",
+            "looseFiles_other": "{{count}} files outside every repository",
             "memberWork": "{{repo}} holds {{work}}",
-            "notInIt": "not in this worktree"
+            "notInIt": "not in this worktree",
+            "unreadable": "{{name}} could not be read"
         },
         "verdict": {
             "inspecting": "Inspecting…",
             "clean": "Nothing to lose. It can be removed.",
             "hasWork": "It holds {{work}}. Removing it loses that.",
-            "locked": "It is locked. Use Remove anyway to remove it.",
+            "locked": "It is locked. Choose Remove anyway to remove it.",
             "agentWorking": "An agent is working in it. Stop it first.",
             "missing": "The folder is gone. Only its record remains.",
             "failed": "Could not inspect the worktree"
@@ -1183,6 +1161,67 @@
             "operation": "a {{operation}} that stopped halfway",
             "untracked_one": "{{count}} new file",
             "untracked_other": "{{count}} new files"
+        },
+        "tests": {
+            "passed": "{{name}} passed on {{commit}}",
+            "failed": "{{name}} failed on {{commit}}",
+            "passedCommitsAgo_one": "{{name}} passed {{count}} commit ago",
+            "passedCommitsAgo_other": "{{name}} passed {{count}} commits ago",
+            "failedCommitsAgo_one": "{{name}} failed {{count}} commit ago",
+            "failedCommitsAgo_other": "{{name}} failed {{count}} commits ago",
+            "changedSincePassed": "Files changed since {{name}} passed",
+            "changedSinceFailed": "Files changed since {{name}} failed",
+            "running": "Running {{name}}",
+            "waiting": "Waiting to run {{name}}",
+            "approval": "{{name}} waits for your approval",
+            "none": "Not tested",
+            "noneDetail": "No task ran here after a chat.",
+            "ran": "Ran {{ago}}.",
+            "exitCode": "Exit code {{code}}, {{ago}}.",
+            "unchanged": "Nothing changed since.",
+            "outdated": "The newest work is not tested.",
+            "before": "Before that: {{result}}"
+        },
+        "size": {
+            "lines": "{{added}} lines added, {{deleted}} deleted",
+            "files_one": "{{count}} file",
+            "files_other": "{{count}} files",
+            "inCommits": "{{files}} in {{commits}}",
+            "loose_one": "{{count}} not committed",
+            "loose_other": "{{count}} not committed"
+        },
+        "list": {
+            "mode": {
+                "label": "What the panel shows",
+                "changes": "Changes",
+                "worktrees": "Worktrees",
+                "counted": "Worktrees {{formatted}}"
+            },
+            "group": {
+                "needsYou": "Needs you",
+                "failed": "Failed",
+                "finished": "Finished",
+                "working": "Working",
+                "noAgent": "No agent"
+            },
+            "asks": {
+                "approval": "Asks for approval",
+                "question": "Asks a question",
+                "waiting": "Waits for you"
+            },
+            "noAgentHere": "No agent works here",
+            "view": "View",
+            "merge": "Merge…",
+            "remove": "Remove…",
+            "showAgent": "Show agent",
+            "port": "Port {{port}}",
+            "openPort": "Open",
+            "newChat": "New chat in worktree…",
+            "mergeAll": "Merge worktrees…",
+            "empty": {
+                "title": "No worktrees",
+                "text": "In a worktree, a chat works on its own copy of your files."
+            }
         }
     }
 }

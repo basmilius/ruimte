@@ -7,7 +7,7 @@ import { POINTER_FILL as FILL, POINTER_OUTLINE as OUTLINE, POINTER_PRESSED as PR
  * `hand` the hand (CSS calls the hand `pointer`).
  */
 
-export type PointerSprite = 'arrow' | 'hand' | 'text';
+type PointerSprite = 'arrow' | 'hand' | 'text';
 
 export type PointerContext = Pick<
     OffscreenCanvasRenderingContext2D,

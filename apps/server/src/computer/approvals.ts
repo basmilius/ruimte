@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentStatus, ComputerApproval, ComputerApprovalChoice, ComputerThisTimeGrant } from '@ruimte/contracts';
-import { realTimers, type Timers } from '../timers.ts';
+import type { Timers } from '../timers.ts';
 
 /*
  * How long a tool holds its call while the card is up, unless the agent asks for longer with `wait`.
- * An agent CLI may end a shell command after 10 s unless the model asked for more, and an approved
- * call still has to run its action inside that. Past this the agent hears `awaiting-approval`.
+ * Past this the agent hears `awaiting-approval`.
  */
 export const APPROVAL_WAIT_MS = 6_000;
 
@@ -33,6 +32,8 @@ export interface CallerInfo {
     nodeTitle: string | null;
     projectId: string | null;
     projectName: string | null;
+    /* The color of the project as `#rrggbb`, which the agent's cursor wears. */
+    color: string | null;
 }
 
 interface ApprovalAsk {
@@ -65,10 +66,8 @@ interface ComputerApprovalsOptions {
     publish: (approvals: ComputerApproval[]) => void;
     /* A grant for always or for this time came or went; `thisTimeGrants` has the list after it. */
     grantsChanged?: () => void;
-    now?: () => number;
-    timers?: Timers;
-    waitMs?: number;
-    cardMs?: number;
+    now: () => number;
+    timers: Timers;
 }
 
 function keyOf(callerId: string, bundleId: string): string {
@@ -76,7 +75,7 @@ function keyOf(callerId: string, bundleId: string): string {
 }
 
 /* The statuses of an agent in the middle of a turn: waiting on the person is still that turn. */
-function inTurn(status: AgentStatus | undefined): boolean {
+export function inTurn(status: AgentStatus | undefined): boolean {
     return status === 'running' || status === 'needs-you';
 }
 
@@ -94,8 +93,6 @@ export class ComputerApprovals {
     private readonly grantsChanged: () => void;
     private readonly now: () => number;
     private readonly timers: Timers;
-    private readonly waitMs: number;
-    private readonly cardMs: number;
     private readonly pending = new Map<string, Pending>();
     private readonly thisTime = new Map<string, { run: string; apps: Map<string, ComputerThisTimeGrant> }>();
     private readonly declined = new Map<string, string>();
@@ -106,10 +103,8 @@ export class ComputerApprovals {
         this.runOf = options.runOf;
         this.publishList = options.publish;
         this.grantsChanged = options.grantsChanged ?? (() => undefined);
-        this.now = options.now ?? Date.now;
-        this.timers = options.timers ?? realTimers;
-        this.waitMs = options.waitMs ?? APPROVAL_WAIT_MS;
-        this.cardMs = options.cardMs ?? CARD_MS;
+        this.now = options.now;
+        this.timers = options.timers;
     }
 
     /* Whether this run of the caller may operate the app without asking. */
@@ -129,8 +124,8 @@ export class ComputerApprovals {
         return this.allowed(callerId, run, bundleId) ? 'this-time' : 'ask';
     }
 
-    /* Raises the card, or joins the one that stands, and holds for the answer for `waitMs`, or the default hold. */
-    async ask(ask: ApprovalAsk, waitMs: number = this.waitMs): Promise<ApprovalOutcome> {
+    /* Raises the card, or joins the one that stands, and holds for the answer for `waitMs`. */
+    async ask(ask: ApprovalAsk, waitMs: number): Promise<ApprovalOutcome> {
         const pending = this.settledOrRaised(ask);
         if (typeof pending === 'string') {
             return pending;
@@ -148,7 +143,7 @@ export class ComputerApprovals {
         });
     }
 
-    /* Raises the card without holding for the answer, for an agent in line for the Mac: the person may answer before it is that agent's turn. */
+    /* Raises the card without holding for the answer, for an agent in line for the app: the person may answer before it is that agent's turn. */
     raiseAhead(ask: ApprovalAsk): ApprovalOutcome {
         const pending = this.settledOrRaised(ask);
         return typeof pending === 'string' ? pending : 'waiting';
@@ -218,9 +213,11 @@ export class ComputerApprovals {
         return removed;
     }
 
-    /* Every grant for this time, after a person stopped a session: going on asks again. */
-    dropThisTime(): void {
-        if (this.thisTime.size > 0) {
+    /* The grants for this time of one agent, after a person stopped it, or of all: going on asks again. */
+    dropThisTime(nodeId?: string): void {
+        if (nodeId !== undefined) {
+            this.endThisTime(nodeId);
+        } else if (this.thisTime.size > 0) {
             this.thisTime.clear();
             this.grantsChanged();
         }
@@ -294,7 +291,7 @@ export class ComputerApprovals {
         const standing = this.pending.get(key);
         if (standing && standing.run === ask.run) {
             standing.cancelExpiry();
-            standing.request = { ...standing.request, expiresAt: now + this.cardMs };
+            standing.request = { ...standing.request, expiresAt: now + CARD_MS };
             standing.cancelExpiry = this.expireLater(key);
             this.publish();
             return standing;
@@ -313,7 +310,7 @@ export class ComputerApprovals {
                 app: { name: ask.app.name, bundleId: ask.app.bundleId },
                 command: ask.command,
                 createdAt: now,
-                expiresAt: now + this.cardMs
+                expiresAt: now + CARD_MS
             },
             run: ask.run,
             waiters: new Set(),
@@ -335,7 +332,7 @@ export class ComputerApprovals {
                 waiter('waiting');
             }
             this.publish();
-        }, this.cardMs);
+        }, CARD_MS);
     }
 
     private close(key: string): void {

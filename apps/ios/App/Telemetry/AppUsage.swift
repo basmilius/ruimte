@@ -2,7 +2,7 @@ import Foundation
 import UIKit
 
 /// The app's anonymous daily usage, in the builds that report crashes and nowhere else: a Debug build, the simulator,
-/// tests and previews count nothing and keep no file. It follows the machines' switch (`UsageDays.counts`).
+/// tests and previews count nothing and keep no file. It follows the machines' switch (`UsageDays.counting`).
 @MainActor enum AppUsage {
     /// Days only finish at midnight UTC, so an hour is soon enough and also the wait after a failed send.
     private static let flushInterval: TimeInterval = 60 * 60
@@ -12,7 +12,7 @@ import UIKit
     static func start(runtime: AppRuntime) {
         guard CrashReports.enabled, days == nil else { return }
         let days = UsageDays(
-            store: FileUsageStore(), version: AppVersion.marketing, release: true,
+            store: FileUsageStore(), version: AppVersion.marketing,
             signedIn: { [weak runtime] in runtime?.account != nil })
         days.load()
         self.days = days

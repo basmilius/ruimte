@@ -8,27 +8,33 @@ import RuimteTransport
 struct SubagentCrumb: Hashable, Identifiable {
     let toolUseID: String
     let description: String
-    var id: String { toolUseID }
+    /// The chat that made the call, for one below another agent; nil for the chat the page belongs to.
+    var chatID: String?
+    /// The row it was opened from, for a chat that does not hold that row in the messages it loaded.
+    var row: ChatSubagentItem?
+    /// Two chats can hold a call of the same id.
+    var id: String { "\(chatID ?? "")/\(toolUseID)" }
 
     init(_ agent: ChatSubagentItem) {
-        toolUseID = agent.toolUseId
-        description = ChatSubagents.title(agent)
+        self.init(toolUseID: agent.toolUseId, description: ChatSubagents.title(agent), row: agent)
     }
 
-    init(toolUseID: String, description: String) {
+    init(toolUseID: String, description: String, chatID: String? = nil, row: ChatSubagentItem? = nil) {
         self.toolUseID = toolUseID
         self.description = description
+        self.chatID = chatID
+        self.row = row
     }
-}
 
-struct SubagentListRoute: Hashable, Identifiable {
-    let chatID: String
-    var id: String { chatID }
+    /// The row moves on while the agent works, and it stays the same conversation.
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id && lhs.description == rhs.description }
+
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
 /// The state a sub-agent's entry shows in front of its title: the words of the wire, plus the cancelled and the paused
 /// that only a task's own record still tells apart from a failure and a run.
-enum SubagentStatusWord: String, CaseIterable {
+enum SubagentStatusWord: String {
     case running, paused, done, failed, cancelled
 
     /// Every word the wire has, so a status added to `ChatSubagentStatusSchema` stops compiling here.
@@ -47,6 +53,16 @@ enum SubagentStatusWord: String, CaseIterable {
         case .done: String(localized: "Done")
         case .failed: String(localized: "Failed")
         case .cancelled: String(localized: "Canceled")
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .running: "loader-circle"
+        case .paused: "circle-pause"
+        case .done: "circle-check"
+        case .failed: "circle-x"
+        case .cancelled: "circle-slash"
         }
     }
 
@@ -77,16 +93,20 @@ enum TaskRowState: String, Equatable {
     }
 }
 
-/// The latest thing a sub-agent did, as its entry says it: a tool call, or text it wrote.
-enum SubagentPreview: Equatable {
-    case tool(name: String, detail: String)
-    case text(String)
-}
+/// What the Stop of an agent at work does: a task stops the node working on it, `native` has the CLI stop its own
+/// sub-agent, and one the CLI cannot stop is only marked stopped, so it may keep working until the chat's process ends.
+enum SubagentStop: Equatable {
+    /// The task of the agent with this id, so a row that moved to another one no longer offers the same stop.
+    case task(String)
+    case native, mark
 
-/// What the Stop of an active entry does: a task stops the node working on it, and a subagent of the CLI's own is
-/// only marked stopped, since no CLI stops one on its own.
-enum SubagentStop {
-    case task, mark
+    var title: String {
+        switch self {
+        case .task: String(localized: "Stop task")
+        case .native: String(localized: "Stop")
+        case .mark: String(localized: "Mark as stopped")
+        }
+    }
 }
 
 enum ChatSubagents {
@@ -100,10 +120,6 @@ enum ChatSubagents {
 
     static func canOpen(_ agent: ChatSubagentItem) -> Bool {
         !agent.toolUseId.isEmpty
-    }
-
-    static func openable(_ items: [ChatItem]) -> [ChatSubagentItem] {
-        items.compactMap(\.subagentItem).filter(canOpen)
     }
 
     /// The sub-agents the composer's chip speaks for, as `activeSubagents` in `@adecore/agent-contracts` picks them:
@@ -120,35 +136,6 @@ enum ChatSubagents {
         }.map(\.1)
     }
 
-    /// The one state the chip shows for all of them: work in progress first, then work held up, then whatever went wrong.
-    static func summaryWord(_ words: [SubagentStatusWord]) -> SubagentStatusWord {
-        [.running, .paused, .failed, .cancelled].first { words.contains($0) } ?? .done
-    }
-
-    /// The number on the chip: the ones still at work, a paused one included, and all of them once none is.
-    static func badgeCount(_ words: [SubagentStatusWord]) -> Int {
-        let active = words.count { $0 == .running || $0 == .paused }
-        return active > 0 ? active : words.count
-    }
-
-    /// How far delegated work is, as `progressOf` in `subagent-list.ts` of ADE CORE counts it: what settled as done,
-    /// what still runs or waits, and how many of those wait on a person.
-    static func progress(_ states: [TaskRowState]) -> (done: Int, total: Int, waiting: Int, active: Int) {
-        (
-            states.count { $0 == .done }, states.count, states.count { $0 == .waiting },
-            states.count { $0 == .running || $0 == .paused || $0 == .waiting }
-        )
-    }
-
-    /// What the chip says: while more than one works and some still run, how far they got and how many need the person;
-    /// otherwise how many there are.
-    static func chipLabel(_ states: [TaskRowState], words: [SubagentStatusWord]) -> String {
-        let counts = progress(states)
-        guard counts.active > 0, counts.total > 1 else { return ChatBackground.subagents(badgeCount(words)) }
-        let text = String(localized: "\(counts.done) of \(counts.total) sub-agents done")
-        return counts.waiting > 0 ? "\(text), \(String(localized: "\(counts.waiting) need you"))" : text
-    }
-
     /// The task a row stands for, whose id the daemon wrote into the row's own, as `taskIdOfRow` reads it.
     static func taskID(_ agent: ChatSubagentItem) -> String? {
         taskID(id: agent.id, origin: agent.origin?.rawValue)
@@ -160,31 +147,47 @@ enum ChatSubagents {
         return task.isEmpty ? nil : task
     }
 
+    /// A row as its task stands now: who works on it and how it ended. The row a fork copied never learns either, and
+    /// the row of the chat that gave the task may lag. It names no agent while nobody can tell who has the task.
+    @MainActor static func current(_ agent: ChatSubagentItem, in tasks: TaskStore?, forkedAt: Double?)
+        -> ChatSubagentItem
+    {
+        current(agent, task: taskID(agent).flatMap { tasks?.task($0) }, forkedAt: forkedAt)
+    }
+
+    static func current(_ agent: ChatSubagentItem, task: AgentTask?, forkedAt: Double?) -> ChatSubagentItem {
+        let childID = AgentCall(agent).agent(task: task, forkedAt: forkedAt)?.id
+        guard task != nil || childID != agent.childId else { return agent }
+        let status: ChatSubagentStatus =
+            switch task?.status {
+            case .open: .running
+            case .done: .done
+            case .failed, .cancelled: .failed
+            case .unknown, nil: agent.status
+            }
+        return ChatSubagentItem(
+            id: agent.id, createdAt: agent.createdAt, turnId: agent.turnId, kind: agent.kind,
+            toolUseId: agent.toolUseId, description: agent.description, subagentType: agent.subagentType,
+            model: agent.model, prompt: agent.prompt, background: agent.background, status: status,
+            stopped: agent.stopped, startedAt: agent.startedAt, finishedAt: task.map(\.settledAt) ?? agent.finishedAt,
+            summary: agent.summary,
+            result: task?.result?.text ?? agent.result, usage: agent.usage, lastTool: agent.lastTool,
+            outputFile: agent.outputFile, itemsTruncated: agent.itemsTruncated, native: agent.native,
+            origin: agent.origin, childId: childID,
+            parentToolUseId: agent.parentToolUseId)
+    }
+
     @MainActor static func childWaiting(_ agent: ChatSubagentItem, attention: AttentionStore?) -> Bool {
         guard let id = agent.childId, let attention else { return false }
         return attention.needsYou(id) || attention.waits[id] != nil
     }
 
-    /// A cancelled task is a failed row on the wire and a paused one a running row, and only the task itself still says
-    /// which it is.
+    /// A stopped agent and a cancelled task are a failed row on the wire, and a paused one a running row. The row says that
+    /// its agent was stopped; the other two only the task itself still says.
     static func statusWord(_ agent: ChatSubagentItem, task: AgentTask?) -> SubagentStatusWord {
-        if agent.status == .failed, task?.status == .cancelled { return .cancelled }
+        if agent.status == .failed, agent.stopped == true || task?.status == .cancelled { return .cancelled }
         if agent.status == .running, task?.status == .open, task?.paused != nil { return .paused }
         return SubagentStatusWord(agent.status)
-    }
-
-    /// Whether a row of the chip's menu stands for a child that waits on the person's answer, which the row opens.
-    static func asksPerson(_ agent: ChatSubagentItem, task: AgentTask?, waiting: Bool) -> Bool {
-        agent.childId != nil && taskRowState(agent, task: task, childWaiting: waiting) == .waiting
-    }
-
-    /// What a row of the chip's menu says under its title: its state, which names a child that waits on the person,
-    /// and for a settled one when it ended.
-    static func menuDetail(_ agent: ChatSubagentItem, task: AgentTask?, waiting: Bool, time: String?) -> String {
-        let state =
-            asksPerson(agent, task: task, waiting: waiting)
-            ? String(localized: "Waiting for you") : statusWord(agent, task: task).title
-        return [state, time].compactMap { $0 }.joined(separator: " · ")
     }
 
     static func taskRowState(_ agent: ChatSubagentItem, task: AgentTask?, childWaiting: Bool) -> TaskRowState {
@@ -197,27 +200,26 @@ enum ChatSubagents {
         }
     }
 
-    static func taskStateText(_ state: TaskRowState, task: AgentTask?, now: Date, locale: FormatLocale = .current)
-        -> String
-    {
-        switch state {
-        case .running: return String(localized: "Running")
-        case .waiting: return String(localized: "Waiting for you")
-        case .paused:
-            guard let until = task?.paused?.until else { return String(localized: "Paused") }
-            let time = Format.moment(Date(timeIntervalSince1970: until / 1000), now: now, in: locale)
-            return String(localized: "Paused until \(time)", comment: "%@ is a time, or a day and a time")
-        case .done: return String(localized: "Done")
-        case .failed: return String(localized: "Failed")
-        case .cancelled: return String(localized: "Canceled")
+    static func pausedWords(_ task: AgentTask?, now: Date, locale: FormatLocale = .current) -> String {
+        guard let until = task?.paused?.until else {
+            return String(localized: "paused", comment: "A task of an agent, lowercase")
         }
+        let time = Format.moment(Date(timeIntervalSince1970: until / 1000), now: now, in: locale)
+        return String(localized: "paused until \(time)", comment: "%@ is a time, or a day and a time")
     }
 
-    /// What the task is about, after the model of the agent working on it when that is known.
-    static func taskTitle(_ agent: ChatSubagentItem, model: String?) -> String {
-        let title = agent.description.isEmpty ? String(localized: "Task") : agent.description
-        guard let model, !model.isEmpty else { return title }
-        return String(localized: "\(model): \(title)")
+    static func failedWords(_ duration: String?) -> String {
+        duration.map { String(localized: "failed after \($0)", comment: "%@ is how long an agent worked") }
+            ?? String(localized: "failed", comment: "On the line of a call, lowercase")
+    }
+
+    /// What a closed line says behind the name: the tool the agent is at, or the first line of what it found.
+    static func aside(_ agent: ChatSubagentItem) -> String {
+        let text = agent.status == .running ? agent.lastTool ?? agent.summary : agent.result ?? agent.summary
+        let line =
+            ChatThought.stripMarkdown(String((text ?? "").prefix(previewCharacters)))
+            .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? ""
+        return line == title(agent) ? "" : line
     }
 
     /// When a task was given and settled. Its own record says so first; the row copies those, but may lag behind it.
@@ -233,73 +235,14 @@ enum ChatSubagents {
         return Format.elapsedShort(milliseconds: finishedAt - span.startedAt)
     }
 
-    /// What a settled sub-agent's line says on its right: how it ended, and how long it took when that is known.
-    static func outcome(_ agent: ChatSubagentItem) -> String? {
-        guard agent.status != .running else { return nil }
+    /// What a settled sub-agent's line says on its right: how long it took, and that it failed.
+    static func outcome(_ agent: ChatSubagentItem) -> String {
         let duration = agent.finishedAt.map { Format.elapsedShort(milliseconds: $0 - agent.startedAt) }
-        if agent.status == .failed {
-            return duration.map { String(localized: "failed in \($0)") } ?? String(localized: "Failed")
+        switch statusWord(agent, task: nil) {
+        case .failed: return failedWords(duration)
+        case .cancelled: return duration ?? String(localized: "canceled", comment: "A task of an agent, lowercase")
+        default: return duration ?? String(localized: "done", comment: "How an agent ended, lowercase")
         }
-        return duration.map { String(localized: "done in \($0)") } ?? String(localized: "Done")
-    }
-
-    /// What of every sub-agent's own work the parent's thread kept, by the call that opened it, in thread order.
-    static func threadWork(_ items: [ChatItem]) -> [String: [ChatItem]] {
-        var work: [String: [ChatItem]] = [:]
-        for item in items {
-            switch item {
-            case .tool, .assistant:
-                if let parent = item.parentToolUseID, !parent.isEmpty { work[parent, default: []].append(item) }
-            default: continue
-            }
-        }
-        return work
-    }
-
-    /// Running on top and everything that settled below it, the most recently updated first in each.
-    static func sections(_ agents: [ChatSubagentItem], work: [String: [ChatItem]])
-        -> (active: [ChatSubagentItem], done: [ChatSubagentItem])
-    {
-        (
-            newestFirst(agents.filter { $0.status == .running }, work: work),
-            newestFirst(agents.filter { $0.status != .running }, work: work)
-        )
-    }
-
-    /// When an entry last moved: the latest step the thread kept of a running one, else its start; the end of a
-    /// settled one.
-    private static func updatedAt(_ agent: ChatSubagentItem, work: [ChatItem]) -> Double? {
-        guard agent.status == .running else { return agent.finishedAt.flatMap { $0 > 0 ? $0 : nil } }
-        let at = max(work.map(\.createdAt).max() ?? 0, agent.startedAt)
-        return at > 0 ? at : nil
-    }
-
-    /// Newest first; an entry that knows no time goes below the rest, in the order the thread has them.
-    private static func newestFirst(_ agents: [ChatSubagentItem], work: [String: [ChatItem]]) -> [ChatSubagentItem] {
-        agents.enumerated()
-            .map {
-                (agent: $0.element, index: $0.offset, at: updatedAt($0.element, work: work[$0.element.toolUseId] ?? []))
-            }
-            .sorted { left, right in
-                switch (left.at, right.at) {
-                case (let l?, let r?): l == r ? left.index < right.index : l > r
-                case (nil, nil): left.index < right.index
-                case (nil, _): false
-                case (_, nil): true
-                }
-            }
-            .map(\.agent)
-    }
-
-    // What Claude Code leaves as a background agent's result once the agent handed its report back with
-    // `SubagentHandback`: a fixed notice with the agent's id. Only that opening is matched.
-    private static var handbackNotice: Regex<Substring> {
-        #/^This agent's report was delivered to you as a message from "[^"\s]+"/#
-    }
-
-    static func isHandbackNotice(_ text: String?) -> Bool {
-        guard let text else { return false }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines).firstMatch(of: handbackNotice) != nil
     }
 
     /// The report a `SubagentHandback` call carries in `input.message`, or nil for any other item.
@@ -311,88 +254,21 @@ enum ChatSubagents {
         return message
     }
 
-    static func lastHandbackReport(_ items: [ChatItem]) -> String? {
-        items.reversed().lazy.compactMap(handbackReport).first
-    }
-
-    private static func oneLine(_ text: String) -> String {
-        String(text.prefix(previewCharacters)).split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    }
-
-    /// A reply is Markdown, and the entry draws it as the plain text the thread would render it to.
-    private static func prose(_ text: String) -> String {
-        var plain = String(text.prefix(previewCharacters))
-        plain = plain.replacing(#/!?\[([^\]]*)\]\([^)]*\)/#) { String($0.output.1) }
-        plain = plain.replacing(#/(?m)^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/#, with: "")
-        plain = plain.replacing(#/[*_`~]+/#, with: "")
-        return oneLine(plain)
-    }
-
-    static func previewOfItem(_ item: ChatItem) -> SubagentPreview? {
-        switch item {
-        case .tool(let tool):
-            // A preview has one line for the whole entry, so a call with nothing to say falls back to what the CLI
-            // reports about its progress. The tool row itself has no such fallback.
-            let summary = ChatToolPresentation.summary(tool)
-            let detail = summary.isEmpty ? tool.progress?.description ?? "" : summary
-            return .tool(name: tool.name, detail: oneLine(detail))
-        case .assistant(let reply):
-            let text = prose(reply.text)
-            return text.isEmpty ? nil : .text(text)
-        case .subagent(let agent):
-            return .tool(
-                name: agent.origin == .ruimte ? String(localized: "Task") : String(localized: "Agent"),
-                detail: oneLine(agent.description))
-        default: return nil
-        }
-    }
-
-    static func latestPreview(_ items: [ChatItem]) -> SubagentPreview? {
-        items.reversed().lazy.compactMap(previewOfItem).first
-    }
-
-    /// The thread kept the beginning of a sub-agent that did too much, so only a thread that kept all of it has the
-    /// latest step.
-    private static func threadHasLatest(_ agent: ChatSubagentItem, work: [ChatItem]) -> Bool {
-        !agent.itemsTruncated && !work.isEmpty
-    }
-
-    private static func reportIsNotice(_ agent: ChatSubagentItem, work: [ChatItem]) -> Bool {
-        lastHandbackReport(work) == nil && isHandbackNotice(agent.result ?? agent.summary)
-    }
-
-    /// Whether the entry reads the newest end of the conversation from the machine: only when the parent's thread
-    /// does not hold its latest step, which is a task, a Codex agent and a Claude agent past what the thread keeps.
-    static func needsTail(_ agent: ChatSubagentItem, work: [ChatItem]) -> Bool {
-        (agent.status == .running || reportIsNotice(agent, work: work))
-            && !threadHasLatest(agent, work: work) && canOpen(agent)
-    }
-
-    static func preview(_ agent: ChatSubagentItem, work: [ChatItem], tail: [ChatItem]?) -> SubagentPreview? {
-        let fromThread = threadHasLatest(agent, work: work) ? latestPreview(work) : nil
-        let summary = agent.summary ?? ""
-        if agent.status == .running {
-            if let latest = fromThread ?? tail.flatMap(latestPreview) { return latest }
-            let lastTool = agent.lastTool ?? ""
-            if !lastTool.isEmpty { return .tool(name: lastTool, detail: oneLine(summary)) }
-            return summary.isEmpty ? nil : .text(oneLine(summary))
-        }
-        // A report handed back with `SubagentHandback` is the real one; the result then only says where it went.
-        if let handedBack = lastHandbackReport(work) ?? tail.flatMap(lastHandbackReport) {
-            return .text(prose(handedBack))
-        }
-        let notice = isHandbackNotice(agent.result ?? agent.summary)
-        let report = notice ? "" : prose(agent.result ?? "")
-        if !report.isEmpty { return .text(report) }
-        if let latest = fromThread ?? (notice ? tail.flatMap(latestPreview) : nil) { return latest }
-        return !summary.isEmpty && !isHandbackNotice(summary) ? .text(oneLine(summary)) : nil
-    }
-
     /// While the chat's turn runs that turn may still wait on a subagent of the CLI's own, so stopping the turn is the
-    /// only offer then.
-    static func stop(_ agent: ChatSubagentItem, turnRunning: Bool) -> SubagentStop? {
-        guard agent.status == .running else { return nil }
-        if agent.origin == .ruimte { return agent.childId == nil ? nil : .task }
+    /// only offer then. A fork copies the rows of the tasks its original gave, and a stop from there would end the agent
+    /// of the original, so there is none for a task of another chat nor for a copied row whose task is not known. There
+    /// is none either for a task that was handed over, since an older machine stops the agent on the row.
+    static func stop(
+        _ call: AgentCall, task: AgentTask?, in chatID: String, forkedAt: Double?, turnRunning: Bool
+    ) -> SubagentStop? {
+        guard call.status == .running else { return nil }
+        if call.origin == "ruimte" {
+            guard case .known(let childID) = call.agent(task: task, forkedAt: forkedAt),
+                task.map({ $0.parentId == chatID && $0.status == .open }) ?? true
+            else { return nil }
+            return .task(childID)
+        }
+        if call.native { return .native }
         return turnRunning ? nil : .mark
     }
 
@@ -427,31 +303,37 @@ enum ChatSubagents {
         return facts
     }
 
-    static func stopsTaskWarning(_ agents: Int) -> String {
+    static func stopsTaskWarning(_ agents: Int?) -> String {
         let warning = String(
             localized:
-                "Ends the agent and cancels the task. The chat that gave it hears nothing. Its node stays on the canvas."
+                "Stops the agent and its task, without telling the chat that gave it. The node stays on the canvas."
         )
         return agents == 0 ? warning : "\(warning) \(endsAgentsWarning(agents))"
     }
 
-    static func stopsSubagentsWarning(_ agents: Int) -> String {
+    static func stopsSubagentsWarning(_ agents: Int?) -> String {
         let warning = String(localized: "Stops the turn and marks the chat's own sub-agents as stopped.")
         return "\(warning) \(endsAgentsWarning(agents))"
     }
 
-    static func endsAgentsWarning(_ agents: Int) -> String {
-        String(
+    static func endsAgentsWarning(_ agents: Int?) -> String {
+        guard let agents else {
+            return String(
+                localized: "Also stops the agents it started. Their nodes and work stay on the canvas.")
+        }
+        return String(
             localized:
                 "Also ends the \(agents) agents it opened. Their nodes and work so far stay on the canvas.")
     }
 
-    /// The live agents these nodes opened, counted once. A machine that does not know the question counts none.
-    @MainActor static func agentsEnded(with nodeIDs: [String], client: any MachineRequesting) async -> Int {
+    /// The live agents these nodes opened, counted once; nil when the machine did not answer for one of them.
+    @MainActor static func agentsEnded(with nodeIDs: [String], client: any MachineRequesting) async -> Int? {
         var ended = Set<String>()
         for nodeID in nodeIDs {
-            let result = try? await client.request(.agentChildren, payload: .object(["nodeId": .string(nodeID)]))
-            for id in result?.list("nodeIds").compactMap(\.stringValue) ?? [] { ended.insert(id) }
+            guard
+                let result = try? await client.request(.agentChildren, payload: .object(["nodeId": .string(nodeID)]))
+            else { return nil }
+            ended.formUnion(result.list("nodeIds").compactMap(\.stringValue))
         }
         return ended.subtracting(nodeIDs).count
     }
@@ -462,7 +344,7 @@ enum ChatSubagents {
         -> (items: [ChatItem], cursor: String?, replaced: Bool)
     {
         let known = Dictionary(current.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { $1 })
-        if !current.isEmpty, !page.isEmpty, !page.contains(where: { known[$0.id] != nil }) {
+        if !current.isEmpty, !page.contains(where: { known[$0.id] != nil }) {
             return (page, pageCursor, true)
         }
         var items = current
@@ -511,13 +393,20 @@ final class SubagentConversation {
     private(set) var live = false
     private(set) var loadingEarlier = false
     private(set) var error: String?
+    /// Why the page before did not load, until it does or the newest page is read again.
+    private(set) var earlierFailure: String?
     /// The requests of a delegated chat that still wait, answered in that chat, which `delegatedChat` names.
     private(set) var pending: [ChatItem] = []
     private(set) var delegatedChat: (chatID: String, provider: String)?
+    /// Draws the interactive blocks of a delegated chat, the only ones the machine compiled.
+    private(set) var uiModels: ChatUiModels?
+    /// Where the agent works, which may be a worktree of its own.
+    private(set) var cwd: String?
     @ObservationIgnored var onChange: (Change) -> Void = { _ in }
     @ObservationIgnored private let client: any MachineRequesting
     @ObservationIgnored private let chatID: String
     @ObservationIgnored private let toolUseID: String
+    @ObservationIgnored private let machineID: String
     @ObservationIgnored private let limit: Int
     // Only the event and the link: the watch is a flag of the read itself, counted by `SubagentWatches`, and the
     // reads wait in their own queue.
@@ -530,8 +419,10 @@ final class SubagentConversation {
             }
         ],
         connection: { [weak self] connected in
-            guard let self, connected else { return }
-            enqueue { await self.readNewest(watch: true) }
+            guard let self else { return }
+            watched = false
+            guard connected else { return }
+            enqueue { await self.readNewest() }
         })
     @ObservationIgnored private var queue: Task<Void, Never>?
     @ObservationIgnored private var refreshWaiting = false
@@ -539,11 +430,17 @@ final class SubagentConversation {
     /// A page that failed is not asked for again on its own; a scroll would ask on every frame.
     @ObservationIgnored private var failedCursor: String?
     @ObservationIgnored private var holding = false
+    /// Whether the machine follows the conversation for this link; a read that failed set nothing up.
+    @ObservationIgnored private var watched = false
 
-    init(client: any MachineRequesting, chatID: String, toolUseID: String, limit: Int = SubagentConversation.pageSize) {
+    init(
+        client: any MachineRequesting, chatID: String, toolUseID: String, machineID: String = "local",
+        limit: Int = SubagentConversation.pageSize
+    ) {
         self.client = client
         self.chatID = chatID
         self.toolUseID = toolUseID
+        self.machineID = machineID
         self.limit = limit
     }
 
@@ -559,6 +456,8 @@ final class SubagentConversation {
     func stop() {
         feed.stop()
         queue?.cancel()
+        // A cancelled read never runs, so it does not clear its own flag.
+        refreshWaiting = false
         earlierWaiting = false
         guard holding else { return }
         holding = false
@@ -575,8 +474,20 @@ final class SubagentConversation {
         refreshWaiting = true
         enqueue {
             self.refreshWaiting = false
-            await self.readNewest(watch: false)
+            await self.readNewest()
         }
+    }
+
+    /// Reads a conversation that did not load again, and says so meanwhile.
+    func retry() {
+        if status == .failed { status = .loading }
+        refresh()
+    }
+
+    func retryEarlier() {
+        failedCursor = nil
+        earlierFailure = nil
+        loadEarlier()
     }
 
     /// The page before; calls that arrive while one waits or runs become that one, since a scroll asks on every frame.
@@ -591,6 +502,7 @@ final class SubagentConversation {
             do {
                 let page = try await self.ask(cursor: cursor, limit: Self.pageSize, watch: nil)
                 guard !Task.isCancelled else { return }
+                guard page.context?.chatId == self.delegatedChat?.chatID else { return await self.readNewest() }
                 let older = page.items
                 self.items = older + self.items
                 self.readPending(page)
@@ -601,23 +513,26 @@ final class SubagentConversation {
                 // The record was written again under this page; what it holds now is the only truth.
                 self.items = []
                 self.cursor = nil
-                await self.readNewest(watch: false)
+                await self.readNewest()
             } catch is CancellationError {
             } catch {
                 self.failedCursor = cursor
-                self.error = error.localizedDescription
+                self.earlierFailure = error.localizedDescription
             }
         }
     }
 
-    private func readNewest(watch: Bool) async {
+    private func readNewest() async {
         do {
-            let page = try await ask(cursor: nil, limit: limit, watch: watch ? true : nil)
+            let page = try await ask(cursor: nil, limit: limit, watch: watched ? nil : true)
             guard !Task.isCancelled, holding else { return }
+            watched = true
             let incoming = page.items
             let previous = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+            // A task that went to another agent goes on in that agent's chat, which may start as a copy of this one.
+            let handedOn = page.context?.chatId != delegatedChat?.chatID
             let merged = ChatSubagents.mergeNewest(
-                current: items, cursor: cursor, page: incoming, pageCursor: page.history.cursor)
+                current: handedOn ? [] : items, cursor: cursor, page: incoming, pageCursor: page.history.cursor)
             items = merged.items
             cursor = merged.cursor
             readPending(page)
@@ -625,6 +540,7 @@ final class SubagentConversation {
             status = .ready
             error = nil
             failedCursor = nil
+            earlierFailure = nil
             if merged.replaced {
                 onChange(.replaced(items))
             } else {
@@ -652,7 +568,12 @@ final class SubagentConversation {
     /// newest page, which is why the machine names them apart.
     private func readPending(_ page: ChatSubagentPage) {
         let chatID = page.context?.chatId
+        if let context = page.context, !context.cwd.isEmpty, context.cwd != cwd { cwd = context.cwd }
         let next = chatID.map { (chatID: $0, provider: page.context?.provider ?? "") }
+        // Before the chat, whose timeline takes them as it is made.
+        if chatID != uiModels?.chatID {
+            uiModels = chatID.map { ChatUiModels(scopeID: machineID, chatID: $0, client: client, rereads: false) }
+        }
         if next?.chatID != delegatedChat?.chatID || next?.provider != delegatedChat?.provider { delegatedChat = next }
         // `isPending` holds only what this app can answer; a request it cannot read is answered on the machine.
         let listed = page.pending?.arrayValue.map {

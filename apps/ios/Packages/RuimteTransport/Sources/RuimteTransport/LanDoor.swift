@@ -80,7 +80,7 @@ public struct LanDoorPeer {
                 throw TransportFailure.invalid(
                     String(
                         localized:
-                            "A connection on the local network claims to come from the machine but cannot be verified.",
+                            "Could not verify that this connection comes from the machine.",
                         bundle: .module))
             }
             return [.signal(envelope)]
@@ -104,7 +104,7 @@ public struct LanDoorPeer {
     }
 
     private static var unproven: TransportFailure {
-        .invalid(String(localized: "The machine on the local network did not prove its identity.", bundle: .module))
+        .invalid(String(localized: "The machine could not prove its identity.", bundle: .module))
     }
 }
 
@@ -204,6 +204,17 @@ public struct LanDoorPeer {
 
     public func skip(machineID: String) {
         skippedUntil[machineID] = now() + Self.skipMilliseconds
+    }
+
+    /// A door is skipped only while the broker gets through: without internet, or for a machine that lost it, the door
+    /// is the only way left.
+    public func unskip(machineID: String) {
+        skippedUntil.removeValue(forKey: machineID)
+    }
+
+    /// Another network may well have a door that works.
+    public func networkChanged() {
+        skippedUntil.removeAll()
     }
 
     public func forget(machineID: String) {

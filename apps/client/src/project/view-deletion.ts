@@ -1,5 +1,5 @@
 import { useChats } from '@adecore/agents-react/state';
-import { isFileView, resolveStoredPath, sessionNodesOfView, type ProjectNode, type ProjectView, nodeChats } from '@ruimte/contracts';
+import { isFileView, resolveStoredPath, sessionNodesOfNode, sessionNodesOfView, type ProjectNode, type ProjectView } from '@ruimte/contracts';
 import { agentsEndedBy } from '@/agents/end-children';
 import { callerName } from '@/project/show-view';
 import { nodeWorking } from '@/state/agent-work';
@@ -38,7 +38,7 @@ export const liveViewDeletion: ViewDeletionMachine = {
     folder: () => useProject.getState().current?.folder ?? null,
     isUnsaved: (path) => textDrafts.isUnsaved(currentEndpointId(), path),
     save: (path) => textDrafts.save(currentEndpointId(), path),
-    working: (node) => nodeWorking(node, useSessions.getState().byKey, useChats.getState().byKey, currentEndpointId()),
+    working: (node) => nodeWorking(node, useSessions.getState().byKey, useChats.getState().statusByKey, currentEndpointId()),
     endedBy: (nodeIds) => agentsEndedBy((nodeId) => transportFor(endpointOfNodeId(nodeId)), nodeIds)
 };
 
@@ -65,7 +65,7 @@ async function deletionFacts(
     return {
         unsaved: unsavedOf(files, machine),
         working: nodes.filter((node) => machine.working(node)).map((node) => node.title),
-        ending: ending.map((nodeId) => callerName(views, nodesOfView, nodeId))
+        ending: ending.map((nodeId) => callerName(views, nodeId))
     };
 }
 
@@ -84,7 +84,7 @@ export function viewDeletionFacts(view: ProjectView, views: readonly ProjectView
 export function nodeDeletionFacts(nodes: readonly ProjectNode[], views: readonly ProjectView[], machine: ViewDeletionMachine): Promise<ViewDeletionFacts> {
     return deletionFacts(
         nodeRefsOf(nodes),
-        nodes.flatMap((node) => (node.kind === 'terminal' ? [node.id] : nodeChats(node).map((chat) => chat.id))),
+        nodes.flatMap(sessionNodesOfNode).map((node) => node.id),
         filesOfNodes(nodes, machine.folder()),
         views,
         machine

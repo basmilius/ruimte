@@ -68,6 +68,11 @@ describe('problemEvent', () => {
         const cleared = problemEvent({ kind: 'session-cleared', reason: 'bad-signature' });
         expect(cleared.tags).toEqual({ problem: 'session-cleared', reason: 'bad-signature' });
         expect(cleared.fingerprint).toEqual(['session-cleared', 'bad-signature']);
+
+        const beforeSend = shellBeforeSend(IDENTITY, memoryDedupeStore());
+
+        expect(beforeSend(fallback)?.tags).toEqual(fallback.tags);
+        expect(beforeSend(cleared)?.tags).toEqual(cleared.tags);
     });
 });
 

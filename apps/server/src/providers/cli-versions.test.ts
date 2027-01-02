@@ -147,12 +147,22 @@ const REAL: Record<string, string> = {
     '/opt/homebrew/bin/codex': '/opt/homebrew/Cellar/codex/0.160.0/bin/codex'
 };
 
-function versions(options: { run?: VersionRun; latest?: string; own?: OwnInstall | null; real?: (path: string) => string | undefined } = {}) {
+function versions(
+    options: {
+        run?: VersionRun;
+        latest?: string;
+        own?: OwnInstall | null;
+        real?: (path: string) => string | undefined;
+        copilotVersion?: () => string;
+    } = {}
+) {
     const ran: string[][] = [];
     const invalidated: string[] = [];
     let copilot = '1.0.101';
     const reader = (path: string): string | null =>
-        path === '/opt/homebrew/lib/node_modules/@github/copilot/package.json' ? JSON.stringify({ version: copilot }) : readText(path);
+        path === '/opt/homebrew/lib/node_modules/@github/copilot/package.json'
+            ? JSON.stringify({ version: options.copilotVersion?.() ?? copilot })
+            : readText(path);
     const cli = new CliVersions({
         executables: { claude: 'claude', copilot: 'copilot', codex: 'codex' },
         own: (kind) => (kind === 'antigravity' ? (options.own ?? null) : null),
@@ -205,6 +215,24 @@ describe('CliVersions', () => {
         expect(after.error).toContain('npm kept version 1.0.101');
     });
 
+    test('a failed update stays until the CLI has another version', async () => {
+        let copilot = '1.0.101';
+        const { cli } = versions({
+            run: async (command) =>
+                command.includes('info')
+                    ? { exitCode: 0, stdout: JSON.stringify({ formulae: [{ versions: { stable: '0.160.0' }, outdated: false }] }), stderr: '' }
+                    : { exitCode: 1, stdout: '', stderr: 'EACCES' },
+            copilotVersion: () => copilot
+        });
+        expect(await cli.update('copilot')).toMatchObject({ state: 'failed', error: expect.stringContaining('EACCES') });
+        expect(await cli.one('copilot', true)).toMatchObject({ state: 'failed', updatable: true, error: expect.stringContaining('EACCES') });
+
+        copilot = '1.0.110';
+        const after = await cli.one('copilot', true);
+        expect(after).toMatchObject({ state: 'idle', version: '1.0.110', updatable: false });
+        expect(after.error).toBeUndefined();
+    });
+
     test('a Homebrew upgrade that only rebuilds the formula at the same version succeeds', async () => {
         let codex = '/opt/homebrew/Cellar/codex/0.160.0_1/bin/codex';
         const { cli } = versions({
@@ -236,8 +264,8 @@ describe('CliVersions', () => {
         await expect(cli.update('claude')).rejects.toThrow('no update');
     });
 
-    test("Ruimte's own install updates to the version it pins", async () => {
-        let installed = '1.4.0';
+    test.each(['1.4.0', '1.5.0'])("Ruimte's own install goes from %s to the version it is offered", async (from) => {
+        let installed: string = from;
         const own: OwnInstall = {
             get version() {
                 return installed;

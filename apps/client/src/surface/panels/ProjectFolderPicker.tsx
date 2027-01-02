@@ -2,8 +2,13 @@ import { FileTree, useFileTree, messageOf } from '@adecore/ui';
 import { absoluteOf } from '@ruimte/contracts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { basenameOf } from '@/paths/file-path';
-import { buildTreeInput, LOADING_NAME, type EntryCache } from '@/surface/panels/files-tree';
+import { buildTreeInput, LOADING_CSS, LOADING_NAME, type EntryCache } from '@/surface/panels/files-tree';
 import type { Transport } from '@/transport/index';
+
+/* The row of the tree a folder stands in, from its path relative to the root; the root itself is the empty string. */
+function treeRowOf(rootName: string, directory: string): string {
+    return directory === '' ? `${rootName}/` : `${rootName}/${directory}/`;
+}
 
 /*
  * The folders of a project to pick one from, read a level at a time as a person opens them. `onSelect`
@@ -41,7 +46,7 @@ export function ProjectFolderPicker({
         paths: [`${rootName}/${LOADING_NAME}`],
         flattenEmptyDirectories: false,
         initialExpansion: 'closed',
-        unsafeCSS: `[data-item-path$="/${LOADING_NAME}"] { display: none !important; }`,
+        unsafeCSS: LOADING_CSS,
         onSelectionChange: (paths) => select(paths.at(-1) ?? null)
     });
     const input = useMemo(() => buildTreeInput(root, cache, true), [root, cache]);
@@ -79,8 +84,7 @@ export function ProjectFolderPicker({
         void load('');
         const unsubscribe = model.subscribe(() => {
             for (const directory of directories.current) {
-                const path = directory === '' ? `${rootName}/` : `${rootName}/${directory}/`;
-                if (FileTree.directoryHandle(model, path)?.isExpanded()) {
+                if (FileTree.directoryHandle(model, treeRowOf(rootName, directory))?.isExpanded()) {
                     void load(directory);
                 }
             }
@@ -94,13 +98,11 @@ export function ProjectFolderPicker({
     }, [root, rootName, model, transport]);
 
     useEffect(() => {
-        const expanded = directories.current.filter((directory) =>
-            FileTree.directoryHandle(model, directory === '' ? `${rootName}/` : `${rootName}/${directory}/`)?.isExpanded()
-        );
+        const expanded = directories.current.filter((directory) => FileTree.directoryHandle(model, treeRowOf(rootName, directory))?.isExpanded());
         FileTree.resetExpandedPaths(
             model,
             [`${rootName}/`, ...input.paths.map((path) => `${rootName}/${path}`)],
-            new Set(['', ...expanded].map((directory) => (directory === '' ? `${rootName}/` : `${rootName}/${directory}/`)))
+            new Set(['', ...expanded].map((directory) => treeRowOf(rootName, directory)))
         );
     }, [model, rootName, input]);
 

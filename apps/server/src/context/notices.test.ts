@@ -47,7 +47,7 @@ describe('the words of a message', () => {
         const other = { ...correction, from: 'chat-9' };
         expect(messageText(1, [correction], 'term-1')).toContain('the last message of your turn goes back to that agent as the result');
         expect(messageText(2, [correction, other], 'term-1')).toContain('What node term-1 sent belongs to the task it gave you');
-        expect(messageText(1, [other], 'term-1')).toBe(messageText(1, [other]));
+        expect(messageText(1, [other], 'term-1')).toBe(messageText(1, [other], null));
     });
 
     test('reads to a person as the name on the canvas, and falls back to the id of a node without one', () => {
@@ -59,15 +59,15 @@ describe('the words of a message', () => {
         const notice = (from: string, fromTitle: string): Notice => ({ ...left('hi'), from, fromTitle, createdAt: 0 });
         expect(messageLabel([notice('term-1', 'shell')])).toBe('Message from shell');
         expect(messageLabel([notice('term-1', 'shell'), notice('term-3', ''), notice('term-1', 'shell')])).toBe('Messages from shell, node term-3');
-        expect(messageText(2)).toStartWith('2 agents of this project sent you the messages above.');
-        expect(messageText(1)).toContain('Messages wake a chat up to 30 times an hour');
+        expect(messageText(2, [notice('term-1', 'shell'), notice('term-3', '')], null)).toStartWith('2 agents of this project sent you the messages above.');
+        expect(messageText(1, [notice('term-1', 'shell')], null)).toContain('Messages wake a chat up to 30 times an hour');
     });
 
     test('tells its agent a message of an external MCP client came from the person, by the name the client signs with', () => {
         const notice = (from: string, fromTitle: string): Notice => ({ ...left('hi'), from, fromTitle, createdAt: 0 });
         const external = notice('external-cred-1', 'MCP · claude.ai');
-        expect(messageText(1, [external])).toStartWith(`The person's external MCP client "MCP · claude.ai" sent you the message above.`);
-        expect(messageText(2, [notice('term-1', 'shell'), external])).toStartWith(
+        expect(messageText(1, [external], null)).toStartWith(`The person's external MCP client "MCP · claude.ai" sent you the message above.`);
+        expect(messageText(2, [notice('term-1', 'shell'), external], null)).toStartWith(
             `Another agent of this project and the person's external MCP client "MCP · claude.ai" sent you the messages above.`
         );
     });

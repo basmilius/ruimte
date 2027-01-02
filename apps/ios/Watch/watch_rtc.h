@@ -6,7 +6,7 @@
 typedef struct RtcCall RtcCall;
 
 /// 0 wait `value` milliseconds, 1 send `data` to `destination`, 2 an Opus packet, 3 a state in `value`,
-/// 4 a message on the data channel, 5 the call is over. The pointers hold until the next poll.
+/// 5 the call is over. The pointers hold until the next poll.
 typedef struct {
     int32_t kind;
     int64_t value;

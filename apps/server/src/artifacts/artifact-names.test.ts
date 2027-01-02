@@ -8,11 +8,11 @@ function text(value: string): Uint8Array {
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
 
 describe('artifact names', () => {
-    test('a key is lowercase with dashes, and routine keys are the machine own', () => {
+    test('a key is lowercase with dashes', () => {
         expect(checkKey('weekly-report')).toBe('weekly-report');
-        expect(() => checkKey('routine:nightly')).toThrow(expect.objectContaining({ code: 'key-reserved' }));
-        expect(() => checkKey('-lead')).toThrow(expect.objectContaining({ code: 'bad-key' }));
-        expect(() => checkKey('a'.repeat(65))).toThrow(expect.objectContaining({ code: 'bad-key' }));
+        for (const key of ['routine:nightly', '-lead', 'a'.repeat(65)]) {
+            expect(() => checkKey(key)).toThrow(expect.objectContaining({ code: 'bad-key' }));
+        }
     });
 
     test('a file name is a relative label without a way out', () => {
@@ -38,5 +38,14 @@ describe('artifact names', () => {
         expect([kindOf('image/png'), kindOf('text/markdown'), kindOf('text/html'), kindOf('video/mp4'), kindOf('text/csv'), kindOf('application/zip')]).toEqual(
             ['image', 'report', 'page', 'recording', 'export', 'build']
         );
+    });
+
+    test('text is text wherever its last character ends, also when the head was cut inside it', () => {
+        for (const written of ['Tot in het café.\n', 'klaar ✅\n', 'eet café']) {
+            expect(mimeOf('report.md', text(written), text(written).length)).toBe('text/markdown');
+        }
+        const long = text('é'.repeat(100));
+        expect(mimeOf('report.md', long.subarray(0, 51), long.length)).toBe('text/markdown');
+        expect(mimeOf('report.md', new Uint8Array([0x63, 0xe9, 0x2e, 0x0a]), 4)).toBe('application/octet-stream');
     });
 });

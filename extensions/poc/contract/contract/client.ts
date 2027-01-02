@@ -58,7 +58,7 @@ export type SeedNode =
           hidden?: boolean;
           at?: { x: number; y: number };
       }
-    | { id: string; kind: 'extension'; type: string; data: Client.Json; dataVersion?: number };
+    | { id: string; kind: 'extension'; type: string; data: Client.Json };
 
 /*
  * What the agent in a seeded chat or terminal is doing: in a turn, or waiting on a person who may have put it off, and the
@@ -85,8 +85,6 @@ export interface WorldSeed {
     streamStart?: 'held';
     /* The agents the machine can start. */
     providers?: { id: string; name: string }[];
-    /* What is on screen of the canvas in front, at 100%; 1280 by 800 from its origin by default. */
-    visible?: Client.CanvasArea;
     /*
      * The save and open dialogs of the desktop app, answered as the person does: where they save, the file they pick, or
      * null for a canceled dialog. Without them the world has no dialog to save or pick with, as in a browser.
@@ -693,7 +691,11 @@ export function clientContract(open: OpenClientWorld): void {
                 ]
             });
 
-            world.api.canvas.link(REF, REF);
+            expect(world.api.canvas.link(REF, REF)).toMatchObject({ ok: false, error: { code: 'refused' } });
+            expect(world.api.canvas.link(REF, { id: 'gone' })).toStrictEqual({
+                ok: false,
+                error: { code: 'not-found', message: 'No node gone on the canvas of note-1' }
+            });
             world.api.canvas.link({ id: 'shell-1' }, { id: 'chat-1' });
 
             expect(world.links()).toEqual([
@@ -708,6 +710,10 @@ export function clientContract(open: OpenClientWorld): void {
 
             world.select(['note-1', 'shell-1']);
 
+            expect(await api.canvas.remove([{ id: 'gone' }])).toStrictEqual({
+                ok: false,
+                error: { code: 'not-found', message: 'None of these nodes is on the canvas in front' }
+            });
             expect(await api.canvas.remove([REF])).toStrictEqual({ ok: true, value: undefined });
 
             const Selected = () => h('p', null, `selected ${api.useSelection().length}`);
@@ -811,13 +817,7 @@ export function clientContract(open: OpenClientWorld): void {
         });
 
         test('reads what is on screen of the canvas, and whether a node is in view', async () => {
-            const world = await open(
-                {},
-                {
-                    nodes: [{ id: 'far-1', kind: 'terminal', title: 'Far', text: '', at: { x: 4000, y: 4000 } }],
-                    visible: { x: 0, y: 0, width: 1280, height: 800 }
-                }
-            );
+            const world = await open({}, { nodes: [{ id: 'far-1', kind: 'terminal', title: 'Far', text: '', at: { x: 4000, y: 4000 } }] });
             const { api, createElement: h } = world;
             const View = () => {
                 const area = api.useCanvasView((view) => `${view.visible.width}x${view.visible.height} ${view.zoom} ${view.gesture}`);
@@ -1245,7 +1245,7 @@ export function clientContract(open: OpenClientWorld): void {
                 { ok: false, error: { code: 'unavailable', message: 'A terminal cannot be rendered' } },
                 { ok: false, error: { code: 'unavailable', message: 'A canvas cannot be rendered to pdf' } },
                 { ok: false, error: { code: 'unavailable', message: 'A note cannot be rendered to svg' } },
-                { ok: false, error: { code: 'unavailable', message: 'Only a drawing or a diagram renders to svg' } },
+                { ok: false, error: { code: 'unavailable', message: 'Only a drawing, a diagram or a canvas of those renders to svg' } },
                 { ok: false, error: { code: 'not-found', message: 'There is no node gone in this project' } },
                 { ok: false, error: { code: 'unavailable', message: 'This Ruimte cannot render to jpeg' } },
                 { ok: false, error: { code: 'unavailable', message: 'A canvas cannot be rendered to html' } }

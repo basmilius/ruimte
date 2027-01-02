@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
 import { lstat, lutimes, mkdir, readdir, realpath, rm } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
-import { isNotFound } from '@adecore/utils/errors';
+import { hasErrorCode, isNotFound } from '@adecore/utils/errors';
 import { writeAtomic } from '@adecore/utils/fs';
-import { UNKNOWN_KIND, ViewImageSchema, viewImageOf, type ProjectView, type ViewImage, type ViewImageVariant } from '@ruimte/contracts';
+import { ICON_MAX_BYTES, UNKNOWN_KIND, ViewImageSchema, viewImageOf, type ProjectView, type ViewImage, type ViewImageVariant } from '@ruimte/contracts';
 import { bestEffort } from '../best-effort.ts';
 import { ProjectError } from './project-error.ts';
-import { ICON_EXTENSION_BY_MIME, privateDirOf } from './project-files.ts';
-import { ICON_MAX_BYTES, readImage, sniffIconMime } from './project-identity.ts';
+import { ICON_EXTENSION_BY_MIME, privateDirOf, type ViewSides } from './project-files.ts';
+import { readImage, sniffIconMime } from './project-identity.ts';
 
 /*
  * A view's image is a file named by its own digest, under `.ruimte/view-icons/` for a shared view and under
@@ -15,7 +15,7 @@ import { ICON_MAX_BYTES, readImage, sniffIconMime } from './project-identity.ts'
  * same bytes share one file. The document names the file, never the other way round: a file a person drops in
  * the folder by hand is not picked up, since no view names its digest.
  */
-export const VIEW_ICONS_DIR = 'view-icons';
+const VIEW_ICONS_DIR = 'view-icons';
 
 // An image a write let go of stays this long, so an undo still finds it, also after another client opened and closed the project.
 export const VIEW_ICON_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -40,10 +40,6 @@ export function viewIconFileOf(variant: ViewImageVariant): string {
     return `${variant.digest}.${variant.ext}`;
 }
 
-export function viewIconPathOf(documentPath: string, side: ViewIconSide, variant: ViewImageVariant): string {
-    return join(viewIconsDirOf(documentPath, side), viewIconFileOf(variant));
-}
-
 export function variantsOf(image: ViewImage | null): ViewImageVariant[] {
     return image === null ? [] : image.dark === undefined ? [image.light] : [image.light, image.dark];
 }
@@ -64,14 +60,8 @@ export function storedImageOf(view: ProjectView): ViewImage | null {
     return viewImageOf(view);
 }
 
-/* The views of a document and which of them are shared, which is what puts an image file on its side. */
-export interface ViewIconSides {
-    views: readonly ProjectView[];
-    shared: readonly string[];
-}
-
 /* Every image file the views name, as `<side>:<file>`, with the views that name it there. */
-function viewIconUses({ views, shared }: ViewIconSides): Map<string, string[]> {
+function viewIconUses({ views, shared }: ViewSides): Map<string, string[]> {
     const uses = new Map<string, string[]>();
     const sharedIds = new Set(shared);
 
@@ -159,7 +149,7 @@ async function managedDir(documentPath: string, side: ViewIconSide, create: bool
             if (!create) {
                 return null;
             }
-            await mkdir(next).catch((e: unknown) => ((e as { code?: string }).code === 'EEXIST' ? undefined : Promise.reject(e)));
+            await mkdir(next).catch((e: unknown) => (hasErrorCode(e, 'EEXIST') ? undefined : Promise.reject(e)));
             info = await lstat(next);
         }
         if (info.isSymbolicLink() || !info.isDirectory()) {
@@ -262,12 +252,7 @@ export interface PlacedViewIcon {
  * another image copies nothing out of the private folder. Never runs for an open or an outside edit. Answers the files
  * it made, so a write that fails takes them away again.
  */
-export async function placeViewIcons(
-    documentPath: string,
-    before: ViewIconSides,
-    after: ViewIconSides,
-    toShared: ReadonlySet<string>
-): Promise<PlacedViewIcon[]> {
+export async function placeViewIcons(documentPath: string, before: ViewSides, after: ViewSides, toShared: ReadonlySet<string>): Promise<PlacedViewIcon[]> {
     const had = viewIconUses(before);
     const placed: PlacedViewIcon[] = [];
 
@@ -312,7 +297,7 @@ export async function unplaceViewIcons(documentPath: string, placed: readonly Pl
  * already. A private file goes at once only when the last view that wore it there moved to the shared side with it;
  * any other is stamped now, so the sweep keeps it for an undo for the retention.
  */
-export async function letGoViewIcons(documentPath: string, before: ViewIconSides, after: ViewIconSides, now: number): Promise<void> {
+export async function letGoViewIcons(documentPath: string, before: ViewSides, after: ViewSides, now: number): Promise<void> {
     const had = viewIconUses(before);
 
     if (had.size === 0) {

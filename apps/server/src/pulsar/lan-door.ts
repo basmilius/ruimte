@@ -94,11 +94,12 @@ export class DoorSession {
         }
         this.from = frame.from;
         const from = frame.from;
-        const outcome = await this.gate.accept(from, frame.envelope, frame.signature, (answer: SignalEnvelope): void => {
+        const reply = (answer: SignalEnvelope): void => {
             if (this.socket.open) {
                 this.socket.send({ type: 'signal', envelope: answer, signature: this.identity.sign(signalMessage(this.identity.publicKey, from, answer)) });
             }
-        });
+        };
+        const outcome = await this.gate.accept(from, frame.envelope, frame.signature, reply, true);
         if (outcome === 'dropped') {
             this.refuse('bad-frame', 'That signature does not hold');
         }
@@ -163,7 +164,6 @@ interface LanDoorOptions {
     identity: DoorIdentity;
     gate: SignalGate;
     log?: Pick<Console, 'log' | 'warn'>;
-    now?(): number;
 }
 
 interface SocketData {
@@ -179,22 +179,21 @@ interface SocketData {
  */
 export class LanDoor {
     private readonly options: LanDoorOptions;
-    private readonly limiter: AddressLimiter;
+    private readonly limiter = new AddressLimiter();
     private server: Server<SocketData> | null = null;
 
     constructor(options: LanDoorOptions) {
         this.options = options;
-        this.limiter = new AddressLimiter(options.now);
     }
 
     get port(): number | null {
         return this.server?.port ?? null;
     }
 
-    /* Opens the door; false when the port is taken, which leaves it closed and says so. */
-    start(): boolean {
+    /* Opens the door; a port that is taken leaves it closed, which the log says and `port` shows. */
+    start(): void {
         if (this.server) {
-            return true;
+            return;
         }
         const log = this.options.log ?? console;
         try {
@@ -221,10 +220,9 @@ export class LanDoor {
             });
         } catch (e) {
             log.warn(`The door on the local network stays closed, port ${this.options.port} is not free: ${errorText(e)}`);
-            return false;
+            return;
         }
         log.log(`Door on the local network open on port ${this.server.port}`);
-        return true;
     }
 
     stop(): void {

@@ -3,19 +3,14 @@ import XCTest
 
 /// Reads the String Catalogs from the source tree, since a compiled bundle no longer says which keys lack a language.
 final class LocalizationTests: XCTestCase {
-    private static let catalogs = [
-        "App/Localizable.xcstrings",
-        "App/InfoPlist.xcstrings",
-        "Extensions/ActivityWidget/Localizable.xcstrings",
-        "Extensions/ActivityWidget/InfoPlist.xcstrings",
-        "Extensions/NotificationService/Localizable.xcstrings",
-        "Extensions/NotificationService/InfoPlist.xcstrings",
-        "Extensions/Share/Localizable.xcstrings",
-        "Packages/RuimtePulsar/Sources/RuimtePulsar/Localizable.xcstrings",
-        "Packages/RuimteTransport/Sources/RuimteTransport/Localizable.xcstrings",
-        "Packages/RuimteVoice/Sources/RuimteVoice/Localizable.xcstrings",
-        "Watch/Localizable.xcstrings",
-    ]
+    private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+
+    /// Every catalog of the source tree, so a new one is checked from the start. Build folders are hidden.
+    private static let catalogs: [String] = {
+        let files = FileManager.default.enumerator(
+            at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles, .producesRelativePathURLs])
+        return (files?.compactMap { ($0 as? URL)?.relativePath } ?? []).filter { $0.hasSuffix(".xcstrings") }.sorted()
+    }()
 
     func testEveryStringHasADutchTranslation() throws {
         for path in Self.catalogs {
@@ -50,11 +45,12 @@ final class LocalizationTests: XCTestCase {
     }
 
     func testTheAppHasStringsAtAll() throws {
+        XCTAssertTrue(Self.catalogs.contains("App/AppShortcuts.xcstrings"))
+        XCTAssertTrue(Self.catalogs.contains("Packages/RuimteShared/Sources/RuimteShared/Localizable.xcstrings"))
         XCTAssertGreaterThan(try Self.strings("App/Localizable.xcstrings").count, 100)
     }
 
     private static func strings(_ path: String) throws -> [String: [String: Any]] {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let data = try Data(contentsOf: root.appendingPathComponent(path))
         let catalog = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         return try XCTUnwrap(catalog["strings"] as? [String: [String: Any]])
@@ -88,6 +84,14 @@ final class LocalizationTests: XCTestCase {
             }
             return [value]
         }
+        // The phrases of one App Shortcut.
+        if let set = localization["stringSet"] as? [String: Any] {
+            guard set["state"] as? String == "translated", let values = set["values"] as? [String], !values.contains("")
+            else {
+                return nil
+            }
+            return values
+        }
         guard let variations = localization["variations"] as? [String: [String: [String: Any]]] else {
             return nil
         }
@@ -106,7 +110,8 @@ final class LocalizationTests: XCTestCase {
         return values.isEmpty ? nil : values
     }
 
-    /// The format specifiers by the argument they read, so a plural form that spells out its count still matches.
+    /// The format specifiers by the argument they read, so a plural form that spells out its count still matches, and
+    /// the parameters of an intent by name.
     private static func placeholders(_ text: String) -> [String] {
         let pattern = try? NSRegularExpression(pattern: "%(?:(\\d+)\\$)?(?:ll|l)?([@dfiu])")
         let range = NSRange(text.startIndex..., in: text)
@@ -122,6 +127,7 @@ final class LocalizationTests: XCTestCase {
                 found.append((next, kind))
             }
         }
-        return found.map { "\($0.0)\($0.1)" }
+        let parameters = text.matches(of: /\$\{\w+\}/).map { String($0.output) }
+        return found.map { "\($0.0)\($0.1)" } + parameters
     }
 }

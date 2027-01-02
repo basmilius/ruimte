@@ -37,7 +37,7 @@ struct ChatPickerList: View {
         } label: {
             PageRow(title: suggestion.title, subtitle: Self.subtitle(suggestion), indented: depth > 0) {
                 if let provider = suggestion.provider {
-                    ChatProviderMark(provider: provider, size: 18).foregroundStyle(MobileStyle.muted)
+                    ProviderMark(provider: provider, size: 18)
                 } else if suggestion.ruimte {
                     Image("RuimteMark").resizable().frame(width: 18, height: 18)
                         .foregroundStyle(MobileStyle.muted).accessibilityHidden(true)
@@ -59,6 +59,7 @@ struct ChatPickerList: View {
             return String(suggestion.detail.dropLast(suggestion.title.count + 1))
         }
         guard let referable = suggestion.referable else { return suggestion.detail.isEmpty ? nil : suggestion.detail }
+        if referable.group == .output { return referable.detail }
         return [ProjectKinds.label(referable.kind), referable.detail].compactMap { $0 }.joined(separator: " · ")
     }
 }
@@ -100,13 +101,13 @@ struct ChatPickerGroup: Identifiable {
                 return ChatPickerGroup(title: canvas.name, indented: true)
             }
             if referable.group == .canvas {
-                return ChatPickerGroup(title: String(localized: "On this canvas"), indented: true)
+                return ChatPickerGroup(title: ChatReferables.heading(.canvas), indented: true)
             }
             if let section = referable.section {
                 return ChatPickerGroup(
                     title: section.name, note: section.current ? String(localized: "This project") : nil)
             }
-            return ChatPickerGroup(title: String(localized: "Views"))
+            return ChatPickerGroup(title: ChatReferables.heading(referable.group))
         }
         if let section = suggestion.section { return ChatPickerGroup(title: section) }
         return ChatPickerGroup(title: suggestion.kind == "@" ? String(localized: "Files") : nil)

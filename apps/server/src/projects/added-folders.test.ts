@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tempHomes } from '../temp-home-test-helpers.ts';
 import { AddedFolders, grantedFolders, MAX_ADDED_FOLDERS } from './added-folders.ts';
@@ -54,6 +54,31 @@ describe('AddedFolders', () => {
         await expect(folders.add('p1', project, above)).rejects.toMatchObject({ code: 'folder-refused' });
         await expect(folders.add('p1', project, inside)).rejects.toMatchObject({ code: 'folder-in-project' });
         expect(folders.of('p1')).toEqual([]);
+    });
+
+    test('refuses a checkout that holds the worktree folder, made or not yet, or the machine state', async () => {
+        const repository = await checkout(join(root, 'work', 'shared'));
+        const worktrees = join(repository, 'worktrees');
+        const withWorktrees = new AddedFolders({ home: join(root, 'home'), worktreeFolder: () => worktrees });
+        await expect(withWorktrees.add('p1', project, repository)).rejects.toMatchObject({ code: 'folder-refused' });
+        await mkdir(worktrees);
+        await expect(withWorktrees.add('p1', project, repository)).rejects.toMatchObject({ code: 'folder-refused' });
+
+        const withState = new AddedFolders({ home: join(repository, 'home'), worktreeFolder: () => join(root, 'elsewhere') });
+        await expect(withState.add('p1', project, repository)).rejects.toMatchObject({ code: 'folder-refused' });
+    });
+
+    test('changes nothing while the list it has cannot be read', async () => {
+        const [one, two] = [await checkout(join(root, 'one')), await checkout(join(root, 'two'))];
+        await folders.add('p1', project, one);
+        const path = join(root, 'home', 'project-folders', 'p1.json');
+        const newer = JSON.stringify({ version: 2, folder: project, folders: [one] });
+        await writeFile(path, newer);
+
+        await expect(folders.add('p1', project, two)).rejects.toMatchObject({ code: 'folders-unreadable' });
+        await expect(folders.remove('p1', project, one)).rejects.toMatchObject({ code: 'folders-unreadable' });
+        expect(await readFile(path, 'utf8')).toBe(newer);
+        expect(folders.of('p1')).toEqual([one]);
     });
 
     test('takes no more than the cap', async () => {

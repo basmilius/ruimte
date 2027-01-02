@@ -1,6 +1,9 @@
 import { EmptySchema } from '@adecore/agent-contracts/protocol';
 import { z } from 'zod';
 
+export const NANOGPT_ROUNDS_RANGE = { min: 5, max: 200 } as const;
+export const NANOGPT_RUNS_RANGE = { min: 1, max: 20 } as const;
+
 /*
  * How a NanoGPT chat behaves, which a person decides per machine. A run of tool rounds is cut at
  * `roundsPerRun` so a loop that never ends cannot spend the subscription; with `autoContinue` the chat
@@ -8,8 +11,8 @@ import { z } from 'zod';
  */
 export const NanoGptSettingsSchema = z.object({
     autoContinue: z.boolean(),
-    roundsPerRun: z.number().int().min(5).max(200),
-    runs: z.number().int().min(1).max(20)
+    roundsPerRun: z.number().int().min(NANOGPT_ROUNDS_RANGE.min).max(NANOGPT_ROUNDS_RANGE.max),
+    runs: z.number().int().min(NANOGPT_RUNS_RANGE.min).max(NANOGPT_RUNS_RANGE.max)
 });
 export type NanoGptSettings = z.infer<typeof NanoGptSettingsSchema>;
 

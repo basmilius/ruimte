@@ -3,7 +3,8 @@ import { EVENT_SCHEMAS, REQUEST_SCHEMAS, readFromMachine, type EventMap, type Ev
 import { LOCAL_ENDPOINT_ID, endpointById, type Endpoint } from '@/state/endpoints';
 import { pool } from '@/transport';
 import { TransportError, type ConnectionState, type TransportStatus } from '@/transport-api/transport';
-import type { PooledTransport } from '@/transport/pool';
+import type { PooledTransport, RetryReason } from '@/transport/pool';
+import { dropMachine } from '@/workspace/connections';
 
 const OPEN: ConnectionState = { status: 'open', attempts: 0, retryAt: null, features: Object.keys(REQUEST_SCHEMAS) };
 
@@ -103,6 +104,7 @@ export class FakeMachine implements PooledTransport {
     }
 
     reconnects = 0;
+    readonly retries: RetryReason[] = [];
 
     /* A machine that names only these requests, the way an older release does; every other request stays answerable but `machineAnswers` says no. */
     answersOnly(types: readonly RequestType[]): void {
@@ -192,12 +194,12 @@ export class FakeMachine implements PooledTransport {
         }
     }
 
-    switchTo(): void {}
-
-    retarget(): void {}
-
     reconnect(): void {
         this.reconnects += 1;
+    }
+
+    retry(reason: RetryReason): void {
+        this.retries.push(reason);
     }
 
     dispose(): void {}
@@ -217,8 +219,15 @@ export function connectFakeMachine(machine: FakeMachine, endpointId: string = LO
     }
     fakes.set(endpointId, machine);
     door ??= spyOn(pool as unknown as { open: (row: Endpoint) => PooledTransport }, 'open').mockImplementation((row) => fakes.get(row.id) ?? machine);
+    // Home holds a link to every machine, so a page an earlier file drew may have left its own link here, real or fake.
+    const linked = pool.peek(endpointId);
+    if (linked !== null && linked !== machine) {
+        pool.drop(endpointId);
+    }
     const release = pool.hold(endpoint);
     return () => {
+        // Test files share a process, and clients left on this row would send their watches to the next file's fake.
+        dropMachine(endpointId);
         release();
         pool.drop(endpointId);
         fakes.delete(endpointId);

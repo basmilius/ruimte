@@ -5,7 +5,7 @@ import { useEndpoints, type Endpoint } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
 import { listedEndpoints } from '@/state/local-machine';
 import { followOtherWindows } from '@/state/other-windows';
-import { storedJson } from '@/state/stored-json';
+import { storedJson, stringList } from '@/state/stored-json';
 import { publishBackgroundWaitingSince } from '@/state/waiting';
 import { machineTransport, pool } from '@/transport/index';
 import { SidebarWatch, type SidebarMachineSnapshot } from './sidebar-watch';
@@ -13,8 +13,6 @@ import { SidebarWatch, type SidebarMachineSnapshot } from './sidebar-watch';
 export function sidebarProjectKey(endpointId: string, projectId: string): string {
     return JSON.stringify([endpointId, projectId]);
 }
-
-const stringList = z.array(z.unknown()).transform((items) => items.filter((item): item is string => typeof item === 'string'));
 
 const SIDEBAR_PROJECTS_STORAGE_KEY = 'ruimte.sidebar.projects';
 const storedCollapsed = storedJson(SIDEBAR_PROJECTS_STORAGE_KEY, stringList);
@@ -27,7 +25,7 @@ function readCollapsed(): string[] {
  * The order of the projects in "All open projects", per client like which ones are folded. A project
  * that closes keeps its key here, so it comes back in its old place when it opens again.
  */
-export const SIDEBAR_ORDER_STORAGE_KEY = 'ruimte.sidebar.order';
+const SIDEBAR_ORDER_STORAGE_KEY = 'ruimte.sidebar.order';
 const storedOrder = storedJson(SIDEBAR_ORDER_STORAGE_KEY, stringList);
 
 function readOrder(): string[] {
@@ -53,7 +51,7 @@ export function separatorKey(id: string): string {
     return `separator:${id}`;
 }
 
-export const SIDEBAR_SEPARATORS_STORAGE_KEY = 'ruimte.sidebar.separators';
+const SIDEBAR_SEPARATORS_STORAGE_KEY = 'ruimte.sidebar.separators';
 const storedSeparators = storedJson(
     SIDEBAR_SEPARATORS_STORAGE_KEY,
     z.array(z.unknown()).transform((items) =>
@@ -120,8 +118,13 @@ export function movableKeys(projects: readonly string[], places: SeparatorPlaces
     ];
 }
 
+/* A bare line has nothing to unfold it by, so it never hides what follows. */
+function hidesProjects(separator: SidebarSeparator): boolean {
+    return separator.folded && separator.label !== '';
+}
+
 export function foldedProjects(movable: readonly string[], separators: readonly SidebarSeparator[]): Set<string> {
-    const folded = new Set(separators.filter((separator) => separator.folded && separator.label !== '').map((separator) => separatorKey(separator.id)));
+    const folded = new Set(separators.filter(hidesProjects).map((separator) => separatorKey(separator.id)));
     const hidden = new Set<string>();
     let hiding = false;
     for (const key of movable) {
@@ -132,6 +135,28 @@ export function foldedProjects(movable: readonly string[], separators: readonly 
         }
     }
     return hidden;
+}
+
+/* The order with the projects it has no place for yet: at the end, or above the folded headings that would hide them there. */
+export function withNewProjects(order: readonly string[], added: readonly string[], separators: readonly SidebarSeparator[]): string[] {
+    const byKey = new Map(separators.map((separator) => [separatorKey(separator.id), separator]));
+    let at = order.length;
+
+    for (let i = order.length - 1; i >= 0; i--) {
+        const separator = byKey.get(order[i]!);
+
+        if (separator === undefined) {
+            continue;
+        }
+
+        if (!hidesProjects(separator)) {
+            break;
+        }
+
+        at = i;
+    }
+
+    return [...order.slice(0, at), ...added, ...order.slice(at)];
 }
 
 export const useSidebarProjects = create<{
@@ -230,12 +255,29 @@ for (const key of [SIDEBAR_PROJECTS_STORAGE_KEY, SIDEBAR_FOLDED_CHATS_STORAGE_KE
     followOtherWindows(key, () => useSidebarProjects.getState().reload());
 }
 
-export function useSidebarMachines(enabled: boolean, endpointIds: readonly string[], holdsLink = true): Record<string, SidebarMachineSnapshot> {
+/* What this window already observes of these machines, so a list that comes back does not start out as loading. */
+function observedSnapshots(endpointIds: readonly string[]): Record<string, SidebarMachineSnapshot> {
+    const observed: Record<string, SidebarMachineSnapshot> = {};
+
+    for (const id of endpointIds) {
+        const snapshot = sidebarMachineSnapshot(id);
+
+        if (snapshot !== null) {
+            observed[id] = snapshot;
+        }
+    }
+
+    return observed;
+}
+
+/* Watches these machines without drawing again on what they say, for whoever only has to keep them observed. */
+export function useSidebarMachineWatch(enabled: boolean, endpointIds: readonly string[], holdsLink = true) {
     const ids = [...endpointIds].sort().join('\0');
-    const [store] = useState(() => createStore<{ snapshots: Record<string, SidebarMachineSnapshot> }>(() => ({ snapshots: {} })));
+    const [store] = useState(() =>
+        createStore<{ snapshots: Record<string, SidebarMachineSnapshot> }>(() => ({ snapshots: enabled ? observedSnapshots(endpointIds) : {} }))
+    );
     // Kept per machine across changes of the set, so a machine joining the sidebar does not make every other one ask again.
     const [watched] = useState(() => new Map<string, () => void>());
-    const snapshots = useStore(store, (state) => state.snapshots);
     useEffect(() => {
         if (!enabled) {
             return;
@@ -267,7 +309,13 @@ export function useSidebarMachines(enabled: boolean, endpointIds: readonly strin
             }
         }
     }, [enabled, ids, holdsLink, store, watched]);
-    return snapshots;
+    return store;
+}
+
+export function useSidebarMachines(enabled: boolean, endpointIds: readonly string[], holdsLink = true): Record<string, SidebarMachineSnapshot> {
+    const store = useSidebarMachineWatch(enabled, endpointIds, holdsLink);
+
+    return useStore(store, (state) => state.snapshots);
 }
 
 const machineWatches = new Map<string, { watcher: SidebarWatch; release: (() => void) | null; readers: number; holders: number }>();

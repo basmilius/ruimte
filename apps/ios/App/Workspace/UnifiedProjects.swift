@@ -5,6 +5,8 @@ import RuimteTransport
 
 extension ProjectSummary {
     var isChats: Bool { scratch == true }
+    /// When it was opened or closed last, in epoch milliseconds.
+    var lastUsedAt: Double { max(lastOpenedAt, closedAt.present ?? 0) }
 
     static func placeholder(projectID: String, name: String = "", color: String = "") -> ProjectSummary {
         ProjectSummary(
@@ -37,7 +39,7 @@ extension ProjectIcon {
     }
 }
 
-struct UnifiedProjectRow: Identifiable {
+struct UnifiedProjectRow: Identifiable, Equatable {
     struct ID: Hashable {
         let machineID: String
         let projectID: String
@@ -76,6 +78,8 @@ final class UnifiedProjects {
 
     var open: [UnifiedProjectRow] { ordered(projectRows.filter { !$0.recent }, by: \.lastOpenedAt) }
     var recent: [UnifiedProjectRow] { ordered(projectRows.filter(\.recent), by: { $0.closedAt.present ?? 0 }) }
+    /// The projects of every machine, open or not, the one a person was in last first.
+    var lastUsed: [UnifiedProjectRow] { ordered(projectRows, by: \.lastUsedAt) }
     /// The Chats project of every machine that has one, by machine name; it has a place of its own and never stands
     /// among the projects.
     var chats: [UnifiedProjectRow] {
@@ -92,11 +96,10 @@ final class UnifiedProjects {
                 entry.problem.map { (entry.machine.id, $0) }
             })
     }
-    var machinesWithoutProjects: [Machine] {
-        entries.values.filter { $0.summaries.isEmpty }.map(\.machine).sorted { $0.name < $1.name }
+    /// Changes with the open projects a machine answers for, which is when their branch lines are read again.
+    var gitLinesKey: String {
+        open.filter(\.connected).map { "\($0.id.machineID)/\($0.id.projectID)" }.joined(separator: "|")
     }
-
-    func start(runtime: AppRuntime) { reconcile(runtime: runtime) }
 
     func reconcile(runtime: AppRuntime) {
         let deviceKey = runtime.key?.publicKey
@@ -124,7 +127,7 @@ final class UnifiedProjects {
     }
 
     func reconcile(
-        machines: [Machine], contextID: String = "test",
+        machines: [Machine], contextID: String,
         connect: ((Machine) -> UnifiedProjectConnection)?
     ) {
         let known = Dictionary(

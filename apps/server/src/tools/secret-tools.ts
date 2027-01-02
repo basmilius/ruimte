@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { field } from '../agent-calls/host.ts';
 import { DECLINED_NOTE, fileNote } from '../secrets/secret-requests.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
-import { defineToolkit, textInput } from './tool.ts';
+import { defineToolkit, textInput, wholeInput } from './tool.ts';
 
 const WAITING_NOTE = "The card stays up. End your turn; the person's answer wakes you.";
 
@@ -39,17 +39,10 @@ const secretRequest = defineActionTool('secret', {
             .max(SECRET_LIMITS.fields, `fields asks for at most ${SECRET_LIMITS.fields} values`)
             .optional()
             .describe('Several values, one file each'),
-        wait: z
-            .number({ error: 'wait takes a whole number of seconds' })
-            .int('wait takes a whole number of seconds')
-            .min(1, 'wait is between 1 and 110')
-            .max(110, 'wait is between 1 and 110')
-            .optional()
-            .describe('Seconds the call holds for the answer')
+        wait: wholeInput('wait', 1, 110, 'seconds').optional().describe('Seconds the call holds for the answer')
     }),
     async run(input, call) {
         const result = await runAction(call, 'secret.request', {
-            delivery: null,
             launch: input.launch ?? null,
             variable: input.variable ?? null,
             label: input.label,
@@ -80,5 +73,4 @@ const secretRequest = defineActionTool('secret', {
     }
 });
 
-/* Named as the usage counter its calls add to, which the usage report and the client know. */
 export const secretToolkit = defineToolkit('secret', [secretRequest]);

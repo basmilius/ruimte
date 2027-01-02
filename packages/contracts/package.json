@@ -5,6 +5,7 @@
     "type": "module",
     "exports": {
         ".": "./src/index.ts",
+        "./byte-read": "./src/byte-read.ts",
         "./extension-actions": "./src/extension-actions.ts",
         "./extension-client": "./src/extension-client.ts",
         "./extension-context": "./src/extension-context.ts",
@@ -22,6 +23,7 @@
         "@adecore/agent-contracts": "catalog:",
         "@adecore/diagram": "catalog:",
         "@adecore/drawing": "catalog:",
+        "@adecore/intelligent-ui": "catalog:",
         "@adecore/lsp": "catalog:",
         "@adecore/plan": "catalog:",
         "@adecore/utils": "catalog:",
@@ -29,7 +31,7 @@
         "zod": "^4.6.7"
     },
     "devDependencies": {
-        "@types/bun": "^1.4.5",
+        "@types/bun": "^1.5.0",
         "typescript": "^7.1.2"
     }
 }

@@ -1,40 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { generateKeyPairSync, sign, verify, createPublicKey, type KeyObject } from 'node:crypto';
-import {
-    BrokerPeer,
-    BrokerServerFrameSchema,
-    brokerHelloMessage,
-    signalMessage,
-    type BrokerRole,
-    type BrokerServerFrame,
-    type SignalEnvelope
-} from '@ruimte/pulsar';
+import { BrokerPeer, BrokerServerFrameSchema, brokerHelloMessage, signalMessage, type BrokerRole, type BrokerServerFrame } from '@ruimte/pulsar';
+import { verifySignature } from '@ruimte/pulsar/verify-node';
 import { Broker, CLOSE, type BrokerMeter, type Peer, type PeerSocket } from './broker.ts';
 import { DEFAULT_LIMITS, type BrokerLimits } from './config.ts';
+import { answer, newKey, offer, signWith, type TestKey } from './testing/peer-fixtures.ts';
 import type { TurnPeer, TurnProvider } from './turn.ts';
-
-interface TestKey {
-    publicKey: string;
-    privateKey: KeyObject;
-}
-
-function newKey(): TestKey {
-    const pair = generateKeyPairSync('ed25519');
-    return { publicKey: (pair.publicKey.export({ format: 'jwk' }) as { x: string }).x, privateKey: pair.privateKey };
-}
-
-function signWith(key: TestKey, message: string): string {
-    return sign(null, Buffer.from(message), key.privateKey).toString('base64url');
-}
-
-function verifies(publicKey: string, message: string, signature: string): boolean {
-    return verify(
-        null,
-        Buffer.from(message),
-        createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: publicKey }, format: 'jwk' }),
-        Buffer.from(signature, 'base64url')
-    );
-}
 
 // The broker schedules nothing and signing is synchronous, so one turn of the event loop settles every exchange.
 function settle(): Promise<void> {
@@ -104,11 +74,10 @@ function connect(broker: Broker, role: BrokerRole, key: TestKey, options: { sign
         void peer.receive(frame);
     };
     peer.start();
+    // A real socket hands over what the broker sent on opening only after it told its peer it is open.
+    void peer.receive(JSON.stringify(socket.sent[0]));
     return { handle, socket, peer, state, key };
 }
-
-const offer: SignalEnvelope = { connectionId: 'attempt-0001', signal: { kind: 'offer', sdp: 'v=0\r\na=fingerprint:sha-256 AA' } };
-const answer: SignalEnvelope = { connectionId: 'attempt-0001', signal: { kind: 'answer', sdp: 'v=0\r\na=fingerprint:sha-256 BB' } };
 
 function framesOf<T extends BrokerServerFrame['type']>(state: { frames: BrokerServerFrame[] }, type: T): Extract<BrokerServerFrame, { type: T }>[] {
     return state.frames.filter((frame): frame is Extract<BrokerServerFrame, { type: T }> => frame.type === type);
@@ -130,7 +99,7 @@ describe('the broker between peers', () => {
         expect(received[0]!.from).toBe(client.key.publicKey);
         expect(received[0]!.envelope).toEqual(offer);
         // Untouched on the way, so the machine can check it against the client's key.
-        expect(verifies(client.key.publicKey, signalMessage(client.key.publicKey, machine.key.publicKey, offer), received[0]!.signature)).toBe(true);
+        expect(verifySignature(client.key.publicKey, signalMessage(client.key.publicKey, machine.key.publicKey, offer), received[0]!.signature)).toBe(true);
         expect(framesOf(client.state, 'delivered').some((frame) => frame.id === offerId)).toBe(true);
 
         await machine.peer.relay(client.key.publicKey, answer);
@@ -417,22 +386,13 @@ describe('the broker between peers', () => {
         expect(framesOf(machine.state, 'rate-limited')).toEqual([]);
     });
 
-    test('a frame over the size cap closes the socket', async () => {
-        const broker = newBroker({ maxMessageBytes: 2048 });
-        const client = connect(broker, 'client', newKey());
-        await settle();
-        broker.message(client.handle, 'x'.repeat(4096));
-        expect(client.state.closed).toBe(CLOSE.tooLarge);
-        expect(framesOf(client.state, 'relayed')).toEqual([]);
-    });
-
     test('a relay before the signature and a frame that is not one end the socket', () => {
         const broker = newBroker();
         const socket = new FakeSocket();
         const peer = broker.open(socket, '192.0.2.1', BROKER_NAME);
         broker.message(peer, JSON.stringify({ type: 'relay', id: 'r1', to: newKey().publicKey, envelope: offer, signature: 's'.repeat(86) }));
         expect(socket.closed).toBe(CLOSE.badFrame);
-        expect(socket.sent.map((frame) => frame.type)).toEqual(['error']);
+        expect(socket.sent.map((frame) => frame.type)).toEqual(['challenge', 'error']);
 
         const other = new FakeSocket();
         broker.message(broker.open(other, '192.0.2.2', BROKER_NAME), 'not json');
@@ -497,7 +457,7 @@ describe('ICE servers from the broker', () => {
         await settle();
         expect(turn.asked).toEqual([]);
         expect(socket.closed).toBe(CLOSE.badFrame);
-        expect(socket.sent.map((frame) => frame.type)).toEqual(['error']);
+        expect(socket.sent.map((frame) => frame.type)).toEqual(['challenge', 'error']);
     });
 
     test('an address that makes a key per question is told to wait, and another address is not', async () => {

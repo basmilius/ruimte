@@ -1,37 +1,25 @@
 import { describe, expect, test } from 'bun:test';
+import { fakeStorageTarget } from '../../testing/storage-target';
 import { followOtherWindows } from './other-windows';
-
-/* A page that hears what other pages write, the way `window` does. */
-function fakeTarget() {
-    const listeners = new Set<(event: StorageEvent) => void>();
-    return {
-        addEventListener: (_type: string, listener: (event: StorageEvent) => void) => void listeners.add(listener),
-        removeEventListener: (_type: string, listener: (event: StorageEvent) => void) => void listeners.delete(listener),
-        write: (key: string | null) => listeners.forEach((listener) => listener({ key } as StorageEvent)),
-        get size() {
-            return listeners.size;
-        }
-    };
-}
 
 describe('followOtherWindows', () => {
     test('reads again when another window writes the key or clears the storage, and not for another key', () => {
-        const target = fakeTarget();
+        const otherWindows = fakeStorageTarget();
         let reads = 0;
-        followOtherWindows('ruimte.settings', () => reads++, target as unknown as Window);
-        target.write('ruimte.theme');
+        followOtherWindows('ruimte.settings', () => reads++, otherWindows.target);
+        otherWindows.write('ruimte.theme');
         expect(reads).toBe(0);
-        target.write('ruimte.settings');
-        target.write(null);
+        otherWindows.write('ruimte.settings');
+        otherWindows.write(null);
         expect(reads).toBe(2);
     });
 
     test('stops listening when asked, and does nothing where there is no page', () => {
-        const target = fakeTarget();
-        const stop = followOtherWindows('ruimte.settings', () => undefined, target as unknown as Window);
-        expect(target.size).toBe(1);
+        const otherWindows = fakeStorageTarget();
+        const stop = followOtherWindows('ruimte.settings', () => undefined, otherWindows.target);
+        expect(otherWindows.size).toBe(1);
         stop();
-        expect(target.size).toBe(0);
+        expect(otherWindows.size).toBe(0);
         expect(() => followOtherWindows('ruimte.settings', () => undefined, null)()).not.toThrow();
     });
 });

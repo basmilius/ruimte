@@ -5,26 +5,52 @@ import { CodedError } from '@adecore/agents';
 import type { AgentEvent } from '@adecore/agents/host';
 import { splitLines } from '@adecore/merge';
 import { KeyedSerializer } from '@adecore/utils/async';
+import { hasErrorCode } from '@adecore/utils/errors';
 import { isWithin } from '@adecore/utils/path';
 import {
     PROVENANCE_LIMITS,
     type AgentKind,
     type ChatToolItem,
     type ChatTurnItem,
+    type ProvenanceFile,
     type ProvenanceReadResult,
     type ProvenanceReviewState,
     type ProvenanceRun
 } from '@ruimte/contracts';
 import { ClientSinks } from '../client-sinks.ts';
+import { realOfNearest, realOrSelf } from '../disk/real-path.ts';
 import { errorText } from '../error-text.ts';
+import { repositoryRoot } from '../git/run.ts';
+import { mapLimited } from '../map-limited.ts';
 import type { SessionSink } from '../wire.ts';
-import { filesBetweenCommits, linesAtHead, linesInTree, MAX_TEXT_BYTES, repositoryOf } from './file-versions.ts';
+import { filesBetweenCommits, linesAtHead, linesInTree, MAX_TEXT_BYTES, pathInRepository } from './file-versions.ts';
 import { hashLines, sameLines } from './line-hash.ts';
 import { ProvenanceStore } from './provenance-store.ts';
-import { boundedBefore, dropCommitted, lineCount, locatedHunks, mapRuns, uncoveredRanges, writtenHunks, type FileRecord, type WriteSignature } from './runs.ts';
-import { toolWrites } from './tool-writes.ts';
+import {
+    boundedBefore,
+    chatsOfRuns,
+    dropCommitted,
+    lineCount,
+    locatedHunks,
+    mapRuns,
+    uncoveredRanges,
+    writtenHunks,
+    type FileRecord,
+    type WriteSignature
+} from './runs.ts';
+import { toolWrites, type ToolWrite } from './tool-writes.ts';
 
-class ProvenanceError extends CodedError<'forbidden' | 'not-found'> {}
+class ProvenanceError extends CodedError<'forbidden'> {}
+
+/*
+ * The file a path leads to, spelled from the folder the project was opened as; null when it is outside that folder. An
+ * agent may report the real path of a project opened through a symlink, and a symlink in the project may lead out of it.
+ */
+async function pathInProject(folder: string, path: string): Promise<string | null> {
+    const [realFolder, real] = await Promise.all([realOrSelf(folder), realOfNearest(path)]);
+
+    return isWithin(realFolder, real) ? join(folder, relative(realFolder, real)) : null;
+}
 
 /* Runs older than this are dropped; whoever wrote the lines is in the history of the checkout by then. */
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -32,6 +58,8 @@ const MAX_RUNS_PER_FILE = 500;
 const MAX_FILES_PER_PROJECT = 300;
 /* The sweep that checks every record of a project for files that are gone runs at most this often, unless the project holds too many. */
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
+/* How many files one question reads at once, since each asks git a few times. */
+const PARALLEL_FILES = 4;
 /* How many tool calls and turns are remembered as done, so an item that is sent again records nothing twice. */
 const REMEMBERED = 2000;
 
@@ -49,11 +77,24 @@ export interface ProvenanceChat {
     promptOf(turnId: string): string | null;
 }
 
+/* A chat with uncommitted lines in a file, with the turn that wrote there last. */
+export interface FileWriter {
+    chatId: string;
+    turnId: string;
+    turn?: number;
+    prompt: string;
+    at: number;
+    /* False when the CLI reported none of its writes to the file, so that it wrote there is a guess. */
+    reported: boolean;
+}
+
 interface ProvenanceOptions {
     home: string;
     /* The project a chat belongs to and the folder it is in; null for a chat no project places. */
     locate(chatId: string): { projectId: string; folder: string } | null;
     folderOf(projectId: string): string | null;
+    /* The projects this machine has open. */
+    projectIds(): string[];
     chat(chatId: string): ProvenanceChat | null;
     /* The clients that have the project open, which is who hears a change. */
     holders(projectId: string): string[];
@@ -83,6 +124,19 @@ function remember(seen: Set<string>, key: string): boolean {
     return true;
 }
 
+function isGone(e: unknown): boolean {
+    return hasErrorCode(e, 'ENOENT', 'ENOTDIR');
+}
+
+function writersIn(runs: readonly ProvenanceRun[]): FileWriter[] {
+    return chatsOfRuns(runs).map(({ chatId, turnId, turn, via }) => {
+        const latest = runs.filter((run) => run.chatId === chatId && run.turnId === turnId).reduce((left, right) => (right.at > left.at ? right : left));
+
+        return { chatId, turnId, ...(turn === undefined ? {} : { turn }), prompt: latest.promptExcerpt, at: latest.at, reported: via === 'tool' };
+    });
+}
+
+/* Null for a file that has no lines to note: gone, too large or binary. One that cannot be read right now throws, since its record must stay. */
 async function readLines(path: string): Promise<{ lines: string[]; mtime: number } | null> {
     try {
         const info = await stat(path);
@@ -91,8 +145,11 @@ async function readLines(path: string): Promise<{ lines: string[]; mtime: number
         }
         const text = await readFile(path, 'utf8');
         return text.includes('\0') ? null : { lines: splitLines(text), mtime: info.mtimeMs };
-    } catch {
-        return null;
+    } catch (e) {
+        if (isGone(e)) {
+            return null;
+        }
+        throw e;
     }
 }
 
@@ -109,6 +166,7 @@ export class ProvenanceService {
     private readonly repositoryOf: (directory: string) => Promise<string | null>;
     private readonly sinks = new ClientSinks();
     private readonly writes = new KeyedSerializer();
+    private readonly arrivals = new KeyedSerializer();
     private readonly pending = new Set<Promise<unknown>>();
     private readonly seenTools = new Set<string>();
     private readonly seenTurns = new Set<string>();
@@ -121,7 +179,7 @@ export class ProvenanceService {
         this.options = options;
         this.store = new ProvenanceStore(options.home);
         this.now = options.now ?? Date.now;
-        this.repositoryOf = options.repositoryOf ?? repositoryOf;
+        this.repositoryOf = options.repositoryOf ?? repositoryRoot;
     }
 
     subscribe(clientId: string, sink: SessionSink): () => void {
@@ -138,7 +196,7 @@ export class ProvenanceService {
         if (item.kind === 'tool') {
             this.toolItem(chatId, item);
         } else if (item.kind === 'turn') {
-            this.turnItem(chatId, item);
+            this.arrive(chatId, () => this.turnItem(chatId, item));
         }
     }
 
@@ -169,6 +227,60 @@ export class ProvenanceService {
             }
             return { mtime: current.mtime, lines: current.lines.length, runs };
         });
+    }
+
+    /* The chats that still have lines in each of these files. A file without one, or that cannot be read right now, is left out. */
+    async files(projectId: string, paths: readonly string[]): Promise<ProvenanceFile[]> {
+        for (const path of paths) {
+            this.require(projectId, path);
+        }
+
+        const recorded = await this.store.recorded(projectId, [...new Set(paths)]);
+        const files = await mapLimited(recorded, PARALLEL_FILES, async (path) => {
+            try {
+                return { path, chats: chatsOfRuns((await this.read(projectId, path)).runs) };
+            } catch (e) {
+                this.fail(`who wrote ${path}`, e);
+
+                return { path, chats: [] };
+            }
+        });
+
+        return files.filter((file) => file.chats.length > 0);
+    }
+
+    /*
+     * The chats with uncommitted lines in these files of a checkout, whichever project they are of. Null when no project
+     * folder holds any of the checkout, as for a worktree, whose files have no records.
+     */
+    async writersOf(root: string, files: readonly string[]): Promise<Map<string, FileWriter[]> | null> {
+        const writers = new Map<string, FileWriter[]>();
+        const real = await realOrSelf(root);
+        let covered = false;
+
+        for (const projectId of this.options.projectIds()) {
+            const folder = this.options.folderOf(projectId);
+            const realFolder = folder === null ? null : await realOrSelf(folder);
+
+            if (folder === null || realFolder === null || (!isWithin(realFolder, real) && !isWithin(real, realFolder))) {
+                continue;
+            }
+
+            covered = true;
+
+            const inside = new Map(
+                files.filter((file) => isWithin(realFolder, join(real, file))).map((file) => [join(folder, relative(realFolder, join(real, file))), file])
+            );
+
+            await mapLimited(await this.store.recorded(projectId, [...inside.keys()]), PARALLEL_FILES, async (path) => {
+                const file = inside.get(path)!;
+                const { runs } = await this.read(projectId, path);
+
+                writers.set(file, [...(writers.get(file) ?? []), ...writersIn(runs)]);
+            });
+        }
+
+        return covered ? writers : null;
     }
 
     /* Sets what a person decided about runs; a run cut in pieces takes the state in every piece. */
@@ -242,11 +354,39 @@ export class ProvenanceService {
         if (place === null || chat === null) {
             return;
         }
-        const writes = toolWrites(item, chat.cwd).filter((write) => isWithin(place.folder, write.path));
+        const { turnId } = item;
+        const reported = toolWrites(item, chat.cwd);
+        if (reported.length === 0) {
+            return;
+        }
+        this.arrive(chatId, async () => {
+            const writes: ToolWrite[] = [];
+            for (const write of reported) {
+                const path = await pathInProject(place.folder, write.path);
+                if (path !== null) {
+                    writes.push({ ...write, path });
+                }
+            }
+            this.noteWrites(chatId, item, turnId, place, chat, writes);
+        });
+    }
+
+    /* Runs what the events of one chat ask for in the order they came, since finding where a write landed takes a moment. */
+    private arrive(chatId: string, work: () => void | Promise<void>): void {
+        void this.track(this.arrivals.run(chatId, async () => work())).catch((e: unknown) => this.fail(`what chat ${chatId} did`, e));
+    }
+
+    private noteWrites(
+        chatId: string,
+        item: ChatToolItem,
+        turnId: string,
+        place: { projectId: string },
+        chat: ProvenanceChat,
+        writes: readonly ToolWrite[]
+    ): void {
         if (writes.length === 0 || !remember(this.seenTools, `${chatId}\0${item.toolUseId}\0${item.state}`)) {
             return;
         }
-        const { turnId } = item;
         const turn = this.touched.get(`${chatId}\0${turnId}`) ?? { projectId: place.projectId, chatId, turnId, paths: new Set<string>() };
         this.touched.set(`${chatId}\0${turnId}`, turn);
         for (const write of writes) {
@@ -301,10 +441,9 @@ export class ProvenanceService {
                 if (top === null) {
                     return;
                 }
-                const claimable = await this.unmoved(top, chat, turnId, files);
-                for (const file of claimable) {
-                    const path = join(top, file);
-                    if (!isWithin(place.folder, path)) {
+                for (const file of await this.unmoved(top, chat, turnId, files)) {
+                    const path = await pathInProject(place.folder, join(top, file));
+                    if (path === null) {
                         continue;
                     }
                     const job: Job = { projectId: place.projectId, path, chatId, turnId, chat, via: 'checkpoint', signature: { all: true, blocks: [] } };
@@ -314,7 +453,7 @@ export class ProvenanceService {
                         }
                     }).catch((e: unknown) => this.fail(path, e));
                 }
-            })()
+            })().catch((e: unknown) => this.fail(`a turn in ${chat.cwd}`, e))
         );
     }
 
@@ -348,12 +487,13 @@ export class ProvenanceService {
         if (top === null || before === undefined || checkpoint === null) {
             return false;
         }
-        const base = await linesInTree(top, before, relative(top, path));
+        const base = await linesInTree(top, before, await pathInRepository(top, path));
         return base !== null && !sameLines(base, checkpoint);
     }
 
     private async matchesCommit(top: string, commit: string, file: string): Promise<boolean> {
-        const [working, committed] = await Promise.all([readLines(join(top, file)), linesInTree(top, commit, file)]);
+        // A file that cannot be read counts as different, and says why when its runs are noted.
+        const [working, committed] = await Promise.all([readLines(join(top, file)).catch(() => null), linesInTree(top, commit, file)]);
         return working !== null && committed !== null && sameLines(working.lines, committed);
     }
 
@@ -364,7 +504,7 @@ export class ProvenanceService {
         if (top === null) {
             return mapped;
         }
-        const head = await linesAtHead(top, relative(top, path));
+        const head = await linesAtHead(top, await pathInRepository(top, path));
         return dropCommitted(mapped, hashes, head === null ? null : hashLines(head));
     }
 
@@ -381,7 +521,7 @@ export class ProvenanceService {
         const top = await this.repositoryOf(dirname(path));
         const existing = stored === null ? [] : await this.refreshed(stored, hashes, path, top);
         const tree = chat.checkpointOf(job.turnId);
-        const previousLines = top !== null && tree !== undefined ? await linesInTree(top, tree, relative(top, path)) : null;
+        const previousLines = top !== null && tree !== undefined ? await linesInTree(top, tree, await pathInRepository(top, path)) : null;
         const previous = previousLines === null ? (job.via === 'tool' ? (stored?.lineHashes ?? null) : null) : hashLines(previousLines);
         const hunks =
             previous === null
@@ -426,7 +566,7 @@ export class ProvenanceService {
                 });
             }
         }
-        const headLines = created.length > 0 && top !== null ? await linesAtHead(top, relative(top, path)) : null;
+        const headLines = created.length > 0 && top !== null ? await linesAtHead(top, await pathInRepository(top, path)) : null;
         // Over a checkpoint that already differed from HEAD, the hunk and the HEAD diff can line a twin of a HEAD line up differently, so only the hunk decides.
         const unclaimed =
             headLines === null || (await this.startedDirty(top, chat, job.turnId, path, previousLines))
@@ -463,10 +603,7 @@ export class ProvenanceService {
         const files = await this.store.list(projectId);
         const alive: typeof files = [];
         for (const file of files) {
-            const gone = await stat(file.record.path).then(
-                () => false,
-                () => true
-            );
+            const gone = await stat(file.record.path).then(() => false, isGone);
             if (gone || file.record.runs.every((run) => run.at < now - MAX_AGE_MS)) {
                 await this.store.removeNamed(projectId, file.name);
             } else {

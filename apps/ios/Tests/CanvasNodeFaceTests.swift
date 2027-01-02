@@ -54,6 +54,7 @@ import XCTest
         guard case .lines(let lines) = face.body else { return XCTFail("\(face.body)") }
         XCTAssertEqual(lines.first, CanvasNodeFace.Line(text: String(localized: "Working…"), tone: .running))
         XCTAssertEqual(lines.count, 2)
+        XCTAssertEqual(lines.last, CanvasNodeFace.Line(text: "reads ideas, works on preview", tone: .faint))
         XCTAssertEqual(face.mark, .working)
     }
 
@@ -117,5 +118,17 @@ import XCTest
         let sources = CanvasFaceSources(unseen: ["a"])
         XCTAssertEqual(CanvasNodeFaces.mark("a", sources: sources), .done)
         XCTAssertNil(CanvasNodeFaces.mark("b", sources: sources))
+    }
+
+    func testAStoppedNodeSaysWhyUntilItWorksAgain() {
+        let sources = CanvasFaceSources(
+            statuses: ["again": .running], unseen: ["failed", "paused"],
+            stops: [
+                "failed": .failed(at: 1), "again": .failed(at: 1),
+                "paused": .paused(overload: false, resetsAt: nil, resumeAt: nil),
+            ])
+        XCTAssertEqual(CanvasNodeFaces.mark("failed", sources: sources), .failed)
+        XCTAssertEqual(CanvasNodeFaces.mark("paused", sources: sources), .paused)
+        XCTAssertEqual(CanvasNodeFaces.mark("again", sources: sources), .working)
     }
 }

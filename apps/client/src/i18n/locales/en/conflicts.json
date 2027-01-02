@@ -1,6 +1,7 @@
 {
     "ai": {
-        "all": "Ask AI for all {{count}}",
+        "all_one": "Ask AI for 1 file",
+        "all_other": "Ask AI for all {{count}}",
         "done_one": "An agent answered 1 conflict.",
         "done_other": "An agent answered {{count}} conflicts.",
         "failed": "The agent could not resolve this",
@@ -45,6 +46,7 @@
         "resolveAll": "Mark {{count}} resolved"
     },
     "list": {
+        "loading": "Reading the conflicts…",
         "none": "No conflicts.",
         "pick": "Pick a file to resolve."
     },

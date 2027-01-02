@@ -1,0 +1,117 @@
+{
+    "pager": {
+        "label": "Columns",
+        "own": "Your agents",
+        "ownWaiting_one": "Your agents, {{shown}} needs you",
+        "ownWaiting_other": "Your agents, {{shown}} need you",
+        "first": "First column of your page",
+        "second": "Second column of your page"
+    },
+    "needsYou": {
+        "subagent": "Asked by its sub-agent {{title}}",
+        "replaced": "Earlier question",
+        "tasks_one": "{{shown}} task waits",
+        "tasks_other": "{{shown}} tasks wait",
+        "moreTasks": "{{shown}} more",
+        "goOn": "Continue",
+        "removeTasks": "Remove tasks",
+        "changed": "These tasks now wait for something else. Check them and press Continue again."
+    },
+    "own": {
+        "working": "Working",
+        "stopped": "Stopped",
+        "finished": "Finished",
+        "projects": "Projects",
+        "allProjects": "Show all projects",
+        "fewerProjects": "Show fewer projects",
+        "connecting": "Connecting to your machines…",
+        "failed": "Your agents could not be shown"
+    },
+    "page": {
+        "failed": "Could not read your page. {{reason}}"
+    },
+    "table": {
+        "empty": "Nothing here right now"
+    },
+    "card": {
+        "linkWithoutProject": "This link belongs to no project",
+        "choiceFailed": "Your choice was not sent"
+    },
+    "refused": {
+        "pageChanged": "Your page was just updated. Look at it and try again.",
+        "nothingToTake": "That page is empty.",
+        "deviceInUse": "That device has Home open now.",
+        "deviceNotFound": "That device has no Home here anymore.",
+        "cardChanged": "This card was just updated. Look at it and try again.",
+        "dataChanged": "This just changed. Look at it and try again.",
+        "projectsNotReachable": "Turn on \"Agents may reach all open projects\" under Settings › Agents and try again.",
+        "homeUnreadable": "This machine could not read your Home.",
+        "noAgent": "That machine has no agent yet. Install one under Settings › Providers."
+    },
+    "device": {
+        "desktop": "desktop app",
+        "web": "browser",
+        "iphone": "iPhone",
+        "ipad": "iPad"
+    },
+    "machine": {
+        "choose": "Which machine keeps your Home?",
+        "keeps": "Machine that keeps your Home",
+        "outdated": "Update {{machine}} to use Home there."
+    },
+    "box": {
+        "placeholder": "Ask something or change Home",
+        "followUp": "Ask a follow-up",
+        "away": "{{machine}} is not connected",
+        "label": "Message to Home",
+        "menu": "{{machine}}, options for Home",
+        "failed": "The prompt box could not be shown"
+    },
+    "answer": {
+        "label": "Latest answer",
+        "working": "Working…",
+        "stop": "Stop",
+        "menu": "More for this answer",
+        "copy": "Copy answer",
+        "keep": "Keep on Home",
+        "keepRequest": "Keep this answer on Home as a card.",
+        "again": "Try again",
+        "updated": "Home is updated"
+    },
+    "conversation": {
+        "open": "Show conversation",
+        "title": "Conversation on Home"
+    },
+    "examples": {
+        "label": "Ask for a page",
+        "morning": "Show what my agents finished overnight and what still needs me",
+        "open": "Show the open pull requests of my projects and which ones fail",
+        "week": "Show what changed in my projects this week",
+        "firstLabel": "Ask something",
+        "firstHome": "What can you show me on Home?",
+        "firstProject": "How do I start my first project?",
+        "firstAgent": "What can I ask an agent to do?"
+    },
+    "take": {
+        "useHomeOf": "Use the Home of",
+        "empty": "empty",
+        "title": "Use the Home of {{device}}?",
+        "description": "It replaces the page on this device.",
+        "changedTitle": "This page changed. Use the Home of {{device}} anyway?",
+        "changedDescription": "Your page was just updated. Look at it before you replace it.",
+        "confirm": "Replace page",
+        "failed": "Could not use the Home of {{device}}"
+    },
+    "forget": {
+        "action": "Remove {{device}}",
+        "title": "Remove {{device}}?",
+        "description": "This deletes its page. If you open Home there again, it starts empty.",
+        "confirm": "Remove"
+    },
+    "setup": {
+        "missing": "Install an agent on {{machine}} to ask something here.",
+        "signedOut": "Log in to an agent on {{machine}} to ask something here.",
+        "install": "Install",
+        "logIn": "Log in"
+    }
+}

@@ -1,13 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { isApplePlatform } from '@adecore/ui';
 import { act } from 'react';
 import { StationMenu } from '@/shell/menu/StationMenu';
-import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { MOD, clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
 const VIEW = { kind: 'file', id: 'answer-view', name: 'answer.ts', path: 'src/answer.ts' };
-const MOD = isApplePlatform() ? { metaKey: true } : { ctrlKey: true };
 
 let machine: FakeMachine;
 let workspace: FakeWorkspace;
@@ -34,7 +32,7 @@ beforeEach(async () => {
     machine.answer('fs.write', ({ text }) => ({ size: text.length, mtime: 2 }));
     workspace = await openFakeWorkspace(machine, { views: [VIEW] } as never, { activeViewId: VIEW.id, views: {} });
     page = mount();
-    await page.renderApp(<StationMenu variant="symbol" />);
+    await page.renderApp(<StationMenu />);
     await until(() => input() !== null && firstLine().includes('answer'));
 });
 

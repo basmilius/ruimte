@@ -42,12 +42,11 @@ export function secretPageUrl(value: string): URL | null {
  * `file` writes it to a private file the asking agent's own commands read, which the agent can see.
  */
 export const SecretDeliverySchema = z.enum(['launch', 'file']);
-export type SecretDelivery = z.infer<typeof SecretDeliverySchema>;
 
 /*
  * How long the commands of the asking agent can read a value a person saved to a file: a day unless the
  * person picks another on the card, and `forever` until somebody removes the file. A launch's secret has
- * none, since it stays with its launch.
+ * none, since it stays with its launch. A card offers them in this order, the default first.
  */
 export const SecretLifetimeSchema = z.enum(['day', 'threeDays', 'week', 'month', 'forever']);
 export type SecretLifetime = z.infer<typeof SecretLifetimeSchema>;
@@ -121,7 +120,6 @@ export const SecretSavePayloadSchema = z.object({
     // For a file card only; absent is the default lifetime.
     lifetime: SecretLifetimeSchema.optional()
 });
-export type SecretSavePayload = z.infer<typeof SecretSavePayloadSchema>;
 
 export const SecretDeclinePayloadSchema = z.object({
     requestId: z.string().min(1)

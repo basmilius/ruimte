@@ -1,9 +1,9 @@
-import type { BrowserRouteBinding, BrowserRouteBlocked } from '@ruimte/desktop-bridge';
+import { BROWSER_PARTITION, type BrowserRouteBinding, type BrowserRouteBlocked } from '@ruimte/desktop-bridge';
 import { browserDestinationAllowed, parseBrowserRoute } from './browser-route-policy';
 import { electron } from './electron';
 import type { GuestQuestions } from './guest-questions';
 import type { MachinePorts } from './main/machine-ports';
-import { allowGuestPermission, BROWSER_PARTITION, browserUserAgent, hardenGuestPreferences } from './web-guards';
+import { allowGuestPermission, browserUserAgent, hardenGuestPreferences } from './web-guards';
 
 const { app, ipcMain, session, webContents } = electron;
 

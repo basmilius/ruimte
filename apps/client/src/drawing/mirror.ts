@@ -15,6 +15,7 @@ export const useDrawingMirror = createViewMirror<DrawingElement[]>({
         const editor = liveDrawing(viewId);
         return editor !== null && editor.viewId === viewId ? editor.elements : null;
     },
+    notFound: 'drawing-not-found',
     open: (link, projectId, viewId) => link.request('drawing.open', { projectId, viewId }).then(({ document }) => document.elements),
     onChanged: (link, listener) => link.on('drawing.changed', ({ viewId, document }) => listener(viewId, document.elements))
 });

@@ -11,6 +11,7 @@ import { basenameOf } from '@/paths/file-path';
 import { projectSwitch, useProjectSwitch } from '@/project/open';
 import type { SwitchState, SwitchTarget } from '@/project/project-switch';
 import { ProjectGlyph } from '@/project/ProjectGlyph';
+import { AppArrived } from '@/splash/AppArrived';
 import { useProjectList } from '@/state/project-list';
 import { describeRoute } from '@/surface/connection-info';
 import { StatusCard } from '@/surface/StatusCard';
@@ -18,7 +19,7 @@ import { useEndpointConnection } from '@/transport/status';
 import { useWindow } from '@/workspace/window';
 
 function titleOf(target: SwitchTarget, machine: string): string {
-    return target.summary?.name ?? target.name ?? (target.folder !== null ? basenameOf(target.folder) || target.folder : machine);
+    return target.summary?.name ?? (target.folder !== null ? basenameOf(target.folder) || target.folder : machine);
 }
 
 function lineOf(state: Exclude<SwitchState, { kind: 'idle' }>, title: string, machine: string): string {
@@ -43,7 +44,7 @@ function SwitchCard({ state }: { state: Exclude<SwitchState, { kind: 'idle' }> }
     const machine = nameOf(entry);
     const title = titleOf(target, machine);
     // A project the cached list does not have has nothing but its machine's name to show, and saying it twice says nothing.
-    const aboutMachine = target.summary === null && target.folder === null && target.name === null;
+    const aboutMachine = target.summary === null && target.folder === null;
     const failed = state.kind === 'failed';
     const actions = failed && (
         <>
@@ -118,6 +119,7 @@ export function ProjectSwitchScreen() {
     return (
         <div className="absolute inset-0 z-10 grid place-items-center bg-surface" role="status" aria-live="polite">
             <SwitchCard state={state} />
+            <AppArrived />
         </div>
     );
 }
@@ -158,6 +160,7 @@ export function DormantScreen() {
                 failed={false}
                 icon={Moon}
             />
+            <AppArrived />
         </div>
     );
 }

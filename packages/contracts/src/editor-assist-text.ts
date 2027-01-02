@@ -16,7 +16,7 @@ export function boundLines(text: string, max: number): string {
         kept.push(line.length > max ? line.slice(0, max) : line);
         length += line.length + 1;
     }
-    return kept.length === lines.length ? kept.join('\n') : `${kept.join('\n')}\n[the rest is left out]`;
+    return `${kept.join('\n')}\n[the rest is left out]`;
 }
 
 /* The last lines that fit, the way `boundLines` keeps the first. */

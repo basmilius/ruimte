@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// A request an agent waits on, as Now, Scheduled and the chat draw it: who asks (its own icon, the title and where it
-/// stands, then the waiting mark and how long it waits), what it asks, and the content to answer it with. The header
-/// opens the asker when `open` is set. The accessory follows the title, for a mark such as a task's.
+/// A request an agent waits on, as a card of Now. The header opens the asker when `open` is set. The accessory follows
+/// the title, for a mark such as a task's.
 struct MobileRequestCard<Accessory: View, Content: View>: View {
     /// The asker's icon, as `ViewGlyph` takes it.
     var symbol: String?
@@ -10,6 +9,8 @@ struct MobileRequestCard<Accessory: View, Content: View>: View {
     var provider: String?
     let title: String
     var subtitle: String?
+    /// The asker on one line, its project told by the icon alone. The subtitle and the account are only spoken then.
+    var line: MobileRequestLine?
     /// The account the asking chat runs on, after where it stands.
     var account: MobileAccountTag?
     /// How long it waits, on the right of the title.
@@ -22,7 +23,7 @@ struct MobileRequestCard<Accessory: View, Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        MobileCard(filled: true) {
+        VStack(alignment: .leading, spacing: MobileSpacing.medium) {
             if let open {
                 Button(action: open) { header(disclosure: true) }
                     .buttonStyle(.plain)
@@ -32,16 +33,50 @@ struct MobileRequestCard<Accessory: View, Content: View>: View {
             }
             content
         }
+        .mobileCard(filled: true)
         .overlay {
             if highlighted {
                 RoundedRectangle(cornerRadius: MobileMetrics.cardRadius)
                     .strokeBorder(MobileStyle.statusNeedsYou.opacity(0.7), lineWidth: 1)
+                    // The margin `mobileCard` puts around the panel.
+                    .padding(.horizontal, MobileSpacing.cardPadding)
             }
         }
         .accessibilityElement(children: .contain)
     }
 
-    private func header(disclosure: Bool) -> some View {
+    @ViewBuilder private func header(disclosure: Bool) -> some View {
+        if let line {
+            lineHeader(line)
+        } else {
+            fullHeader
+        }
+    }
+
+    private func lineHeader(_ line: MobileRequestLine) -> some View {
+        HStack(spacing: MobileSpacing.small) {
+            HStack(spacing: MobileSpacing.small) {
+                line.project
+                line.glyph
+                Text(verbatim: title).font(.subheadline.weight(.semibold)).foregroundStyle(MobileStyle.text)
+                    .lineLimit(1).truncationMode(.tail)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(
+                Text(verbatim: [title, subtitle, account?.name].compactMap(\.self).joined(separator: ", ")))
+            accessory
+            Spacer(minLength: MobileSpacing.small)
+            if let time {
+                Text(verbatim: time).font(.caption).monospacedDigit().foregroundStyle(MobileStyle.statusNeedsYou)
+            } else {
+                MobileStateMark(tone: .waiting)
+            }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var fullHeader: some View {
         HStack(spacing: MobileSpacing.medium) {
             HStack(alignment: .firstTextBaseline, spacing: MobileSpacing.medium) {
                 ViewGlyph(kind: kind, icon: symbol ?? MobileTone.waiting.symbol, provider: provider)
@@ -75,15 +110,11 @@ struct MobileRequestCard<Accessory: View, Content: View>: View {
     }
 }
 
-extension MobileRequestCard where Accessory == EmptyView {
-    init(
-        symbol: String? = nil, title: String, subtitle: String? = nil, account: MobileAccountTag? = nil,
-        time: String? = nil, openHint: String? = nil, open: (() -> Void)? = nil, @ViewBuilder content: () -> Content
-    ) {
-        self.init(
-            symbol: symbol, title: title, subtitle: subtitle, account: account, time: time, openHint: openHint,
-            open: open, accessory: { EmptyView() }, content: content)
-    }
+/// The icons in front of an asker's name on a card that keeps it to one line.
+struct MobileRequestLine {
+    /// Nil while the machine did not say yet which project it is.
+    let project: ProjectBadge?
+    let glyph: ViewGlyph
 }
 
 /// An account as a row names it: its provider's mark in its color and its name.
@@ -104,6 +135,25 @@ struct MobileRequestHeadline: View {
     }
 }
 
+/// Why an answer did not go out, and that the machine cannot take one now.
+struct MobileRequestProblem: View {
+    let error: String?
+    let connected: Bool
+    /// The font of the error, which follows the text of the card it stands on.
+    let font: Font
+
+    var body: some View {
+        if let error {
+            Text(error).font(font).foregroundStyle(MobileStyle.statusError)
+                .accessibilityLabel("Could not send. \(error)")
+        }
+        if !connected {
+            Label(String(localized: "Not connected"), lucideIcon: "wifi-off").font(.caption)
+                .foregroundStyle(MobileStyle.muted)
+        }
+    }
+}
+
 /// The command or change a request names, wrapped in full so nothing a person allows runs out of sight. Past
 /// `collapsedLines` it folds behind a button. A diff colors its added and removed lines.
 struct MobileRequestCode: View {
@@ -111,9 +161,9 @@ struct MobileRequestCode: View {
 
     let text: String
     var diff = false
-    /// What the machine left out of the text, which leads to the chat.
+    /// What the machine left out of the text, which leads to the chat where there is one to open.
     var missing: String?
-    var open: () -> Void = {}
+    var open: (() -> Void)?
     @State private var expanded = false
     @State private var shownHeight: CGFloat = 0
     @State private var fullHeight: CGFloat = 0
@@ -144,7 +194,13 @@ struct MobileRequestCode: View {
             if folds {
                 link(expanded ? String(localized: "Show less") : String(localized: "Show all")) { expanded.toggle() }
             }
-            if let missing { link(missing, action: open) }
+            if let missing {
+                if let open {
+                    link(missing, action: open)
+                } else {
+                    Text(missing).font(.caption).foregroundStyle(MobileStyle.muted).padding(.top, MobileSpacing.small)
+                }
+            }
         }
         .padding(.horizontal, MobileSpacing.medium)
         .padding(.vertical, 10)

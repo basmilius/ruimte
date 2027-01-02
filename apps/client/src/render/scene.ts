@@ -1,7 +1,8 @@
 import type { ProjectCanvasLine, ProjectEdge, ProjectNode, ProjectText } from '@ruimte/contracts';
-import { lineArrow, lineDash } from '@/canvas-model/line-geometry';
+import { lineArrow, lineArrowSize, lineDash } from '@/canvas-model/line-geometry';
+import { escapeRegExp } from '@/find/escape-regexp';
 import type { SceneMark } from '@/render-port/render-port';
-import { textRect } from '@/state/edge-lines';
+import { GLYPH_WIDTH, TEXT_PADDING, textRect } from '@/state/edge-lines';
 import { lineRoutes } from '@/surface/canvas/line-routes';
 
 /*
@@ -17,7 +18,7 @@ export const SCENE_MARGIN = 32;
 /* The strip at the top of a node's frame that holds its title, in world units. */
 export const SCENE_TITLE_HEIGHT = 28;
 
-export interface SceneLine {
+interface SceneLine {
     id: string;
     /* The route in world coordinates, as an SVG path. */
     d: string;
@@ -39,7 +40,7 @@ export interface Scene {
 }
 
 /* What a canvas draws beside its nodes and the lines between them. */
-export interface SceneDrawn {
+interface SceneDrawn {
     texts?: readonly ProjectText[];
     lines?: readonly ProjectCanvasLine[];
 }
@@ -72,7 +73,7 @@ export function textLines(text: Pick<ProjectText, 'text' | 'size' | 'maxWidth'>)
         return paragraphs;
     }
 
-    const fits = Math.max(1, Math.floor((text.maxWidth - 8) / (text.size * 0.55)));
+    const fits = Math.max(1, Math.floor((text.maxWidth - TEXT_PADDING) / (text.size * GLYPH_WIDTH)));
 
     return paragraphs.flatMap((paragraph) => {
         const lines: string[] = [];
@@ -145,14 +146,16 @@ export function sceneOf(nodes: readonly ProjectNode[], edges: readonly ProjectEd
 
     for (const text of texts) {
         const rect = textRect(text);
+        // Words wrap whole, which can take more lines than the share of the width `textRect` counts them by.
+        const wrapped = textLines(text).length * text.size * 1.25 + 4;
 
         take(rect.x, rect.y);
-        take(rect.x + rect.w, rect.y + rect.h);
+        take(rect.x + rect.w, rect.y + Math.max(rect.h, wrapped));
     }
 
     for (const line of drawnLines) {
         // Half the stroke and a whole arrowhead may stand past either end.
-        const reach = line.strokeWidth / 2 + (line.arrowStart || line.arrowEnd ? 8 + line.strokeWidth * 2 : 0);
+        const reach = line.strokeWidth / 2 + (line.arrowStart || line.arrowEnd ? lineArrowSize(line.strokeWidth) : 0);
 
         take(Math.min(line.x, line.endX) - reach, Math.min(line.y, line.endY) - reach);
         take(Math.max(line.x, line.endX) + reach, Math.max(line.y, line.endY) + reach);
@@ -168,10 +171,6 @@ export function sceneOf(nodes: readonly ProjectNode[], edges: readonly ProjectEd
     const y = Math.floor(minY) - SCENE_MARGIN;
 
     return { x, y, width: Math.ceil(maxX) + SCENE_MARGIN - x, height: Math.ceil(maxY) + SCENE_MARGIN - y, nodes, edges: routes, marks, texts };
-}
-
-function escapeRegExp(text: string): string {
-    return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /*
@@ -193,12 +192,6 @@ export function prefixSvgIds(svg: string, prefix: string): string {
     }
 
     return out;
-}
-
-const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-
-export function escapeXml(text: string): string {
-    return text.replace(/[&<>"']/g, (char) => ESCAPES[char]!);
 }
 
 function attributesOf(tag: string): [string, string][] {

@@ -6,7 +6,7 @@ import { useSettings } from '@/state/settings';
 import { useToasts } from '@/state/toasts';
 import { keyOf } from '@/surface/shortcut-overrides';
 import { installWorkspaceRegistries } from '@/wiring/workspace-registries';
-import { FakeLanguageTransport, readOnlyFiles } from './fake-daemon';
+import { at, FakeLanguageTransport, readOnlyFiles } from './fake-daemon';
 import { createEditorLanguage } from './ruimte-editor-language';
 import { RuimteProject } from './ruimte-project';
 
@@ -15,10 +15,6 @@ installWorkspaceRegistries();
 
 const uri = 'file:///work/app/src/a.ts';
 const otherUri = 'file:///work/app/src/b.ts';
-
-function at(line: number, character: number) {
-    return { line, character };
-}
 
 function range(line: number, start: number, end: number) {
     return { start: at(line, start), end: at(line, end) };

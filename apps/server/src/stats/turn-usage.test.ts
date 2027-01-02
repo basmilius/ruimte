@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import type { ChatInfo, ChatItem } from '@ruimte/contracts';
 import { TurnUsage } from './turn-usage.ts';
-import { UsageCounter } from './usage-counter.ts';
+import { usageCounterAt } from './usage-counter-test-helpers.ts';
+import type { UsageCounter } from './usage-counter.ts';
 import { installUsageCounter } from './usage-stats.ts';
 
 type TurnItem = Extract<ChatItem, { kind: 'turn' }>;
@@ -27,12 +28,7 @@ function day() {
 
 beforeEach(() => {
     clock = Date.parse('2026-10-14T10:00:00Z');
-    counter = new UsageCounter({
-        store: { read: async () => null, write: async () => undefined },
-        describe: () => ({ version: '1.2.3', launcher: 'desktop' }),
-        now: () => clock,
-        schedule: () => () => undefined
-    });
+    counter = usageCounterAt(() => clock);
     installUsageCounter(counter);
 });
 

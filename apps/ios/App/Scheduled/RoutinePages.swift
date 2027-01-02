@@ -14,13 +14,14 @@ struct ScheduledDestination: View {
             RoutineDetailPage(runtime: runtime, model: model, target: target, open: open)
         case .run(let target):
             RoutineRunPage(runtime: runtime, target: target)
+                .modifier(
+                    SeesRoutineFailure(
+                        machineID: target.machineID, entry: model.entry(run: target), chatID: target.chatID))
         }
     }
 }
 
-/// One routine: what it is and when it runs, its prompt, the card that asks for a yes under all of that while it waits,
-/// its runs newest first, and Run now with Pause or Resume at the bottom. Making and changing a routine happen on the
-/// machine; removing one is in the menu.
+/// One routine. Making and changing a routine happen on the machine; removing one is in the menu.
 struct RoutineDetailPage: View {
     let runtime: AppRuntime
     let model: ScheduledModel
@@ -45,6 +46,7 @@ struct RoutineDetailPage: View {
         ScrollViewReader { scroll in
             page(scroll)
         }
+        .modifier(SeesRoutineFailure(machineID: target.machineID, entry: entry))
         .onChange(of: entry?.digest, initial: true) { _, digest in
             if read == nil { read = digest }
         }
@@ -115,6 +117,8 @@ struct RoutineDetailPage: View {
                     ContentUnavailableView(
                         String(localized: "This routine was removed"), lucideIcon: "calendar-x",
                         description: Text("It is no longer on \(machineName)."))
+                } else if let feed, let problem = feed.problem {
+                    RoutinesUnreadView(problem: problem) { await feed.refresh() }
                 } else {
                     MobileLoadingRow(String(localized: "Connecting to your machine"))
                 }
@@ -134,7 +138,7 @@ struct RoutineDetailPage: View {
             Button(String(localized: "Run now")) { runNow() }
             Button(String(localized: "Cancel"), role: .cancel) {}
         } message: {
-            Text("It starts on \(machineName) right away, and what it delivers lands in Output.")
+            Text("It starts on \(machineName) right away. The result goes to Output.")
         }
         .routineNotice($notice)
     }
@@ -162,7 +166,7 @@ struct RoutineDetailPage: View {
             }
             field(String(localized: "Runs on"), value: machineName)
             if let next = entry.nextDate, entry.pausedAt == nil {
-                field(String(localized: "Next run"), value: nextWords(next))
+                field(String(localized: "Next run"), value: RoutineEntry.nextWords(next, now: .now))
             }
         }
     }
@@ -232,8 +236,7 @@ struct RoutineDetailPage: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(MobileSpacing.large)
-            .background(MobileStyle.panel, in: RoundedRectangle(cornerRadius: MobileMetrics.cardRadius))
-            .overlay(RoundedRectangle(cornerRadius: MobileMetrics.cardRadius).strokeBorder(MobileStyle.hairline))
+            .cardPanel()
             .padding(.horizontal, MobileSpacing.large)
             .padding(.top, MobileSpacing.medium)
             .pageListLoose()
@@ -273,18 +276,6 @@ struct RoutineDetailPage: View {
         return nil
     }
 
-    /// Today and tomorrow by name and a time, further off its day as well.
-    private func nextWords(_ date: Date) -> String {
-        let calendar = Calendar.current
-        if calendar.isDateInToday(date) {
-            return String(localized: "Today \(Format.clock(date))", comment: "%@ is a time")
-        }
-        if calendar.isDateInTomorrow(date) {
-            return String(localized: "Tomorrow \(Format.clock(date))", comment: "%@ is a time")
-        }
-        return Format.weekdayClock(date)
-    }
-
     @ViewBuilder private func actions(_ entry: RoutineEntry) -> some View {
         Group {
             if RoutineApproval.card(entry, read: read) == nil {
@@ -318,7 +309,8 @@ struct RoutineDetailPage: View {
 
     @ViewBuilder private func runRow(_ entry: RoutineEntry, _ run: RoutineRun) -> some View {
         let label = PageRow(title: runMoment(run.dueDate), subtitle: run.words()) {
-            MobileStatusGlyph(tone: tone(run), symbol: run.icon).frame(width: PageMetrics.glyph)
+            MobileStatusGlyph(tone: tone(run), symbol: run.state == .skipped ? "skip-forward" : nil)
+                .frame(width: PageMetrics.glyph)
                 .accessibilityHidden(true)
         } trailing: {
             if run.chatId != nil { PageChevron() }
@@ -376,7 +368,7 @@ struct RoutineDetailPage: View {
             notice = RoutineNotice(
                 title: String(localized: "Not approved"),
                 message: String(
-                    localized: "This routine changed while you had it open. Read it again before you answer."))
+                    localized: "This routine changed while you looked at it. Check it again before you answer."))
         }
     }
 

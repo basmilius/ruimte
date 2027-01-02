@@ -1,13 +1,15 @@
-import { type CanvasNodeKind, type Worktree, type WorktreeSet } from '@ruimte/contracts';
+import { isHiddenChatView, viewChats, type CanvasNodeKind, type ProjectView, type Worktree, type WorktreeSet } from '@ruimte/contracts';
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { shallow } from 'zustand/shallow';
 import { carriedByGroups, useCanvas, type CanvasNode } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
+import { useDocument } from '@/state/document';
+import { hiddenAgents, useHiddenAgents, type HiddenAgent } from '@/state/hidden-agents';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
-import { useViewNodes } from '@/state/view-nodes';
-import type { Transport } from '@/transport-api/transport';
+import { nodesOfView, useViewNodes } from '@/state/view-nodes';
+import { orNull, type Transport } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
 import { useOptionalConnection } from '@/workspace/context';
 import { worktreeOfPath } from '@/worktree-rules/worktree-rows';
@@ -108,7 +110,8 @@ export class WorktreeLists {
                         }
                     })
                     .catch(() => {
-                        if (asked === generation) {
+                        // A link that is down says nothing about the worktrees, so what was read last stays to be seen.
+                        if (asked === generation && transport.status === 'open') {
                             useWorktreeRows.getState().put(key, NONE);
                         }
                     });
@@ -118,18 +121,12 @@ export class WorktreeLists {
                     return;
                 }
 
-                transport
-                    .request('git.worktreeSets', { folder })
-                    .then((answer) => {
-                        if (asked === generation) {
-                            useWorktreeRows.getState().putSets(key, answer.sets);
-                        }
-                    })
-                    .catch(() => {
-                        if (asked === generation) {
-                            useWorktreeRows.getState().putSets(key, NO_SETS);
-                        }
-                    });
+                // A folder without sets answers an empty list, so a failed read says nothing and the last good answer stays.
+                void orNull('git.worktreeSets', transport.request('git.worktreeSets', { folder })).then((answer) => {
+                    if (answer !== null && asked === generation) {
+                        useWorktreeRows.getState().putSets(key, answer.sets);
+                    }
+                });
             },
             stop: () => undefined
         };
@@ -170,15 +167,20 @@ export class WorktreeLists {
 
 export const worktreeLists = new WorktreeLists();
 
-/* The worktrees of the repository a folder is in, kept fresh while the component is mounted. */
-export function useWorktrees(transport: Transport | null, endpointId: string, folder: string | null, inspect = false): readonly Worktree[] {
-    const key = folder === null ? null : endpointKey(endpointId, folder);
+/* Holds the list of a folder while the component is mounted. Returns the key its rows and sets are under. */
+function useHeldList(transport: Transport | null, endpointId: string, folder: string | null, inspect: boolean): string | null {
     useEffect(() => {
         if (transport === null || folder === null) {
             return;
         }
         return worktreeLists.hold(transport, endpointId, folder, inspect);
     }, [transport, endpointId, folder, inspect]);
+    return folder === null ? null : endpointKey(endpointId, folder);
+}
+
+/* The worktrees of the repository a folder is in, kept fresh while the component is mounted. */
+export function useWorktrees(transport: Transport | null, endpointId: string, folder: string | null, inspect = false): readonly Worktree[] {
+    const key = useHeldList(transport, endpointId, folder, inspect);
     return useWorktreeRows((s) => (key === null ? NONE : (s.rows[key] ?? NONE)));
 }
 
@@ -187,13 +189,7 @@ export function useWorktrees(transport: Transport | null, endpointId: string, fo
  * machine that does not answer `git.worktreeSets`.
  */
 export function useWorktreeSets(transport: Transport | null, endpointId: string, folder: string | null): readonly WorktreeSet[] {
-    const key = folder === null ? null : endpointKey(endpointId, folder);
-    useEffect(() => {
-        if (transport === null || folder === null) {
-            return;
-        }
-        return worktreeLists.hold(transport, endpointId, folder, false);
-    }, [transport, endpointId, folder]);
+    const key = useHeldList(transport, endpointId, folder, false);
     return useWorktreeRows((s) => (key === null ? NO_SETS : (s.sets[key] ?? NO_SETS)));
 }
 
@@ -217,11 +213,39 @@ export interface WorktreeNode {
     cwd?: string;
     /* The later chats of a design node, each working in a folder of its own. */
     chats?: readonly Record<string, unknown>[];
+    /* A chat in a view of its own, or an agent in no view at all: there is no canvas to show it on. */
+    offCanvas?: true;
 }
 
-/* The nodes of every canvas of the project, with every canvas on screen as it is now rather than as last saved. */
-export function useProjectNodes(): readonly WorktreeNode[] {
-    return useViewNodes((views, nodesOf) => views.flatMap(nodesOf), shallow);
+const NO_NODES: readonly never[] = [];
+const NO_VIEWS: readonly ProjectView[] = [];
+
+function offCanvasNodes(views: readonly ProjectView[], hidden: readonly HiddenAgent[]): WorktreeNode[] {
+    const listed = views.filter((view) => !isHiddenChatView(view));
+    const chats = listed.flatMap(viewChats).map(({ id, name, node }): WorktreeNode => ({ id, kind: 'chat', title: name, cwd: node.cwd, offCanvas: true }));
+    const agents = hidden.map(({ id, kind, title, cwd }): WorktreeNode => ({ id, kind, title, cwd, offCanvas: true }));
+
+    return [...chats, ...agents];
+}
+
+/*
+ * The nodes of every canvas of the project, with every canvas on screen as it is now rather than as last saved, then
+ * the chats in a view of their own and the agents a chat opened that stand in no view. Not `enabled` it answers none and
+ * follows none, for a dialog that is closed.
+ */
+export function useProjectNodes(enabled = true): readonly WorktreeNode[] {
+    const nodes = useViewNodes((views, nodesOf) => (enabled ? views.flatMap(nodesOf) : NO_NODES), shallow);
+    const views = useDocument((state) => (enabled ? state.views : NO_VIEWS));
+    const hidden = useHiddenAgents(enabled);
+
+    return [...nodes, ...offCanvasNodes(views, hidden)];
+}
+
+/* `useProjectNodes` outside a render, as they stand now. */
+export function projectNodesNow(): readonly WorktreeNode[] {
+    const { views } = useDocument.getState();
+
+    return [...views.flatMap(nodesOfView), ...offCanvasNodes(views, hiddenAgents())];
 }
 
 const NO_TEXTS = {};
@@ -264,7 +288,7 @@ export function useGroupWorktrees(groupId: string | null): readonly Worktree[] {
     const wanted = key !== null && folder !== null;
     const worktrees = useWorktrees(wanted ? (connection?.transport ?? null) : null, endpointId, wanted ? folder : null);
 
-    if (!wanted || key === null || worktrees.length === 0) {
+    if (!wanted || worktrees.length === 0) {
         return NONE;
     }
 

@@ -1,5 +1,6 @@
 import { DEFAULT_TITLES, type ProjectView } from '@ruimte/contracts';
 import { browserDisplayTitle } from '@/browser/title';
+import { drawnFrameOf } from '@/canvas-model/bold-frame';
 import type { CaptureAim } from '@/capture/types';
 import { useBrowser } from '@/clients/browser/registry';
 import { cellElement } from '@/layout/cell-rects';
@@ -82,7 +83,7 @@ function contains(box: Box, x: number, y: number): boolean {
     return x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
 }
 
-export function intersect(first: Box, second: Box): Box | null {
+function intersect(first: Box, second: Box): Box | null {
     const x = Math.max(first.x, second.x);
     const y = Math.max(first.y, second.y);
     const right = Math.min(first.x + first.width, second.x + second.width);
@@ -116,12 +117,13 @@ function nodeBox(canvas: AimCanvas, nodeId: string, cell: Box): Box | null {
     }
 
     const { camera } = canvas;
+    const frame = drawnFrameOf(node);
 
     return {
-        x: cell.x + camera.x + node.x * camera.zoom,
-        y: cell.y + camera.y + node.y * camera.zoom,
-        width: node.w * camera.zoom,
-        height: node.h * camera.zoom
+        x: cell.x + camera.x + frame.x * camera.zoom,
+        y: cell.y + camera.y + frame.y * camera.zoom,
+        width: frame.w * camera.zoom,
+        height: frame.h * camera.zoom
     };
 }
 
@@ -206,8 +208,8 @@ export function aimZoom(aim: CaptureAim, world: AimWorld = liveWorld): number {
 }
 
 /* The marking in the picker. */
-export function aimRect(aim: CaptureAim, world: AimWorld = liveWorld): DOMRect | null {
-    const box = aimBox(aim, world);
+export function aimRect(aim: CaptureAim): DOMRect | null {
+    const box = aimBox(aim);
 
     return box === null ? null : new DOMRect(box.x, box.y, box.width, box.height);
 }

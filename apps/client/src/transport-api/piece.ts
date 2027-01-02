@@ -14,6 +14,8 @@ export interface BytesPiece extends BytesReadHeader {
     bytes: Uint8Array<ArrayBuffer>;
     /* A binary reply leaves room for more pieces on the same connection than base64 does. */
     binary?: true;
+    /* The machine sends its pieces behind everything else. */
+    yields?: true;
 }
 
 /* A piece as a binary reply where the transport reads those, and as base64 in JSON everywhere else. */

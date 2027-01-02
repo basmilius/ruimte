@@ -48,8 +48,6 @@ struct GitCheckout: Identifiable, Equatable {
     }
 }
 
-let gitFileGroups = ["conflicted", "staged", "unstaged", "untracked"]
-
 enum GitPanel {
     static func watch(cwd: String) -> LiveWatch {
         .area(.gitWatch, payload: .object(["cwd": .string(cwd)]))
@@ -59,8 +57,7 @@ enum GitPanel {
     /// track shows up in the one above it as a single untracked folder (`inner/`), and the page already
     /// draws that repository as a section of its own. A submodule is tracked and stays: its gitlink is a
     /// change the repository above it has to commit.
-    static func withoutNestedRepos(_ status: GitStatus?, root: String, others: [String]) -> GitStatus? {
-        guard let status else { return nil }
+    static func withoutNestedRepos(_ status: GitStatus, root: String, others: [String]) -> GitStatus {
         let inside = Set(others.filter { $0.hasPrefix(root + "/") }.map { String($0.dropFirst(root.count + 1)) + "/" })
         if inside.isEmpty { return status }
         let files = status.files.filter { $0.state != .untracked || !inside.contains($0.path) }
@@ -171,19 +168,6 @@ struct GitHistoryDay: Identifiable {
     var rows: [GitLogRow]
 }
 
-enum GitSegment: String, CaseIterable, Identifiable {
-    case changes, history, branches
-
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .changes: String(localized: "Changes")
-        case .history: String(localized: "History")
-        case .branches: String(localized: "Branches")
-        }
-    }
-}
-
 extension GitPanel {
     /// A branch that moved on both sides, which a pull does not bring together until a person says how.
     static func diverged(_ checkout: GitCheckout) -> Bool {
@@ -195,15 +179,6 @@ extension GitPanel {
         guard let only = checkouts.first else { return "Git" }
         if let branch = only.branch { return branch }
         return only.status?.detached == true ? String(localized: "Detached HEAD") : String(localized: "No commits")
-    }
-
-    static func commitTitle(_ checkouts: [GitCheckout]) -> String {
-        let plan = commitTargets(checkouts)
-        guard !plan.targets.isEmpty else { return String(localized: "Commit", comment: "Git commit button") }
-        let count = plan.targets.reduce(0) { total, checkout in
-            total + (plan.stageAll ? checkout.files.count : checkout.files(state: "staged").count)
-        }
-        return String(localized: "Commit \(count) files")
     }
 
     static func repositoryState(_ checkout: GitCheckout) -> String {

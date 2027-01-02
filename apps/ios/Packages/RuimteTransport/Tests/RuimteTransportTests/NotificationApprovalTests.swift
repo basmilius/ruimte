@@ -16,7 +16,8 @@ struct NotificationApprovalTests {
             ])
         ])
         #expect(
-            try NotificationApproval.chatPayload(alert: alert(), snapshot: pending, decision: .allow, now: 10)["decision"]
+            try NotificationApproval.chatPayload(alert: alert(), snapshot: pending, decision: .allow, now: 10)[
+                "decision"]
                 == .string("allow"))
         #expect(throws: (any Error).self) {
             try NotificationApproval.chatPayload(alert: alert(), snapshot: pending, decision: .allow, now: 100)
@@ -44,7 +45,8 @@ struct NotificationApprovalTests {
             ]),
         ])
         #expect(
-            try NotificationApproval.chatPayload(alert: alert(), snapshot: snapshot, decision: .deny, now: 10)["decision"]
+            try NotificationApproval.chatPayload(alert: alert(), snapshot: snapshot, decision: .deny, now: 10)[
+                "decision"]
                 == .string("deny"))
     }
 
@@ -67,7 +69,7 @@ struct NotificationApprovalTests {
         #expect(
             try NotificationApproval.chatPayload(alert: offered, snapshot: pending, decision: .allowAlways, now: 10)[
                 "decision"] == .string("allow-always"))
-        #expect(NotificationDecision(actionIdentifier: "ruimte.allow-always") == .allowAlways)
-        #expect(NotificationDecision(actionIdentifier: "com.apple.UNNotificationDefaultActionIdentifier") == nil)
+        #expect(ApprovalDecision(actionIdentifier: "ruimte.allow-always") == .allowAlways)
+        #expect(ApprovalDecision(actionIdentifier: "com.apple.UNNotificationDefaultActionIdentifier") == nil)
     }
 }

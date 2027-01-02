@@ -19,25 +19,25 @@ struct NowRequest: Hashable, Identifiable {
         let command: String?
         /// The diff or the command was cut short; the whole call is in the chat.
         let truncated: Bool
-        let allowAlways: AllowAlways?
+        /// The label of the rule Always allow remembers, nil where the CLI cannot remember one.
+        let allowAlways: String?
 
         /// What the diff or the command does not show, in words. The machine sends the diff of the first file alone.
-        var missing: String? {
+        func missing(inChat opens: Bool) -> String? {
             if files > 1, diff != nil {
-                return String(localized: "This shows 1 of \(files) files. The rest is in the chat.")
+                return opens
+                    ? String(localized: "This shows 1 of \(files) files. The rest is in the chat.")
+                    : String(localized: "This shows 1 of \(files) files.")
             }
-            return truncated ? String(localized: "This is shortened. The rest is in the chat.") : nil
+            guard truncated else { return nil }
+            return opens
+                ? String(localized: "This is shortened. The rest is in the chat.")
+                : String(localized: "This is shortened.")
         }
-    }
-
-    struct AllowAlways: Hashable {
-        let label: String
-        let description: String
     }
 
     struct Question: Hashable {
         let id: String
-        let header: String
         let text: String
         let choices: [Choice]
         let multiSelect: Bool
@@ -68,7 +68,6 @@ struct NowRequest: Hashable, Identifiable {
         switch value.kind {
         case "approval":
             guard let approval = value.approval else { return nil }
-            let rule = approval.allowAlways
             kind = .approval(
                 Approval(
                     toolName: approval.toolName, subject: approval.subject,
@@ -78,14 +77,11 @@ struct NowRequest: Hashable, Identifiable {
                     diff: approval.diff.flatMap { $0.isEmpty ? nil : $0 }, command: approval.command,
                     truncated: approval.truncated == true,
                     allowAlways: approval.canAllowAlways
-                        ? AllowAlways(
-                            label: rule?.label ?? String(localized: "Always allow"),
-                            description: rule?.description ?? "")
-                        : nil))
+                        ? approval.allowAlways?.label ?? String(localized: "Always allow") : nil))
         case "question":
             let questions = (value.question?.questions ?? []).map { question in
                 Question(
-                    id: question.id, header: question.header, text: question.question,
+                    id: question.id, text: question.question,
                     choices: question.choices.map { Choice(label: $0.label, description: $0.description) },
                     multiSelect: question.multiSelect)
             }
@@ -107,6 +103,12 @@ struct NowRequest: Hashable, Identifiable {
         return nil
     }
 
+    /// Every question of the request; none for an approval.
+    var questions: [Question] {
+        if case .questions(let questions) = kind { return questions }
+        return []
+    }
+
     /// The first line of a card: what the agent wants to do, or what it asks.
     var headline: String {
         switch kind {
@@ -125,7 +127,7 @@ struct NowRequest: Hashable, Identifiable {
     /// What a card leads with: the agent's own words for an approval where it gave them, such as "Run the runtime
     /// tests", otherwise the headline.
     var wants: String {
-        if let description = approval?.description, !description.isEmpty { return description }
+        if let description = approval?.description { return description }
         return headline
     }
 
@@ -170,18 +172,22 @@ struct NowRequest: Hashable, Identifiable {
     }
 }
 
-enum ApprovalDecision: String {
-    case allow
-    case allowAlways = "allow-always"
-    case deny
-}
-
 /// What a person has started on a card and not sent yet.
 struct NowRequestDraft: Equatable {
     /// The choices picked so far of a question that takes several.
     var selected: [String] = []
     var reply = ""
     var replying = false
+    /// The answers to the questions before the one on the card, of a request with several and no chat to answer it in.
+    var given: [String: String] = [:]
+
+    /// Takes the answer along to the next question, and hands back all of them once it was the last.
+    mutating func take(_ answer: [String: String], of request: NowRequest) -> [String: String]? {
+        let all = given.merging(answer) { $1 }
+        guard request.questions.contains(where: { all[$0.id] == nil }) else { return all }
+        self = NowRequestDraft(given: all)
+        return nil
+    }
 
     mutating func toggle(_ label: String) {
         if let index = selected.firstIndex(of: label) {
@@ -221,7 +227,14 @@ final class NowAnswers {
         self.feedback = feedback
     }
 
-    static func key(machineID: String, requestID: String) -> String { "\(machineID):\(requestID)" }
+    /// With the chat, since a CLI may count its requests from the same number in every chat.
+    static func key(machineID: String, chatID: String, requestID: String) -> String {
+        "\(machineID):\(chatID):\(requestID)"
+    }
+
+    static func key(_ entry: ProjectViewEntry, _ request: NowRequest?) -> String {
+        key(machineID: entry.target.machineID, chatID: entry.requestChatID, requestID: request?.requestID ?? "")
+    }
 
     func send(_ type: WireRequest, payload: JSONValue, key: String, client: any MachineRequesting) async {
         guard !sending.contains(key) else { return }

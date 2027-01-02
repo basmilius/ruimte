@@ -87,7 +87,7 @@ describe('Settings > Agents > Computer use of an app that runs no machine', () =
             })
         );
         expect(everything()).toContain('Allow computer use on this Mac');
-        expect(everything()).toContain('Run a machine here first.');
+        expect(everything()).toContain('Run one here first.');
         const switchControl = document.querySelector<HTMLElement>('[role="switch"][aria-label="Allow computer use on this Mac"]');
         expect(switchControl).not.toBeNull();
         expect(switchControl?.getAttribute('aria-checked')).toBe('false');
@@ -135,11 +135,11 @@ describe('Settings > Agents > Computer use app grants', () => {
             await until(() => buttonWithText('Show in Finder') !== null);
             await clickOn(buttonWithText('Show in Finder'));
 
-            expect(everything()).toContain("Couldn't show Ruimte Computer Use");
+            expect(everything()).toContain('Could not show Ruimte Computer Use');
 
             await clickOn(buttonWithText('Show in Finder'));
 
-            expect(everything()).not.toContain("Couldn't show Ruimte Computer Use");
+            expect(everything()).not.toContain('Could not show Ruimte Computer Use');
             expect(reveals).toBe(2);
             expect(machine.requests('computer.requestGrant')).toEqual([]);
 
@@ -149,6 +149,21 @@ describe('Settings > Agents > Computer use app grants', () => {
         } finally {
             await act(async () => useServers.setState(previous, true));
         }
+    });
+
+    test('the screen for agents turns on, and says what a Mac without one needs', async () => {
+        const machine = await openGrants({ always: [], terminals: [], thisTime: [] });
+        const status = { enabled: true, present: true, running: true, accessibility: true, screenRecording: true };
+        const row = () => document.querySelector<HTMLElement>('[role="switch"][aria-label="Separate screen for agents"]');
+        expect(row()).toBeNull();
+        await act(async () => machine.emit('computer.status', { ...status, agentScreen: { enabled: false, problem: 'shared-spaces' } }));
+        expect(everything()).toContain('Displays have separate Spaces');
+        expect(row()?.hasAttribute('disabled') || row()?.getAttribute('aria-disabled') === 'true').toBe(true);
+        await act(async () => machine.emit('computer.status', { ...status, agentScreen: { enabled: false, problem: null } }));
+        machine.answer('computer.setAgentScreen', ({ enabled }) => ({ ...status, agentScreen: { enabled, problem: null } }));
+        await clickOn(row()!);
+        await until(() => row()?.getAttribute('aria-checked') === 'true');
+        expect(machine.requests('computer.setAgentScreen')).toEqual([{ enabled: true }]);
     });
 
     test('empty app grants show their empty states without revoke controls', async () => {

@@ -164,7 +164,9 @@ export const ProjectNodeSchema = keepingUnknown(
         routine: z.string().min(1).max(64).optional(),
         /* Design only: the chats started after the node's own, oldest first, read through `nodeChats`. Raw here, since the
            schema of a chat picks its node from this one. */
-        chats: z.array(RawEntrySchema).optional()
+        chats: z.array(RawEntrySchema).optional(),
+        // `bold` wears the accent itself; absent, or a name this version does not know, is the quiet tint (`accentStrengthOf`).
+        accentStrength: z.string().optional()
     })
 );
 export type ProjectNode = z.infer<typeof ProjectNodeSchema>;
@@ -257,7 +259,7 @@ const ProjectCanvasLineObjectSchema = keepingUnknown(
  * A line is written as it was read: a style this version does not know goes back unchanged unless a
  * person picked another one over the default it read as.
  */
-function storedLineOf(line: ProjectCanvasLine): unknown {
+function storedLineOf(line: ProjectCanvasLine): Record<string, unknown> {
     const { raw, ...read } = line;
     if (!raw) {
         return line;
@@ -283,9 +285,6 @@ function readLine(value: unknown): unknown {
         return value;
     }
     const entry = isRecord(value.raw) ? storedLineOf(value as ProjectCanvasLine) : value;
-    if (!isRecord(entry)) {
-        return entry;
-    }
     const unreadable = LINE_STYLE_KEYS.filter((key) => !isReadableLineStyle(key, entry[key]));
     if (unreadable.length === 0) {
         return entry;
@@ -515,7 +514,217 @@ export const PROJECT_ICON_NAMES = [
     'gift',
     'dumbbell',
     'bike',
-    'paw-print'
+    'paw-print',
+    'tag',
+    'link',
+    'eye',
+    'search',
+    'hash',
+    'crown',
+    'gem',
+    'award',
+    'face-slightly-smiling',
+    'thumbs-up',
+    'clock',
+    'clover',
+    'command',
+    'parentheses',
+    'asterisk',
+    'file-braces',
+    'file-diff',
+    'folder-git-2',
+    'git-commit-horizontal',
+    'git-compare',
+    'combine',
+    'refresh-cw',
+    'toggle-right',
+    'construction',
+    'message-circle',
+    'speech',
+    'brain-cog',
+    'waypoints',
+    'route',
+    'split',
+    'scan-text',
+    'drama',
+    'shopping-bag',
+    'credit-card',
+    'qr-code',
+    'rss',
+    'at-sign',
+    'send',
+    'share-2',
+    'text-cursor-input',
+    'monitor-smartphone',
+    'user-round',
+    'person-wheelchair-mobility',
+    'cookie',
+    'database-backup',
+    'server-crash',
+    'cloud-upload',
+    'logs',
+    'radar',
+    'siren',
+    'triangle-exclamation-point',
+    'shield-check',
+    'key-round',
+    'globe-lock',
+    'vault',
+    'power',
+    'chart-area',
+    'chart-scatter',
+    'chart-network',
+    'chart-candlestick',
+    'trending-up',
+    'percent',
+    'funnel',
+    'pi',
+    'infinity',
+    'microscope',
+    'magnet',
+    'binoculars',
+    'tv',
+    'speaker',
+    'joystick',
+    'nfc',
+    'cctv',
+    'drone',
+    'fan',
+    'solar-panel',
+    'plug-zap',
+    'battery-charging',
+    'pipette',
+    'contrast',
+    'blend',
+    'spline',
+    'vector-square',
+    'ruler',
+    'crop',
+    'paint-roller',
+    'stamp',
+    'images',
+    'aperture',
+    'projector',
+    'mic-signal',
+    'radio',
+    'volume-2',
+    'disc-3',
+    'piano',
+    'guitar',
+    'drum',
+    'cassette-tape',
+    'pen',
+    'feather',
+    'highlighter',
+    'sticky-note',
+    'book-open',
+    'scroll',
+    'text-initial',
+    'signature',
+    'school',
+    'lectern',
+    'list-checks',
+    'clipboard-check',
+    'calendar-check',
+    'alarm-clock',
+    'map-pin',
+    'repeat',
+    'goal',
+    'vote',
+    'contact',
+    'banknote',
+    'coins',
+    'receipt',
+    'piggy-bank',
+    'hand-coins',
+    'landmark',
+    'building-complex',
+    'factory',
+    'warehouse',
+    'truck',
+    'scale',
+    'gavel',
+    'id-card',
+    'hard-hat',
+    'dices',
+    'swords',
+    'chess-knight',
+    'spade',
+    'ghost',
+    'skull',
+    'castle',
+    'toy-brick',
+    'volleyball',
+    'ferris-wheel',
+    'party-popper',
+    'ticket',
+    'sofa',
+    'lamp',
+    'bed-double',
+    'bath',
+    'door-open',
+    'refrigerator',
+    'washing-machine',
+    'heater',
+    'toolbox',
+    'shovel',
+    'heart-pulse',
+    'stethoscope',
+    'pill',
+    'syringe',
+    'hospital',
+    'baby',
+    'person-arms-spread',
+    'footprints',
+    'utensils',
+    'chef-hat',
+    'cooking-pot',
+    'soup',
+    'salad',
+    'sandwich',
+    'croissant',
+    'cake-slice',
+    'ice-cream-cone',
+    'apple',
+    'cherry',
+    'carrot',
+    'wheat',
+    'egg',
+    'beer',
+    'wine',
+    'car',
+    'bus',
+    'train-front',
+    'motorbike',
+    'sailboat',
+    'caravan',
+    'helicopter',
+    'tent',
+    'luggage',
+    'backpack',
+    'hotel',
+    'fuel',
+    'earth',
+    'flower-2',
+    'tree-pine',
+    'tree-palm',
+    'waves-horizontal',
+    'volcano',
+    'snowflake',
+    'cloud-sun',
+    'cloud-lightning',
+    'wind',
+    'droplets',
+    'umbrella',
+    'rainbow',
+    'cat',
+    'dog',
+    'bird',
+    'fish',
+    'rabbit',
+    'turtle',
+    'squirrel',
+    'snail'
 ] as const;
 
 export type ProjectIconName = (typeof PROJECT_ICON_NAMES)[number];
@@ -580,8 +789,8 @@ export const MAIN_VIEW_ID = 'main';
 export const MAIN_VIEW_NAME = 'Canvas';
 
 /*
- * The node that made this view with a canvas verb; absent on one a person made. In the shared file on
- * purpose, unlike a node's depth: `view delete` only reads it to limit an agent to its own views, and
+ * The node that made this view with an agent tool; absent on one a person made. In the shared file on
+ * purpose, unlike a node's depth: `view_delete` only reads it to limit an agent to its own views, and
  * nothing a person does has to be defended with it.
  */
 const CreatedBySchema = z.string().min(1).optional();
@@ -605,11 +814,7 @@ const ViewBaseSchema = keepingUnknown(
     })
 );
 
-/*
- * A node without a frame. Its id is the session id, as a node's is, so moving a node between a canvas
- * and a view of its own never restarts anything.
- */
-export const StandaloneNodeSchema = pickKeepingUnknown(ProjectNodeSchema, {
+const STANDALONE_FIELDS = {
     cwd: true,
     command: true,
     resume: true,
@@ -618,8 +823,16 @@ export const StandaloneNodeSchema = pickKeepingUnknown(ProjectNodeSchema, {
     providerFixed: true,
     runtimeMode: true,
     accent: true,
-    artifact: true
-});
+    artifact: true,
+    accentStrength: true
+} as const;
+const STANDALONE_KEYS = Object.keys(STANDALONE_FIELDS) as (keyof typeof STANDALONE_FIELDS)[];
+
+/*
+ * A node without a frame. Its id is the session id, as a node's is, so moving a node between a canvas
+ * and a view of its own never restarts anything.
+ */
+export const StandaloneNodeSchema = pickKeepingUnknown(ProjectNodeSchema, STANDALONE_FIELDS);
 export type StandaloneNode = z.infer<typeof StandaloneNodeSchema>;
 
 export const ProjectCanvasViewSchema = ViewBaseSchema.extend({
@@ -671,7 +884,6 @@ export const ProjectChatViewSchema = ViewBaseSchema.extend({
 });
 export type ProjectChatView = z.infer<typeof ProjectChatViewSchema>;
 
-// A chat that works on a design: the view shows the HTML files of the folder at `path`, relative to the project folder, beside the thread.
 // A further chat of a design, on the same folder, under an id of its own in the one namespace of views and nodes.
 export const DesignChatSchema = keepingUnknown(
     z.object({ id: z.string().min(1), name: z.string().min(1), node: StandaloneNodeSchema, titleSource: NodeTitleSourceSchema.optional() })
@@ -816,7 +1028,7 @@ export const ProjectUnknownViewSchema = z.object({
     kind: z.literal(UNKNOWN_KIND),
     id: z.string().min(1),
     name: z.string().min(1),
-    // Read from the entry so `view delete` still knows the maker; never written from here.
+    // Read from the entry so `view_delete` still knows the maker; never written from here.
     createdBy: CreatedBySchema,
     raw: RawEntrySchema
 });
@@ -974,8 +1186,6 @@ export function isChatNode<N extends Pick<ProjectNode, 'kind'>>(node: N): node i
     return node.kind === 'chat' || node.kind === 'design';
 }
 
-const STANDALONE_KEYS = ['cwd', 'command', 'resume', 'provider', 'account', 'providerFixed', 'runtimeMode', 'accent', 'artifact'] as const;
-
 /* What a node holds once its frame is taken off, as a view of its own keeps it. */
 export function standaloneOf(node: ProjectNode): StandaloneNode {
     return Object.fromEntries(STANDALONE_KEYS.flatMap((key) => (node[key] === undefined ? [] : [[key, node[key]]]))) as StandaloneNode;
@@ -1106,13 +1316,18 @@ export function isHiddenChatView(view: ProjectView): view is ProjectChatView {
     return view.kind === 'chat' && view.hidden === true;
 }
 
-function isHiddenView(view: ProjectView): view is ProjectChatView | ProjectCanvasView {
+/* A hidden canvas or a hidden chat, which no list of the views shows. */
+export function isHiddenView(view: ProjectView): view is ProjectChatView | ProjectCanvasView {
     return (view.kind === 'chat' || view.kind === 'canvas') && view.hidden === true;
 }
 
 /* The canvas another machine draws its nodes on, which no agent and no window of this machine works on. */
 export function isHiddenCanvasView(view: ProjectView): view is ProjectCanvasView {
     return view.kind === 'canvas' && view.hidden === true;
+}
+
+export function isShownCanvasView(view: ProjectView): view is ProjectCanvasView {
+    return isCanvasView(view) && !isHiddenCanvasView(view);
 }
 
 /*
@@ -1380,7 +1595,7 @@ export const ProjectPanelsSchema = z.object({
     // Whether the plan panel is open follows from its chat being on screen, never from this file.
     plan: z.object({ chatId: z.string().min(1), planId: z.string().min(1), dismissed: z.boolean() }).optional(),
     planWidth: z.number().int().positive().optional(),
-    // The file tabs alone, for a client from before `strip`.
+    // The file tabs of a file written before `strip`; only read.
     tabs: z.array(ProjectFileTabSchema).optional(),
     activeTab: z.string().nullable().optional(),
     // `ProjectStripTabSchema` entries in opening order; the layout says which cell holds each. Read tab by
@@ -1555,7 +1770,6 @@ export const ProjectSavePayloadSchema = z.object({
     content: ProjectContentSchema,
     shared: SharedViewIdsSchema
 });
-export type ProjectSavePayload = z.infer<typeof ProjectSavePayloadSchema>;
 
 // Made by the daemon in the scratch project so every client holding it sees the chat at once.
 export const ProjectNewChatPayloadSchema = z.object({
@@ -1677,8 +1891,11 @@ export const ProjectAgentFolderEventSchema = z.object({
 });
 export type ProjectAgentFolderEvent = z.infer<typeof ProjectAgentFolderEventSchema>;
 
+// A logo is a few kilobytes; anything past this is a photo that happens to be called icon.png.
+export const ICON_MAX_BYTES = 256 * 1024;
+
 // Writes or removes `.ruimte/icon.<ext>`; a null image deletes what is there. The bytes are
-// base64 because a JSON frame carries no binary, and the daemon checks them against its own cap.
+// base64 because a JSON frame carries no binary, and the daemon refuses more than `ICON_MAX_BYTES`.
 export const ProjectSetIconPayloadSchema = z.object({
     projectId: ProjectIdSchema,
     image: z
@@ -1758,7 +1975,6 @@ export const ProjectSetAccountsResultSchema = z.object({
 
 /* A project the machine knows whose files changed from outside, which no client holding it would have heard. */
 export const ProjectListChangedEventSchema = z.object({ projectId: z.string().min(1) });
-export type ProjectListChangedEvent = z.infer<typeof ProjectListChangedEventSchema>;
 
 export const ProjectFoldersPayloadSchema = z.object({ projectId: z.string().min(1) });
 
@@ -1771,7 +1987,6 @@ export const ProjectFoldersResultSchema = z.object({
     folders: z.array(z.string()),
     suggestions: z.array(z.string())
 });
-export type ProjectFoldersResult = z.infer<typeof ProjectFoldersResultSchema>;
 
 export const ProjectFolderPayloadSchema = z.object({
     projectId: z.string().min(1),

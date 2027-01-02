@@ -7,7 +7,7 @@ import { knownWord } from '@/transport-api/known-word';
 import type { ConnectionState } from '@/transport/index';
 
 /*
- * How far away a machine is, in the words a row's tooltip and the About pane show. Each word is read
+ * How far away a machine is, in the words a row's tooltip shows. Each word is read
  * when a row draws it, because this module is imported before `initI18n()` has run: a string fixed
  * here would stay English for the life of the window.
  */

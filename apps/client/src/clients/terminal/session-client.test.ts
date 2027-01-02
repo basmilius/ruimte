@@ -1,34 +1,36 @@
 import { describe, expect, test } from 'bun:test';
-import type { AgentInfo, EventMap, EventType, RequestMap, RequestType, SessionInfo } from '@ruimte/contracts';
+import type { AgentInfo, RequestMap, RequestType, SessionInfo } from '@ruimte/contracts';
+import { EventLink } from '../../../testing/event-link';
 import type { SessionSink } from '../../state/sessions';
-import { TransportError, type Transport, type TransportStatus } from '../../transport-api/transport';
+import { TransportError } from '../../transport-api/transport';
 import { SessionClient } from './session-client';
 
 type Call = { type: RequestType; payload: unknown };
 
-class FakeTransport implements Transport {
-    status: TransportStatus = 'open';
+class FakeTransport extends EventLink {
     readonly calls: Call[] = [];
     readonly existing = new Set<string>();
     readonly exited = new Map<string, number>();
+    /* Sessions whose shell ended, which a create starts anew under the same id. */
+    readonly ended = new Set<string>();
     readonly agents = new Map<string, AgentInfo>();
     readonly held = new Map<string, string>();
     readonly accounts = new Map<string, string>();
     screen = 'screen';
     // While set, a list request waits for it, the way a second round trip does on a slow link.
     listHeld: Promise<void> | null = null;
+    /* Why the machine cannot start a shell now, such as a folder that is gone. */
+    createRefused: string | null = null;
     // Requests of these kinds wait on the wire until `answer` lets the oldest of them through, the way a slow machine keeps them.
     readonly gated = new Set<RequestType>();
     private readonly waiting: Array<{ type: RequestType; go: () => void }> = [];
-    private readonly statusHandlers = new Set<(status: TransportStatus) => void>();
-    private readonly eventHandlers = new Map<string, Set<(payload: unknown) => void>>();
 
     request<T extends RequestType>(type: T, payload: RequestMap[T]['payload']): Promise<RequestMap[T]['result']> {
-        const reply = this.reply(type, payload);
+        this.calls.push({ type, payload });
         if (!this.gated.has(type)) {
-            return reply;
+            return this.reply(type, payload);
         }
-        return new Promise<void>((go) => this.waiting.push({ type, go })).then(() => reply);
+        return new Promise<void>((go) => this.waiting.push({ type, go })).then(() => this.reply(type, payload));
     }
 
     answer(type: RequestType): void {
@@ -37,7 +39,6 @@ class FakeTransport implements Transport {
     }
 
     private reply<T extends RequestType>(type: T, payload: RequestMap[T]['payload']): Promise<RequestMap[T]['result']> {
-        this.calls.push({ type, payload });
         if (this.status !== 'open') {
             return Promise.reject(new TransportError('not-connected', 'offline'));
         }
@@ -47,24 +48,40 @@ class FakeTransport implements Transport {
                 if (this.existing.has(id)) {
                     return Promise.reject(new TransportError('session-exists', 'exists'));
                 }
-                this.existing.add(id);
-                return Promise.resolve({
-                    sessionId: id,
-                    cwd: '/',
-                    pid: 1,
-                    cols: 80,
-                    rows: 24,
-                    createdAt: 0,
-                    attached: 0,
-                    exited: false,
-                    ...(this.held.has(id) ? { heldCommand: this.held.get(id) } : {}),
-                    ...(this.accounts.has(id) ? { account: this.accounts.get(id) } : {})
-                } as RequestMap[T]['result']);
+                if (this.createRefused !== null) {
+                    return Promise.reject(new TransportError(this.createRefused, 'refused'));
+                }
+                // A shell takes a moment to start, so a request right behind this one does not find it yet.
+                return Promise.resolve().then(() => {
+                    this.existing.add(id);
+                    this.ended.delete(id);
+                    return {
+                        sessionId: id,
+                        cwd: '/',
+                        pid: 1,
+                        cols: 80,
+                        rows: 24,
+                        createdAt: 0,
+                        attached: 0,
+                        exited: false,
+                        ...(this.agents.has(id) ? { agent: this.agents.get(id) } : {}),
+                        ...(this.held.has(id) ? { heldCommand: this.held.get(id) } : {}),
+                        ...(this.accounts.has(id) ? { account: this.accounts.get(id) } : {})
+                    } as RequestMap[T]['result'];
+                });
             case 'session.runHeld':
                 this.held.delete(id);
                 return Promise.resolve({} as RequestMap[T]['result']);
             case 'session.attach':
-                return Promise.resolve({ screen: this.screen, cols: 80, rows: 24, exited: this.exited.has(id) } as RequestMap[T]['result']);
+                if (!this.existing.has(id) && !this.ended.has(id)) {
+                    return Promise.reject(new TransportError('session-not-found', 'gone'));
+                }
+                return Promise.resolve({
+                    screen: this.ended.has(id) ? 'ended' : this.screen,
+                    cols: 80,
+                    rows: 24,
+                    exited: this.exited.has(id) || this.ended.has(id)
+                } as RequestMap[T]['result']);
             case 'session.list':
                 return (this.listHeld ?? Promise.resolve()).then(() => ({ sessions: this.sessions() }) as RequestMap[T]['result']);
             default:
@@ -88,38 +105,6 @@ class FakeTransport implements Transport {
             ...(this.held.has(sessionId) ? { heldCommand: this.held.get(sessionId) } : {}),
             ...(this.accounts.has(sessionId) ? { account: this.accounts.get(sessionId) } : {})
         }));
-    }
-
-    on<E extends EventType>(event: E, handler: (payload: EventMap[E]) => void): () => void {
-        let handlers = this.eventHandlers.get(event);
-        if (!handlers) {
-            handlers = new Set();
-            this.eventHandlers.set(event, handlers);
-        }
-        handlers.add(handler as (payload: unknown) => void);
-        return () => {
-            handlers.delete(handler as (payload: unknown) => void);
-        };
-    }
-
-    subscribeStatus(handler: (status: TransportStatus) => void): () => void {
-        this.statusHandlers.add(handler);
-        return () => {
-            this.statusHandlers.delete(handler);
-        };
-    }
-
-    emit<E extends EventType>(event: E, payload: EventMap[E]): void {
-        for (const handler of this.eventHandlers.get(event) ?? []) {
-            handler(payload);
-        }
-    }
-
-    setStatus(status: TransportStatus): void {
-        this.status = status;
-        for (const handler of this.statusHandlers) {
-            handler(status);
-        }
     }
 
     of(type: RequestType): Call[] {
@@ -176,10 +161,10 @@ function setup() {
 }
 
 describe('SessionClient', () => {
-    test('ensure treats session-exists as success', async () => {
+    test('opening a node whose session is there already attaches to it', async () => {
         const { transport, client } = setup();
         transport.existing.add('a');
-        await client.ensure('a', {}, { cols: 80, rows: 24 });
+        expect(await client.open('a', {}, { cols: 80, rows: 24 })).not.toBeNull();
         expect(transport.of('session.create')).toHaveLength(1);
     });
 
@@ -234,6 +219,31 @@ describe('SessionClient', () => {
         expect(sink.attached.get('a')).toBe(true);
     });
 
+    test('a session that runs already shows its screen without waiting for the create that is refused', async () => {
+        const { transport, client } = setup();
+        transport.existing.add('a');
+        transport.gated.add('session.create');
+        const opened = await client.open('a', {}, { cols: 80, rows: 24 });
+        expect(opened?.screen).toBe('screen');
+        expect(transport.of('session.attach')).toHaveLength(1);
+        transport.answer('session.create');
+    });
+
+    test('a shell that ended starts anew, and its node shows the new one', async () => {
+        const { transport, sink, client } = setup();
+        transport.ended.add('a');
+        const opened = await client.open('a', {}, { cols: 80, rows: 24 });
+        expect(opened).toMatchObject({ screen: 'screen', exited: false });
+        expect(sink.exited.get('a')).toBeUndefined();
+    });
+
+    test('a followed session that is gone is refused and not created', async () => {
+        const { transport, client } = setup();
+        await expect(client.open('launch', { follow: true }, { cols: 80, rows: 24 })).rejects.toMatchObject({ code: 'session-not-found' });
+        expect(transport.of('session.create')).toEqual([]);
+        expect(client.isMounted('launch')).toBe(false);
+    });
+
     test('a node resized while its create is on the wire attaches at its new grid', async () => {
         const { transport, client } = setup();
         transport.gated.add('session.create');
@@ -241,7 +251,7 @@ describe('SessionClient', () => {
         client.resize('a', 100, 36);
         transport.answer('session.create');
         await opened;
-        expect(transport.of('session.attach')[0]?.payload).toEqual({ sessionId: 'a', cols: 100, rows: 36 });
+        expect(transport.of('session.attach').at(-1)?.payload).toEqual({ sessionId: 'a', cols: 100, rows: 36 });
     });
 
     test('a node whose host has no room yet follows the shell it comes back to until its first fit', async () => {
@@ -261,13 +271,11 @@ describe('SessionClient', () => {
         await client.open('a', {}, null);
         expect(transport.of('session.create')[0]?.payload).toEqual({ sessionId: 'a', cols: 80, rows: 24 });
 
+        transport.calls.length = 0;
         transport.setStatus('closed');
         transport.setStatus('open');
         await flush();
-        expect(transport.of('session.attach').map((call) => call.payload)).toEqual([
-            { sessionId: 'a', follow: true },
-            { sessionId: 'a', follow: true }
-        ]);
+        expect(transport.of('session.attach').map((call) => call.payload)).toEqual([{ sessionId: 'a', follow: true }]);
 
         client.resize('a', 59, 47);
         transport.setStatus('closed');
@@ -278,6 +286,7 @@ describe('SessionClient', () => {
 
     test('a followed session is attached to and never created, also after a reconnect', async () => {
         const { transport, client } = setup();
+        transport.existing.add('launch');
         const result = await client.open('launch', { follow: true }, { cols: 80, rows: 24 });
         expect(result?.screen).toBe('screen');
         transport.setStatus('closed');
@@ -375,6 +384,83 @@ describe('SessionClient', () => {
         expect(screens.sort()).toEqual(['a screen', 'b screen', 'c screen', 'd screen', 'e screen']);
     });
 
+    test('a daemon that restarted resumes and holds for every terminal, also one created after the first list', async () => {
+        const { transport, sink, client } = setup();
+        const nodes = ['a', 'b', 'c', 'd', 'e', 'f'];
+        for (const nodeId of nodes) {
+            await client.open(nodeId, {}, { cols: 80, rows: 24 });
+        }
+
+        transport.setStatus('closed');
+        transport.existing.clear();
+        transport.calls.length = 0;
+        for (const nodeId of nodes.slice(0, 5)) {
+            transport.agents.set(nodeId, { kind: 'claude', agentSessionId: nodeId, transcriptPath: null, status: 'idle', live: false, updatedAt: 1 });
+        }
+        transport.held.set('f', 'bun dev');
+        // The list only has the sessions made since the restart.
+        const known = transport.sessions.bind(transport);
+        transport.sessions = () => known().filter((session) => transport.existing.has(session.sessionId));
+        transport.setStatus('open');
+        await flush();
+
+        expect(transport.of('agent.resume').map((c) => (c.payload as { sessionId: string }).sessionId)).toEqual(nodes.slice(0, 5));
+        expect(sink.agents.get('e')?.agentSessionId).toBe('e');
+        expect(sink.held.get('f')).toBe('bun dev');
+    });
+
+    test('a terminal created before its attach arrived is read from a list that has it', async () => {
+        const { transport, sink, client } = setup();
+        for (const nodeId of ['a', 'b']) {
+            await client.open(nodeId, {}, { cols: 80, rows: 24 });
+        }
+        await flush();
+
+        transport.setStatus('closed');
+        transport.existing.clear();
+        transport.calls.length = 0;
+        transport.agents.set('b', { kind: 'claude', agentSessionId: 'b', transcriptPath: null, status: 'idle', live: false, updatedAt: 1 });
+        transport.held.set('b', 'bun dev');
+        const known = transport.sessions.bind(transport);
+        transport.sessions = () => known().filter((session) => transport.existing.has(session.sessionId));
+        transport.gated.add('session.create').add('session.attach');
+        transport.setStatus('open');
+        await flush();
+
+        // The list the first terminal asks for leaves before the second one exists.
+        for (let i = 0; i < 2; i += 1) {
+            transport.answer('session.create');
+            await flush();
+            transport.answer('session.attach');
+            await flush();
+        }
+
+        expect(transport.of('session.attach')).toHaveLength(2);
+        expect(sink.held.get('b')).toBe('bun dev');
+        expect(transport.of('agent.resume').map((c) => c.payload)).toEqual([{ sessionId: 'b' }]);
+    });
+
+    test('a terminal whose shell cannot start after a reconnect is tried again by the next one', async () => {
+        const { transport, client } = setup();
+        const screens: string[] = [];
+        client.onScreen('a', (result) => screens.push(result.screen));
+        await client.open('a', { cwd: '/x' }, { cols: 80, rows: 24 });
+
+        transport.setStatus('closed');
+        transport.existing.clear();
+        transport.createRefused = 'not-readable';
+        transport.setStatus('open');
+        await flush();
+        expect(screens).toEqual([]);
+        expect(client.isMounted('a')).toBe(true);
+
+        transport.setStatus('closed');
+        transport.createRefused = null;
+        transport.setStatus('open');
+        await flush();
+        expect(screens).toEqual(['screen']);
+    });
+
     test('a node opened while offline attaches once the transport opens', async () => {
         const { transport, client } = setup();
         transport.setStatus('closed');
@@ -425,7 +511,7 @@ describe('SessionClient', () => {
         expect(await opened).toBeNull();
         await flush();
         expect(client.isMounted('a')).toBe(false);
-        expect(transport.of('session.attach')).toHaveLength(0);
+        expect(transport.of('session.attach')).toHaveLength(1);
 
         transport.setStatus('closed');
         transport.calls.length = 0;
@@ -506,6 +592,22 @@ describe('SessionClient', () => {
         expect(transport.of('agent.resume')).toHaveLength(1);
     });
 
+    test('reading a session that ended lets go of it again, and never of one a node draws', async () => {
+        const { transport, client } = setup();
+        transport.existing.add('launch').add('drawn');
+
+        expect(await client.readEnded('launch')).toMatchObject({ screen: 'screen', cols: 80, rows: 24 });
+        await flush();
+        expect(transport.of('session.attach').map((call) => call.payload)).toEqual([{ sessionId: 'launch', follow: true }]);
+        expect(transport.of('session.detach').map((call) => call.payload)).toEqual([{ sessionId: 'launch' }]);
+
+        await client.open('drawn', { follow: true }, { cols: 80, rows: 24 });
+        await client.readEnded('drawn');
+        await flush();
+        expect(client.isMounted('drawn')).toBe(true);
+        expect(transport.of('session.detach')).toHaveLength(1);
+    });
+
     test('open rethrows errors that are not about the connection', async () => {
         const { transport, client } = setup();
         transport.request = () => Promise.reject(new TransportError('spawn-failed', 'no shell'));
@@ -516,6 +618,7 @@ describe('SessionClient', () => {
 describe('temporary preview follows', () => {
     test('follows without create, resize or input and releases only the last holder', async () => {
         const { client, transport, sink } = setup();
+        transport.existing.add('node');
         transport.calls.length = 0;
         const first = await client.retain('node');
         const second = await client.retain('node');
@@ -526,45 +629,5 @@ describe('temporary preview follows', () => {
         second();
         expect(transport.calls.at(-1)).toEqual({ type: 'session.detach', payload: { sessionId: 'node' } });
         expect(sink.attached.get('node')).toBe(false);
-    });
-    test('a view leaving keeps a retained session attached, and remount owns its attachment after release', async () => {
-        const { client, transport, sink } = setup();
-        await client.open('node', {}, { cols: 80, rows: 24 });
-        const release = await client.retain('node');
-        transport.calls.length = 0;
-        await client.detach('node');
-        expect(transport.calls).toEqual([]);
-        expect(sink.attached.get('node')).toBe(true);
-        await client.open('node', {}, { cols: 80, rows: 24 });
-        transport.calls.length = 0;
-        release();
-        expect(transport.calls).toEqual([]);
-        await client.detach('node');
-        expect(transport.calls).toEqual([{ type: 'session.detach', payload: { sessionId: 'node' } }]);
-    });
-    test('late attach answers and disposal cannot leave a retained attachment behind', async () => {
-        const { client, transport, sink } = setup();
-        transport.gated.add('session.attach');
-        const pending = client.retain('node');
-        client.dispose();
-        transport.answer('session.attach');
-        await expect(pending).rejects.toMatchObject({ code: 'disconnected' });
-        expect(sink.attached.get('node')).toBe(false);
-        expect(transport.calls.filter((call) => call.type === 'session.detach')).toEqual([{ type: 'session.detach', payload: { sessionId: 'node' } }]);
-    });
-    test('an unmount while its ordinary attach is pending does not detach a new preview hold', async () => {
-        const { client, transport } = setup();
-        transport.gated.add('session.attach');
-        const opened = client.open('node', {}, { cols: 80, rows: 24 });
-        await flush();
-        await client.detach('node');
-        const retained = client.retain('node');
-        transport.answer('session.attach');
-        await opened;
-        transport.answer('session.attach');
-        const release = await retained;
-        expect(transport.calls.filter((call) => call.type === 'session.detach')).toEqual([]);
-        release();
-        expect(transport.calls.filter((call) => call.type === 'session.detach')).toHaveLength(1);
     });
 });

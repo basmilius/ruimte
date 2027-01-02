@@ -4,7 +4,10 @@ import { ActionRefusal } from '@ruimte/actions';
 import type { ChatItem, ProjectDocument } from '@ruimte/contracts';
 import { VOICE_ACTION_CALL } from '@/action-port/perform';
 import { createClientActionRegistry } from '@/actions/client-actions';
+import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
+import { endpointKey } from '@/state/keys';
+import { chatInfoOf } from '../../testing/chat-info';
 
 const document: ProjectDocument = {
     version: 3,
@@ -47,6 +50,19 @@ describe('chat.read', () => {
                     { role: 'assistant', text: 'Generics let a type take a type.' }
                 ]
             }
+        });
+    });
+
+    test('reads through an inspection while this window knows only the status of the chat', async () => {
+        useDocument.getState().load(document, { activeViewId: 'research', views: {} });
+        useChats.getState().status(endpointKey(currentEndpointId(), 'research'), chatInfoOf('research'));
+        const registry = createClientActionRegistry(useDocument, { inspectChat: async () => ({ items: thread }) });
+
+        const result = await registry.execute('chat.read', { chatId: 'research', limit: 1 }, VOICE_ACTION_CALL);
+
+        expect(result).toMatchObject({
+            status: 'completed',
+            output: { messages: [{ role: 'assistant', text: 'Generics let a type take a type.' }] }
         });
     });
 

@@ -15,21 +15,20 @@ interface AgentVisualDeps {
         listVisuals(chatId: string): Promise<ChatVisual[]>;
         removeVisual(chatId: string, visualId: string): Promise<ChatVisual[]>;
     };
-    /* Absent on a host that renders no page, where a preview is refused and a page shows without heights. */
-    renderer?: VisualRenderer;
+    renderer: VisualRenderer;
 }
 
 export interface VisualHost {
     enabled(): boolean;
-    writeSource?(chatId: string, name: string, html: string): Promise<string>;
+    writeSource(chatId: string, name: string, html: string): Promise<string>;
     /* Refuses with the store's own code, `visual-invalid` or `visual-too-large`, and a message that says what to change. */
     publish(chatId: string, input: { title: string; html: string; maxHeight?: number; layout?: VisualLayout; heights?: VisualHeight[] }): Promise<ChatVisual>;
     list(chatId: string): Promise<ChatVisual[]>;
     remove(chatId: string, visualId: string): Promise<ChatVisual[]>;
-    /* Refuses with `preview-unavailable`, `preview-timeout` or `preview-failed`; absent on a host that renders no page. */
-    preview?(chatId: string, input: { html: string; width: number; appearance: VisualAppearance }): Promise<VisualPreview>;
+    /* Refuses with `preview-unavailable`, `preview-timeout` or `preview-failed`. */
+    preview(chatId: string, input: { html: string; width: number; appearance: VisualAppearance }): Promise<VisualPreview>;
     /* Undefined when measuring took too long or failed, which never stops a page from being shown. */
-    measure?(html: string): Promise<VisualHeight[] | undefined>;
+    measure(html: string): Promise<VisualHeight[] | undefined>;
 }
 
 /* The pages the caller's own chat shows above its replies, as the `visual` tool reaches them. */
@@ -45,11 +44,7 @@ export function agentVisuals(deps: AgentVisualDeps): VisualHost {
         },
         list: (chatId) => chats.listVisuals(chatId),
         remove: (chatId, visualId) => chats.removeVisual(chatId, visualId),
-        ...(renderer === undefined
-            ? {}
-            : {
-                  preview: (chatId, input) => previewVisual(renderer, (png) => visuals.writePreview(chatId, png), input),
-                  measure: (html) => renderer.measure(html)
-              })
+        preview: (chatId, input) => previewVisual(renderer, (png) => visuals.writePreview(chatId, png), input),
+        measure: (html) => renderer.measure(html)
     };
 }

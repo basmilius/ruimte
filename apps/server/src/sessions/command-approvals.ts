@@ -6,6 +6,8 @@ import { Serializer } from '@adecore/utils/async';
 import { isNotFound } from '@adecore/utils/errors';
 import { isCanvasView, type ProjectView, type StandaloneNode } from '@ruimte/contracts';
 import { z } from 'zod';
+import { bestEffort } from '../best-effort.ts';
+import { errorText } from '../error-text.ts';
 import { writeJsonDocument } from '../projects/project-files.ts';
 
 const ApprovalSchema = z.object({
@@ -69,6 +71,8 @@ export class CommandApprovals {
             this.unbound = new Set(UnboundSchema.parse(JSON.parse(await readFile(this.unboundPath, 'utf8'))).hashes);
         } catch (error) {
             if (!isNotFound(error)) {
+                console.error('Reading the approvals from before the cwd was bound failed:', errorText(error));
+
                 return;
             }
 
@@ -104,7 +108,8 @@ export class CommandApprovals {
 
             try {
                 await this.saveUnbound();
-            } catch {
+            } catch (e) {
+                console.error(`Moving the approval of ${nodeId} to its cwd failed:`, errorText(e));
                 this.unbound.add(unbound);
 
                 return false;
@@ -114,17 +119,12 @@ export class CommandApprovals {
                 return this.approvals.has(hash);
             }
 
-            const had = this.approvals.has(hash);
-
             try {
                 await this.approvals.remove(unbound);
 
-                return await this.approvals.write({ hash, approvedAt: Date.now() });
-            } catch {
-                // The directory holds a record in memory before its file lands; a write that failed must not leave a yes there.
-                if (!had) {
-                    await this.approvals.remove(hash).catch(() => undefined);
-                }
+                return await this.write(hash);
+            } catch (e) {
+                console.error(`Moving the approval of ${nodeId} to its cwd failed:`, errorText(e));
 
                 return false;
             }
@@ -157,8 +157,23 @@ export class CommandApprovals {
                 return;
             }
 
-            await this.approvals.write({ hash, approvedAt: Date.now() });
+            await this.write(hash);
         });
+    }
+
+    private async write(hash: string): Promise<boolean> {
+        const had = this.approvals.has(hash);
+
+        try {
+            return await this.approvals.write({ hash, approvedAt: Date.now() });
+        } catch (e) {
+            // The directory holds a record in memory before its file lands; a write that failed must not leave a yes there.
+            if (!had) {
+                await bestEffort('taking back an approval', this.approvals.remove(hash));
+            }
+
+            throw e;
+        }
     }
 
     private async saveUnbound(): Promise<void> {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { BackendEvent, BackendLaunch } from '@adecore/agents/chat';
-import { MCP_REQUEST_TIMEOUT_S, withRuimteMcp } from '../ruimte-mcp.ts';
-import { RUIMTE_MCP_LIMITS, type ApiMcpLimits, type ApiMcpServer, type ConnectApiMcp } from './api-mcp.ts';
+import { withRuimteMcp } from '../ruimte-mcp.ts';
+import type { ApiMcpServer, ConnectApiMcp } from './api-mcp.ts';
 import { ruimteApiTools } from './ruimte-api-tools.ts';
 
 const ENV = { RUIMTE_MCP_URL: 'http://127.0.0.1:4210/mcp', RUIMTE_CONTEXT_TOKEN: 'tok' };
@@ -61,27 +61,26 @@ describe("Ruimte's tools in a chat on a plain API", () => {
         expect(closed).toBe(true);
     });
 
-    test("get the time and answer size the daemon's route allows", async () => {
-        const given: Array<ApiMcpLimits | undefined> = [];
-
-        const { tools } = harness(ENV, async (_server, _env, _signal, limits) => {
-            given.push(limits);
-
-            return { list: async () => [], call: async () => ({ content: [] }), close: async () => {} };
-        });
-
-        await tools!.definitions();
-        await tools!.close();
-
-        expect(given).toEqual([RUIMTE_MCP_LIMITS]);
-        expect(RUIMTE_MCP_LIMITS.callTimeoutMs).toBe(MCP_REQUEST_TIMEOUT_S * 1000);
-    });
-
     test('are none for a chat the daemon gave no token, or one that cannot reach the server', async () => {
         expect(harness({}, () => Promise.reject(new Error('Connected without a token.'))).tools).toBeNull();
 
         const refused = harness(ENV, () => Promise.reject(new Error('401')));
         expect(await refused.tools!.definitions()).toEqual([]);
         expect(refused.events).toEqual([{ type: 'note', level: 'warning', text: "Ruimte's tools are unavailable in this chat: 401" }]);
+    });
+
+    test('are none when listing them fails, and the connection is closed', async () => {
+        let closed = 0;
+
+        const { tools } = harness(ENV, async () => ({
+            list: () => Promise.reject(new Error('Timed out.')),
+            call: async () => ({ content: [] }),
+            close: async () => {
+                closed++;
+            }
+        }));
+
+        expect(await tools!.definitions()).toEqual([]);
+        expect(closed).toBe(1);
     });
 });

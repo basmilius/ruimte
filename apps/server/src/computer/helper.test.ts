@@ -18,8 +18,7 @@ async function helperOver(fake: FakeHelper, launches: string[] = [], appPath: st
             launches.push(`${path} ${home}`);
             fake.running = true;
         },
-        sleep: async () => undefined,
-        startWaitMs: 500
+        sleep: async () => undefined
     });
 }
 
@@ -56,7 +55,8 @@ describe('the helper', () => {
                     events.push('sent');
 
                     return {};
-                }
+                },
+                stream: () => Promise.reject(new Error('unused'))
             }
         });
 
@@ -81,11 +81,12 @@ describe('the helper', () => {
     });
 
     test('gets the time its keys take for the longest type or key, past the slowest pace the helper types at', () => {
-        // A Return in the background is the slowest key: a press of 25 ms and the 40 ms gap after it.
-        const slowest = 65;
-        expect(answerWithinMs({ command: 'type', text: '\n'.repeat(MAX_TYPED_LENGTH) })).toBeGreaterThan(20_000 + MAX_TYPED_LENGTH * slowest);
+        // A Return in the background is the slowest key to type: a press of 25 ms and the 40 ms gap after it. A combo waits 60 ms after its press.
+        const typed = 65;
+        const combo = 85;
+        expect(answerWithinMs({ command: 'type', text: '\n'.repeat(MAX_TYPED_LENGTH) })).toBeGreaterThan(20_000 + MAX_TYPED_LENGTH * typed);
         expect(answerWithinMs({ command: 'key', combos: Array.from({ length: MAX_KEY_COMBOS }, () => 'return') })).toBeGreaterThan(
-            20_000 + MAX_KEY_COMBOS * 85
+            20_000 + MAX_KEY_COMBOS * combo
         );
         expect(answerWithinMs({ command: 'type', text: 'hi' })).toBeLessThan(21_000);
     });
@@ -150,10 +151,45 @@ describe('the helper', () => {
             appPath: '/Apps/Helper.app',
             transport: fake,
             launch: async () => undefined,
-            sleep: async () => undefined,
-            startWaitMs: 300
+            sleep: async () => undefined
         });
         expect((await failureOf(helper.request({ command: 'doctor', prompt: false }, DoctorResultSchema))).code).toBe('helper-unreachable');
+    });
+});
+
+describe('a film', () => {
+    const film = { command: 'film', agent: 'chat-1', film: 'f1', width: 1280 } as const;
+
+    test('starts once the helper says so, and ends when the reader leaves without telling it', async () => {
+        const fake = new FakeHelper();
+        const helper = await helperOver(fake);
+        const heard: string[] = [];
+        const close = await helper.film(film, { message: ({ type }) => heard.push(type), ended: () => heard.push('ended') });
+        fake.films[0]!.view({ state: 'none' });
+        close();
+
+        expect(heard).toEqual(['view']);
+        expect(fake.films).toEqual([]);
+        expect(fake.requests).toMatchObject([{ ...film, secret: 'secret' }]);
+    });
+
+    test('is refused in the words of the helper, which an older one has for every film', async () => {
+        const fake = new FakeHelper();
+        fake.filmRefusal = { ok: false, error: 'unknown command "film"' };
+        const failure = await failureOf((await helperOver(fake)).film(film, { message: () => undefined, ended: () => undefined }));
+
+        expect(failure.code).toBe('helper-error');
+        expect(failure.message).toBe('unknown command "film"');
+    });
+
+    test('starts no helper', async () => {
+        const fake = new FakeHelper();
+        fake.running = false;
+        const launches: string[] = [];
+        const helper = await helperOver(fake, launches);
+
+        expect((await failureOf(helper.film(film, { message: () => undefined, ended: () => undefined }))).code).toBe('helper-unreachable');
+        expect(launches).toEqual([]);
     });
 });
 

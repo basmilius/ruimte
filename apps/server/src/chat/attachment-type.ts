@@ -1,21 +1,11 @@
-import { CHAT_MODEL_MAX_BYTES } from '@ruimte/contracts';
+import { CHAT_IMAGE_EXTENSIONS, CHAT_MODEL_MAX_BYTES } from '@ruimte/contracts';
 import { imageType, VISUAL_IMAGE_BYTES } from '../agent-files/visual-images.ts';
-import { sniffMime } from '../disk/sniff.ts';
+import { SNIFF_HEAD_BYTES, sniffMime } from '../disk/sniff.ts';
 
 /*
  * What an agent may attach to its chat, read off the bytes and never the name. The daemon checks
  * every file it reads for an agent here, whoever named the path.
  */
-
-/* The image formats every client draws; an SVG could run script when opened on its own, so it stays out. */
-export const AGENT_IMAGE_TYPES: Readonly<Record<string, string>> = {
-    'image/png': 'png',
-    'image/jpeg': 'jpg',
-    'image/gif': 'gif',
-    'image/webp': 'webp',
-    'image/heic': 'heic',
-    'image/heif': 'heif'
-};
 
 export const AGENT_MODEL_TYPES: Readonly<Record<string, string>> = {
     'model/gltf-binary': 'glb',
@@ -23,14 +13,11 @@ export const AGENT_MODEL_TYPES: Readonly<Record<string, string>> = {
     'model/stl': 'stl'
 };
 
-export const AGENT_ATTACHMENT_TYPES: Readonly<Record<string, string>> = { ...AGENT_IMAGE_TYPES, ...AGENT_MODEL_TYPES };
+export const AGENT_ATTACHMENT_TYPES: Readonly<Record<string, string>> = { ...CHAT_IMAGE_EXTENSIONS, ...AGENT_MODEL_TYPES };
 
 export const AGENT_IMAGE_BYTES = VISUAL_IMAGE_BYTES;
 
 export const AGENT_MODEL_BYTES = CHAT_MODEL_MAX_BYTES;
-
-// Every signature the model sniff reads sits in the head; only a binary STL needs the whole size beside it.
-const SNIFF_HEAD_BYTES = 4096;
 
 type AgentAttachmentKind = 'image' | 'model';
 
@@ -43,7 +30,7 @@ interface AgentAttachmentType {
 export function agentAttachmentType(bytes: Uint8Array): AgentAttachmentType | null {
     const image = imageType(bytes);
     if (image !== null) {
-        return AGENT_IMAGE_TYPES[image] === undefined ? null : { kind: 'image', mime: image };
+        return Object.hasOwn(CHAT_IMAGE_EXTENSIONS, image) ? { kind: 'image', mime: image } : null;
     }
     const sniffed = sniffMime(bytes.subarray(0, SNIFF_HEAD_BYTES), bytes.length);
     return sniffed !== null && AGENT_MODEL_TYPES[sniffed] !== undefined ? { kind: 'model', mime: sniffed } : null;

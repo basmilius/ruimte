@@ -1,18 +1,12 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import type { ActionHandlers, ActionOutput } from '@ruimte/actions';
-import { evenPace, registryAgentMatches, type UsageLimitsProvider, type UsageLimitsSnapshot } from '@ruimte/contracts';
-import type { NodeAccount } from '../agent-calls/host.ts';
+import { evenPace, registryAgentMatches, type UsageLimitsProvider } from '@ruimte/contracts';
 import type { ProviderInstallHost } from '../providers/agent-host.ts';
+import { limitsOfAccount } from '../usage/account-limits.ts';
 import { hostService, type ServerActionContext } from './context.ts';
 
 function installsOf(context: ServerActionContext): ProviderInstallHost {
     return hostService(context, 'providerInstalls', 'no-providers', 'This machine keeps no agent CLIs');
-}
-
-/* The entry of an account; the default account of a CLI is under the CLI's kind, and so is an entry from before accounts. */
-function limitsOfAccount(snapshot: UsageLimitsSnapshot, account: NodeAccount): UsageLimitsProvider | null {
-    const id = account.account ?? account.kind;
-    return snapshot.providers.find((entry) => entry.kind === account.kind && (entry.account?.id ?? entry.kind) === id) ?? null;
 }
 
 function iso(at: number | null): string | null {
@@ -55,7 +49,7 @@ export const providerActions: ActionHandlers<ServerActionContext> = {
         if (account === null) {
             throw new ToolRefusal('no-agent', 'You run no agent CLI this machine knows, so there is no plan to read');
         }
-        const entry = limitsOfAccount(limits.snapshot(), account);
+        const entry = limitsOfAccount(limits.snapshot(), account.kind, account.account);
         if (entry === null) {
             throw new ToolRefusal(
                 'no-limits',

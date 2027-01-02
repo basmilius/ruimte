@@ -33,7 +33,8 @@ struct ShareSection: Identifiable {
     private(set) var phase = Phase.reading
     private(set) var files: [SharedFile] = []
     private(set) var failures: [Failure] = []
-    private(set) var tooMany = false
+    /// How many files the share holds. None is read when they are too many for one message.
+    private var offered = 0
     private(set) var saveProblem: String?
     var text = ""
     var target: ShareTarget?
@@ -65,14 +66,8 @@ struct ShareSection: Identifiable {
     /// Why this cannot go into one message.
     var problem: String? {
         if let saveProblem { return saveProblem }
-        if tooMany { return String(localized: "Choose up to 8 files per message.") }
-        if files.reduce(0, { $0 + $1.size }) > MessageLimits.bytes {
-            return String(localized: "At most 10 MiB in total per message.")
-        }
-        if text.utf16.count > MessageLimits.characters {
-            return String(localized: "Messages can contain at most 120,000 characters.")
-        }
-        return nil
+        return MessageLimits.attachmentProblem(count: offered, bytes: files.reduce(0) { $0 + $1.size })
+            ?? MessageLimits.textProblem(text)
     }
 
     var canAdd: Bool {
@@ -88,16 +83,13 @@ struct ShareSection: Identifiable {
             return
         }
         store.sweep()
-        let expected = providers.filter { provider in
+        offered = providers.count { provider in
             switch SharedItemType(offering: provider.registeredTypeIdentifiers) {
             case .file?, .fileAddress?: true
             default: false
             }
         }
-        guard expected.count <= MessageLimits.files else {
-            tooMany = true
-            return
-        }
+        guard offered <= MessageLimits.files else { return }
         // A long text comes along as a file, and the note repeats it.
         let note = note.flatMap { $0.utf8.count > MessageLimits.inlineTextBytes ? nil : $0 } ?? ""
         var parts = [note.trimmingCharacters(in: .whitespacesAndNewlines)]

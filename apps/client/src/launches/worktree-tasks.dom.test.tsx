@@ -3,6 +3,7 @@ import { REQUEST_SCHEMAS, type LaunchesDocument, type RequestType } from '@ruimt
 import { act } from 'react';
 import { useLaunches } from '@/launches/state';
 import { useUi } from '@/state/ui';
+import { menuItem } from '../../testing/canvas-page';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { everything } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
@@ -23,12 +24,6 @@ const DOCUMENT: LaunchesDocument = {
 let machine: FakeMachine;
 let workspace: FakeWorkspace;
 let page: Mounted;
-
-function menuItem(text: string): HTMLElement | null {
-    const items = [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
-
-    return items.find((item) => item.textContent?.includes(text)) ?? null;
-}
 
 async function openMenu(): Promise<void> {
     workspace = await openFakeWorkspace(machine, { views: [MAIN] } as never, { activeViewId: MAIN.id, views: {} });
@@ -56,7 +51,7 @@ test('a person picks the task that prepares a new worktree', async () => {
     await openMenu();
 
     await clickOn(menuItem(BEFORE));
-    await until(() => everything().includes('the chat waits until it ends'));
+    await until(() => everything().includes('before the first chat starts'));
     await clickOn(document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')[1] ?? null);
     await until(() => machine.requests('launch.beforeStart').length === 1);
 

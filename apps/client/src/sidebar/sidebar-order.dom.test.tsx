@@ -1,24 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { ProjectSummary } from '@ruimte/contracts';
 import { act } from 'react';
-import { SIDEBAR_ORDER_STORAGE_KEY, SIDEBAR_SEPARATORS_STORAGE_KEY, useSidebarProjects } from '@/project/sidebar-projects';
+import { useSidebarProjects } from '@/project/sidebar-projects';
 import { useSettings } from '@/state/settings';
+import { openContextMenu } from '../../testing/canvas-page';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { menuItem } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { projectSummary } from '../../testing/project-fixtures';
 
-const BOREALIS: ProjectSummary = {
-    projectId: 'project-borealis',
-    name: 'Borealis',
-    color: '#000',
-    folder: '/work/borealis',
-    lastOpenedAt: 0,
-    closedAt: null,
-    available: true,
-    icon: { kind: 'initial', value: 'B' },
-    nameSource: 'chosen'
-};
+const SIDEBAR_ORDER_STORAGE_KEY = 'ruimte.sidebar.order';
+const SIDEBAR_SEPARATORS_STORAGE_KEY = 'ruimte.sidebar.separators';
+const BOREALIS = projectSummary('project-borealis', 'Borealis', '/work/borealis');
 
 const previousScope = useSettings.getState().sidebarScope;
 const previousEverywhere = useSettings.getState().needsYouAllProjects;
@@ -35,12 +28,6 @@ function heading(name: string): HTMLElement | null {
     return (
         [...page.host.querySelectorAll<HTMLElement>('[data-sidebar-row^="project:"]')].find((row) => row.getAttribute('aria-label')?.startsWith(name)) ?? null
     );
-}
-
-function openContextMenu(target: HTMLElement): Promise<void> {
-    return act(async () => {
-        target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10, button: 2 }));
-    });
 }
 
 function separators(): string[] {
@@ -98,6 +85,34 @@ describe('the order of all open projects', () => {
         await until(() => headings().length < 2);
         expect(useSidebarProjects.getState().order).toHaveLength(2);
         expect(localStorage.getItem(SIDEBAR_ORDER_STORAGE_KEY)).toBe(kept);
+    });
+
+    test('projects opened for the first time together come in the order they were opened', async () => {
+        const known = headings();
+        const corona = { ...projectSummary('project-corona', 'Corona', '/work/corona'), lastOpenedAt: 2_000 };
+        const draco = { ...projectSummary('project-draco', 'Draco', '/work/draco'), lastOpenedAt: 1_000 };
+        await act(async () => {
+            machine.emit('project.summary', { summary: corona } as never);
+            machine.emit('project.summary', { summary: draco } as never);
+        });
+        await until(() => headings().length === 4);
+
+        expect(headings()).toEqual([...known, 'Draco', 'Corona']);
+    });
+
+    test('a project opened for the first time shows above a folded heading at the bottom', async () => {
+        const [first, second] = headings();
+        const stored = useSidebarProjects.getState().order;
+        await act(async () => {
+            useSidebarProjects.setState({ separators: [{ id: 'old', label: 'Old', folded: true }], order: [stored[0]!, 'separator:old', stored[1]!] });
+        });
+        await until(() => heading(second!) === null);
+
+        await act(async () => machine.emit('project.summary', { summary: projectSummary('project-corona', 'Corona', '/work/corona') } as never));
+        await until(() => heading('Corona') !== null);
+
+        expect(order()).toEqual([first, 'Corona', 'Old']);
+        expect(useSidebarProjects.getState().order.filter((key) => !key.includes('project-corona'))).toEqual([stored[0]!, 'separator:old', stored[1]!]);
     });
 
     test('a separator comes from the footer, takes a label, moves, hides what it heads and goes again', async () => {

@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { RUIMTE_MARK_PATHS, RUIMTE_MARK_VIEW_BOX } from '@/ui/ruimte-mark-paths';
+import { RUIMTE_MARK_PATH, RUIMTE_MARK_VIEW_BOX } from '@/ui/ruimte-mark-path';
 
 interface RuimteMarkProps {
     size?: number;
@@ -7,15 +7,13 @@ interface RuimteMarkProps {
 }
 
 /*
- * The symbol of Ruimte in one color, for a row that sits beside Lucide icons: `currentColor` lets it go
- * muted, accent or red with its row. The two shapes overlap, so in one color they read as one.
+ * The R of Ruimte in one color, for a row that sits beside Lucide icons: `currentColor` lets it go
+ * muted, accent or red with its row. For sizes below 24 pixels.
  */
 export function RuimteMark({ size = 12, className }: RuimteMarkProps) {
     return (
         <svg aria-hidden viewBox={RUIMTE_MARK_VIEW_BOX} width={size} height={size} fill="currentColor" className={clsx('shrink-0', className)}>
-            {RUIMTE_MARK_PATHS.map((path) => (
-                <path key={path} d={path} />
-            ))}
+            <path d={RUIMTE_MARK_PATH} />
         </svg>
     );
 }

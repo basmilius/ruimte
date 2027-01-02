@@ -1,9 +1,9 @@
 import { accountsOfKind } from '@adecore/agents-react/providers';
 import { useProviderAccounts } from '@adecore/agents-react/state';
 import type { AgentKind, AgentRoutine, ModelSelection, ProjectAccounts, RuntimeMode } from '@ruimte/contracts';
-import { useRoutineLists } from '@/routines/routine-list';
 import { useDocument } from '@/state/document';
 import { useProject } from '@/state/project';
+import { useRoutineLists } from '@/state/routine-lists';
 
 /* What a person picks in the pill of a routine; only what they touched. A null account is the default one. */
 export interface RunChange {
@@ -42,7 +42,7 @@ export function useRoutineAccountRule(endpointId: string, projectId: string): Pr
     return isOpen ? own : (listed ?? null);
 }
 
-export type AccountTrouble = 'gone' | 'off' | 'offInProject';
+type AccountTrouble = 'gone' | 'off' | 'offInProject';
 
 /* Why every run on this account would fail; null while it can run, names no account, or the machine did not answer yet. */
 export function useAccountTrouble(provider: AgentKind, account: string | undefined, rule: ProjectAccounts | null): AccountTrouble | null {

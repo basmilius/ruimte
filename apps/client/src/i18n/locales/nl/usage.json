@@ -8,5 +8,8 @@
     },
     "dialog": {
         "machine": "Machine"
+    },
+    "project": {
+        "open": "Project openen"
     }
 }

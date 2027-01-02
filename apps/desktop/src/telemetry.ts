@@ -40,6 +40,7 @@ const TAGS = [
     'package',
     'problem',
     'exit_reason',
+    'reason',
     'step',
     'gpu_vendor',
     'gpu_device',

@@ -22,15 +22,12 @@ public struct WatchCommand: Codable, Equatable, Sendable {
     public let expiresAt: Date
     public let action: Action
 
-    public init(
-        id: String = UUID().uuidString, action: Action, issuedAt: Date,
-        lasting window: TimeInterval = WatchLink.answerWindow
-    ) {
+    public init(id: String = UUID().uuidString, action: Action, issuedAt: Date) {
         version = WatchLink.version
         self.id = id
         self.action = action
         self.issuedAt = issuedAt
-        expiresAt = issuedAt.addingTimeInterval(window)
+        expiresAt = issuedAt.addingTimeInterval(WatchLink.answerWindow)
     }
 
     private enum CodingKeys: String, CodingKey {

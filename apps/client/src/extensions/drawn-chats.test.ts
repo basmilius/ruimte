@@ -10,7 +10,7 @@ describe('which extensions draw their own chats', () => {
     const installed = [extension('acme.on', true), extension('acme.off', false)];
 
     test('only one that is installed and on', () => {
-        const draws = chatDrawers(installed, true, false);
+        const draws = chatDrawers(installed, true, false, {});
         expect(draws('acme.on')).toBe(true);
         expect(draws('acme.off')).toBe(false);
         expect(draws('acme.gone')).toBe(false);
@@ -18,11 +18,11 @@ describe('which extensions draw their own chats', () => {
 
     test('none that failed to load, has no client part or runs in safe mode, since nothing of it runs in the window', () => {
         expect(chatDrawers(installed, true, false, { 'acme.on': 'Failed to fetch' })('acme.on')).toBe(false);
-        expect(chatDrawers([{ ...extension('acme.on', true), hasClient: false }], true, false)('acme.on')).toBe(false);
-        expect(chatDrawers(installed, true, true)('acme.on')).toBe(false);
+        expect(chatDrawers([{ ...extension('acme.on', true), hasClient: false }], true, false, {})('acme.on')).toBe(false);
+        expect(chatDrawers(installed, true, true, {})('acme.on')).toBe(false);
     });
 
     test('each one before the list came, so a drawn chat does not flash into the sidebar', () => {
-        expect(chatDrawers([], false, false)('acme.gone')).toBe(true);
+        expect(chatDrawers([], false, false, {})('acme.gone')).toBe(true);
     });
 });

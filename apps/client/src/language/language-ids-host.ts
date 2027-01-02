@@ -1,8 +1,8 @@
 import { lspLanguageIdOf } from '@adecore/lsp';
 import { matchesFilePattern, type LanguageServerStatus } from '@ruimte/contracts';
 
-/* The files of a native server that no highlighter id names: Zig's package manifests. */
-const NATIVE_BY_EXTENSION: Record<string, string> = { zon: 'zon' };
+/* The files of a native server whose id `@adecore/lsp` does not list. WESL stays out: wgsl-analyzer still reports every import in it as an error. */
+const NATIVE_BY_EXTENSION: Record<string, string> = { zon: 'zon', wgsl: 'wgsl' };
 
 /* The files gopls tells apart by the language id of the document, which the machine reads as no language. */
 const NATIVE_BY_NAME: Record<string, string> = { 'go.mod': 'go.mod', 'go.work': 'go.work' };

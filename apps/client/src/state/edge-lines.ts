@@ -22,37 +22,6 @@ function edgeLineOf(edge: Edge, back: Edge | null): EdgeLine {
 }
 
 export function edgeLines(edges: readonly Edge[]): EdgeLine[] {
-    if (edges.length === 0) {
-        return [];
-    }
-
-    // Index setup costs more than a short scan on small canvases.
-    if (edges.length >= 64) {
-        return indexedEdgeLines(edges);
-    }
-
-    const lines: EdgeLine[] = [];
-    const paired = new Set<string>();
-
-    for (const edge of edges) {
-        if (paired.has(edge.id)) {
-            continue;
-        }
-
-        paired.add(edge.id);
-        const back = edges.find((other) => !paired.has(other.id) && other.from === edge.to && other.to === edge.from && other.from !== other.to) ?? null;
-
-        if (back !== null) {
-            paired.add(back.id);
-        }
-
-        lines.push(edgeLineOf(edge, back));
-    }
-
-    return lines;
-}
-
-function indexedEdgeLines(edges: readonly Edge[]): EdgeLine[] {
     const lines: EdgeLine[] = [];
     const paired = new Set<string>();
     const directions = new Map<string, Map<string, { entries: Edge[]; next: number }>>();
@@ -118,11 +87,17 @@ export function fixedSides(line: EdgeLine): FixedSides {
     };
 }
 
+/* What a glyph is estimated to take of the text's size, where there is no DOM to measure it. */
+export const GLYPH_WIDTH = 0.55;
+
+/* What a text's box adds to the width of its words. */
+export const TEXT_PADDING = 8;
+
 // Geometry outside the DOM estimates glyph widths; explicit line breaks and wrapping still count.
 export function textRect(text: { x: number; y: number; size: number; text: string; maxWidth?: number }): Rect {
-    const widths = text.text.split('\n').map((line) => line.length * text.size * 0.55);
-    const width = text.maxWidth ?? Math.max(40, ...widths.map((value) => value + 8));
-    const available = Math.max(1, width - 8);
+    const widths = text.text.split('\n').map((line) => line.length * text.size * GLYPH_WIDTH);
+    const width = text.maxWidth ?? Math.max(40, ...widths.map((value) => value + TEXT_PADDING));
+    const available = Math.max(1, width - TEXT_PADDING);
     const lines = widths.reduce((count, value) => count + Math.max(1, Math.ceil(value / available)), 0);
     return { x: text.x, y: text.y, w: width, h: lines * text.size * 1.25 + 4 };
 }

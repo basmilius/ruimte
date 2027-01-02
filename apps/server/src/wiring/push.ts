@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { chatActivity } from '@ruimte/contracts';
 import type { AuthStore } from '../auth/auth-store.ts';
 import type { EndpointIdentity } from '../endpoint-id.ts';
 import { errorText } from '../error-text.ts';
@@ -7,8 +8,11 @@ import type { LimitContext } from '../push/limit-alert.ts';
 import { pushNodeTitle } from '../push/node-title.ts';
 import { PushService } from '../push/service.ts';
 import type { SnoozeStore } from '../push/snoozes.ts';
+import { widgetPlaceOf } from '../push/widget-place.ts';
+import { limitsOfAccount } from '../usage/account-limits.ts';
 import type { AgentsBundle } from './agents.ts';
 import type { UsageBundle } from './usage.ts';
+import { waitCardsOf, type WaitCardLists } from './wait-cards.ts';
 
 /* The notifications and live activities that tell a person's phone an agent needs them. */
 export function wirePush(
@@ -18,7 +22,9 @@ export function wirePush(
     agents: AgentsBundle,
     projects: ProjectStore,
     snoozes: SnoozeStore,
-    usage: UsageBundle
+    usage: UsageBundle,
+    cards: Omit<WaitCardLists, 'projects'>,
+    parentOf: (nodeId: string) => string | null
 ): PushService {
     const { sessions, chats } = agents;
     const limitContext = (chatId: string): LimitContext | null => {
@@ -28,8 +34,7 @@ export function wirePush(
             return null;
         }
 
-        const account = info.account ?? info.provider;
-        const plan = usage.limits.snapshot().providers.find((entry) => (entry.account?.id ?? entry.kind) === account);
+        const plan = limitsOfAccount(usage.limits.snapshot(), info.provider, info.account);
 
         return {
             providerName: chats.accountLabel(info.provider, undefined),
@@ -55,6 +60,16 @@ export function wirePush(
             ),
         projectOf: (nodeId) => projects.index.locate(nodeId)?.projectId ?? null,
         shows: (nodeId) => projects.index.shows(nodeId),
+        placeOf: (nodeId) =>
+            widgetPlaceOf(
+                {
+                    locate: (id) => projects.index.locate(id),
+                    shows: (id) => projects.index.shows(id),
+                    openedBy: (id) => projects.hiddenAgents.get(id)?.openedBy
+                },
+                nodeId
+            ),
+        parentOf,
         targetOf: (nodeId) => (chats.get(nodeId) ? 'chat' : 'terminal'),
         machineName: () => identity.label,
         activityNodes: () => [
@@ -70,10 +85,21 @@ export function wirePush(
                       ]
                     : []
             ),
-            ...chats.list().map((chat) => ({ nodeId: chat.chatId, target: 'chat' as const, title: chat.suggestedTitle ?? 'AI chat', status: chat.status }))
+            ...chats.list().map((chat) => {
+                const activity = chatActivity(chat);
+
+                return {
+                    nodeId: chat.chatId,
+                    target: 'chat' as const,
+                    title: chat.suggestedTitle ?? 'AI chat',
+                    status: chat.status,
+                    ...(activity === 'delegating' ? { goesOn: 'agents' as const } : activity === 'background' ? { goesOn: 'commands' as const } : {})
+                };
+            })
         ],
         onError: (error) => console.error('Push delivery failed:', errorText(error)),
         snoozes,
-        limitContext
+        limitContext,
+        cardsOf: (chatId) => waitCardsOf({ ...cards, projects: agents.proposals }, chatId)
     });
 }

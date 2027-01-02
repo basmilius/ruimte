@@ -19,13 +19,13 @@ interface EndChildrenWiringDeps {
     chats: Pick<ChatCore, 'get' | 'stop'>;
     sessions: Pick<SessionManager, 'get' | 'end'>;
     enqueue(projectId: string, target: string, work: OutboxWork): Promise<void>;
-    now?: () => number;
-    log?: (line: string) => void;
-    ended?: (nodeIds: readonly string[]) => Promise<void>;
+    now: () => number;
+    log: (line: string) => void;
+    ended: (nodeIds: readonly string[]) => Promise<void>;
     /* Ends what runs on another machine for a node, which nothing here shows. */
-    remoteStop?: ((nodeId: string) => Promise<void>) | undefined;
+    remoteStop: (nodeId: string) => Promise<void>;
     /* Whether another project of this machine places the node, as it does the opener of an agent started there with `project`. */
-    placedElsewhere?: (nodeId: string, projectId: string) => boolean;
+    placedElsewhere: (nodeId: string, projectId: string) => boolean;
 }
 
 export interface EndChildrenWiring {
@@ -52,11 +52,11 @@ export function wireEndChildren({
     chats,
     sessions,
     enqueue,
-    now = Date.now,
-    log = console.error,
+    now,
+    log,
     ended,
     remoteStop,
-    placedElsewhere = () => false
+    placedElsewhere
 }: EndChildrenWiringDeps): EndChildrenWiring {
     const ending = endChildren({
         lineage,
@@ -67,7 +67,7 @@ export function wireEndChildren({
         stop: async (nodeId, reason) => {
             await chats.stop(nodeId, reason);
             await sessions.end(nodeId);
-            await remoteStop?.(nodeId);
+            await remoteStop(nodeId);
         },
         ended,
         now

@@ -5,10 +5,10 @@ import { useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useStore } from 'zustand';
+import { lineRangeLabel } from '@/chat-offer/selection-to-chat';
 import { CommentCard, CommentFrame, LINE_CHIP } from '@/editor-ai/CommentCard';
 import { COMMENT_ACTION, type CommentPane, type DiffCommentView } from '@/files/diff-comment-view';
 import { cancelComment, NO_COMMENTS, saveComment, useDiffReviews, type DiffComment } from '@/files/diff-comments';
-import { lineRangeLabel } from '@/language/selection-to-chat';
 import { basenameOf } from '@/paths/file-path';
 
 function DiffCommentCard({ review, comment, startLine, onDone }: { review: string; comment: DiffComment; startLine: number; onDone(): void }) {

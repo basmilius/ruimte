@@ -116,6 +116,10 @@ export function watchServerPrompts(
         offMessage();
         offClosed();
         offShow();
+        // Nothing here hears any more that a question was settled, so it would stay over the next project.
+        for (const close of [...questions.values()]) {
+            close();
+        }
     };
 }
 

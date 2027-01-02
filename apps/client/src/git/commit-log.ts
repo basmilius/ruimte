@@ -1,8 +1,9 @@
 import { formatDay, formatDayWithYear } from '@adecore/ui/format';
 import type { GitCommit } from '@ruimte/contracts';
 import i18next from 'i18next';
+import { runsOf } from '@/runs-of';
 
-/* The date a row falls back to once "days ago" stops meaning anything, with the year when it is not this one. */
+/* The heading of a day before yesterday, with the year when it is not this one. */
 function dateOf(at: number, now: number): string {
     const date = new Date(at * 1000);
     return date.getFullYear() === new Date(now * 1000).getFullYear() ? formatDay(date) : formatDayWithYear(date);
@@ -75,18 +76,14 @@ function dayBefore(day: number): number {
 export function groupCommits(commits: readonly LogRow[], now: number): LogSection[] {
     const today = startOfDay(now);
     const yesterday = dayBefore(today);
-    const sections: LogSection[] = [];
-    for (const commit of commits) {
-        const day = startOfDay(commit.at);
-        const label = day === today ? i18next.t('panels:git.log.today') : day === yesterday ? i18next.t('panels:git.log.yesterday') : dateOf(commit.at, now);
-        const last = sections[sections.length - 1];
-        if (last?.label === label) {
-            last.commits.push(commit);
-        } else {
-            sections.push({ label, commits: [commit] });
-        }
-    }
-    return sections;
+
+    const labelOf = ({ at }: LogRow): string => {
+        const day = startOfDay(at);
+
+        return day === today ? i18next.t('panels:git.log.today') : day === yesterday ? i18next.t('panels:git.log.yesterday') : dateOf(at, now);
+    };
+
+    return runsOf(commits, labelOf).map(({ key, items }) => ({ label: key, commits: items }));
 }
 
 interface ShownRef {

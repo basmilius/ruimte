@@ -1,25 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import type { ProjectSummary } from '@ruimte/contracts';
+import { endpoint } from '../../testing/fake-link';
+import { projectSummary } from '../../testing/project-fixtures';
 import type { ProjectRow } from '../state/project-list';
-import { lanEndpoint } from './fixtures';
 import { moveTargetsOf } from './move-targets';
 
 function summary(projectId: string, patch: Partial<ProjectSummary> = {}): ProjectSummary {
-    return {
-        projectId,
-        name: projectId,
-        color: '#000',
-        folder: `/repo/${projectId}`,
-        lastOpenedAt: 0,
-        closedAt: null,
-        available: true,
-        icon: { kind: 'initial', value: projectId[0]!.toUpperCase() },
-        nameSource: 'chosen',
-        ...patch
-    };
+    return { ...projectSummary(projectId, projectId, `/repo/${projectId}`), ...patch };
 }
 
-const endpoints = [lanEndpoint('a'), lanEndpoint('b')];
+const endpoints = [endpoint('a'), endpoint('b')];
 
 function rows(endpointId: string, ...summaries: ProjectSummary[]): ProjectRow[] {
     return summaries.map((entry) => ({ endpointId, summary: entry }));

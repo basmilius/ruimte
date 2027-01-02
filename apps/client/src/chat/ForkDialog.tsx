@@ -4,11 +4,11 @@ import {
     useAccountChoice,
     type AccountChoice,
     branchRefusal,
-    canForkWith,
     forkPayload,
     forkPointLabel,
     forkPointOf,
     forkShapes,
+    forkTargets,
     type ForkCliChoice,
     type ForkShape,
     accountFor,
@@ -25,23 +25,33 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { perform } from '@/action-port/perform';
 import { forkDialog } from '@/chat/dialog-state';
-import { chatForkRefusal, chatProviderGone } from '@/chat/fork-refusal';
+import { chatForkRefusal } from '@/chat/fork-refusal';
 import { remoteNodeDialog } from '@/machine-ui/dialogs';
 import { iconOfEntry } from '@/machines/machine-icon';
 import { nameOf } from '@/machines/machine-list';
 import { MachineGlyph } from '@/machines/MachineGlyph';
 import { useOtherMachines } from '@/machines/use-other-machines';
-import { defaultCanvases } from '@/state/canvas';
+import { defaultCanvases, type CanvasNode } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { endpointById } from '@/state/endpoints';
 import { forkOriginIn } from '@/state/fork-origin';
+import { defaultNodeSize } from '@/state/node-size';
 import { useProject } from '@/state/project';
 import { useViewNodes } from '@/state/view-nodes';
 import { useMachineAnswers } from '@/transport/features';
 import { useWorkspace } from '@/workspace/connections';
 import { useTransport } from '@/workspace/context';
 import { NodeMachineScope } from '@/workspace/node-machine';
+
+const BESIDE_PX = 40;
+
+/* The middle of a new chat node to the right of the original, at the same height. */
+function besideOriginal(original: Pick<CanvasNode, 'x' | 'y' | 'w'>): { x: number; y: number } {
+    const size = defaultNodeSize('chat');
+
+    return { x: original.x + original.w + BESIDE_PX + size.w / 2, y: original.y + size.h / 2 };
+}
 
 /*
  * Forks a chat after one of its turns, with the history up to and including that turn: a chat view
@@ -51,7 +61,7 @@ import { NodeMachineScope } from '@/workspace/node-machine';
  */
 export function ForkDialog() {
     const { t } = useTranslation('shell');
-    const fork = forkDialog.useRequest((request) => request);
+    const fork = forkDialog.useRequest();
     const close = (): void => forkDialog.set(null);
     return (
         <Dialog.Root open={fork !== null} onOpenChange={(open) => !open && close()}>
@@ -114,9 +124,10 @@ function ForkForm({ chatId, turnId, source, onDone }: { chatId: string; turnId: 
     const branchProblem = worktree ? branchRefusal(branchName, folder.branches) : null;
     const originalCli: ForkCliChoice | null =
         info === null ? null : { provider: info.provider, selection: info.selection, account: info.account ?? info.provider };
-    const pickable = providers.filter((entry) => canForkWith(entry) && entry.installed && entry.capabilities.chat);
-    const providerGone = chatProviderGone(info, providers);
-    const firstPickable = providerGone ? pickable[0] : undefined;
+    // A transcript is what goes to another machine, which asks nothing of the original's own CLI.
+    const pickable = forkTargets(providers, elsewhere || info === null ? undefined : info);
+    const ownForks = info === null || pickable.some((provider) => provider.kind === info.provider);
+    const firstPickable = ownForks ? undefined : pickable[0];
     const startingCli: ForkCliChoice | null = firstPickable?.defaultModel
         ? { provider: firstPickable.kind, selection: { model: firstPickable.defaultModel, options: {} } }
         : originalCli;
@@ -151,7 +162,7 @@ function ForkForm({ chatId, turnId, source, onDone }: { chatId: string; turnId: 
         refusal === null &&
         point !== null &&
         title.trim() !== '' &&
-        (!providerGone || switching) &&
+        (ownForks || switching) &&
         (remote !== null || elsewhere || (folder !== null && branchProblem === null));
 
     const submit = async (): Promise<void> => {
@@ -165,13 +176,14 @@ function ForkForm({ chatId, turnId, source, onDone }: { chatId: string; turnId: 
                 machineId: remote.id,
                 kind: 'chat',
                 viewId: nodeView,
-                at: original === undefined ? null : { x: original.x + original.w + 40, y: original.y },
+                at: original === undefined ? null : besideOriginal(original),
                 relink: false,
                 handoff: {
                     chatId,
                     turnId,
                     title: title.trim(),
                     ...(info === null ? {} : { provider: info.provider }),
+                    ...(elsewhere || info === null ? {} : { folder: info.workdir ?? info.cwd }),
                     ...(elsewhere && source !== undefined ? { source } : {})
                 }
             });
@@ -228,7 +240,7 @@ function ForkForm({ chatId, turnId, source, onDone }: { chatId: string; turnId: 
                 remote: { machine: endpointById(endpointId)?.label ?? endpointId, cwd: projectFolder }
             });
             const original = canvas.getState().nodes[chatId];
-            const nodeId = canvas.getState().addNode('chat', original === undefined ? { x: 0, y: 0 } : { x: original.x + original.w + 40, y: original.y }, {
+            const nodeId = canvas.getState().addNode('chat', original === undefined ? { x: 0, y: 0 } : besideOriginal(original), {
                 title: title.trim(),
                 ...(info === null ? {} : { provider: info.provider })
             });
@@ -298,7 +310,7 @@ function ForkForm({ chatId, turnId, source, onDone }: { chatId: string; turnId: 
                 onChange={(e) => setTitle(e.target.value)}
                 onKeyDown={(e) => {
                     e.stopPropagation();
-                    if (e.key === 'Enter') {
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                         void submit();
                     }
                 }}
@@ -341,15 +353,20 @@ function ForkForm({ chatId, turnId, source, onDone }: { chatId: string; turnId: 
     );
 }
 
-/* What the machine says about the chat's folder; null while it is asked, and a machine that cannot say offers no worktree. */
-function useForkInfo(chatId: string, turnId: string): ChatForkInfoResult | null {
+interface FolderRead extends ChatForkInfoResult {
+    /* Why the machine could not look at the folder, which then offers no worktree. */
+    failure?: string;
+}
+
+/* What the machine says about the chat's folder; null while it is asked. */
+function useForkInfo(chatId: string, turnId: string): FolderRead | null {
     const transport = useTransport();
-    const [folder, setFolder] = useState<ChatForkInfoResult | null>(null);
+    const [folder, setFolder] = useState<FolderRead | null>(null);
     useEffect(() => {
         let current = true;
         transport
             .request('chat.forkInfo', { chatId, turnId })
-            .catch(() => ({ repository: false, branches: [], branch: null, filesAfterTurn: false }))
+            .catch((e: unknown): FolderRead => ({ repository: false, branches: [], branch: null, filesAfterTurn: false, failure: messageOf(e) }))
             .then((answer) => {
                 if (current) {
                     setFolder(answer);
@@ -409,7 +426,7 @@ function ForkCliFields({ providers, chosen, accountChoice, handoff, onModel, onA
 }
 
 interface ForkFolderProps {
-    folder: ChatForkInfoResult | null;
+    folder: FolderRead | null;
     last: boolean;
     inWorktree: boolean;
     onInWorktree(inWorktree: boolean): void;
@@ -433,10 +450,12 @@ function ForkFolder({ folder, last, inWorktree, onInWorktree, branch, onBranch, 
     const sharedNote = last ? null : t('fork.sharedNote');
     if (!folder.repository) {
         return (
-            <p className="mt-3 text-sm text-text-muted">
-                {t('fork.noRepository')}
-                {sharedNote === null ? '' : ` ${sharedNote}`}
-            </p>
+            <>
+                <p className="mt-3 text-sm text-text-muted">
+                    {folder.failure === undefined ? t('fork.noRepository') : t('fork.folderUnread', { reason: folder.failure })}
+                </p>
+                {sharedNote !== null && <p className="mt-2 text-sm text-text-muted">{sharedNote}</p>}
+            </>
         );
     }
     return (
@@ -459,7 +478,7 @@ function ForkFolder({ folder, last, inWorktree, onInWorktree, branch, onBranch, 
                         onChange={(e) => onBranch(e.target.value)}
                         onKeyDown={(e) => {
                             e.stopPropagation();
-                            if (e.key === 'Enter') {
+                            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                                 onSubmit();
                             }
                         }}

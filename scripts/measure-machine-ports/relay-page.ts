@@ -1,15 +1,9 @@
 import { MachinePortHost } from '../../apps/client/src/clients/ports/machine-port-host.ts';
 import { PortStreamHub, type PortTransport } from '../../apps/client/src/clients/ports/stream-client.ts';
-import type { MachinePortsOpened, MachinePortsRequest, MachinePortsToPage, MachinePortsToShell } from '../../packages/desktop-bridge/src/index.ts';
+import type { DesktopBridge } from '../../packages/desktop-bridge/src/index.ts';
 
 /* What the preload of the measurement window gives the page, the same channels as the app's bridge. */
-interface Harness {
-    openMachinePorts(request: MachinePortsRequest): Promise<MachinePortsOpened | null>;
-    closeMachinePorts(id: string): void;
-    machinePortsSend(message: MachinePortsToShell): void;
-    onMachinePorts(listener: (message: MachinePortsToPage) => void): () => void;
-    machineUrl: string;
-}
+type Harness = Required<Pick<DesktopBridge, 'openMachinePorts' | 'closeMachinePorts' | 'machinePortsSend' | 'onMachinePorts'>> & { machineUrl: string };
 
 declare global {
     interface Window {

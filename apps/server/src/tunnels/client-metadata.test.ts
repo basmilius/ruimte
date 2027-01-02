@@ -1,13 +1,6 @@
 import { describe, expect, jest, test } from 'bun:test';
-import {
-    allowedRedirect,
-    CLIENT_NOT_IDENTIFIED,
-    ClientMetadataError,
-    fetchClientMetadata,
-    isBlockedAddress,
-    METADATA_MAX_BYTES,
-    type MetadataPorts
-} from './client-metadata.ts';
+import { isBlockedAddress, type PublicWeb } from '../web/public-get.ts';
+import { allowedRedirect, CLIENT_NOT_IDENTIFIED, ClientMetadataError, fetchClientMetadata, METADATA_MAX_BYTES } from './client-metadata.ts';
 
 const URL_OF_CLIENT = 'https://client.example/oauth/meta.json';
 
@@ -28,7 +21,7 @@ async function* pieces(text: string): AsyncGenerator<Uint8Array> {
     }
 }
 
-function ports(document: unknown, options: Options = {}): MetadataPorts & { got: Array<{ url: string; address: string }>; resolved: number } {
+function ports(document: unknown, options: Options = {}): PublicWeb & { got: Array<{ url: string; address: string }>; resolved: number } {
     const given = {
         got: [] as Array<{ url: string; address: string }>,
         resolved: 0,
@@ -45,6 +38,7 @@ function ports(document: unknown, options: Options = {}): MetadataPorts & { got:
             return {
                 status: options.status ?? 200,
                 contentType: options.type ?? 'application/json',
+                location: null,
                 body: pieces(options.body ?? JSON.stringify(document))
             };
         }
@@ -80,12 +74,45 @@ describe('addresses that are not public', () => {
         '::127.0.0.1',
         '::8.8.8.8',
         '0:0:0:0:0:0:7f00:1',
-        '2002:7f00:1::1'
+        '2002:7f00:1::1',
+        // Reserved ranges, IPv6 outside global unicast and a Teredo address.
+        '192.0.0.0',
+        '192.0.0.255',
+        '192.0.2.0',
+        '192.0.2.255',
+        // Mapped and NAT64, for a reserved range and for a public address beside it.
+        '::ffff:192.0.0.1',
+        '::ffff:c000:1',
+        '::ffff:192.0.2.1',
+        '::ffff:c000:201',
+        '::ffff:192.0.78.9',
+        '64:ff9b::c000:201',
+        '198.18.0.1',
+        '203.0.113.9',
+        '2001:db8::1',
+        'fec0::1',
+        'ff02::1',
+        '100::1',
+        '1::1',
+        '2001:0:5db8:d822::1'
     ])('%s is blocked', (address) => {
         expect(isBlockedAddress(address)).toBe(true);
     });
 
-    test.each(['93.184.216.34', '172.32.0.1', '2606:4700:4700::1111', '1::1'])('%s is public', (address) => {
+    test.each([
+        '93.184.216.34',
+        '172.32.0.1',
+        '2606:4700:4700::1111',
+        // Next to the two reserved parts of 192.0.0.0/16, and WordPress.com inside it.
+        '191.255.255.255',
+        '192.0.1.0',
+        '192.0.1.255',
+        '192.0.3.0',
+        '192.0.78.9',
+        '192.0.78.17',
+        '192.0.255.255',
+        '192.1.0.0'
+    ])('%s is public', (address) => {
         expect(isBlockedAddress(address)).toBe(false);
     });
 });
@@ -105,14 +132,14 @@ describe('the metadata document of a client', () => {
 
         const answer = await fetchClientMetadata(URL_OF_CLIENT, {
             resolve: given.resolve,
-            get: async (url, address, signal) => {
+            get: async (url, address, signal, headers) => {
                 attempts.push(address);
 
                 if (address === ipv6) {
                     throw new Error('connect ECONNREFUSED');
                 }
 
-                return given.get(url, address, signal);
+                return given.get(url, address, signal, headers);
             }
         });
 
@@ -133,11 +160,11 @@ describe('the metadata document of a client', () => {
         try {
             const result = fetchClientMetadata(URL_OF_CLIENT, {
                 resolve: given.resolve,
-                get: (url, address, signal) => {
+                get: (url, address, signal, headers) => {
                     if (address !== stalled) {
                         signal.throwIfAborted();
 
-                        return given.get(url, address, signal);
+                        return given.get(url, address, signal, headers);
                     }
 
                     return new Promise((_, reject) => {
@@ -168,7 +195,8 @@ describe('the metadata document of a client', () => {
         await expect(
             fetchClientMetadata(URL_OF_CLIENT, {
                 resolve: given.resolve,
-                get: (url, address, signal) => (address === first ? given.get(url, address, signal) : valid.get(url, address, signal))
+                get: (url, address, signal, headers) =>
+                    address === first ? given.get(url, address, signal, headers) : valid.get(url, address, signal, headers)
             })
         ).rejects.toThrow(CLIENT_NOT_IDENTIFIED);
         expect(valid.got).toEqual([]);
@@ -226,7 +254,7 @@ describe('the metadata document of a client', () => {
                 resolve: async () => {
                     throw new Error('getaddrinfo ENOTFOUND client.example');
                 },
-                get: async () => ports(document).get(new URL(URL_OF_CLIENT), '1.1.1.1', AbortSignal.timeout(1))
+                get: async () => ports(document).get(new URL(URL_OF_CLIENT), '1.1.1.1', AbortSignal.timeout(1), {})
             }),
             fetchClientMetadata(URL_OF_CLIENT, {
                 resolve: async () => ['93.184.216.34'],

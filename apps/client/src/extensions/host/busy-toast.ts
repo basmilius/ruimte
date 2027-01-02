@@ -1,8 +1,9 @@
+import type { ToastInput } from '@adecore/ui';
 import i18next from 'i18next';
 import { desktop } from '@/desktop/bridge';
 import { basenameOf } from '@/paths/file-path';
 import { fileManagerName } from '@/state/server';
-import { useToasts } from '@/state/toasts';
+import { useToasts, type Toast } from '@/state/toasts';
 import type * as PublicClient from '../../../../../packages/extension/client';
 
 export interface OpenBusyToast {
@@ -30,7 +31,7 @@ export function openBusyToast(title: string): OpenBusyToast {
     let settled = false;
 
     // Shown again under its id rather than updated, so a person who closed the progress still hears how it ended.
-    const settle = (outcome: Omit<Parameters<ReturnType<typeof useToasts.getState>['show']>[0], 'id'>): void => {
+    const settle = (outcome: Omit<ToastInput<Toast>, 'id'>): void => {
         if (!settled) {
             settled = true;
             useToasts.getState().show({ ...outcome, id });

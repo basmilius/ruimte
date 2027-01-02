@@ -1,7 +1,8 @@
 import { messageOf } from '@adecore/ui';
 import type { Routine } from '@ruimte/contracts';
 import i18next from 'i18next';
-import { refreshRoutines, useRoutineLists } from '@/routines/routine-list';
+import { refreshRoutines } from '@/routines/routine-list';
+import { useRoutineLists } from '@/state/routine-lists';
 import { machineTransport } from '@/transport';
 import { TransportError } from '@/transport-api/transport';
 
@@ -29,16 +30,28 @@ export async function saveRoutineAt(endpointId: string, baseRev: number, { proje
     return rev;
 }
 
-/* A person's save against the rev the list read. */
-export async function saveRoutine(endpointId: string, save: RoutineSave): Promise<void> {
+/* The rev of a project's routines as the list last read them. */
+export function listedRev(endpointId: string, projectId: string): number {
     const list = useRoutineLists.getState().lists[endpointId];
-    const baseRev = list?.status === 'ready' ? (list.result.revs[save.projectId] ?? 0) : 0;
-    await saveRoutineAt(endpointId, baseRev, save);
-    refreshRoutines(endpointId);
+
+    return list?.status === 'ready' ? (list.result.revs[projectId] ?? 0) : 0;
+}
+
+/* A person's save from the form. The list is read again after a failure too, so another try knows the rev of now. */
+export async function saveRoutine(endpointId: string, baseRev: number, save: RoutineSave): Promise<void> {
+    try {
+        await saveRoutineAt(endpointId, baseRev, save);
+    } finally {
+        refreshRoutines(endpointId);
+    }
+}
+
+export function isRevConflict(error: unknown): boolean {
+    return error instanceof TransportError && error.code === 'rev-conflict';
 }
 
 export function saveFailureWords(error: unknown): string {
-    if (error instanceof TransportError && error.code === 'rev-conflict') {
+    if (isRevConflict(error)) {
         return i18next.t('routines:form.changedMeanwhile');
     }
 

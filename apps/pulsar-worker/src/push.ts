@@ -4,7 +4,6 @@ import {
     PUSH_MAX_CLOCK_SKEW_MS,
     PushActivityRegistrationSchema,
     PushEnvelopeSchema,
-    PushHandleSchema,
     PushRegisterDevicePayloadSchema,
     PushStartActivityRegistrationSchema,
     pushCollapseIdMessage,
@@ -82,7 +81,8 @@ interface ActivityKey {
 async function deliver(seams: PushDeliverySeams, env: Env, target: ApnsTarget, push: PushEnvelope, now: number): Promise<ApnsResult> {
     try {
         return await seams.send(env, target, push, now);
-    } catch {
+    } catch (error) {
+        console.error('APNs delivery failed', error);
         return { ok: false, status: 502 };
     }
 }
@@ -147,9 +147,6 @@ export async function changePushDevice(
     const session = await authenticate(request, env.DB);
     if (!session) {
         return signInAgain();
-    }
-    if (!PushHandleSchema.safeParse(handle).success) {
-        return failure('bad-request', 'Invalid push handle');
     }
     const owned = await env.DB.prepare('SELECT handle FROM push_device WHERE handle = ?1 AND session_id = ?2 AND account_id = ?3')
         .bind(handle, session.id, session.account.id)
@@ -282,7 +279,7 @@ export async function changePushDevice(
     return noContent();
 }
 
-async function claimActivityStart(env: Env, push: Extract<PushEnvelope, { pushType: 'liveactivity' }>, now: number, automatic: boolean): Promise<boolean> {
+async function claimActivityStart(env: Env, push: LiveActivityPush, now: number, automatic: boolean): Promise<boolean> {
     // The first start of a round expires with its APNs message, a repeat holds longer. Reclaim legacy eight-hour leases too.
     const claim = await env.DB.prepare(
         `INSERT INTO push_activity_start (handle, collapse_id, expires_at, machine_id, started_at) VALUES (?1, ?2, ?3, ?5, ?6)
@@ -428,8 +425,6 @@ export async function sendPush(request: Request, env: Env, seams: PushDeliverySe
             await env.DB.prepare('DELETE FROM push_device WHERE handle = ?1 AND token = ?2').bind(push.handle, token).run();
         } else if (startsActivity) {
             await env.DB.prepare('UPDATE push_device SET start_token = NULL WHERE handle = ?1 AND start_token = ?2').bind(push.handle, token).run();
-        } else {
-            await forgetActivityToken(env, push, token);
         }
     }
     if (!result.ok) {

@@ -3,9 +3,9 @@ import { connect, createServer, isIP, type Socket } from 'node:net';
 import { isLocalAddress } from './local-address.ts';
 
 /*
- * A SOCKS5 proxy (RFC 1928) on loopback that carries a visual's browser to public addresses only:
- * CONNECT, no authentication, nothing else. It resolves a name itself, refuses it when any address
- * the name has is local, and connects only to the addresses it checked, so a name that answers
+ * A SOCKS5 proxy (RFC 1928) on loopback: CONNECT, no authentication, nothing else. It carries a
+ * visual's browser to public addresses only, and an agent's browser where its session may go. It
+ * resolves a name itself and connects only to the addresses that passed, so a name that answers
  * differently a moment later changes nothing.
  */
 
@@ -172,16 +172,25 @@ async function connectFirst(addresses: readonly string[], port: number): Promise
     return null;
 }
 
-interface SocksProxy {
+export interface SocksProxy {
     port: number;
     close(): void;
 }
 
+/* A proxy for a visual, which reaches public addresses only. */
+export function startSocksProxy(deps: SocksDeps, refused: (request: SocksRequest) => void): Promise<SocksProxy> {
+    return serveSocks((request) => permittedAddresses(request, deps), refused);
+}
+
 /*
- * Listens on a free loopback port. `refused` hears every request turned down for where it leads, so
- * the page can be told why a resource did not load.
+ * Listens on a free loopback port. `permit` says where each request may go, and the proxy connects to
+ * those addresses and no other. `refused` hears every request turned down for where it leads, so the
+ * page can be told why a resource did not load.
  */
-export function startSocksProxy(deps: SocksDeps = SYSTEM_SOCKS_DEPS, refused: (request: SocksRequest) => void = () => undefined): Promise<SocksProxy> {
+export function serveSocks(
+    permit: (request: SocksRequest) => Promise<{ addresses: string[] } | { reply: number }>,
+    refused: (request: SocksRequest) => void
+): Promise<SocksProxy> {
     const open = new Set<Socket>();
     const track = (socket: Socket): void => {
         open.add(socket);
@@ -191,9 +200,8 @@ export function startSocksProxy(deps: SocksDeps = SYSTEM_SOCKS_DEPS, refused: (r
     const serve = (client: Socket): void => {
         track(client);
         let buffered = new Uint8Array(0);
-        let stage: 'greeting' | 'request' | 'waiting' = 'greeting';
+        let greeted = false;
         const fail = (reply: number | null): void => {
-            stage = 'waiting';
             client.removeListener('data', receive);
             if (reply === null) {
                 client.destroy();
@@ -210,7 +218,7 @@ export function startSocksProxy(deps: SocksDeps = SYSTEM_SOCKS_DEPS, refused: (r
                 fail(null);
                 return;
             }
-            if (stage === 'greeting') {
+            if (!greeted) {
                 const greeting = parseGreeting(buffered);
                 if (greeting.status === 'more') {
                     return;
@@ -220,17 +228,13 @@ export function startSocksProxy(deps: SocksDeps = SYSTEM_SOCKS_DEPS, refused: (r
                     return;
                 }
                 if (!greeting.value.noAuthentication) {
-                    stage = 'waiting';
                     client.removeListener('data', receive);
                     client.end(greetingReply(false));
                     return;
                 }
                 client.write(greetingReply(true));
                 buffered = buffered.subarray(greeting.length);
-                stage = 'request';
-            }
-            if (stage !== 'request' || buffered.length === 0) {
-                return;
+                greeted = true;
             }
             const request = parseRequest(buffered);
             if (request.status === 'more') {
@@ -240,7 +244,6 @@ export function startSocksProxy(deps: SocksDeps = SYSTEM_SOCKS_DEPS, refused: (r
                 fail(request.reply);
                 return;
             }
-            stage = 'waiting';
             client.removeListener('data', receive);
             client.pause();
             const rest = buffered.subarray(request.length);
@@ -251,7 +254,7 @@ export function startSocksProxy(deps: SocksDeps = SYSTEM_SOCKS_DEPS, refused: (r
     };
 
     const forward = async (client: Socket, request: SocksRequest, rest: Uint8Array): Promise<void> => {
-        const permitted = await permittedAddresses(request, deps);
+        const permitted = await permit(request);
         if ('reply' in permitted) {
             if (permitted.reply === SOCKS_REPLY.notAllowed) {
                 refused(request);
@@ -270,7 +273,6 @@ export function startSocksProxy(deps: SocksDeps = SYSTEM_SOCKS_DEPS, refused: (r
         }
         track(upstream);
         upstream.on('error', () => client.destroy());
-        client.on('error', () => upstream.destroy());
         upstream.once('close', () => client.destroy());
         client.once('close', () => upstream.destroy());
         client.write(socksReply(SOCKS_REPLY.succeeded));

@@ -16,15 +16,14 @@ export function WorktreeStartFields({ start, idPrefix, onSubmit }: { start: Work
     const pickable = providers.filter((entry) => entry.installed && entry.capabilities.chat);
     const [pickerOpen, setPickerOpen] = useState(false);
     const keys = submitOnEnter(onSubmit);
-    const baseMissing = start.commit === 'missing';
+    const { commit } = start;
+    const baseEmpty = start.base.trim() === '';
+    const baseProblem = !baseEmpty && commit !== null && 'failure' in commit ? (commit.failure ?? t('newWorktreeChat.baseMissing')) : undefined;
     const baseHint =
-        start.base.trim() === ''
-            ? t('newWorktreeChat.baseEmpty')
-            : start.commit === 'missing'
-              ? undefined
-              : start.baseKnown && start.commit !== null
-                ? t('newWorktreeChat.baseCommit', { commit: start.commit.commit.slice(0, 7), subject: start.commit.subject })
-                : t('newWorktreeChat.baseLooking');
+        start.baseKnown && commit !== null && 'ref' in commit
+            ? t('newWorktreeChat.baseCommit', { commit: commit.commit.slice(0, 7), subject: commit.subject })
+            : t(baseEmpty ? 'newWorktreeChat.baseEmpty' : 'newWorktreeChat.baseLooking');
+
     if (start.several) {
         return <Dialog.Text className="mt-3">{t('newWorktreeChat.severalRepos')}</Dialog.Text>;
     }
@@ -42,12 +41,7 @@ export function WorktreeStartFields({ start, idPrefix, onSubmit }: { start: Work
                 <Input mono value={start.branch} spellCheck={false} onChange={(e) => start.setBranch(e.target.value)} onKeyDown={keys} />
             </Field>
             {!start.reuses && (
-                <Field
-                    label={t('newWorktreeChat.baseLabel')}
-                    hint={baseHint}
-                    error={baseMissing && start.base.trim() !== '' ? t('newWorktreeChat.baseMissing') : undefined}
-                    className="mt-3"
-                >
+                <Field label={t('newWorktreeChat.baseLabel')} hint={baseProblem === undefined ? baseHint : undefined} error={baseProblem} className="mt-3">
                     <Input
                         mono
                         className="[&::-webkit-calendar-picker-indicator]:hidden"

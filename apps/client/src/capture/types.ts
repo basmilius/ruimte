@@ -1,4 +1,4 @@
-import type { CaptureSize } from '@/capture/capture-size';
+import type { CaptureFpsChoice, CaptureScaleChoice } from '@/state/settings';
 
 /*
  * The seams between the parts of a capture, so the recorder, the sources and the controls are built
@@ -8,18 +8,12 @@ import type { CaptureSize } from '@/capture/capture-size';
 
 export type CaptureKind = 'video' | 'screenshot';
 
-/* What a person pointed at in the picker. Later: the desktop or another window. */
+/* What a person pointed at in the picker. */
 export type CaptureAim = { kind: 'window' } | { kind: 'view'; viewId: string } | { kind: 'node'; viewId: string; nodeId: string };
 
-export type CaptureFps = 24 | 30 | 60;
-
-/* `screen` records the device pixels; `standard` one pixel per CSS pixel, for smaller files. */
-export type CaptureScale = 'screen' | 'standard';
-
 export interface RecordingSettings {
-    fps: CaptureFps;
-    pointer: boolean;
-    scale: CaptureScale;
+    fps: CaptureFpsChoice;
+    scale: CaptureScaleChoice;
 
     /* Puts the finished file on the clipboard. */
     copyAfter: boolean;
@@ -55,7 +49,7 @@ export interface OpenedSource {
 
     /* Why the source ended by itself, told just before its tracks end, so the recorder finishes, saves
        and says why. Not told for a `close()`. */
-    onEnded?(listener: (reason: SourceEndReason) => void): () => void;
+    onEnded(listener: (reason: SourceEndReason) => void): () => void;
 
     /* Called once, on stop or failure: ends the tracks and the shell's grant. */
     close(): void;
@@ -67,10 +61,10 @@ export interface OpenedSource {
  */
 export type SourceOpener = (signal: AbortSignal) => Promise<OpenedSource>;
 
-export type RecordingPhase = 'starting' | 'recording' | 'saving' | 'unsaved';
+type RecordingPhase = 'starting' | 'recording' | 'saving' | 'unsaved';
 
 /*
- * Why a recording ended on its own, could not start or could not be saved; the controls word it.
+ * Why a recording ended on its own or could not start; the controls word it.
  * `busy`: another recording of this window is running or waits to be saved. `source-gone` and
  * `source-hidden` are a source's own `SourceEndReason`; `source-ended` a track that ended without one.
  */
@@ -84,8 +78,7 @@ export type CaptureProblem =
     | 'memory-limit'
     | 'source-ended'
     | 'source-gone'
-    | 'source-hidden'
-    | 'save-failed';
+    | 'source-hidden';
 
 /* Said while recording: `near-limit` before the time or memory limit ends it, `falling-behind` once a frame was repeated. */
 export type CaptureWarning = 'near-limit' | 'falling-behind';
@@ -99,15 +92,6 @@ export interface RecordingState {
 
     /* From the first usable frame; null while starting. */
     startedAt: number | null;
-
-    size: CaptureSize | null;
-    fps: CaptureFps;
-
-    /* Frames repeated because the encoder could not keep up, said after a recording. */
-    repeatedFrames: number;
-
-    /* Why a recording ended on its own or could not be saved; a `CaptureProblem` from the recorder. */
-    problem: string | null;
 
     warning?: CaptureWarning | null;
 }
@@ -124,10 +108,8 @@ export interface SavedCapture {
 
 /* A recording that is done: saved, or lost with the reason. One that could not be saved stays `unsaved` instead. */
 export interface FinishedCapture {
-    label: string;
     saved: SavedCapture | null;
     problem: CaptureProblem | null;
-    repeatedFrames: number;
 }
 
 /* What the recorder offers the rest of the client. At most one recording per window. */

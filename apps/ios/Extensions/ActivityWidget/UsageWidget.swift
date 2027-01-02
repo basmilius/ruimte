@@ -227,7 +227,8 @@ struct UsageWidgetView: View {
             content
                 .fontDesign(theme.fontDesign)
                 .environment(\.usageTheme, theme)
-                .containerBackground(for: .widget) { UsageBackdrop(theme: theme) }
+                .onWidgetGlass()
+                .widgetGround { UsageBackdrop(theme: theme) }
         }
     }
 
@@ -240,7 +241,7 @@ struct UsageWidgetView: View {
                     Spacer(minLength: 0)
                     if let cost = snapshot.todayUSD(provider: provider, account: entry.account, at: entry.date) {
                         HStack(alignment: .firstTextBaseline) {
-                            Text("Today").font(.caption).foregroundStyle(.secondary)
+                            Text("Today").font(.caption).foregroundStyle(GlassWidgets.muted(.secondary))
                             Spacer(minLength: 4)
                             Text(UsageMoneyFormatter(locale: locale, storedRate: snapshot.cost?.rate).string(usd: cost))
                                 .font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
@@ -286,13 +287,14 @@ struct UsageWidgetView: View {
             Text(machine.name).font(.caption.weight(.semibold)).lineLimit(1)
             Spacer(minLength: 4)
             if let updatedAt = entry.snapshot?.updatedAt {
-                Text(updated(updatedAt)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                Text(updated(updatedAt)).font(.caption).foregroundStyle(GlassWidgets.muted(.secondary))
+                    .monospacedDigit()
             }
         }
     }
 
     private func message(_ text: String) -> some View {
-        Text(text).font(.caption).foregroundStyle(.secondary)
+        Text(text).font(.caption).foregroundStyle(GlassWidgets.muted(.secondary))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
@@ -305,10 +307,6 @@ struct UsageWidgetView: View {
     }
 }
 
-private func usagePercent(_ used: Double) -> Text {
-    Text(Format.percent((used * 100).rounded()))
-}
-
 private struct UsageBarRow: View {
     let row: UsageWidgetRow
     let marked: Bool
@@ -318,15 +316,15 @@ private struct UsageBarRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 if marked { ProviderMark(provider: row.provider, size: 12) }
-                Text(row.title).foregroundStyle(.secondary).lineLimit(1)
+                Text(row.title).foregroundStyle(GlassWidgets.muted(.secondary)).lineLimit(1)
                 Spacer(minLength: 0)
-                usagePercent(row.used).fontWeight(.semibold).monospacedDigit()
+                Text(row.percent).fontWeight(.semibold).monospacedDigit()
             }
             .font(.caption)
             if theme.segmented {
-                SegmentedBar(value: row.used, tint: theme.tint(row.used))
+                SegmentedBar(fraction: row.fraction, tint: theme.tint(row.used))
             } else {
-                ProgressView(value: min(max(row.used, 0), 1)).tint(theme.tint(row.used))
+                ProgressView(value: row.fraction).tint(theme.tint(row.used))
             }
         }
         .accessibilityElement(children: .combine)
@@ -335,11 +333,11 @@ private struct UsageBarRow: View {
 
 private struct SegmentedBar: View {
     private static let segments = 20
-    let value: Double
+    let fraction: Double
     let tint: Color
 
     var body: some View {
-        let filled = Int((min(max(value, 0), 1) * Double(Self.segments)).rounded())
+        let filled = Int((fraction * Double(Self.segments)).rounded())
         HStack(spacing: 2) {
             ForEach(0..<Self.segments, id: \.self) { index in
                 Rectangle().fill(index < filled ? tint : tint.opacity(0.15))
@@ -357,12 +355,14 @@ private struct UsageRing: View {
         ZStack {
             Circle().stroke(.quaternary, style: stroke)
             Circle()
-                .trim(from: 0, to: min(max(row.used, 0), 1))
+                .trim(from: 0, to: row.fraction)
                 .stroke(theme.tint(row.used), style: stroke)
                 .rotationEffect(.degrees(-90))
             VStack(spacing: 0) {
-                usagePercent(row.used).font(.headline).monospacedDigit()
-                Text(row.label).font(.system(size: 10, design: theme.fontDesign)).foregroundStyle(.secondary).lineLimit(
+                Text(row.percent).font(.headline).monospacedDigit()
+                Text(row.label).font(.system(size: 10, design: theme.fontDesign)).foregroundStyle(
+                    GlassWidgets.muted(.secondary)
+                ).lineLimit(
                     1
                 ).minimumScaleFactor(0.7)
             }

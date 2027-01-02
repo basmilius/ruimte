@@ -22,10 +22,6 @@ export function entryPathOf(treePath: string): string {
     return treePath.replace(/\/+$/, '');
 }
 
-export function isFolderRow(treePath: string): boolean {
-    return treePath.endsWith('/');
-}
-
 // Longest first, so `site.tar.gz` loses both of its extensions and not only the last one.
 const ARCHIVE_SUFFIXES = ['.tar.gz', '.tgz', '.tar', '.zip', '.jar', '.gz'];
 
@@ -40,18 +36,6 @@ export function extractFolderName(archiveName: string): string {
     const lower = archiveName.toLowerCase();
     const suffix = ARCHIVE_SUFFIXES.find((candidate) => lower.endsWith(candidate) && lower.length > candidate.length);
     return suffix === undefined ? `${archiveName} folder` : archiveName.slice(0, archiveName.length - suffix.length);
-}
-
-/* `name`, or `name 2`, `name 3` and on while the folder already holds one of those. */
-export function freeFolderName(name: string, taken: ReadonlySet<string>): string {
-    if (!taken.has(name)) {
-        return name;
-    }
-    let count = 2;
-    while (taken.has(`${name} ${count}`)) {
-        count++;
-    }
-    return `${name} ${count}`;
 }
 
 export function isFolderName(name: string): boolean {

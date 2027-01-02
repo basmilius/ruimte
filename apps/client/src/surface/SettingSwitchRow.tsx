@@ -1,6 +1,5 @@
 import { Switch } from '@adecore/ui';
 import { SettingsRow } from '@adecore/ui/settings';
-import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSettings, type Settings } from '@/state/settings';
 
@@ -8,19 +7,9 @@ type BooleanSetting = { [Key in keyof Settings]: Settings[Key] extends boolean ?
 
 /*
  * A switch for one setting of this client, with its words under `settings:<id>.label` and `.description`;
- * the search finds it by `id`. `leading` stands before the words, such as a picture of what it does.
+ * the search finds it by `id`.
  */
-export function SettingSwitchRow({
-    id,
-    setting,
-    leading,
-    onChanged
-}: {
-    id: string;
-    setting: BooleanSetting;
-    leading?: ReactNode;
-    onChanged?: (next: boolean) => void;
-}) {
+export function SettingSwitchRow({ id, setting, onChanged }: { id: string; setting: BooleanSetting; onChanged?: (next: boolean) => void }) {
     const { t } = useTranslation('settings');
     const checked = useSettings((s) => s[setting]);
     const update = useSettings((s) => s.update);
@@ -28,7 +17,6 @@ export function SettingSwitchRow({
     return (
         <SettingsRow
             searchId={id}
-            leading={leading}
             label={t(`${id}.label`)}
             description={t(`${id}.description`)}
             control={

@@ -69,6 +69,8 @@ describe('what a pet shows', () => {
 });
 
 describe('the figures', () => {
+    const FIGURES: readonly DrawnSprite[] = [...PET_PACKS.flatMap((pack): readonly DrawnSprite[] => pack.figures), ...EXTRA_FIGURES];
+
     test('the buddies and the animals give every provider its own, and a CLI without one the one Claude has', () => {
         expect(builtInSprite('buddies', 'codex', 'writer')).toBe(CODEX_BUDDY);
         expect(builtInSprite('buddies', 'claude', 'writer')).toBe(CLAUDE_BUDDY);
@@ -88,13 +90,11 @@ describe('the figures', () => {
     });
 
     test('the catalog holds each id once', () => {
-        const figures = [...PET_PACKS.flatMap((pack) => pack.figures as readonly DrawnSprite[]), ...EXTRA_FIGURES];
-
-        expect(new Set(figures.map((figure) => figure.id)).size).toBe(figures.length);
+        expect(new Set(FIGURES.map((figure) => figure.id)).size).toBe(FIGURES.length);
     });
 
     test('every pose of every figure draws inside its grid', () => {
-        for (const sprite of [...PET_PACKS.flatMap((pack) => pack.figures as readonly DrawnSprite[]), ...EXTRA_FIGURES]) {
+        for (const sprite of FIGURES) {
             for (const pose of PET_POSES) {
                 for (let frame = 0; frame < DRAWN_CYCLE; frame++) {
                     const parts = sprite.poses[pose](frame);
@@ -110,7 +110,7 @@ describe('the figures', () => {
     });
 
     test('every pose of every figure has a bow and repeats after the paint cycle', () => {
-        for (const sprite of [...PET_PACKS.flatMap((pack) => pack.figures as readonly DrawnSprite[]), ...EXTRA_FIGURES]) {
+        for (const sprite of FIGURES) {
             for (const pose of PET_POSES) {
                 for (let frame = 0; frame < DRAWN_CYCLE; frame++) {
                     expect(sprite.poses[pose](frame).bow?.length ?? 0).toBeGreaterThan(0);

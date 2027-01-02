@@ -9,6 +9,9 @@ import RuimteTransport
 final class NowModel {
     private(set) var feeds: [String: NowFeed] = [:]
     let answers = NowAnswers()
+    /// What each card shows, by machine and then by view or node. Only what comes in later is held against it, so a
+    /// change of its own redraws nothing.
+    @ObservationIgnored private var held: [String: [String: String]] = [:]
     @ObservationIgnored private var contextID = ""
     // Several views read the board, the entries and the activity on every event, and each read built them again.
     @ObservationIgnored private lazy var inputsMemo = ObservedMemo { [unowned self] in buildInputs() }
@@ -41,7 +44,7 @@ final class NowModel {
 
     func reconnect(_ machineID: String) async { await feeds[machineID]?.retry() }
 
-    /// Whether no machine answered yet and at least one failed to, so the Inbox names them instead of waiting on.
+    /// Whether no machine answered yet and at least one failed to, so Home names them instead of waiting on.
     var unanswered: Bool {
         !loaded && feeds.values.contains { $0.session.lost || $0.problem != nil }
     }
@@ -65,18 +68,29 @@ final class NowModel {
         feeds.values.map { feed in
             let attention = feed.session.attention
             let machineID = feed.session.machine.id
-            let requests = attention.waits.mapValues { unanswered($0.requests, machineID: machineID) }
+            let requests = Dictionary(
+                uniqueKeysWithValues: attention.waits.map { chatID, wait in
+                    (chatID, unanswered(wait.requests, of: chatID, on: machineID))
+                })
+            let cards = feed.session.proposals.waiting
+            let delegated = feed.session.tasks.delegated(attention)
             return NowMachineInput(
                 machineID: machineID, machineName: feed.session.machine.name, projects: feed.projects,
                 attention: NowAttention(
-                    statuses: attention.statuses, unseen: attention.unseen, requests: requests,
+                    statuses: attention.statuses, unseen: attention.unseen.subtracting(delegated.held),
+                    requests: requests,
+                    cards: Dictionary(grouping: cards.filter { $0.chatID != nil }) { $0.chatID ?? "" },
                     providers: attention.waits.mapValues(\.provider),
-                    delegating: attention.delegating.union(feed.session.tasks.parentsWithOpenTasks),
+                    delegating: attention.delegating.union(delegated.working),
                     waitingChildren: feed.session.tasks.waitingChildren {
                         attention.statuses[$0] == .needsYou || attention.waits[$0] != nil
                     },
-                    activity: attention.activity, agents: attention.agents, finishedAt: attention.finishedAt),
-                snoozes: feed.session.snoozes.standing, denyReason: feed.denyReason)
+                    activity: attention.activity, agents: attention.agents, finishedAt: attention.finishedAt,
+                    readAt: attention.readAt,
+                    stops: attention.stops.merging(delegated.stops) { own, _ in own },
+                    silentSince: feed.session.alerts.silentSince),
+                snoozes: feed.session.snoozes.standing, denyReason: feed.denyReason,
+                launches: feed.session.proposals.launchCards, held: held[machineID] ?? [:])
         }
     }
 
@@ -84,10 +98,28 @@ final class NowModel {
     var liveRequests: Set<String> {
         Set(
             feeds.values.flatMap { feed in
-                feed.session.attention.waits.values.flatMap(\.requests).map {
-                    NowAnswers.key(machineID: feed.session.machine.id, requestID: $0.requestId)
+                feed.session.attention.waits.flatMap { chatID, wait in
+                    wait.requests.map {
+                        NowAnswers.key(machineID: feed.session.machine.id, chatID: chatID, requestID: $0.requestId)
+                    }
                 }
             })
+    }
+
+    /// What the card of an entry shows.
+    func ask(of entry: ProjectViewEntry) -> WaitingAsk? {
+        entry.shownAsk(held: held[entry.target.machineID]?[entry.target.itemID])
+    }
+
+    /// The request a card answers; nil while a card of Ruimte's own stands in its place.
+    func request(of entry: ProjectViewEntry) -> NowRequest? {
+        if entry.isChat, case .request(let request) = ask(of: entry) { return request }
+        return nil
+    }
+
+    /// Keeps what a card shows in place until it is settled, whatever comes in while a person reads or types.
+    func hold(_ entry: ProjectViewEntry) {
+        held[entry.target.machineID, default: [:]][entry.target.itemID] = ask(of: entry)?.id
     }
 
     func approve(_ entry: ProjectViewEntry, _ request: NowRequest, decision: ApprovalDecision, message: String? = nil)
@@ -97,14 +129,14 @@ final class NowModel {
         await answers.send(
             .chatApprove,
             payload: request.approvePayload(chatID: entry.requestChatID, decision: decision, message: message),
-            key: NowAnswers.key(machineID: entry.target.machineID, requestID: request.requestID), client: session.rpc)
+            key: NowAnswers.key(entry, request), client: session.rpc)
     }
 
     func answer(_ entry: ProjectViewEntry, _ request: NowRequest, with answers: [String: String]) async {
         guard let session = feeds[entry.target.machineID]?.session else { return }
         await self.answers.send(
             .chatAnswer, payload: request.answerPayload(chatID: entry.requestChatID, answers: answers),
-            key: NowAnswers.key(machineID: entry.target.machineID, requestID: request.requestID), client: session.rpc)
+            key: NowAnswers.key(entry, request), client: session.rpc)
     }
 
     /// A routine run that waits on a person as an entry a card answers, from what its machine's attention store holds
@@ -113,23 +145,109 @@ final class NowModel {
         guard let chatID = wait.run.chatId else { return nil }
         let machineID = wait.item.machineID
         let chat = feeds[machineID]?.session.attention.waits[chatID]
-        let requests = unanswered(chat?.requests ?? [], machineID: machineID)
-        return ProjectViewEntry(
+        var entry = ProjectViewEntry(run: wait.run, of: wait.item)
+        entry.requests = unanswered(chat?.requests ?? [], of: chatID, on: machineID)
+        entry.cards = feeds[machineID]?.session.proposals.waiting.filter { $0.chatID == chatID } ?? []
+        entry.repliesWithMessage = chat.map { feeds[machineID]?.denyReason.contains($0.provider) == true } ?? false
+        return entry
+    }
+
+    /// The board with the runs of routines a person still has something to do with: what waits, goes on or stands
+    /// still, and what failed while nobody looked at it.
+    func board(with routines: ScheduledBoard, failures: RoutineFailures = .shared) -> NowBoard {
+        let runs = routines.items.compactMap { item -> ProjectViewEntry? in
+            guard let run = failures.openRun(machineID: item.machineID, entry: item.entry) else { return nil }
+            if run.state == .needsYou { return entry(for: ScheduledWait(item: item, run: run)) }
+            var entry = ProjectViewEntry(run: run, of: item)
+            entry.silentSince = run.chatId.flatMap { feeds[item.machineID]?.session.alerts.silentSince[$0] }
+            return entry
+        }
+        return board.adding(runs)
+    }
+
+    /// A chat of Home that made way for a later question and waits on a person, or holds tasks until one says what to do
+    /// with them, as an entry a card answers. Nil while it waits on nobody.
+    func entry(forReplaced chat: HomeChat, on machineID: String) -> ProjectViewEntry? {
+        guard let feed = feeds[machineID] else { return nil }
+        let attention = feed.session.attention
+        let held = attention.heldTasks[chat.chatID]
+        let holder = held.map { _ in HomeAsker(chatID: chat.chatID, subagent: nil) }
+        guard
+            let asker = feed.session.asker(under: chat.chatID) ?? holder
+                ?? feed.session.asker(under: chat.chatID, snoozed: true)
+        else { return nil }
+        let wait = attention.waits[asker.chatID]
+        // Every chat of Home is in the one project a machine has for chats.
+        let project = feed.projects.first(where: \.summary.isChats)?.summary
+        var entry = ProjectViewEntry(
             target: ProjectViewTarget(
-                machineID: machineID, projectID: wait.item.entry.projectId, viewID: chatID, itemID: chatID),
-            machineName: wait.item.machineName, projectName: wait.item.entry.projectName,
-            title: wait.item.entry.title, kind: "chat", iconName: "workflow", status: .needsYou, requests: requests,
-            repliesWithMessage: chat.map { feeds[machineID]?.denyReason.contains($0.provider) == true } ?? false)
+                machineID: machineID, projectID: project?.projectId ?? chat.projectID, viewID: chat.chatID,
+                itemID: asker.chatID),
+            machineName: feed.session.machine.name,
+            projectName: project.map(NowBoard.projectName) ?? "",
+            title: attention.titles[chat.chatID].map(VisibleText.of) ?? String(localized: "Earlier question"),
+            kind: "chat", iconName: "message-square", status: .needsYou)
+        entry.requests = unanswered(wait?.requests ?? [], of: asker.chatID, on: machineID)
+        entry.cards = feed.session.proposals.waiting.filter { $0.chatID == asker.chatID }
+        entry.repliesWithMessage = wait.map { feed.denyReason.contains($0.provider) } ?? false
+        entry.agent = attention.agents[chat.chatID]
+        entry.ofHome = true
+        entry.snoozedUntil = feed.session.snoozes.until(asker.chatID)
+        if asker == holder { entry.heldTasks = held }
+        if let title = asker.subagent {
+            entry.asking = asker.chatID
+            entry.waitingChild = WaitingChild(id: asker.chatID, title: title, reason: .person)
+        }
+        return entry
+    }
+
+    /// What the first column of Home lists. The last chat asks at the prompt box, so only the ones before it stand here.
+    func home(
+        with routines: ScheduledBoard, of standing: HomeStanding?, at date: Date = .now,
+        failures: RoutineFailures = .shared
+    ) -> HomeBoard {
+        HomeBoard(
+            board(with: routines, failures: failures).adding(replaced(in: standing)), entries: entries,
+            away: Set(feeds.filter { $0.value.session.lost || $0.value.problem != nil }.keys), at: date,
+            task: task(for:))
+    }
+
+    /// What waits under the amber button of every other page, the earlier chats of Home among it.
+    func board(of standing: HomeStanding?) -> NowBoard { board.adding(replaced(in: standing)) }
+
+    private func replaced(in standing: HomeStanding?) -> [ProjectViewEntry] {
+        guard let standing else { return [] }
+        let here = standing.machineID.map { [($0, standing.replaced)] } ?? []
+        let elsewhere = standing.elsewhere.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+        return (here + elsewhere).flatMap { machineID, chats in
+            chats.compactMap { entry(forReplaced: $0, on: machineID) }
+        }
+    }
+
+    /// What the widgets show: everything Home lists.
+    func board(with routines: ScheduledBoard, of standing: HomeStanding?) -> NowBoard {
+        board(with: routines).adding(replaced(in: standing))
+    }
+
+    /// The machines whose routines were not read yet or no longer, so a run of theirs may wait unseen. One without
+    /// routines has none.
+    func unreadRoutines(_ scheduled: ScheduledModel) -> Set<String> {
+        Set(feeds.keys.filter { scheduled.feed($0).map { $0.answers == nil || $0.problem != nil } ?? true })
     }
 
     /// A request answered from this device leaves its card before the machine says it settled.
-    private func unanswered(_ requests: [ChatInfoRequestsItem], machineID: String) -> [NowRequest] {
+    private func unanswered(_ requests: [ChatInfoRequestsItem], of chatID: String, on machineID: String)
+        -> [NowRequest]
+    {
         requests.compactMap(NowRequest.init).filter {
-            !answers.answered.contains(NowAnswers.key(machineID: machineID, requestID: $0.requestID))
+            !answers.answered.contains(
+                NowAnswers.key(machineID: machineID, chatID: chatID, requestID: $0.requestID))
         }
     }
 
     func snoozes(for machineID: String) -> MachineSnoozes? { feeds[machineID]?.session.snoozes }
+
+    func session(_ machineID: String) -> SharedMachineSession? { feeds[machineID]?.session }
 
     func connected(_ machineID: String) -> Bool { feeds[machineID]?.session.connected == true }
 
@@ -145,9 +263,21 @@ final class NowModel {
 
     var board: NowBoard { boardMemo.value }
 
-    /// What waits on a person across Now and Scheduled, which the badge on Now counts.
-    func waiting(with scheduled: ScheduledModel) -> Int {
-        board.needsYou.count + scheduled.board(now: .now).needsYou.count
+    /// How many cards wait in the first column of Home.
+    func waiting(with scheduled: ScheduledBoard, of standing: HomeStanding?) -> Int {
+        home(with: scheduled, of: standing).needsYou.count
+    }
+
+    /// What the badge of Home counts: the cards, and the last chat while it asks at the prompt box.
+    func attention(with scheduled: ScheduledBoard, of standing: HomeStanding?) -> Int {
+        waiting(with: scheduled, of: standing) + (asksAtBox(standing) ? 1 : 0)
+    }
+
+    private func asksAtBox(_ standing: HomeStanding?) -> Bool {
+        guard let standing, let last = standing.last, let machineID = standing.machineID,
+            let session = feeds[machineID]?.session
+        else { return false }
+        return !session.lost && session.asker(under: last.chatID) != nil
     }
 
     /// What each open project holds and how much of it waits on a person, from the same answers Now reads.
@@ -175,6 +305,9 @@ final class NowModel {
     var attentionKeys: Set<String> { attentionKeysMemo.value }
     /// Whether any machine answered yet, which tells an empty Now from one still connecting.
     var loaded: Bool { feeds.values.contains(where: \.loaded) }
+    var lost: Set<String> { Set(feeds.filter { $0.value.session.lost }.keys) }
+    /// The machines that did not answer yet. The app group keeps what it held of them.
+    var unheard: Set<String> { Set(feeds.filter { !$0.value.loaded }.keys) }
 
     /// Where a node stands, reading the machine again when the last answer does not hold it yet: a notification can
     /// arrive before Now ever asked, or name a chat made a moment ago.
@@ -311,6 +444,7 @@ final class NowFeed: MachineFeed {
             loaded = true
             problem = nil
             watchTasks()
+            await session.proposals.readAgainIfFailed()
             await loadProviders(generation: generation)
         } catch {
             guard !Task.isCancelled, generation == session.generation else { return }

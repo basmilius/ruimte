@@ -26,7 +26,7 @@ export interface PetStrip {
     frames: number;
 }
 
-export type StripPose = Exclude<PetPose, 'stand'>;
+type StripPose = Exclude<PetPose, 'stand'>;
 
 /*
  * A figure a person added. Its own strip is the one it stands in, which every state without a strip of
@@ -40,7 +40,7 @@ export interface CustomPetSprite extends PetStrip {
 
 export type SheetProblem = 'type' | 'bytes' | 'unreadable' | 'frame-small' | 'frame-large' | 'frames-whole' | 'frames-many' | 'full' | 'room' | 'storage';
 
-export const STRIP_POSES = PET_POSES.filter((pose): pose is StripPose => pose !== 'stand');
+const STRIP_POSES = PET_POSES.filter((pose): pose is StripPose => pose !== 'stand');
 
 const StripSchema = z.object({
     image: z.string().regex(DATA_URL),
@@ -56,7 +56,7 @@ const SpriteSchema = StripSchema.extend({
 });
 
 /* What the bytes of an image say about it, read from its own header rather than from its name or what was stored beside it. */
-export interface ImageFacts {
+interface ImageFacts {
     type: 'png' | 'webp';
     bytes: number;
     width: number;
@@ -123,7 +123,7 @@ export function imageFacts(dataUrl: string): ImageFacts | null {
  * A stored strip only when it is one an import would take now: a PNG or a WebP by its bytes, within the
  * byte limit, and cut the way it says it is. A hand-edited key gets nothing past this to an `<img>`.
  */
-export function storedStripOf(entry: unknown): PetStrip | null {
+function storedStripOf(entry: unknown): PetStrip | null {
     const strip = StripSchema.safeParse(entry).data;
     const facts = strip === undefined ? null : imageFacts(strip.image);
     if (strip === undefined || facts === null || facts.bytes > SHEET_LIMITS.bytes) {
@@ -156,7 +156,7 @@ export function storedSpriteOf(entry: unknown): CustomPetSprite | null {
     return { id: sprite.id, name: sprite.name.slice(0, SHEET_LIMITS.nameLength), ...own, ...(Object.keys(strips).length > 0 && { strips }) };
 }
 
-export function spriteBytes(sprite: CustomPetSprite): number {
+function spriteBytes(sprite: CustomPetSprite): number {
     return [sprite, ...Object.values(sprite.strips ?? {})].reduce((sum, strip) => sum + (imageFacts(strip.image)?.bytes ?? 0), 0);
 }
 
@@ -268,8 +268,7 @@ export const usePetSprites = create<PetSpritesStore>((set, get) => {
 
 onPetSpritesChanged(() => usePetSprites.getState().reload());
 
-export interface SheetFile {
-    name: string;
+interface SheetFile {
     type: string;
     size: number;
 }
@@ -421,14 +420,10 @@ function imageOf(id: string, pose: PetPose, strip: PetStrip): { image: HTMLImage
 
 /*
  * The decoded image a sprite plays in a state and the strip it is, once per page for each image it had;
- * null while it still decodes, when what decoded is not the size the strip says, or when the page has no
- * images. A strip of its own that decoded to another size gives way to the standing one, so the pet
- * does not vanish in that state.
+ * null while it still decodes or when what decoded is not the size the strip says. A strip of its own
+ * that decoded to another size gives way to the standing one, so the pet does not vanish in that state.
  */
 export function spriteImage(sprite: CustomPetSprite, pose: PetPose): { image: HTMLImageElement; pose: PetPose; strip: PetStrip } | null {
-    if (typeof Image === 'undefined') {
-        return null;
-    }
     const played = stripFor(sprite, pose);
     const decoded = imageOf(sprite.id, played.pose, played.strip);
     if (decoded === 'broken' && played.pose !== 'stand') {

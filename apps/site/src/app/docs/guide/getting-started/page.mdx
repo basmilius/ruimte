@@ -1,6 +1,5 @@
 import { Shortcut } from '@/components/docs/Shortcut.tsx';
 import { EmptyCanvas } from '@/components/docs/guide/EmptyCanvas.tsx';
-import { Note } from '@/components/docs/guide/ui.tsx';
 
 export const metadata = { title: 'Install and first project' };
 
@@ -33,19 +32,18 @@ Ruimte restarts once. Change it later under Settings, Account.
 
 ## Set up Ruimte
 
-**Set up Ruimte** lists three tasks. Do them in any order, or later from Settings, About.
+**Set up Ruimte** lists a few short tasks. Do them in any order, or later from Settings, About.
 
 1. **How Ruimte works.** A one-minute introduction.
 2. **Connect providers.** Lists the agent CLIs Ruimte found, such as Claude Code, Codex, GitHub Copilot, Grok and Antigravity. Logging in opens a terminal where the CLI asks for your login. You need one logged-in CLI.
-3. **Computer use.** Optional, on a Mac. See [Computer use](/docs/guide/computer-use).
+3. **CLI settings.** Ruimte asks to add a few lines to each CLI's settings, which also apply outside Ruimte. Choose **Allow** to see whether a terminal agent works, is done or waits for you. Change it later under Settings, Agents, Terminal.
+4. **Computer use.** Optional, on a Mac. See [Computer use](/docs/guide/computer-use).
 
-Ruimte then asks to add a few lines to each CLI's settings, which also apply outside Ruimte. Choose **Allow** to see whether a terminal agent works, is done or waits for you. Change it later under Settings, Agents, Terminal.
-
-To install another CLI, open Settings, Providers. A CLI that is not installed shows its install command and **Run in a terminal**.
+To install another CLI, click **Install** beside it in **Connect providers**, or open Settings, Providers later. A CLI that is not installed shows its install command and **Run in a terminal**. If Ruimte does not find it afterwards, click **Check again**, and restart Ruimte if that does not help.
 
 ## Open a project
 
-1. On the start screen, click **Open folder**.
+1. On [Home](/docs/guide/home), the first screen you see, click **Open folder**.
 2. Pick the folder of something you work on.
 
 Or press <Shortcut keys="Mod+K" /> and type a path, such as `~/projects/shop`. For a folder that does not exist yet, **Create and open** creates it.

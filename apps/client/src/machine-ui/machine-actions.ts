@@ -9,7 +9,7 @@ interface MachineContext {
 }
 
 /* Why the settings of a machine cannot be changed right now, or `ready` when they can. */
-export type SettingsState = 'ready' | 'not-answering' | 'not-opened';
+type SettingsState = 'ready' | 'not-answering' | 'not-opened';
 
 export interface MachineDialogModel {
     settings: SettingsState;

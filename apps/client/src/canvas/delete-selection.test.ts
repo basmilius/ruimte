@@ -1,16 +1,11 @@
 import { beforeEach, expect, test } from 'bun:test';
 import { useEndingAgents } from '@/agents/end-children';
 import { deleteSelectionAsking } from '@/canvas/delete-selection';
-import { createCanvasStore, type CanvasNode } from '@/state/canvas';
+import type { CanvasNode } from '@/state/canvas';
+import { canvasWith } from '../../testing/canvas-store';
 
 function node(id: string, kind: CanvasNode['kind'], x: number): CanvasNode {
     return { id, kind, title: id === 'lead' ? 'Lead' : id, x, y: 0, w: 200, h: 100 };
-}
-
-function canvasWith(...nodes: CanvasNode[]) {
-    const store = createCanvasStore();
-    store.getState().loadView({ kind: 'canvas', id: 'view', name: 'Canvas', nodes, texts: [], edges: [], layouts: [] }, null);
-    return store;
 }
 
 function machine(children: Record<string, string[]>) {

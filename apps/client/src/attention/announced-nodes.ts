@@ -1,14 +1,21 @@
 import { useChats } from '@adecore/agents-react/state';
 import { isRecentProject, type AgentStatus, type ProjectSidebarView, type WaitAsk } from '@ruimte/contracts';
+import i18next from 'i18next';
 import { sidebarMachineSnapshot } from '@/project/sidebar-projects';
 import { currentEndpointId } from '@/state/current-endpoint';
-import { endpointKey, endpointOfNode } from '@/state/keys';
+import { childNeedsYou, delegatesOf, hiddenAgentsBelow } from '@/state/delegation';
+import { useHome } from '@/state/home';
+import { endpointKey, endpointOfNode, splitKey } from '@/state/keys';
+import { nodeStop, stopCause } from '@/state/node-stop';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
-import { nodeStatus, nodeWaitAsk, useSessions } from '@/state/sessions';
-import { projectNodes } from '@/state/view-nodes';
+import { useRoutineLists } from '@/state/routine-lists';
+import { nodeStatus, nodeWaitAsk, useSessions, type StatusOf } from '@/state/sessions';
+import { useTasks } from '@/state/tasks';
+import { nodesOfRow, projectNodes } from '@/state/view-nodes';
 import { useWaitingSince, waitDetailsOf } from '@/state/waiting';
 import { auxWindowId } from '@/state/window-target';
+import type { RoutineRunRef } from '@/surface/sidebar-target';
 
 export interface ProjectPlace {
     endpointId: string;
@@ -26,11 +33,25 @@ export interface AnnouncedNode {
     /* Null for a node of the project on screen, whose document says it. */
     viewId: string | null;
 
-    /* Whether its project is on screen in this window. */
+    /* Whether its project is on screen in this window, or Home for a chat of Home. */
     here: boolean;
 
+    /* A chat of Home, which stands in no project a window shows. */
+    ofHome?: true;
+
+    /* For the chat of a routine's run, which stands in no view and opens in Routines. */
+    run?: RoutineRunRef;
+
+    /* For a sub-agent in no view: the agent it works for, whose chat shows what it asks. */
+    parent?: AnnouncedNode;
+
+    /* Whether the chat of `parent` shows what this sub-agent asks, which it does only for one with a task. */
+    asksInParent?: boolean;
+
     status: AgentStatus | undefined;
-    usageLimited: boolean;
+
+    /* What cut its last turn off, which an idle chat says beside its status. */
+    stop: ReturnType<typeof stopCause>;
     ask: WaitAsk | null;
 
     /* Whether `status` and `ask` come from one row. If not, an `ask` that is gone may only be ahead of the status. */
@@ -66,7 +87,7 @@ function shownNodes(): AnnouncedNode[] {
             viewId: null,
             here: true,
             status: waits ? 'needs-you' : nodeStatus(node, sessions, chats, endpointId),
-            usageLimited: chats[key]?.info.limit?.kind === 'usage',
+            stop: stopCause(nodeStop(node, chats, endpointId)),
             ask: nodeWaitAsk(node, sessions, chats, endpointId),
             asksWithStatus: known,
             waitingSince: waitDetailsOf(node, sessions, chats, since, endpointId).since,
@@ -77,7 +98,7 @@ function shownNodes(): AnnouncedNode[] {
 
 function sidebarNodes(rows: readonly ProjectSidebarView[]): { id: string; title: string; kind: 'chat' | 'terminal'; viewId: string }[] {
     return rows.flatMap((row) =>
-        [...row.nodes, ...(row.self === null ? [] : [row.self])].flatMap(({ id, title, kind, chats = [] }) =>
+        nodesOfRow(row).flatMap(({ id, title, kind, chats = [] }) =>
             kind === 'chat' || kind === 'terminal' ? [id, ...chats].map((session) => ({ id: session, title, kind, viewId: row.id })) : []
         )
     );
@@ -107,8 +128,8 @@ function backgroundNodes(): AnnouncedNode[] {
                 viewId,
                 here: false,
                 // A shell at its prompt reads running too, and an agent that starts in it ended no turn.
-                status: status === 'running' && snapshot.turns[row] !== 'running' ? undefined : status,
-                usageLimited: snapshot.turns[row] === 'limited',
+                status: status === 'running' && snapshot.turns[row] === undefined ? undefined : status,
+                stop: stopCause(snapshot.stops[row] ?? null),
                 ask: nodeWaitAsk({ id, kind }, sessions, chats, endpointId),
                 asksWithStatus: false,
                 waitingSince: snapshot.waitingSince[row] ?? Infinity,
@@ -118,18 +139,140 @@ function backgroundNodes(): AnnouncedNode[] {
     });
 }
 
+/* The chats of this device's Home, which the machine tells of like any other while no list holds them. */
+function homeNodes(): AnnouncedNode[] {
+    const { chats: kept, shown } = useHome.getState();
+    const sessions = useSessions.getState().byKey;
+    const chats = useChats.getState().statusByKey;
+
+    return Object.entries(kept).flatMap(([endpointId, ids]) => {
+        const snapshot = sidebarMachineSnapshot(endpointId);
+
+        return snapshot === null
+            ? []
+            : ids.map((id): AnnouncedNode => {
+                  const row = `chat:${id}`;
+
+                  return {
+                      key: endpointKey(endpointId, id),
+                      id,
+                      title: i18next.t('shell:menu.home'),
+                      project: null,
+                      viewId: null,
+                      here: shown === endpointId,
+                      ofHome: true,
+                      status: snapshot.statuses[row],
+                      stop: stopCause(snapshot.stops[row] ?? null),
+                      ask: nodeWaitAsk({ id, kind: 'chat' }, sessions, chats, endpointId),
+                      asksWithStatus: false,
+                      waitingSince: snapshot.waitingSince[row] ?? Infinity,
+                      turn: snapshot.turnMarks[row]
+                  };
+              });
+    });
+}
+
+/* The chats of the runs of every open project, of which only the hidden agents below them are news here. */
+function routineRunNodes(): AnnouncedNode[] {
+    const { lists } = useRoutineLists.getState();
+    const { current, currentEndpointId: shownEndpointId } = useProject.getState();
+
+    return useProjectList.getState().projects.flatMap(({ endpointId, summary }) => {
+        const { projectId } = summary;
+        const list = lists[endpointId];
+
+        if (isRecentProject(summary) || list?.status !== 'ready') {
+            return [];
+        }
+
+        return list.result.routines
+            .filter((entry) => entry.projectId === projectId)
+            .flatMap(({ routine, runs }) =>
+                runs.flatMap(({ chatId, runId }): AnnouncedNode[] =>
+                    chatId === undefined
+                        ? []
+                        : [
+                              {
+                                  key: endpointKey(endpointId, chatId),
+                                  id: chatId,
+                                  title: routine.title,
+                                  project: { endpointId, projectId },
+                                  viewId: null,
+                                  here: endpointId === shownEndpointId && projectId === current?.projectId,
+                                  run: { projectId, routineId: routine.id, runId },
+                                  status: undefined,
+                                  stop: null,
+                                  ask: null,
+                                  asksWithStatus: false,
+                                  waitingSince: Infinity,
+                                  turn: undefined
+                              }
+                          ]
+                )
+            );
+    });
+}
+
 /*
- * The nodes of the project on screen and of every other open one, on each machine this window has a link
+ * The sub-agents in no view, each under the agent it works for. Only their waits are news, since what they finish is
+ * for that agent.
+ */
+function hiddenAgents(nodes: readonly AnnouncedNode[]): AnnouncedNode[] {
+    const tasks = useTasks.getState();
+    const sessions = useSessions.getState().byKey;
+    const chats = useChats.getState().statusByKey;
+    const since = useWaitingSince.getState().byKey;
+    const placed = new Set(nodes.map((node) => node.id));
+
+    return nodes.flatMap((parent) => {
+        const { endpointId: machine } = splitKey(parent.key);
+        const delegated = new Set(
+            delegatesOf(parent.id, tasks.byEndpoint, machine, placed).map(({ endpointId, task }) => endpointKey(endpointId, task.childId))
+        );
+
+        return hiddenAgentsBelow(parent.id, tasks, machine, placed).map(({ endpointId, id }): AnnouncedNode => {
+            const key = endpointKey(endpointId, id);
+            const ref: StatusOf = { id, kind: sessions[key] === undefined ? 'chat' : 'terminal' };
+            const known = sessions[key] !== undefined || chats[key] !== undefined;
+            const snapshot = sidebarMachineSnapshot(endpointId);
+            // As for a node on screen, whose row a project switch drops for a moment.
+            const waits = known ? childNeedsYou(key, sessions, chats) : [`chat:${id}`, `terminal:${id}`].some((row) => snapshot?.statuses[row] === 'needs-you');
+
+            return {
+                ...parent,
+                key,
+                id,
+                parent,
+                asksInParent: delegated.has(key),
+                status: waits ? 'needs-you' : undefined,
+                stop: null,
+                ask: nodeWaitAsk(ref, sessions, chats, endpointId),
+                asksWithStatus: known,
+                waitingSince: waitDetailsOf(ref, sessions, chats, since, endpointId).since,
+                turn: undefined
+            };
+        });
+    });
+}
+
+/*
+ * The chats of Home, the nodes of the project on screen and of every other open one, on each machine this window has a link
  * to. An auxiliary window never leaves its project, so it speaks for no other.
  */
 export function announcedNodes(): AnnouncedNode[] {
     const shown = shownNodes();
+    const isMain = auxWindowId() === null;
+    const listed = isMain ? [...homeNodes(), ...shown, ...backgroundNodes()] : shown;
+    const parents = isMain ? [...listed, ...routineRunNodes()] : listed;
 
-    if (auxWindowId() !== null) {
-        return shown;
+    const nodes = new Map<string, AnnouncedNode>();
+
+    // Each once, as the first that has it: a window that shows Chats may hold a chat of Home as well.
+    for (const node of [...listed, ...hiddenAgents(parents)]) {
+        if (!nodes.has(node.key)) {
+            nodes.set(node.key, node);
+        }
     }
 
-    const keys = new Set(shown.map((node) => node.key));
-
-    return [...shown, ...backgroundNodes().filter((node) => !keys.has(node.key))];
+    return [...nodes.values()];
 }

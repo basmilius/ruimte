@@ -1,5 +1,6 @@
 import {
     ARTIFACT_KINDS,
+    ArtifactProvenanceSchema,
     isKnownArtifactKind,
     slugOf,
     type Artifact,
@@ -7,11 +8,21 @@ import {
     type ArtifactVersion,
     type KnownArtifactKind
 } from '@ruimte/contracts';
+import { runsOf } from '@/runs-of';
 
-export type ArtifactSource = 'agent' | 'person' | 'routine';
-type DateFilter = 'all' | 'today' | 'week' | 'month' | 'older';
-type SizeFilter = 'all' | '1mb' | '100mb' | '1gb';
+export const ALL = 'all';
+export const KINDS: readonly KnownArtifactKind[] = ARTIFACT_KINDS;
+export const SOURCES = ArtifactProvenanceSchema.shape.maker.options;
+export const DATES = [ALL, 'today', 'week', 'month', 'older'] as const;
+export const SIZES = [ALL, '1mb', '100mb', '1gb'] as const;
+
+export type ArtifactSource = (typeof SOURCES)[number];
+type DateFilter = (typeof DATES)[number];
+type SizeFilter = (typeof SIZES)[number];
 type DateGroup = 'today' | 'week' | 'earlier';
+
+/* An artifact in a list over one or more machines, with the machine that keeps it. */
+export type ListedArtifact = ArtifactSummary & { endpointId: string };
 
 export interface OutputFilters {
     project: string;
@@ -21,12 +32,6 @@ export interface OutputFilters {
     date: DateFilter;
     size: SizeFilter;
 }
-
-export const ALL = 'all';
-export const KINDS: readonly KnownArtifactKind[] = ARTIFACT_KINDS;
-export const SOURCES: readonly ArtifactSource[] = ['agent', 'person', 'routine'];
-export const DATES: readonly DateFilter[] = ['all', 'today', 'week', 'month', 'older'];
-export const SIZES: readonly SizeFilter[] = ['all', '1mb', '100mb', '1gb'];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SIZE_FLOOR: Record<SizeFilter, number> = { all: 0, '1mb': 1024 * 1024, '100mb': 100 * 1024 * 1024, '1gb': 1024 * 1024 * 1024 };
@@ -81,7 +86,7 @@ export function matchesFilters(artifact: ArtifactSummary, filters: OutputFilters
     return needle === '' || artifact.title.toLowerCase().includes(needle) || (artifact.key ?? '').includes(needle);
 }
 
-export function dateGroupOf(at: number, now: number): DateGroup {
+function dateGroupOf(at: number, now: number): DateGroup {
     const today = startOfDay(now);
     if (at >= today) {
         return 'today';
@@ -89,19 +94,10 @@ export function dateGroupOf(at: number, now: number): DateGroup {
     return at >= today - 6 * DAY_MS ? 'week' : 'earlier';
 }
 
-export function groupByDate(artifacts: readonly ArtifactSummary[], now: number): { group: DateGroup; artifacts: ArtifactSummary[] }[] {
+export function groupByDate<Row extends ArtifactSummary>(artifacts: readonly Row[], now: number): { group: DateGroup; artifacts: Row[] }[] {
     const sorted = [...artifacts].sort((left, right) => right.latest.createdAt - left.latest.createdAt);
-    const groups: { group: DateGroup; artifacts: ArtifactSummary[] }[] = [];
-    for (const artifact of sorted) {
-        const group = dateGroupOf(artifact.latest.createdAt, now);
-        const last = groups.at(-1);
-        if (last?.group === group) {
-            last.artifacts.push(artifact);
-        } else {
-            groups.push({ group, artifacts: [artifact] });
-        }
-    }
-    return groups;
+
+    return runsOf(sorted, (artifact) => dateGroupOf(artifact.latest.createdAt, now)).map(({ key, items }) => ({ group: key, artifacts: items }));
 }
 
 export function routinesOf(artifacts: readonly ArtifactSummary[]): string[] {
@@ -113,7 +109,7 @@ export function comparable(version: ArtifactVersion): boolean {
     return version.files.length === 1 && file !== undefined && isPlainTextMime(file.mime);
 }
 
-/* Whether a file shows as lines of plain text; HTML is a page, so it is not. The daemon's `isTextMime` is wider: it asks what an agent can read. */
+/* Whether a file shows as lines of plain text; HTML is a page, so it is not. */
 export function isPlainTextMime(mime: string): boolean {
     return mime.startsWith('text/') && mime !== 'text/html';
 }

@@ -1,6 +1,11 @@
 import { only, submenu, t } from '@/commands/menu-builders';
 import type { MenuExtra } from '@/commands/menu-extras';
 
+/* The palette's row per launch, which starts one at rest and restarts or stops one that runs. */
+export const LAUNCH_START_PREFIX = 'launch-start-';
+export const LAUNCH_RESTART_PREFIX = 'launch-restart-';
+export const LAUNCH_STOP_PREFIX = 'launch-stop-';
+
 /* The Run menu's row per launch, which puts that launch on the chip. */
 export const LAUNCH_CHOOSE_PREFIX = 'launch-choose-';
 

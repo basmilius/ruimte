@@ -3,9 +3,15 @@ import { constants as zlibConstants, createDeflateRaw, inflateRawSync } from 'no
 import {
     channelBinding,
     DeflatedFrameAssembler,
+    DIRECT_ABILITIES,
+    DIRECT_BULK_CHANNEL_LABEL,
     DIRECT_COMPRESSION,
     DIRECT_DEFLATE_MAX_BYTES,
+    DIRECT_COMPRESSION_OFFERED,
+    DIRECT_EARLY_FRAME,
     DIRECT_STREAM_COMPRESSION,
+    DIRECT_WINDOWS,
+    encodeWindowPayload,
     encodeBytesReply,
     encodeStreamPayload,
     isDeflatedPiece,
@@ -16,18 +22,23 @@ import {
     splitStreamFrame,
     type DirectChallengeFrame
 } from '@ruimte/contracts';
+import type { IceServer } from '@ruimte/pulsar';
 import { FakeSocket } from '../../testing/fake-socket';
+import { turnOver } from '../../testing/settle';
+import { CandidateTurns } from './ice';
 import type { LinkEvents } from './link-transport';
-import type { SignalingEvents } from './signaling';
-import { deflateFrame, inflateFrame, StreamInflater, webRtcLink, type WebRtcLinkOptions } from './webrtc-link';
+import type { Signal, SignalingEvents } from './signaling';
+import { inflateFrame, REROUTE_LIMIT_MS, StreamInflater, webRtcLink, type WebRtcLinkOptions } from './webrtc-link';
 
 const OFFER = 'v=0\r\na=fingerprint:sha-256 AA:AA\r\n';
 const ANSWER = 'v=0\r\na=fingerprint:sha-256 BB:BB\r\n';
+const OTHER_ROUTES = `${OFFER}a=candidate:1 1 udp 1 192.0.2.1 9 typ host\r\n`;
 
 class FakeChannel {
     readonly sent: Array<string | Uint8Array> = [];
     readyState = 'open';
     closed = false;
+    onopen: (() => void) | null = null;
     onmessage: ((message: { data: string | ArrayBuffer }) => void) | null = null;
     onclose: (() => void) | null = null;
 
@@ -77,6 +88,7 @@ class FakePeer {
     localDescription: { sdp: string } | null = null;
     remoteDescription: { sdp: string } | null = null;
     iceGatheringState = 'complete';
+    iceConnectionState = 'new';
     connectionState = 'new';
     closed = false;
     onconnectionstatechange: (() => void) | null = null;
@@ -92,12 +104,22 @@ class FakePeer {
         ]);
     }
 
-    createDataChannel(): FakeChannel {
-        return this.channel;
+    readonly bulk = new FakeChannel();
+    readonly labels: string[] = [];
+    readonly configurations: RTCConfiguration[] = [];
+
+    createDataChannel(label: string): FakeChannel {
+        this.labels.push(label);
+
+        return label === DIRECT_BULK_CHANNEL_LABEL ? this.bulk : this.channel;
     }
 
-    async createOffer(): Promise<{ type: string; sdp: string }> {
-        return { type: 'offer', sdp: OFFER };
+    setConfiguration(configuration: RTCConfiguration): void {
+        this.configurations.push(configuration);
+    }
+
+    async createOffer(options?: RTCOfferOptions): Promise<{ type: string; sdp: string }> {
+        return { type: 'offer', sdp: options?.iceRestart === true ? OTHER_ROUTES : OFFER };
     }
 
     async setLocalDescription(description: { sdp: string }): Promise<void> {
@@ -110,9 +132,36 @@ class FakePeer {
 
     async addIceCandidate(): Promise<void> {}
 
-    addEventListener(): void {}
+    private readonly listeners = new EventTarget();
 
-    removeEventListener(): void {}
+    addEventListener(type: string, listener: EventListener, options?: AddEventListenerOptions): void {
+        this.listeners.addEventListener(type, listener, options);
+    }
+
+    removeEventListener(type: string, listener: EventListener): void {
+        this.listeners.removeEventListener(type, listener);
+    }
+
+    /* A browser has a route in its local description by the time it reports it; `listed` false is one it only reports. */
+    find(candidate: string, listed = true): void {
+        if (listed) {
+            this.localDescription!.sdp += `a=${candidate}\r\n`;
+        }
+
+        const found = { candidate: `${candidate} generation 0 ufrag abcd`, sdpMid: '0', sdpMLineIndex: 0 };
+        this.listeners.dispatchEvent(Object.assign(new Event('icecandidate'), { candidate: found }));
+    }
+
+    moveIce(state: string): void {
+        this.iceConnectionState = state;
+        this.listeners.dispatchEvent(new Event('iceconnectionstatechange'));
+    }
+
+    finishGathering(): void {
+        this.iceGatheringState = 'complete';
+        this.listeners.dispatchEvent(Object.assign(new Event('icecandidate'), { candidate: null }));
+        this.listeners.dispatchEvent(new Event('icegatheringstatechange'));
+    }
 
     close(): void {
         this.closed = true;
@@ -124,16 +173,19 @@ class FakePeer {
     }
 }
 
-// Fake timers leave setImmediate alone, so this drains every pending promise without letting a timer run.
-function tick(): Promise<void> {
-    return new Promise((resolve) => setImmediate(resolve));
+// Inflating runs on the stream's own schedule, which the fake timers do not drive.
+async function settled(): Promise<void> {
+    for (let i = 0; i < 30; i++) {
+        await new Promise((resolve) => queueMicrotask(() => resolve(undefined)));
+        await turnOver();
+    }
 }
 
 // Each step runs the timers due in that millisecond, then every promise they started.
 async function sleep(ms: number): Promise<void> {
     for (let i = 0; i < ms; i++) {
         jest.advanceTimersByTime(1);
-        await tick();
+        await turnOver();
     }
 }
 
@@ -145,13 +197,14 @@ afterEach(() => {
     jest.useRealTimers();
 });
 
-function setup(extra: Partial<WebRtcLinkOptions> = {}) {
+function setup({ firstFrame, ...extra }: Partial<WebRtcLinkOptions> & Pick<LinkEvents, 'firstFrame'> = {}) {
     const socket = new FakeSocket();
     const peer = new FakePeer();
     const proved: Array<{ challenge: DirectChallengeFrame; binding: string }> = [];
     const tickets: Array<string | null> = [];
     const log: { opened: number; messages: Array<string | Uint8Array>; closes: Array<string | null> } = { opened: 0, messages: [], closes: [] };
     const events: LinkEvents = {
+        firstFrame,
         open: () => {
             log.opened += 1;
         },
@@ -181,17 +234,25 @@ const CHALLENGE: DirectChallengeFrame = {
 };
 
 /* Everything up to the moment the daemon has answered the offer. */
-async function negotiated(extra: Partial<WebRtcLinkOptions> = {}) {
+async function negotiated(extra: Partial<WebRtcLinkOptions> & Pick<LinkEvents, 'firstFrame'> = {}) {
     const context = setup(extra);
     context.socket.onopen?.();
-    await tick();
+    await turnOver();
     const offer = JSON.parse(context.socket.sent[0]!) as {
         type: string;
         payload: { envelope: { connectionId: string; signal: { kind: string; sdp: string } } };
     };
     context.socket.event('direct.signaled', { envelope: { connectionId: offer.payload.envelope.connectionId, signal: { kind: 'answer', sdp: ANSWER } } });
-    await tick();
+    await turnOver();
     return { ...context, offer };
+}
+
+/* The rest of the handshake, for a test about what comes after it. */
+async function letIn(peer: FakePeer, compression?: string[]): Promise<void> {
+    peer.channel.deliver({ ...CHALLENGE, compression });
+    await turnOver();
+    peer.channel.deliver({ type: 'direct.accepted', ticket: null, expiresIn: null });
+    await turnOver();
 }
 
 function pathThrough(localType: string): Array<Record<string, unknown>> {
@@ -201,6 +262,122 @@ function pathThrough(localType: string): Array<Record<string, unknown>> {
         { id: 'R01', type: 'remote-candidate', candidateType: 'srflx' }
     ];
 }
+
+describe('an open link and its route', () => {
+    /* An open link over signals the test answers itself, to a machine with the given abilities. */
+    async function opened(abilities: readonly string[] = DIRECT_ABILITIES) {
+        const routes: Array<{ events: SignalingEvents; sent: Signal[]; closed: boolean }> = [];
+        const network = new EventTarget();
+        const context = setup({
+            network,
+            pingIdleMs: 3_600_000,
+            createSocket: () => {
+                throw new Error('No socket should be opened');
+            },
+            signaling: () => (_connectionId, events) => {
+                const route = { events, sent: [] as Signal[], closed: false };
+                routes.push(route);
+                return {
+                    send: (signal) => route.sent.push(signal),
+                    close: () => {
+                        route.closed = true;
+                    }
+                };
+            }
+        });
+        await turnOver();
+        routes[0]!.events.ready();
+        await settled();
+        routes[0]!.events.signal({ kind: 'answer', sdp: ANSWER });
+        await turnOver();
+        context.peer.channel.deliver({ ...CHALLENGE, abilities });
+        await turnOver();
+        context.peer.channel.deliver({ type: 'direct.accepted', ticket: null, expiresIn: null });
+        await turnOver();
+        expect(context.log.opened).toBe(1);
+
+        return { ...context, routes, network };
+    }
+
+    test('another network makes it offer its routes again, with new relay credentials, and nothing on it closes', async () => {
+        const { peer, routes, network, log } = await opened();
+        network.dispatchEvent(new Event('online'));
+        expect(routes).toHaveLength(2);
+        routes[1]!.events.ready([{ urls: ['turn:turn.example.com'], username: 'later', credential: 'x' }]);
+        await settled();
+        expect(peer.configurations[0]!.iceServers).toMatchObject([{ username: 'later' }]);
+        expect(routes[1]!.sent).toEqual([{ kind: 'offer', sdp: OTHER_ROUTES }]);
+
+        peer.moveIce('checking');
+        routes[1]!.events.signal({ kind: 'answer', sdp: ANSWER });
+        await turnOver();
+        // ICE says it is connected whether or not the new route works; only the machine's answer proves it.
+        peer.moveIce('connected');
+        expect(routes[1]!.closed).toBe(false);
+        expect(JSON.parse(String(peer.channel.sent.at(-1)).slice(1))).toMatchObject({ type: 'server.ping' });
+        peer.channel.deliver({ id: 'route', ok: true, result: {} });
+        expect(routes[1]!.closed).toBe(true);
+        await sleep(REROUTE_LIMIT_MS + 10);
+        expect(log.closes).toEqual([]);
+        expect(log.opened).toBe(1);
+    });
+
+    test('a lost route is looked for again every second while there is no network, and the link ends when none comes', async () => {
+        const { peer, routes, log } = await opened();
+        peer.moveIce('disconnected');
+        routes[1]!.events.fail('No network');
+        expect(routes).toHaveLength(2);
+        await sleep(1_000);
+        expect(routes).toHaveLength(3);
+        routes[2]!.events.ready();
+        await sleep(REROUTE_LIMIT_MS - 1_010);
+        expect(log.closes).toEqual([]);
+        await sleep(20);
+        expect(log.closes).toEqual(['The machine stopped answering']);
+        expect(routes[2]!.sent.at(-1)).toEqual({ kind: 'close', reason: 'done' });
+    });
+
+    test('a new route nothing comes back over ends the link, whatever ICE says', async () => {
+        const { peer, routes, log } = await opened();
+        peer.moveIce('connected');
+        peer.moveIce('disconnected');
+        routes[1]!.events.ready();
+        await settled();
+        routes[1]!.events.signal({ kind: 'answer', sdp: ANSWER });
+        await turnOver();
+        peer.moveIce('connected');
+        await sleep(REROUTE_LIMIT_MS + 10);
+        expect(log.closes).toEqual(['The machine stopped answering']);
+    });
+
+    test('an answer from another DTLS session ends the link', async () => {
+        const { peer, routes, log } = await opened();
+        peer.moveIce('disconnected');
+        routes[1]!.events.ready();
+        await settled();
+        routes[1]!.events.signal({ kind: 'answer', sdp: ANSWER.replace('BB:BB', 'CC:CC') });
+        await turnOver();
+        expect(log.closes).toHaveLength(1);
+        expect(peer.remoteDescription?.sdp).toBe(ANSWER);
+    });
+
+    test('a machine that names no abilities gets one channel, and a failed route ends its link', async () => {
+        const { peer, routes, log } = await opened([]);
+        peer.moveIce('disconnected');
+        expect(routes).toHaveLength(1);
+        expect(peer.labels).toHaveLength(1);
+        peer.fail();
+        expect(log.closes).toHaveLength(1);
+    });
+
+    test('files and pictures arrive over the second channel', async () => {
+        const { peer, log } = await opened();
+        const frame = encodeBytesReply('1', { mime: 'text/plain', size: 3, version: 'v', offset: 0 }, new Uint8Array([1, 2, 3]));
+        peer.bulk.deliverBinary(frame);
+        await turnOver();
+        expect(log.messages).toEqual([frame]);
+    });
+});
 
 describe('webRtcLink and the relay', () => {
     test('the servers a route hands out join the own ones of this client, and the path of the open channel is reported as it changes', async () => {
@@ -231,16 +408,13 @@ describe('webRtcLink and the relay', () => {
             close: () => undefined,
             route: (relayed) => routes.push(relayed)
         });
-        await tick();
+        await turnOver();
         expect(configurations).toEqual([{ iceServers: [{ urls: ['stun:turn.ruimte.app:3478'] }, turn] }]);
         expect(sent.map((signal) => signal.kind)).toEqual(['offer']);
 
         routeEvents!.signal({ kind: 'answer', sdp: ANSWER });
-        await tick();
-        peer.channel.deliver(CHALLENGE);
-        await tick();
-        peer.channel.deliver({ type: 'direct.accepted', ticket: null, expiresIn: 1000 });
-        await tick();
+        await turnOver();
+        await letIn(peer);
         expect(opened).toHaveLength(1);
 
         peer.pathEntries = pathThrough('relay');
@@ -263,13 +437,13 @@ describe('webRtcLink', () => {
         expect(peer.remoteDescription?.sdp).toBe(ANSWER);
 
         peer.channel.deliver(CHALLENGE);
-        await tick();
+        await turnOver();
         expect(proved).toEqual([{ challenge: CHALLENGE, binding: channelBinding(OFFER, ANSWER) }]);
         expect(peer.channel.sent).toEqual(splitFrame(JSON.stringify({ type: 'direct.secret', challenge: 'nonce', proof: 'proof' })));
         expect(log.opened).toBe(0);
 
         peer.channel.deliver({ type: 'direct.accepted', ticket: 'ticket-2', expiresIn: 1000 });
-        await tick();
+        await turnOver();
         expect(log.opened).toBe(1);
         expect(tickets).toEqual(['ticket-2']);
         // The socket was only for the signals; the channel carries on without it.
@@ -284,10 +458,7 @@ describe('webRtcLink', () => {
 
     test('a binary reply arrives whole, and a text piece sent as binary still reads as text', async () => {
         const { peer, log } = await negotiated();
-        peer.channel.deliver(CHALLENGE);
-        await tick();
-        peer.channel.deliver({ type: 'direct.accepted', ticket: null, expiresIn: 1000 });
-        await tick();
+        await letIn(peer);
         const reply = encodeBytesReply('4', { mime: 'video/mp4', size: 200_000, version: '1-200000', offset: 0 }, new Uint8Array(150_000).fill(7));
         peer.channel.deliverBinary(reply);
         expect(log.messages).toEqual([reply]);
@@ -306,28 +477,25 @@ describe('webRtcLink', () => {
         const { peer, proved, log } = await negotiated();
         const { protocol: _protocol, ...unversioned } = CHALLENGE;
         peer.channel.deliver(unversioned);
-        await tick();
+        await turnOver();
         expect(proved).toEqual([]);
         expect(log.opened).toBe(0);
-        expect(log.closes).toEqual(['This machine runs an older Ruimte. Update Ruimte there, or restart it to pick up the update.']);
+        expect(log.closes).toEqual(['This machine runs an older Ruimte. Update it there, or restart it if it is already updated.']);
     });
 
     test('a refusal about the version says which side is behind', async () => {
         const { peer, log } = await negotiated();
         peer.channel.deliver(CHALLENGE);
-        await tick();
+        await turnOver();
         peer.channel.deliver({ type: 'direct.refused', reason: 'different versions', protocol: PROTOCOL_VERSION + 1 });
-        await tick();
-        expect(log.closes).toEqual(['This machine runs a newer Ruimte than this app. Update this app.']);
+        await turnOver();
+        expect(log.closes).toEqual(['This machine runs a newer Ruimte. Update this app.']);
     });
 
     test('closing an open link takes the peer down only after the channel closed, or after the grace', async () => {
         for (const acknowledged of [true, false]) {
             const { peer, link, log } = await negotiated();
-            peer.channel.deliver(CHALLENGE);
-            await tick();
-            peer.channel.deliver({ type: 'direct.accepted', ticket: null, expiresIn: 1000 });
-            await tick();
+            await letIn(peer);
             peer.channel.silent = true;
             link.close();
             expect(log.closes).toEqual([null]);
@@ -339,13 +507,25 @@ describe('webRtcLink', () => {
                 peer.channel.onclose?.();
             } else {
                 jest.advanceTimersByTime(1999);
-                await tick();
+                await turnOver();
                 expect(peer.closed).toBe(false);
                 jest.advanceTimersByTime(1);
-                await tick();
+                await turnOver();
             }
             expect(peer.closed).toBe(true);
             expect(log.closes).toEqual([null]);
+        }
+    });
+
+    test('a machine that keeps a first frame gets it right behind the proof, and another never does', async () => {
+        for (const [abilities, expected] of [
+            [[DIRECT_EARLY_FRAME], ['direct.secret', 'endpoint.info']],
+            [[], ['direct.secret']]
+        ]) {
+            const { peer } = await negotiated({ firstFrame: () => JSON.stringify({ id: 'protocol', type: 'endpoint.info', payload: {} }) });
+            peer.channel.deliver({ ...CHALLENGE, abilities });
+            await turnOver();
+            expect(peer.channel.sent.map((frame) => JSON.parse(String(frame).slice(1)).type)).toEqual(expected!);
         }
     });
 
@@ -358,11 +538,11 @@ describe('webRtcLink', () => {
     test('a refusal ends the link with the machine reason and never opens it', async () => {
         const { peer, log } = await negotiated();
         peer.channel.deliver(CHALLENGE);
-        await tick();
+        await turnOver();
         peer.channel.deliver({ type: 'direct.refused', reason: 'That is not the secret of this machine' });
-        await tick();
+        await turnOver();
         expect(log.opened).toBe(0);
-        expect(log.closes).toEqual(['The machine refused the direct connection: That is not the secret of this machine']);
+        expect(log.closes).toEqual(['The machine refused the connection: That is not the secret of this machine']);
         expect(peer.closed).toBe(true);
     });
 
@@ -370,25 +550,25 @@ describe('webRtcLink', () => {
         const { peer, log } = await negotiated();
         peer.fail();
         expect(log.closes).toHaveLength(1);
-        expect(log.closes[0]).toContain('No network path to the machine');
+        expect(log.closes[0]).toContain('Could not find a route to the machine');
     });
 
     test('a daemon that does not know the request says so, and an answer for another attempt is ignored', async () => {
         const { socket, peer, log } = setup();
         socket.onopen?.();
-        await tick();
+        await turnOver();
         socket.event('direct.signaled', { envelope: { connectionId: 'someone-else-entirely', signal: { kind: 'answer', sdp: ANSWER } } });
         expect(peer.remoteDescription).toBeNull();
         socket.onmessage?.({
             data: JSON.stringify({ id: 'direct-1', ok: false, error: { code: 'unknown-request', message: 'Unknown request type: direct.signal' } })
         });
-        expect(log.closes).toEqual(['The machine did not take the direct connection: Unknown request type: direct.signal']);
+        expect(log.closes).toEqual(['The machine did not accept the connection: Unknown request type: direct.signal']);
     });
 
     test('a signaling socket that closes before the channel is in is a failure; closing the link is not', async () => {
         const first = setup();
         first.socket.onclose?.();
-        expect(first.log.closes).toEqual(['Could not reach the machine to set up a direct connection']);
+        expect(first.log.closes).toEqual(['Could not reach the machine']);
 
         const second = await negotiated();
         second.link.close();
@@ -398,23 +578,17 @@ describe('webRtcLink', () => {
 
     test('a machine that goes quiet after the handshake is pinged, and ends the link when nothing answers', async () => {
         const { peer, log } = await negotiated({ pingIdleMs: 10, pingTimeoutMs: 40, pingTickMs: 5 });
-        peer.channel.deliver(CHALLENGE);
-        await tick();
-        peer.channel.deliver({ type: 'direct.accepted', ticket: null, expiresIn: null });
-        await tick();
+        await letIn(peer);
         await sleep(30);
         expect(peer.channel.sent.some((piece) => typeof piece === 'string' && piece.includes('"server.ping"'))).toBe(true);
         expect(log.closes).toEqual([]);
         await sleep(80);
-        expect(log.closes).toEqual(['The machine stopped answering over the direct connection']);
+        expect(log.closes).toEqual(['The machine stopped answering']);
     });
 
     test('a machine that keeps talking is never taken for gone', async () => {
         const { peer, log } = await negotiated({ pingIdleMs: 10, pingTimeoutMs: 20, pingTickMs: 5 });
-        peer.channel.deliver(CHALLENGE);
-        await tick();
-        peer.channel.deliver({ type: 'direct.accepted', ticket: null, expiresIn: null });
-        await tick();
+        await letIn(peer);
         const chatter = setInterval(() => peer.channel.deliver('{"type":"event","event":"session.list-changed","payload":{}}'), 3);
         await sleep(100);
         clearInterval(chatter);
@@ -424,10 +598,7 @@ describe('webRtcLink', () => {
 
     test('a machine whose frames are stuck behind a burst is not taken for gone while its packets still arrive', async () => {
         const { peer, log } = await negotiated({ pingIdleMs: 10, pingTimeoutMs: 40, pingTickMs: 5 });
-        peer.channel.deliver(CHALLENGE);
-        await tick();
-        peer.channel.deliver({ type: 'direct.accepted', ticket: null, expiresIn: null });
-        await tick();
+        await letIn(peer);
         // No piece arrives for three times the timeout, as on an ordered channel waiting for a retransmission.
         const packets = setInterval(() => {
             peer.bytesReceived += 1_200;
@@ -436,7 +607,7 @@ describe('webRtcLink', () => {
         clearInterval(packets);
         expect(log.closes).toEqual([]);
         await sleep(150);
-        expect(log.closes).toEqual(['The machine stopped answering over the direct connection']);
+        expect(log.closes).toEqual(['The machine stopped answering']);
     });
 
     test('another signaling route carries the offer and the answer, opens no socket, and is closed once the channel is in', async () => {
@@ -460,17 +631,14 @@ describe('webRtcLink', () => {
                 };
             }
         });
-        await tick();
-        await tick();
+        await turnOver();
+        await turnOver();
         expect(opened).toEqual(['ws://machine/ws?token=ticket true']);
         expect(sent).toEqual([{ kind: 'offer', sdp: OFFER }]);
         deliver!({ kind: 'answer', sdp: ANSWER });
-        await tick();
+        await turnOver();
         expect(peer.remoteDescription?.sdp).toBe(ANSWER);
-        peer.channel.deliver(CHALLENGE);
-        await tick();
-        peer.channel.deliver({ type: 'direct.accepted', ticket: null, expiresIn: null });
-        await tick();
+        await letIn(peer);
         expect(log.opened).toBe(1);
         expect(closed).toBe(1);
     });
@@ -486,8 +654,8 @@ describe('webRtcLink', () => {
                 forgotten += 1;
             }
         });
-        await tick();
-        expect(refused.log.closes).toEqual(['The machine does not let this device in. Its access was revoked, or your account could not confirm it.']);
+        await turnOver();
+        expect(refused.log.closes).toEqual(['The machine does not let this device in. Someone revoked its access, or your account could not confirm it.']);
         expect(forgotten).toBe(1);
 
         const failed = setup({
@@ -500,19 +668,339 @@ describe('webRtcLink', () => {
     });
 });
 
-describe('webRtcLink and deflate', () => {
-    // Inflating runs on the stream's own schedule, which the fake timers do not drive.
-    const settled = async (): Promise<void> => {
-        for (let i = 0; i < 20; i++) {
-            await new Promise((resolve) => queueMicrotask(() => resolve(undefined)));
-            await tick();
+const HOST = 'candidate:1 1 udp 2122260223 192.0.2.10 50000 typ host';
+const REFLEXIVE = 'candidate:2 1 udp 1686052607 203.0.113.5 50000 typ srflx raddr 0.0.0.0 rport 0';
+const RELAY = 'candidate:3 1 udp 41885439 203.0.113.9 60000 typ relay raddr 203.0.113.5 rport 50000';
+
+/* A link whose peer is still gathering, with what it signals and a way to answer. */
+async function gathering(extra: Partial<WebRtcLinkOptions> = {}, servers?: IceServer[]) {
+    const sent: Signal[] = [];
+    let route: SignalingEvents | null = null;
+    const peer = new FakePeer();
+    peer.iceGatheringState = 'gathering';
+
+    const context = setup({
+        candidateTurns: new CandidateTurns(),
+        ...extra,
+        createPeer: () => peer as unknown as RTCPeerConnection,
+        signaling: () => (_connectionId, events) => {
+            route = events;
+            queueMicrotask(() => events.ready(servers));
+
+            return { send: (signal) => sent.push(signal), close: () => undefined };
+        }
+    });
+    await turnOver();
+
+    return {
+        ...context,
+        peer,
+        sent,
+        kinds: () => sent.map((signal) => signal.kind),
+        candidates: () => sent.flatMap((signal) => (signal.kind === 'candidate' ? [signal.candidate.replace(' generation 0 ufrag abcd', '')] : [])),
+        answer: async () => {
+            route!.signal({ kind: 'answer', sdp: ANSWER });
+            await turnOver();
         }
     };
+}
 
+describe('webRtcLink and routes that take their time', () => {
+    test.each([
+        ['30 ms when its signals reach the machine itself', undefined, 30],
+        ['100 ms over the broker', [], 100]
+    ])('the offer leaves with the routes it has after %s, without waiting for a server that does not answer', async (_when, servers, ms) => {
+        const { peer, sent } = await gathering({}, servers);
+        peer.find(HOST);
+        await sleep(ms - 1);
+        expect(sent).toEqual([]);
+        await sleep(1);
+        expect(sent).toEqual([{ kind: 'offer', sdp: `${OFFER}a=${HOST}\r\n` }]);
+    });
+
+    test('over the broker the offer leaves as soon as every kind of route is in', async () => {
+        const { peer, kinds } = await gathering({}, [{ urls: ['stun:a.example.com'] }, { urls: ['turn:a.example.com'], username: 'me', credential: 'a' }]);
+        peer.find(HOST);
+        peer.find(REFLEXIVE);
+        await turnOver();
+        expect(kinds()).toEqual([]);
+        peer.find(RELAY);
+        await turnOver();
+        expect(kinds()).toEqual(['offer']);
+    });
+
+    test('the offer leaves at once when gathering is complete', async () => {
+        const { peer, kinds } = await gathering();
+        peer.find(HOST);
+        await sleep(40);
+        peer.finishGathering();
+        await turnOver();
+        expect(kinds()).toEqual(['offer']);
+    });
+
+    test('an offer without a route waits for the first one, and for 5 s at most', async () => {
+        const slow = await gathering();
+        await sleep(1_000);
+        expect(slow.sent).toEqual([]);
+        slow.peer.find(REFLEXIVE);
+        await turnOver();
+        expect(slow.sent).toEqual([{ kind: 'offer', sdp: `${OFFER}a=${REFLEXIVE}\r\n` }]);
+
+        const none = await gathering();
+        await sleep(4_999);
+        expect(none.sent).toEqual([]);
+        await sleep(1);
+        expect(none.sent).toEqual([{ kind: 'offer', sdp: OFFER }]);
+    });
+
+    test('a later route follows once the machine answered and ICE had a moment, each one once and none the offer had', async () => {
+        const { peer, sent, kinds, answer } = await gathering();
+        peer.find(HOST);
+        await sleep(250);
+        peer.find(HOST, false);
+        peer.find(REFLEXIVE);
+        await sleep(1_000);
+        expect(kinds()).toEqual(['offer']);
+
+        await answer();
+        await sleep(249);
+        expect(kinds()).toEqual(['offer']);
+        await sleep(1);
+        expect(sent.slice(1)).toEqual([{ kind: 'candidate', candidate: `${REFLEXIVE} generation 0 ufrag abcd`, sdpMid: '0', sdpMLineIndex: 0 }]);
+
+        peer.find(REFLEXIVE, false);
+        peer.find(RELAY);
+        peer.finishGathering();
+        await sleep(100);
+        expect(sent.slice(2)).toEqual([{ kind: 'candidate', candidate: `${RELAY} generation 0 ufrag abcd`, sdpMid: '0', sdpMLineIndex: 0 }]);
+    });
+
+    test.each(['connected', 'completed'])(
+        'a later route costs no signal while ICE is %s, and goes out when ICE loses that pair before the channel is open',
+        async (state) => {
+            const { peer, kinds, candidates, answer } = await gathering();
+            peer.find(HOST);
+            await sleep(250);
+            peer.find(REFLEXIVE);
+            await answer();
+            peer.moveIce(state);
+            await sleep(1_000);
+            expect(kinds()).toEqual(['offer']);
+
+            peer.moveIce('disconnected');
+            expect(candidates()).toEqual([REFLEXIVE]);
+        }
+    );
+
+    test('an attempt sends four later routes at most, a relay first, then reflexive and relay in turns and host last', async () => {
+        const { peer, candidates, answer } = await gathering();
+        const other = (candidate: string) => candidate.replace(/^candidate:/, 'candidate:1');
+        peer.find(HOST);
+        await sleep(250);
+        peer.find(other(HOST));
+        peer.find(REFLEXIVE);
+        peer.find(other(REFLEXIVE));
+        peer.find(RELAY);
+        await answer();
+        await sleep(1_000);
+        expect(candidates()).toEqual([RELAY, REFLEXIVE, other(REFLEXIVE), other(HOST)]);
+
+        peer.find(other(RELAY));
+        await sleep(1_000);
+        expect(candidates()).toHaveLength(4);
+    });
+
+    test('the last turn is kept for a relay until one went out or gathering is over', async () => {
+        const reflexive = [1, 2, 3, 4].map((n) => REFLEXIVE.replace(/^candidate:/, `candidate:1${n}`));
+        const withFour = async () => {
+            const context = await gathering();
+            context.peer.find(HOST);
+            await sleep(250);
+            reflexive.forEach((candidate) => context.peer.find(candidate));
+            await context.answer();
+            await sleep(1_000);
+            expect(context.candidates()).toEqual(reflexive.slice(0, 3));
+
+            return context;
+        };
+
+        const relayed = await withFour();
+        relayed.peer.find(RELAY);
+        expect(relayed.candidates()).toEqual([...reflexive.slice(0, 3), RELAY]);
+
+        const without = await withFour();
+        without.peer.finishGathering();
+        expect(without.candidates()).toEqual(reflexive);
+    });
+
+    test.each([false, true])(
+        'after three host routes the last turn goes to a relay and not to a reflexive route found before it, gathering over: %p',
+        async (over) => {
+            const { peer, candidates, answer } = await gathering();
+            const hosts = [1, 2, 3].map((n) => HOST.replace(/^candidate:/, `candidate:1${n}`));
+            peer.find(HOST);
+            await sleep(250);
+            hosts.forEach((candidate) => peer.find(candidate));
+            await answer();
+            await sleep(549);
+            expect(candidates()).toEqual(hosts);
+
+            peer.find(REFLEXIVE);
+            peer.find(RELAY);
+
+            if (over) {
+                peer.finishGathering();
+            }
+
+            await sleep(1_000);
+            expect(candidates()).toEqual([...hosts, RELAY]);
+        }
+    );
+
+    test('after an attempt the machine answered but that never opened, the next offers wait for every route until one opens', async () => {
+        const memory = { full: false };
+        const attempt = async () => {
+            const context = await gathering({ gathering: memory });
+            context.peer.find(HOST);
+            await sleep(250);
+
+            return context;
+        };
+
+        const unanswered = await attempt();
+        unanswered.peer.fail();
+        const answered = await attempt();
+        expect(answered.kinds()).toEqual(['offer']);
+        await answered.answer();
+        answered.peer.fail();
+
+        const patient = await attempt();
+        expect(patient.kinds()).toEqual([]);
+        await sleep(4_749);
+        expect(patient.kinds()).toEqual([]);
+        await sleep(1);
+        expect(patient.kinds()).toEqual(['offer']);
+
+        const opened = await attempt();
+        opened.peer.finishGathering();
+        await turnOver();
+        await opened.answer();
+        opened.peer.channel.onopen?.();
+        opened.link.close();
+        expect((await attempt()).kinds()).toEqual(['offer']);
+    });
+
+    test('a refused handshake, or a failure after an offer with every route, leaves the next offer fast', async () => {
+        const memory = { full: false };
+        const attempt = async (complete: boolean) => {
+            const context = await gathering({ gathering: memory });
+            context.peer.find(HOST);
+
+            if (complete) {
+                context.peer.finishGathering();
+            }
+
+            await sleep(250);
+            expect(context.kinds()).toEqual(['offer']);
+            await context.answer();
+
+            return context;
+        };
+
+        const refused = await attempt(false);
+        refused.peer.channel.onopen?.();
+        refused.peer.channel.deliver({ type: 'direct.refused', reason: 'revoked' });
+        await turnOver();
+        expect(refused.log.closes).toHaveLength(1);
+
+        const complete = await attempt(true);
+        complete.peer.fail();
+        expect(complete.log.closes).toHaveLength(1);
+
+        await attempt(false);
+    });
+
+    test('links share one line for later routes without being given one', async () => {
+        const machines = [await gathering({ candidateTurns: undefined }), await gathering({ candidateTurns: undefined })];
+        machines.forEach(({ peer }) => peer.find(HOST));
+        await sleep(250);
+
+        for (const { peer, answer } of machines) {
+            peer.find(REFLEXIVE);
+            await answer();
+        }
+
+        const counts = () => machines.map(({ candidates }) => candidates().length);
+        await sleep(250);
+        expect(counts()).toEqual([1, 0]);
+        await sleep(100);
+        expect(counts()).toEqual([1, 1]);
+        // The line rests on the clock of this test, so it has to come to rest before the next one.
+        await sleep(100);
+    });
+
+    test('machines opened together send their later routes one per 100 ms in turn, and an offer or a closed link waits for none of it', async () => {
+        const candidateTurns = new CandidateTurns();
+        const machines = [await gathering({ candidateTurns }), await gathering({ candidateTurns }), await gathering({ candidateTurns })];
+        machines.forEach(({ peer }) => peer.find(HOST));
+        await sleep(250);
+
+        for (const { peer, answer } of machines) {
+            peer.find(REFLEXIVE);
+            peer.find(RELAY);
+            await answer();
+        }
+
+        const counts = () => machines.map(({ candidates }) => candidates().length);
+        await sleep(250);
+        expect(counts()).toEqual([1, 0, 0]);
+        await sleep(99);
+        expect(counts()).toEqual([1, 0, 0]);
+        await sleep(1);
+        expect(counts()).toEqual([1, 1, 0]);
+        await sleep(100);
+        expect(counts()).toEqual([1, 1, 1]);
+        // A closed link gives its turn to the next machine.
+        machines[0]!.link.close();
+        await sleep(100);
+        expect(counts()).toEqual([1, 2, 1]);
+
+        const late = await gathering({ candidateTurns });
+        late.peer.find(HOST);
+        late.peer.finishGathering();
+        await turnOver();
+        expect(late.kinds()).toEqual(['offer']);
+
+        await sleep(1_000);
+        expect(counts()).toEqual([1, 2, 2]);
+    });
+
+    test('a link closed before it opened withdraws its offer, and sends nothing after that', async () => {
+        const early = await gathering();
+        early.peer.find(HOST);
+        early.link.close();
+        expect(jest.getTimerCount()).toBe(0);
+        await sleep(250);
+        expect(early.sent).toEqual([]);
+
+        const late = await gathering();
+        late.peer.find(HOST);
+        await sleep(250);
+        late.peer.find(REFLEXIVE);
+        await late.answer();
+        late.link.close();
+        expect(jest.getTimerCount()).toBe(0);
+        await sleep(250);
+        late.peer.find(RELAY);
+        expect(late.kinds()).toEqual(['offer', 'close']);
+    });
+});
+
+describe('webRtcLink and deflate', () => {
     test('a machine that offers deflate gets it chosen, and its deflated frames arrive whole and in order', async () => {
         const { peer, log } = await negotiated();
         peer.channel.deliver({ ...CHALLENGE, compression: ['zstd', DIRECT_COMPRESSION] });
-        await tick();
+        await turnOver();
         expect(JSON.parse(peer.channel.sent.join('').slice(1))).toEqual({
             type: 'direct.secret',
             challenge: 'nonce',
@@ -520,7 +1008,7 @@ describe('webRtcLink and deflate', () => {
             compression: DIRECT_COMPRESSION
         });
         peer.channel.deliver({ type: 'direct.accepted', ticket: null, expiresIn: 1000 });
-        await tick();
+        await turnOver();
 
         const large = JSON.stringify({ id: '1', ok: true, result: { items: 'the same words again '.repeat(4_000) } });
         peer.channel.deliverDeflated(large);
@@ -536,10 +1024,10 @@ describe('webRtcLink and deflate', () => {
     test('a deflated frame from a machine this client did not choose deflate with ends the link', async () => {
         const { peer, log } = await negotiated();
         peer.channel.deliver(CHALLENGE);
-        await tick();
+        await turnOver();
         expect(JSON.parse(peer.channel.sent.join('').slice(1)).compression).toBeUndefined();
         peer.channel.deliver({ type: 'direct.accepted', ticket: null, expiresIn: 1000 });
-        await tick();
+        await turnOver();
         peer.channel.deliverDeflated('{"type":"event","event":"chat.status","payload":{}}');
         expect(log.closes).toHaveLength(1);
     });
@@ -591,17 +1079,10 @@ function createStreamEncoder(): { flush(text: string): Promise<Buffer>; encode(.
 }
 
 describe('webRtcLink and streaming bidirectional deflate', () => {
-    const settled = async (): Promise<void> => {
-        for (let i = 0; i < 30; i++) {
-            await new Promise((resolve) => queueMicrotask(() => resolve(undefined)));
-            await tick();
-        }
-    };
-
     test('prefers deflate-raw-stream when offered, inflates single and batched stream frames in order, and closes cleanly', async () => {
         const { peer, link, log } = await negotiated();
         peer.channel.deliver({ ...CHALLENGE, compression: [DIRECT_STREAM_COMPRESSION, DIRECT_COMPRESSION] });
-        await tick();
+        await turnOver();
         expect(JSON.parse((peer.channel.sent[0] as string).slice(1))).toEqual({
             type: 'direct.secret',
             challenge: 'nonce',
@@ -609,7 +1090,7 @@ describe('webRtcLink and streaming bidirectional deflate', () => {
             compression: DIRECT_STREAM_COMPRESSION
         });
         peer.channel.deliver({ type: 'direct.accepted', ticket: null, expiresIn: 1000 });
-        await tick();
+        await turnOver();
 
         const encoder = createStreamEncoder();
         const delta1 = JSON.stringify({ type: 'event', event: 'chat.event', payload: { chatId: 'c1', seq: 1, delta: 'Hello ' } });
@@ -638,13 +1119,40 @@ describe('webRtcLink and streaming bidirectional deflate', () => {
         expect(log.closes).toEqual([null]);
     });
 
+    test('reads each of the streams of a machine that keeps more than one against its own earlier frames', async () => {
+        const { peer, link, log } = await negotiated();
+        await letIn(peer, [...DIRECT_COMPRESSION_OFFERED]);
+        const first = createStreamEncoder();
+        const second = createStreamEncoder();
+        const frames = Array.from({ length: 6 }, (_, seq) => JSON.stringify({ type: 'event', event: 'chat.event', payload: { chatId: `c${seq % 2}`, seq } }));
+
+        for (const [i, frame] of frames.entries()) {
+            peer.channel.deliverStream(encodeWindowPayload(i % 2, await (i % 2 === 0 ? first : second).encode(frame)));
+        }
+
+        first.destroy();
+        second.destroy();
+        await settled();
+
+        expect(log.messages).toEqual(frames);
+        link.close();
+    });
+
+    test('ends on a stream the machine cannot have', async () => {
+        const { peer, log } = await negotiated();
+        await letIn(peer, [...DIRECT_COMPRESSION_OFFERED]);
+        peer.channel.deliverStream(Uint8Array.of(DIRECT_WINDOWS, 1, 1, 0));
+
+        expect(log.closes).toHaveLength(1);
+    });
+
     test('rejects stream frames when only legacy deflate-raw or no compression was negotiated', async () => {
         for (const offered of [undefined, [DIRECT_COMPRESSION]]) {
             const { peer, log } = await negotiated();
             peer.channel.deliver(offered ? { ...CHALLENGE, compression: offered } : CHALLENGE);
-            await tick();
+            await turnOver();
             peer.channel.deliver({ type: 'direct.accepted', ticket: null, expiresIn: 1000 });
-            await tick();
+            await turnOver();
 
             const encoder = createStreamEncoder();
             const payload = await encoder.encode('{"type":"event","event":"chat.status","payload":{}}');
@@ -657,10 +1165,7 @@ describe('webRtcLink and streaming bidirectional deflate', () => {
 
     test('compresses outgoing C->S frames >= 256 bytes when smaller, leaves small and incompressible frames plain, and preserves FIFO order', async () => {
         const { peer, link } = await negotiated();
-        peer.channel.deliver({ ...CHALLENGE, compression: [DIRECT_STREAM_COMPRESSION, DIRECT_COMPRESSION] });
-        await tick();
-        peer.channel.deliver({ type: 'direct.accepted', ticket: null, expiresIn: 1000 });
-        await tick();
+        await letIn(peer, [DIRECT_STREAM_COMPRESSION, DIRECT_COMPRESSION]);
         peer.channel.sent.length = 0;
 
         const compressible = JSON.stringify({ id: '1', type: 'project.save', payload: { text: 'repeated-content '.repeat(80) } });
@@ -711,10 +1216,7 @@ describe('webRtcLink and streaming bidirectional deflate', () => {
 
     test('a frame larger than the machine inflates goes as text', async () => {
         const { peer, link } = await negotiated();
-        peer.channel.deliver({ ...CHALLENGE, compression: [DIRECT_STREAM_COMPRESSION, DIRECT_COMPRESSION] });
-        await tick();
-        peer.channel.deliver({ type: 'direct.accepted', ticket: null, expiresIn: 1000 });
-        await tick();
+        await letIn(peer, [DIRECT_STREAM_COMPRESSION, DIRECT_COMPRESSION]);
         peer.channel.sent.length = 0;
 
         link.send('x'.repeat(DIRECT_DEFLATE_MAX_BYTES + 1));
@@ -727,10 +1229,7 @@ describe('webRtcLink and streaming bidirectional deflate', () => {
 
     test('never compresses outgoing C->S frames when talking to a legacy deflate-raw daemon', async () => {
         const { peer, link } = await negotiated();
-        peer.channel.deliver({ ...CHALLENGE, compression: [DIRECT_COMPRESSION] });
-        await tick();
-        peer.channel.deliver({ type: 'direct.accepted', ticket: null, expiresIn: 1000 });
-        await tick();
+        await letIn(peer, [DIRECT_COMPRESSION]);
         peer.channel.sent.length = 0;
 
         const large = JSON.stringify({ id: '1', type: 'project.save', payload: { text: 'repeated-content '.repeat(80) } });
@@ -768,11 +1267,5 @@ describe('webRtcLink and streaming bidirectional deflate', () => {
         const inf5 = new StreamInflater();
         await expect(inf5.inflate(encodeStreamPayload(Uint8Array.of(0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0xff, 0xff), [10]))).rejects.toThrow();
         inf5.close();
-
-        // 6. deflateFrame round-trips with inflateRawSync
-        const sample = new TextEncoder().encode('hello world '.repeat(50));
-        const deflated = await deflateFrame(sample);
-        expect(deflated.byteLength).toBeLessThan(sample.byteLength);
-        expect(new Uint8Array(inflateRawSync(deflated))).toEqual(sample);
     });
 });

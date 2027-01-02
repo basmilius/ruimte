@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { ProjectCanvasView, ProjectNode } from '@ruimte/contracts';
 import { menuItem, openCanvasPage, openContextMenu, type CanvasPage } from '../../testing/canvas-page';
 import { clickOn, until } from '../../testing/dom';
+import { dialog, dialogButton } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 
 const REVIEW: ProjectNode = { id: 'review', kind: 'chat', title: 'Review', x: 0, y: 0, w: 480, h: 520 };
@@ -9,14 +10,6 @@ const MAIN: ProjectCanvasView = { kind: 'canvas', id: 'main', name: 'Main', node
 
 let machine: FakeMachine;
 let canvas: CanvasPage;
-
-function dialog(): Element | null {
-    return document.querySelector('[role="dialog"]');
-}
-
-function dialogButton(text: string): HTMLElement | null {
-    return ([...document.querySelectorAll('[role="dialog"] button')] as HTMLElement[]).find((button) => button.textContent?.includes(text)) ?? null;
-}
 
 async function askToClear(): Promise<void> {
     await openContextMenu(canvas.page.host.querySelector(`[data-node-id="${REVIEW.id}"]`)!);

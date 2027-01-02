@@ -14,7 +14,7 @@ export function extensionCommand(
     // Beside `main.ts` and not beside this module: the compiler follows a path it can read, and would compile that module in after all.
     const script = compiled ? join(dirname(runtime.command), EXTENSION_CLI_FILE) : join(dirname(Bun.main), 'cli', 'extension-main.ts');
 
-    return [runtime.command, ...runtime.args, ...(compiled ? [] : execArgv), script, ...arguments_];
+    return [runtime.command, ...(compiled ? [] : execArgv), script, ...arguments_];
 }
 
 /*

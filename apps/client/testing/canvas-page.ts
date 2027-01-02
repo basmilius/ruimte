@@ -25,6 +25,11 @@ export async function openCanvasPage(machine: FakeMachine, views: ProjectCanvasV
     };
 }
 
+/* Typed as present, though it is null while the canvas leaves a far node out of the page. */
+export function frameOf(canvas: CanvasPage, id: string): HTMLElement {
+    return canvas.page.host.querySelector<HTMLElement>(`[data-node-id="${id}"]`)!;
+}
+
 export function savedNodes(machine: FakeMachine, viewId = 'main'): ProjectNode[] {
     const saved = machine
         .requests('project.save')
@@ -38,6 +43,17 @@ export async function openContextMenu(target: Element, at = { x: 40, y: 40 }): P
         target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: at.x, clientY: at.y, button: 2 }));
     });
     await until(() => document.querySelector('[role="menu"]') !== null);
+}
+
+/* What the platform's paste sends to what has the focus; answers whether something took it. */
+export async function pasteText(target: Element, text: string): Promise<boolean> {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', text);
+    const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+    await act(async () => {
+        target.dispatchEvent(event);
+    });
+    return event.defaultPrevented;
 }
 
 export function menuItem(text: string): HTMLElement | null {

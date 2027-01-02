@@ -1,8 +1,5 @@
+import { isRecord } from '@adecore/utils/record';
 import { MACHINE_PORTS_MESSAGE_BYTES, type MachinePortsRequest, type MachinePortsToShell } from '@ruimte/desktop-bridge';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function isStream(value: unknown): value is number {
     return Number.isSafeInteger(value) && (value as number) > 0;

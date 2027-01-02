@@ -4,6 +4,7 @@ import type { AgentKind, ProviderInfo } from '@ruimte/contracts';
 import { useTranslation } from 'react-i18next';
 import { AcpServerSection, AcpServerStepBody, AgyUpdateSection } from '@/providers/AcpServerSection';
 import { ClaudeApiSection, NanoGptSection } from '@/providers/ApiKeySection';
+import { ClaudeMemorySection } from '@/providers/ClaudeMemorySection';
 import { CliVersionSection } from '@/providers/CliVersionSection';
 import { RegistryCatalogPage } from '@/providers/RegistryCatalogPage';
 import { agyTooOld, useAcpServer } from '@/providers/use-acp-server';
@@ -19,10 +20,12 @@ function RegistryCatalog({ endpointId, onOpen }: { endpointId: string; onOpen(ki
     return <RegistryCatalogPage registry={registry} onOpen={onOpen} />;
 }
 
-export function ProvidersPane() {
+/* `target` is for a pane outside the settings, which otherwise follows the row the settings were opened at. */
+export function ProvidersPane({ target: ownTarget }: { target?: string }) {
     const { t } = useTranslation('settings');
     const endpointId = useEndpointId();
-    const target = useUi((s) => s.settings.target);
+    const settingsTarget = useUi((s) => s.settings.target);
+    const target = ownTarget ?? settingsTarget;
     const antigravity = useAcpServer(endpointId, 'antigravity');
     const registryAnswers = useMachineAnswers(endpointId, 'provider.registry');
     const versions = useCliVersions(endpointId);
@@ -55,7 +58,6 @@ export function ProvidersPane() {
                   done: offeredServer.state === 'installed',
                   body: <AcpServerStepBody acp={antigravity} server={offeredServer} />
               };
-    // Off is a choice only a Mac offers; elsewhere the detail says why the model is not there.
     const setupStatusOf = (provider: ProviderInfo) => {
         // The machine reports a provider behind a key installed once a saved key brought it models.
         // It also needs Claude Code, which it runs in.
@@ -72,7 +74,13 @@ export function ProvidersPane() {
     };
     const sectionsOf = (provider: ProviderInfo) => {
         const version = versions.versionOf(provider.kind);
-        return version === null ? null : <CliVersionSection provider={provider} versions={versions} version={version} />;
+
+        return (
+            <>
+                {provider.kind === 'claude' && <ClaudeMemorySection endpointId={endpointId} />}
+                {version !== null && <CliVersionSection provider={provider} versions={versions} version={version} />}
+            </>
+        );
     };
     return (
         <Pane

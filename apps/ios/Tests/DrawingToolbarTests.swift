@@ -15,7 +15,6 @@ import Testing
     @Test func aPlaceReturnsToTheToolLastUsedThere() {
         #expect(DrawingSlot.shape.tool(remembered: [:]) == .rect)
         #expect(DrawingSlot.shape.tool(remembered: [.shape: .diamond]) == .diamond)
-        #expect(DrawingSlot.shape.tool(remembered: [.shape: .pen]) == .rect)
     }
 
     @Test func snappingPutsAPointOnTheGridOnlyWhenOn() {

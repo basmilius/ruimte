@@ -4,6 +4,7 @@ import { CliVersionSection } from '@/providers/CliVersionSection';
 import { RegistryCatalogPage } from '@/providers/RegistryCatalogPage';
 import { useCliVersions, useRegistryCatalog } from '@/providers/use-provider-installs';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
+import { TransportError } from '@/transport-api/transport';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { buttonWithText, everything, typeInto } from '../../testing/dom-helpers';
 import { FakeMachine, connectFakeMachine } from '../../testing/fake-machine';
@@ -88,6 +89,28 @@ describe('adding a provider from the ACP registry', () => {
         expect(machine.requests('provider.list').length).toBeGreaterThan(listsBefore);
         await clickOn(buttonWithText('Open'));
         expect(opened).toEqual(['goose']);
+    });
+
+    test('an agent that was installed stays installed when the providers cannot be read again', async () => {
+        machine.answer('provider.list', () => {
+            throw new TransportError('disconnected', 'The link dropped');
+        });
+        await page.render(<Catalog />);
+        await until(() => buttonWithText('Install') !== null);
+        await clickOn(buttonWithText('Install'));
+        await until(() => buttonWithText('Open') !== null);
+        expect(everything()).not.toContain('The link dropped');
+    });
+
+    test('a refresh that gets no answer says so above the list it leaves standing', async () => {
+        await page.render(<Catalog />);
+        await until(() => everything().includes('Kilo'));
+        machine.answer('provider.registry', () => {
+            throw new TransportError('timeout', 'The machine did not answer');
+        });
+        await clickOn(document.querySelector('button[aria-label="Refresh the list"]'));
+        await until(() => everything().includes('Could not refresh the list (The machine did not answer).'));
+        expect(everything()).toContain('Kilo');
     });
 
     test('shows the last good catalog when the registry cannot be reached, and says why', async () => {

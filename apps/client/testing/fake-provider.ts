@@ -15,6 +15,27 @@ export function fakeProvider(kind: string, name: string, patch: Partial<Provider
     } as unknown as ProviderInfo;
 }
 
+/* A model with three reasoning efforts to pick from, medium unless a chat says otherwise. */
+export const EFFORT_MODEL = {
+    slug: 'model',
+    name: 'Model',
+    legacy: false,
+    isDefault: true,
+    options: [
+        {
+            id: 'effort',
+            label: 'Reasoning',
+            type: 'select',
+            defaultChoice: 'medium',
+            choices: [
+                { id: 'low', label: 'Low' },
+                { id: 'medium', label: 'Medium' },
+                { id: 'high', label: 'High' }
+            ]
+        }
+    ]
+} as unknown as ProviderInfo['models'][number];
+
 /* Claude Code as the tests know it: installed, with the capabilities a test gives it, and a conversation that can be forked as the real one's can. */
 export function claudeProvider(capabilities: Record<string, unknown> = { chat: true, terminal: true }): ProviderInfo {
     return fakeProvider('claude', 'Claude Code', {

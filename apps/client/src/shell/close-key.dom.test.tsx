@@ -1,20 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { isApplePlatform } from '@adecore/ui';
-import type { ProjectCanvasView } from '@ruimte/contracts';
 import { act } from 'react';
 import { splitAction } from '@/action-port/person-actions';
 import { cellCount } from '@/layout/split';
 import { viewDialog } from '@/project/dialogs';
 import { useDocument } from '@/state/document';
-import { mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { MOD, mount, pressKey, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
-
-const MOD = isApplePlatform() ? { metaKey: true } : { ctrlKey: true };
-
-function canvas(id: string): ProjectCanvasView {
-    return { kind: 'canvas', id, name: id, nodes: [], texts: [], edges: [], layouts: [] };
-}
+import { canvasOf } from '../../testing/project-fixtures';
 
 let workspace: FakeWorkspace;
 let page: Mounted;
@@ -26,7 +19,7 @@ function cells(): number {
 }
 
 beforeEach(async () => {
-    workspace = await openFakeWorkspace(new FakeMachine(), { views: [canvas('one'), canvas('two')] }, { activeViewId: 'one', views: {} });
+    workspace = await openFakeWorkspace(new FakeMachine(), { views: [canvasOf('one'), canvasOf('two')] }, { activeViewId: 'one', views: {} });
     page = mount();
     await page.renderApp();
     await act(async () => splitAction('right'));
@@ -34,7 +27,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-    await act(async () => viewDialog.close());
+    await act(async () => viewDialog.set(null));
     await page.unmount();
     workspace.close();
 });
@@ -49,7 +42,7 @@ describe('the close key', () => {
     });
 
     test('closes nothing behind an open dialog', async () => {
-        await act(async () => viewDialog.open({ kind: 'settings', viewId: 'one' }));
+        await act(async () => viewDialog.set({ kind: 'settings', viewId: 'one' }));
         await until(() => document.querySelector('[role="dialog"] button') !== null);
         await pressKey(document.querySelector('[role="dialog"] button')!, 'w', MOD);
         expect(cells()).toBe(2);

@@ -29,6 +29,13 @@ public struct LiveWatch: Sendable {
         self.needs = needs
     }
 
+    /// The watches a machine holds before it answers them. What a read sent right behind one of these misses, the watch
+    /// tells, so the read need not wait a round trip for the answer.
+    private static let heldAtOnce: Set<WireRequest> = [
+        .projectWatch, .routineWatch, .deviceWatch, .clientWatch, .artifactWatch, .homeWatch,
+    ]
+    var isHeldAtOnce: Bool { Self.heldAtOnce.contains(start) }
+
     /// A watch whose stop is the `unwatch` beside its `watch`, as every area names the pair.
     public static func area(_ watch: WireRequest, payload: JSONValue = .object([:]), gated: Bool = false) -> LiveWatch {
         let name = watch.rawValue
@@ -40,6 +47,11 @@ public struct LiveWatch: Sendable {
 }
 
 @MainActor extension MachineRequesting {
+    /// `MachineFeatures.answers` for a client held as the narrower protocol; one that names no requests answers none.
+    public func machineAnswers(_ type: WireRequest) -> Bool {
+        (self as? MachineFeatures)?.answers(type) == true
+    }
+
     /// The holder's share of a watch, for a page that keeps more of them than one resource holds.
     public func acquireSubscription(_ watch: LiveWatch) -> MachineSubscription {
         acquireSubscription(
@@ -261,10 +273,10 @@ public struct LiveEvent {
                 if renew {
                     await prepare?()
                     guard !Task.isCancelled, epoch == current else { break }
-                    await renewWatch()
+                    await renewWatchAndRead()
+                } else {
+                    await read?()
                 }
-                guard !Task.isCancelled, epoch == current else { break }
-                await read?()
                 guard !Task.isCancelled, epoch == current else { break }
                 armPoll()
             }
@@ -272,10 +284,31 @@ public struct LiveEvent {
         }
     }
 
+    private func renewWatchAndRead() async {
+        let current = epoch
+        spec = spec ?? watch()
+        guard spec?.isHeldAtOnce == true else {
+            await renewWatch()
+            guard !Task.isCancelled, epoch == current else { return }
+            await read?()
+            return
+        }
+        // It starts once this one waits for the answer to the watch, so the watch is on its way first.
+        let reading = Task { [weak self] in
+            guard let self, !Task.isCancelled, epoch == current else { return }
+            await read?()
+        }
+        await withTaskCancellationHandler {
+            await renewWatch()
+            await reading.value
+        } onCancel: {
+            reading.cancel()
+        }
+    }
+
     private func renewWatch() async {
-        guard let spec = spec ?? watch() else { return }
-        self.spec = spec
-        if let needs = spec.needs, (client as? MachineFeatures)?.answers(needs) != true { return }
+        guard let spec else { return }
+        if let needs = spec.needs, !client.machineAnswers(needs) { return }
         let held =
             lease
             ?? client.acquireSubscription(
@@ -303,7 +336,6 @@ public struct LiveEvent {
 @MainActor public final class LiveHolds {
     private let graceMilliseconds: Double
     private let scheduler: any TransportScheduling
-    private let began: @MainActor () -> Void
     private let ended: @MainActor () -> Void
     private var count = 0
     private var cancelGrace: (() -> Void)?
@@ -312,22 +344,17 @@ public struct LiveEvent {
 
     public init(
         graceMilliseconds: Double, scheduler: any TransportScheduling = TaskTransportScheduler(),
-        began: @escaping @MainActor () -> Void = {}, ended: @escaping @MainActor () -> Void
+        ended: @escaping @MainActor () -> Void
     ) {
         self.graceMilliseconds = graceMilliseconds
         self.scheduler = scheduler
-        self.began = began
         self.ended = ended
     }
 
     public func retain() {
         count += 1
-        if let cancelGrace {
-            cancelGrace()
-            self.cancelGrace = nil
-        } else if count == 1 {
-            began()
-        }
+        cancelGrace?()
+        cancelGrace = nil
     }
 
     public func release() {

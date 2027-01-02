@@ -3,21 +3,22 @@ import type { AgentStatus, ProjectSidebarView } from '@ruimte/contracts';
 import { create } from 'zustand';
 import { onlyCameraMoved } from '@/canvas-model/camera-slice';
 import { desktop } from '@/desktop/bridge';
-import { nodeWorking } from '@/state/agent-work';
+import { nodeWork, nodeWorking } from '@/state/agent-work';
 import { subscribeCanvases } from '@/state/canvas';
 import { subscribeChatStatuses } from '@/state/chats';
 import { waitsThroughChild } from '@/state/delegation';
 import { useDocument } from '@/state/document';
 import { nodesInSight, seenNodes } from '@/state/in-sight';
 import { endpointKey, endpointOfNode, splitKey } from '@/state/keys';
+import { nodeStop, type NodeStop } from '@/state/node-stop';
 import { awaitsRead, keepsTurns, seePushNotifications, subscribePushAttention, unreadOnMachines } from '@/state/push-attention';
 import { nodeStatus, useSessions, type SessionsByKey, type StatusOf } from '@/state/sessions';
 import { snoozeOf, useSnoozes, type Snoozes } from '@/state/snooze';
 import { useTasks, type TasksById } from '@/state/tasks';
-import { nodeRefsOfView, projectNodes, useViewNodes } from '@/state/view-nodes';
+import { nodeRefsOfView, nodesOfRow, projectNodes, useViewNodes } from '@/state/view-nodes';
 import { currentEndpointId, useEndpointId } from './current-endpoint';
 
-export { readableNodes, seenNodes, sightOf, visibleNodes, type CanvasSight } from '@/state/in-sight';
+export { readableNodes, seenNodes, sightOf, visibleNodes } from '@/state/in-sight';
 
 /*
  * One source of unread and working counts for marks, badges, notifications and quit protection.
@@ -68,7 +69,43 @@ interface AttentionGroups {
     snoozed: string[];
     /* Nodes with an agent in the middle of a turn. Never a shell somebody left attached. */
     working: string[];
+    /* Nodes whose last turn ended on an error, seen or not. One that left work running stands under `working` too. */
+    failed: string[];
+    /* Nodes that stand still on a limit, seen or not, and under `working` too when they left work running. */
+    paused: string[];
     finished: string[];
+}
+
+/* How one node stands, whether it was read live from the stores or from the summary of another project. */
+interface NodeStanding {
+    status: AgentStatus | null | undefined;
+    /* On a person, itself or through a child agent no list holds. */
+    waits: boolean;
+    snoozed: boolean;
+    working: boolean;
+    unseen: boolean;
+    stop: NodeStop | null;
+}
+
+/* The groups one node counts in: working beside failed or paused when its last turn left work running. */
+export function attentionGroupsOf({ status, waits, snoozed, working, unseen, stop }: NodeStanding): (keyof AttentionGroups)[] {
+    if (waits) {
+        return [snoozed ? 'snoozed' : 'needsYou'];
+    }
+
+    const groups: (keyof AttentionGroups)[] = working ? ['working'] : [];
+    const ended = !working && unseen;
+
+    // A terminal, and a chat of an older machine, says no more than its status, so its error counts until somebody looked.
+    if (stop?.state === 'failed' || (stop === null && ended && status === 'error')) {
+        groups.push('failed');
+    } else if (stop?.state === 'paused') {
+        groups.push('paused');
+    } else if (ended) {
+        groups.push('finished');
+    }
+
+    return groups;
 }
 
 export function groupAttention(
@@ -80,27 +117,24 @@ export function groupAttention(
     snoozes: Snoozes,
     tasks: Readonly<Record<string, TasksById>> = {}
 ): AttentionGroups {
-    const groups: AttentionGroups = { needsYou: [], snoozed: [], working: [], finished: [] };
+    const groups: AttentionGroups = { needsYou: [], snoozed: [], working: [], failed: [], paused: [], finished: [] };
     const counted = new Set(nodes.map((node) => node.id));
     for (const node of nodes) {
         const machine = endpointOfNode(node, endpointId);
         // A hidden child agent stands in no view, so its parent waits on the person in its place.
-        const waits =
-            nodeStatus(node, sessions, chats, endpointId) === 'needs-you' || waitsThroughChild(node.id, tasks[machine], sessions, chats, machine, counted);
-        if (waits) {
-            if (snoozeOf(snoozes, machine, node.id) !== null) {
-                groups.snoozed.push(node.id);
-            } else {
-                groups.needsYou.push(node.id);
-            }
-            continue;
-        }
-        if (nodeWorking(node, sessions, chats, endpointId)) {
-            groups.working.push(node.id);
-            continue;
-        }
-        if (unseen[endpointKey(machine, node.id)] === true) {
-            groups.finished.push(node.id);
+        const status = nodeStatus(node, sessions, chats, endpointId);
+        const standing: NodeStanding = {
+            status,
+            waits: status === 'needs-you' || waitsThroughChild(node.id, tasks[machine], sessions, chats, machine, counted),
+            snoozed: snoozeOf(snoozes, machine, node.id) !== null,
+            working: nodeWorking(node, sessions, chats, endpointId),
+            // An agent with work left running, a child agent's included, wakes again and has not finished.
+            unseen: isUnseen(unseen, machine, node.id) && nodeWork(node, sessions, chats, endpointId, tasks[machine]) === null,
+            stop: nodeStop(node, chats, endpointId)
+        };
+
+        for (const group of attentionGroupsOf(standing)) {
+            groups[group].push(node.id);
         }
     }
     return groups;
@@ -128,6 +162,14 @@ export interface DelegatedWork {
     chats: ChatStatuses;
 }
 
+interface SidebarWait {
+    id: string;
+    title: string;
+    kind: 'chat' | 'terminal';
+    /* The view the node stands in, or is. */
+    viewId: string;
+}
+
 /* Compact rows only know the project machine's statuses. Remote nodes stay out rather than opening a link for a badge. */
 export function sidebarWaitingNodes(
     views: readonly ProjectSidebarView[],
@@ -135,14 +177,12 @@ export function sidebarWaitingNodes(
     { tasks, sessions, chats }: DelegatedWork,
     endpointId: string,
     snoozes: Snoozes
-): { id: string; title: string; kind: 'chat' | 'terminal' }[] {
-    const waiting = new Map<string, { id: string; title: string; kind: 'chat' | 'terminal' }>();
-    const counted = new Set(
-        views.flatMap((row) => [...row.nodes, ...(row.self === null ? [] : [row.self])]).flatMap((node) => [node.id, ...(node.chats ?? [])])
-    );
+): SidebarWait[] {
+    const waiting = new Map<string, SidebarWait>();
+    const counted = new Set(views.flatMap(nodesOfRow).flatMap((node) => [node.id, ...(node.chats ?? [])]));
 
     for (const row of views) {
-        for (const node of [...row.nodes, ...(row.self === null ? [] : [row.self])]) {
+        for (const node of nodesOfRow(row)) {
             if (node.kind !== 'chat' && node.kind !== 'terminal') {
                 continue;
             }
@@ -155,7 +195,7 @@ export function sidebarWaitingNodes(
                 }
 
                 if (statuses[`${node.kind}:${id}`] === 'needs-you' || waitsThroughChild(id, tasks[endpointId], sessions, chats, endpointId, counted)) {
-                    waiting.set(id, { id, title: node.title, kind: node.kind });
+                    waiting.set(id, { id, title: node.title, kind: node.kind, viewId: row.id });
                 }
             }
         }

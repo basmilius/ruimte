@@ -28,16 +28,18 @@ export function loadEditorEngine(): Promise<EditorEngine> {
 }
 
 async function createEngine(): Promise<EditorEngine> {
-    const apple = isApplePlatform();
     const { createSmartEditorEngine, shikiScopeColors, shikiTokenizers } = await import('@adecore/editor');
     return createSmartEditorEngine({
         searchWorker: () => new SearchWorker(),
         tokenizer: shikiTokenizers(codeHighlighter),
         scopeColors: shikiScopeColors(codeHighlighter),
         // Asked on every key press, so a key a person rebinds reaches an editor that is already open.
-        handBack: () => shellShortcuts(apple),
+        handBack: () => shellShortcuts(isApplePlatform()),
         keymap: () => currentEditorKeymap(),
-        apple
+        // Read as an editor opens, since the engine outlives the platform it loaded under in tests that share a page.
+        get apple() {
+            return isApplePlatform();
+        }
     });
 }
 

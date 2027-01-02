@@ -1,12 +1,12 @@
 import { Button, ColorSwatch, FormError, Icon, IconPicker, Input, Tooltip, useAsyncAction } from '@adecore/ui';
 import { SettingsRow, SettingsSection } from '@adecore/ui/settings';
 import { MAX_TITLE_LENGTH } from '@ruimte/actions';
-import { DEFAULT_PROJECT_COLOR, type ProjectIconChoice } from '@ruimte/contracts';
+import { DEFAULT_PROJECT_COLOR } from '@ruimte/contracts';
 import { FolderSearch, ImageUp } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { accentLabel, NODE_ACCENTS } from '@/canvas-model/accents';
-import { ICON_ACCEPT, ICON_MAX_BYTES, iconMimeOf, readAsBase64 } from '@/project/icon-upload';
+import { ICON_ACCEPT, iconUploadOf } from '@/project/icon-upload';
 import { useProjectSettingsSubject } from '@/project/project-settings-subject';
 import { ProjectGlyph } from '@/project/ProjectGlyph';
 import { useProjectIconGroups } from '@/project/use-project-icon-groups';
@@ -29,13 +29,17 @@ export function ProjectGeneralPane() {
             return;
         }
 
-        if (file.size > ICON_MAX_BYTES) {
-            fail(t('projectSettings.tooLarge'));
+        await run(async () => {
+            const upload = await iconUploadOf(file);
 
-            return;
-        }
+            if ('refused' in upload) {
+                fail(t('projectSettings.tooLarge'));
 
-        await run(async () => actions.uploadIcon(iconMimeOf(file), await readAsBase64(file)));
+                return;
+            }
+
+            await actions.uploadIcon(upload.mime, upload.base64);
+        });
     };
 
     // A setting here takes effect where it is set, so the name is kept when the field is left, and an empty one goes back.
@@ -150,7 +154,7 @@ export function ProjectGeneralPane() {
                             value={chosen?.value ?? null}
                             disabled={busy}
                             label={t('common:icon.symbol')}
-                            onValueChange={(icon) => void run(() => actions.setChosenIcon({ kind: 'lucide', value: icon as ProjectIconChoice['value'] }))}
+                            onValueChange={(icon) => void run(() => actions.setChosenIcon({ kind: 'lucide', value: icon }))}
                             onClear={() => void run(actions.clearChosenIcon)}
                         />
                     }

@@ -4,7 +4,7 @@ import { emptyLog, run } from './run.ts';
 export const BUNDLE_ID = 'app.ruimte.mobile';
 
 const SIMULATOR_NAME = 'Ruimte Dev';
-const DERIVED_DATA = '/tmp/ruimte-ios-test';
+const PACKAGE_PINS = new URL('../../../ios/Ruimte.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', import.meta.url);
 const BUILD_TURN_TIMEOUT_MS = 15 * 60_000;
 const BUILD_TURN_POLL_MS = 5_000;
 
@@ -45,23 +45,24 @@ export async function boot(simulator: string): Promise<void> {
 }
 
 /*
- * Builds the app of this checkout and answers where it is. Every agent builds in the same folder, and Xcode fails at
- * once instead of waiting while another build has it, so this waits for its turn.
+ * Builds the app of this checkout and answers where it is. Agents share a folder per set of packages because Xcode
+ * reuses precompiled WebRTC headers across incompatible versions. Wait if another build has the folder.
  */
 export async function buildApp(simulator: string, log: string): Promise<string> {
+    const derivedData = `/tmp/ruimte-ios-test-${Bun.hash(await Bun.file(PACKAGE_PINS).bytes()).toString(16)}`;
     const deadline = Date.now() + BUILD_TURN_TIMEOUT_MS;
 
     for (;;) {
         const child = Bun.spawn(
             [
-                ...['xcodebuild', '-project', 'apps/ios/Ruimte.xcodeproj', '-scheme', 'Ruimte', '-configuration', 'Debug'],
-                ...['-destination', `id=${simulator}`, '-derivedDataPath', DERIVED_DATA, 'build']
+                ...['apps/ios/ci_scripts/simulator-build.sh', '-project', 'apps/ios/Ruimte.xcodeproj', '-scheme', 'Ruimte', '-configuration', 'Debug'],
+                ...['-destination', `id=${simulator}`, '-derivedDataPath', derivedData, 'build']
             ],
             { cwd: join(import.meta.dir, '../../../..'), stdout: await emptyLog(log), stderr: 'ignore' }
         );
 
         if ((await child.exited) === 0) {
-            return join(DERIVED_DATA, 'Build/Products/Debug-iphonesimulator/Ruimte.app');
+            return join(derivedData, 'Build/Products/Debug-iphonesimulator/Ruimte.app');
         }
 
         const errors = (await Bun.file(log).text()).split('\n').filter((line) => line.includes('error:'));

@@ -1,4 +1,5 @@
 import { writeFileSync } from 'node:fs';
+import { setTimeout as wait } from 'node:timers/promises';
 
 interface SmokeOptions {
     appUrl: string;
@@ -6,10 +7,6 @@ interface SmokeOptions {
     capturePath: string | null;
     titleBarHeight: number;
     scaleFactorOf: (window: Electron.BrowserWindow) => number;
-}
-
-function wait(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /*
@@ -26,10 +23,9 @@ async function captureTitleBar(window: Electron.BrowserWindow, target: string, o
 export async function runSmoke(window: Electron.BrowserWindow, options: SmokeOptions): Promise<void> {
     const page = window.webContents;
     console.log('smoke: window loaded');
-    page.on('preload-error', (_event, path, error) => console.log(`smoke: preload error in ${path}: ${error.message}`));
     console.log(`smoke: bridge is ${await page.executeJavaScript('typeof window.ruimteDesktop')}`);
     if ((await page.executeJavaScript('typeof window.ruimte')) === 'undefined') {
-        // A production client has no test hooks; that the daemon served it and the bridge is there is the whole test.
+        // A production client has no test hooks; that the page loaded and the bridge is there is the whole test.
         console.log('smoke: production client, no test hooks to drive a browser node');
         return;
     }

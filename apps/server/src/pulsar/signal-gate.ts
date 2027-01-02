@@ -13,7 +13,9 @@ interface SignalGateOptions {
     /* What an offer from a key the machine does not know gets for the statement it carries (`StatementGate`); without it no statement is taken. */
     admitStatement?(publicKey: string, access: SignalOfferAccess): Promise<StatementVerdict>;
     /* The WebRTC answer code, which takes a signal and a way back and knows nothing of where either goes. */
-    receive(envelope: SignalEnvelope, reply: (envelope: SignalEnvelope) => void): void;
+    receive(envelope: SignalEnvelope, reply: (envelope: SignalEnvelope) => void, near: boolean): void;
+    /* Whether an attempt became a connection that is still open, which its client may offer another route for hours later. */
+    isOpen?(connectionId: string): boolean;
     log?: Pick<Console, 'warn'>;
     now?(): number;
 }
@@ -36,8 +38,9 @@ export class SignalGate {
      * their choosing. A valid offer from a key the machine does not know is answered `not-paired`,
      * unless the statement it carries lets that key in first. A peer statement from a key it knows renews
      * the 30 days that machine is vouched for, and one that does not hold up leaves the key as paired as it was.
+     * `near` says the signal came through the door, which changes how long an answer waits for routes and nothing else.
      */
-    async accept(from: string, envelope: SignalEnvelope, signature: string, reply: (envelope: SignalEnvelope) => void): Promise<GateOutcome> {
+    async accept(from: string, envelope: SignalEnvelope, signature: string, reply: (envelope: SignalEnvelope) => void, near = false): Promise<GateOutcome> {
         if (!verifySignature(from, signalMessage(from, this.options.publicKey, envelope), signature)) {
             (this.options.log ?? console).warn('Dropped a signal whose signature does not verify');
             return 'dropped';
@@ -59,7 +62,7 @@ export class SignalGate {
         }
         const now = (this.options.now ?? Date.now)();
         for (const [connectionId, owner] of this.owners) {
-            if (owner.expiresAt < now) {
+            if (owner.expiresAt < now && this.options.isOpen?.(connectionId) !== true) {
                 this.owners.delete(connectionId);
             }
         }
@@ -71,7 +74,7 @@ export class SignalGate {
         if (!owner && signal.kind === 'offer') {
             this.owners.set(envelope.connectionId, { publicKey: from, expiresAt: now + SIGNAL_OWNER_TTL_MS });
         }
-        this.options.receive(envelope, reply);
+        this.options.receive(envelope, reply, near);
         return 'passed';
     }
 }

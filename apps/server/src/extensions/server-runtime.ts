@@ -8,7 +8,7 @@ import { Console } from 'node:console';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type * as PublicServer from '../../../../packages/extension/server';
-import { callHandler, createServerApi, MissingHandler, ownValue, parseKeyValues, type KeyValues } from './server-api.ts';
+import { callHandler, createServerApi, errorMessage, MissingHandler, ownValue, parseKeyValues, type KeyValues } from './server-api.ts';
 
 type Result<Value> = PublicServer.Result<Value>;
 
@@ -101,17 +101,12 @@ function writeJsonFile(name: string, value: object): void {
 }
 
 /* Only this process writes `secrets.json`, and each write is whole before the next begins. */
-function secretValues(): KeyValues {
+function secretValues(): Pick<KeyValues, 'get' | 'set'> {
     const name = 'secrets.json';
 
     return {
         get: async (key) => ownValue(jsonFile(name), key),
-        set: async (key, value) => writeJsonFile(name, { ...jsonFile(name), [key]: value }),
-        async delete(key) {
-            const { [key]: _gone, ...rest } = jsonFile(name);
-
-            writeJsonFile(name, rest);
-        }
+        set: async (key, value) => writeJsonFile(name, { ...jsonFile(name), [key]: value })
     };
 }
 
@@ -160,7 +155,7 @@ async function answer(id: number, run: () => unknown): Promise<void> {
     try {
         send({ type: 'result', id, result: (await run()) ?? null });
     } catch (e) {
-        send({ type: 'result', id, error: e instanceof Error ? e.message : String(e), ...(e instanceof MissingHandler ? { code: 'not-found' } : {}) });
+        send({ type: 'result', id, error: errorMessage(e), ...(e instanceof MissingHandler ? { code: 'not-found' } : {}) });
     }
 }
 

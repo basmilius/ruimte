@@ -1,4 +1,4 @@
-import { Button, Dialog } from '@adecore/ui';
+import { Button, Dialog, messageOf } from '@adecore/ui';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { desktop, type BackgroundServiceState, type DaemonCrash } from '@/desktop/bridge';
@@ -57,11 +57,20 @@ export function MachineUpdateDialog() {
 
     const answer = async (choice: MachineUpdateAnswer): Promise<void> => {
         setBusy(true);
+
         try {
             const next = choice === 'restart-now' ? await bridge.restartNow?.() : await bridge.restartWhenIdle?.();
+
             if (next) {
                 setState(next);
             }
+
+            if (choice === 'restart-now' && next?.failure) {
+                throw new Error(next.failure);
+            }
+        } catch (e) {
+            // A toast, since the state that comes with a failed restart no longer asks anything and closes the dialog.
+            useToasts.getState().show({ kind: 'error', title: t('machineUpdate.restartFailed'), description: messageOf(e) });
         } finally {
             useMachineUpdateAgain.setState({ again: null });
             setBusy(false);

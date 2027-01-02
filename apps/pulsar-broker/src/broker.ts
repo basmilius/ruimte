@@ -22,7 +22,6 @@ export interface PeerSocket {
 
 // Close codes a peer can tell apart; the 4000 range is the application's own.
 export const CLOSE = {
-    tooLarge: 1009,
     badFrame: 4002,
     badSignature: 4003,
     timeout: 4008,
@@ -56,12 +55,12 @@ export class Peer {
     }
 }
 
-export interface Admission {
+interface Admission {
     message: string;
     retryAfterMs: number;
 }
 
-export type BrokerLimit = 'sockets' | 'connections' | 'frames' | 'relays' | 'announces' | 'ice-ip' | 'ice-key' | 'ice-all';
+type BrokerLimit = 'sockets' | 'connections' | 'frames' | 'relays' | 'announces' | 'ice-ip' | 'ice-key' | 'ice-all';
 
 /* What the broker counts for Observatory: a fixed name and fixed values, never a key, an address or a name. */
 export interface BrokerMeter {
@@ -151,6 +150,9 @@ export class Broker {
         const peer = new Peer(socket, addressKeyOf(address), name, this.now());
         this.peers.add(peer);
         this.socketsPerIp.set(peer.ip, (this.socketsPerIp.get(peer.ip) ?? 0) + 1);
+        // Before the hello, which changes nothing about the question and would cost the peer a round trip to wait for.
+        peer.nonce = randomBytes(24).toString('base64url');
+        this.send(peer, { type: 'challenge', broker: peer.name, nonce: peer.nonce });
         return peer;
     }
 
@@ -160,10 +162,6 @@ export class Broker {
             return;
         }
         peer.lastHeardAt = this.now();
-        if (raw !== null && Buffer.byteLength(raw) > this.limits.maxMessageBytes) {
-            this.close(peer, CLOSE.tooLarge, 'Frame too large');
-            return;
-        }
         // Counted before parsing, so a flood costs a map lookup and not a JSON parse per frame.
         const wait = this.frames.take(peer.ip);
         if (wait > 0) {
@@ -192,7 +190,7 @@ export class Broker {
                 return;
             case 'relay':
                 /* The envelope as the sender wrote it, since the parse strips what this broker does not know. It still
-                   has to parse: an older daemon leaves the broker over a frame it cannot read. */
+                   has to parse: a peer skips a frame it cannot read, so the signal would be lost without a word. */
                 this.relay(peer, frame, (json as { envelope: SignalEnvelope }).envelope);
                 return;
             case 'ice':
@@ -265,9 +263,7 @@ export class Broker {
         }
         peer.role = frame.role;
         peer.publicKey = frame.publicKey;
-        peer.nonce = randomBytes(24).toString('base64url');
         peer.state = 'challenged';
-        this.send(peer, { type: 'challenge', broker: peer.name, nonce: peer.nonce });
     }
 
     private relay(peer: Peer, frame: BrokerRelay, envelope: SignalEnvelope): void {
@@ -375,7 +371,7 @@ export class Broker {
         if (waitAll > 0) {
             this.meter.rateLimited('ice-all');
             this.warnIceRefused();
-            // An older peer only knows `ip` and `key`, and leaves the broker over a scope it cannot read.
+            // A peer only knows `ip` and `key`, and skips a frame with another scope, which leaves its question unanswered.
             this.send(peer, { type: 'rate-limited', scope: 'ip', retryAfterMs: waitAll, id });
             return;
         }

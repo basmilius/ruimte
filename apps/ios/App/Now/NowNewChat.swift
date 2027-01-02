@@ -43,11 +43,16 @@ final class NowNewChatModel {
             projectID = nil
             catalog = nil
             projectWorkspace = nil
+            problem = nil
         }
     }
     /// The project the chat starts in; nil is the machine's Chats.
     var projectID: String? {
-        didSet { if projectID != oldValue { projectWorkspace = nil } }
+        didSet {
+            guard projectID != oldValue else { return }
+            projectWorkspace = nil
+            problem = nil
+        }
     }
     private var projectWorkspace: MobileWorkspace?
     var projectDocument: JSONValue? { projectWorkspace?.ready == true ? projectWorkspace?.document : nil }
@@ -88,7 +93,9 @@ final class NowNewChatModel {
         let machineID = session.machine.id
         guard let projectID else {
             guard let place = await catalog.start(provider: provider) else {
+                // The sheet shows the catalog's problem too, and that one would outlive a change of project.
                 problem = catalog.problem
+                catalog.problem = nil
                 return nil
             }
             guard self.machineID == machineID, self.catalog === catalog else { return nil }
@@ -156,6 +163,7 @@ struct NowNewChatSheet: View {
     @State private var message = ""
     @State private var choosingAgent = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.movedOn) private var movedOn
 
     /// `project` is where the chat starts unless a person picks another place, such as the project an iPad has open.
     init(
@@ -278,6 +286,7 @@ struct NowNewChatSheet: View {
     }
 
     private func start() {
+        movedOn()
         guard let session else { return }
         let text = message
         Task {
@@ -313,16 +322,12 @@ struct NowNewChatSheet: View {
     private func pickerRow<Choices: View>(
         _ title: String, value: String, @ViewBuilder choices: () -> Choices
     ) -> some View {
-        Menu {
-            choices()
-        } label: {
-            PageRow(title: title) {
-                EmptyView()
-            } trailing: {
-                PageValue(value: value)
-            }
+        PageRow(title: title) {
+            EmptyView()
+        } trailing: {
+            PageMenuValue(value: value)
         }
-        .buttonStyle(.plain)
+        .rowMenu(title: title, value: value) { choices() }
     }
 }
 
@@ -408,7 +413,7 @@ struct NewChatAgentPage: View {
                 comment: "How much of its weekly limit an account used")
         }
         let spent = catalog.isAtLimit(entry) ? String(localized: "At its usage limit") : nil
-        return [provider, limits?.plan?.capitalized, week, spent].compactMap { $0 }.joined(separator: " · ")
+        return [provider, PlanName.of(limits?.plan), week, spent].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func choice(

@@ -6,9 +6,7 @@ import type { ProjectContent, ProjectNode, ProjectView } from '@ruimte/contracts
  */
 export type MeasureVariant = 'scene' | 'grid' | 'files' | 'chats' | 'terminals';
 
-export const MEASURE_VARIANTS: readonly MeasureVariant[] = ['scene', 'grid', 'files', 'chats', 'terminals'];
-
-export interface FixtureFile {
+interface FixtureFile {
     /* Relative to the project folder, POSIX. */
     path: string;
     text: string;

@@ -37,12 +37,7 @@ import UIKit
     private static func conversation() async -> Stage {
         let stage = stage()
         await stage.voice.start(scene: "A", target: place, client: stage.machine)
-        stage.machine.emit(
-            .voiceStatus,
-            .object([
-                "sessionId": .string("session-1"), "sceneId": .string("A"), "seq": .number(1),
-                "phase": .string("active"),
-            ]))
+        stage.machine.emit(.voiceStatus, VoiceCoordinatorTests.status("active", seq: 1))
         stage.audio.onChange?(.route("iPhone speaker"))
         var clock = 0.0
         let say: (VoiceSpeaker, String) -> Void = { speaker, text in
@@ -50,23 +45,16 @@ import UIKit
             stage.media.onEvent?(
                 .caption(LiveCaption(speaker: speaker, delta: text, startMs: clock, endMs: clock + 2_000)))
         }
-        let did: (String, Int, String, String, String) -> Void = { id, seq, status, label, detail in
-            stage.machine.emit(
-                .voiceActivity,
-                .object([
-                    "sessionId": .string("session-1"), "sceneId": .string("A"), "seq": .number(Double(seq)),
-                    "entry": .object([
-                        "id": .string(id), "at": .number(1), "kind": .string("chat"), "status": .string(status),
-                        "label": .string(label), "detail": .string(detail),
-                    ]),
-                ]))
-        }
         say(.person, "What is the release chat doing?")
         say(.model, "It finished its turn two minutes ago and wrote the changelog.")
-        did("read", 2, "completed", "Read the chat", "Release")
+        stage.machine.emit(
+            .voiceActivity, VoiceCoordinatorTests.activity("read", status: "completed", seq: 2, detail: "Release"))
         say(.person, "Ask it to open a pull request for it.")
         say(.model, "Asking the release chat now. Anything else you want me to")
-        did("prompt", 3, "running", "Prompting the chat", "Release")
+        stage.machine.emit(
+            .voiceActivity,
+            VoiceCoordinatorTests.activity(
+                "prompt", status: "running", seq: 3, label: "Prompting the chat", detail: "Release"))
         // The person trails off while Voice starts its answer; the sheet goes on measuring the last window.
         for frame in 0..<22 {
             let time = 0.4 + Double(frame) * 0.032
@@ -129,20 +117,13 @@ import UIKit
         try await Self.render(sheet(elsewhere.voice, scene: "B"), name: "11-runs-in-another-window")
     }
 
-    private nonisolated static let designFolder = ProcessInfo.processInfo.environment["RUIMTE_DESIGN_SNAPSHOTS"]
-
     /// The conversation of the design: a question, Voice's answer, and the chat it opened.
-    @Test(.enabled(if: designFolder != nil)) func theDesignsConversation() async throws {
+    @Test(.enabled(if: designSnapshotFolder != nil)) func theDesignsConversation() async throws {
         let stage = Self.stage()
         let place = VoiceTarget(
             machineID: "machine", projectID: "ruimte", projectName: "Ruimte", machineName: "MacBook Pro")
         await stage.voice.start(scene: "A", target: place, client: stage.machine)
-        stage.machine.emit(
-            .voiceStatus,
-            .object([
-                "sessionId": .string("session-1"), "sceneId": .string("A"), "seq": .number(1),
-                "phase": .string("active"),
-            ]))
+        stage.machine.emit(.voiceStatus, VoiceCoordinatorTests.status("active", seq: 1))
         stage.media.onEvent?(
             .caption(LiveCaption(speaker: .person, delta: "What needs me right now?", startMs: 1_000, endMs: 3_000)))
         stage.media.onEvent?(
@@ -154,14 +135,9 @@ import UIKit
                     startMs: 5_000, endMs: 9_000)))
         stage.machine.emit(
             .voiceActivity,
-            .object([
-                "sessionId": .string("session-1"), "sceneId": .string("A"), "seq": .number(2),
-                "entry": .object([
-                    "id": .string("open"), "at": .number(1), "kind": .string("chat"), "status": .string("completed"),
-                    "label": .string("Opened Release notes"), "detail": .string(""),
-                ]),
-            ]))
-        try await Self.render(sheet(stage.voice, place: place), name: "I6", into: Self.designFolder)
+            VoiceCoordinatorTests.activity(
+                "open", status: "completed", seq: 2, label: "Opened Release notes", detail: ""))
+        try await Self.render(sheet(stage.voice, place: place), name: "I6", into: designSnapshotFolder)
     }
 
     /// The band alone at the sheet's width, still, so a frame compares with the desktop's at the same moment. The live
@@ -234,10 +210,7 @@ import UIKit
         _ view: some View, name: String, dark: Bool = true, presented: Bool = true,
         typeSize: DynamicTypeSize = .large, into folder: String? = VoiceSheetSnapshots.folder
     ) async throws {
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.windowLevel = .alert + 1
-        window.overrideUserInterfaceStyle = dark ? .dark : .light
+        let window = UIWindow.overApp(dark: dark)
         if presented {
             window.rootViewController = UIHostingController(
                 rootView: Color.black.ignoresSafeArea().sheet(isPresented: .constant(true)) {
@@ -247,13 +220,8 @@ import UIKit
             window.rootViewController = UIHostingController(rootView: view.ignoresSafeArea())
         }
         window.isHidden = false
+        defer { window.isHidden = true }
         try await Task.sleep(for: .milliseconds(1_200))
-        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-        }
-        window.isHidden = true
-        let folder = URL(fileURLWithPath: try #require(folder), isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try #require(image.pngData()).write(to: folder.appendingPathComponent("\(name).png"))
+        try window.save(to: folder, name: name)
     }
 }

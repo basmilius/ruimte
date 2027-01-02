@@ -25,15 +25,12 @@ enum WorkspaceViewRow: Identifiable {
 }
 
 enum WorkspaceViewSections {
-    /// The rows that divide the list rather than stand in it: a line, and a heading over what follows. A phone has no
-    /// room for a rule between rows, so both open a section here and the one that carries a name titles it.
-    static func isDivider(_ view: ProjectItem) -> Bool { view.isDivider }
-
-    /// A section without views stays only under a name, so a view dragged out of it can be dragged back.
+    /// A line and a subheader both open a section, since a phone has no room for a rule between rows; the one that carries
+    /// a name titles it. A section without views stays only under a name, so a view dragged out of it can be dragged back.
     static func split(_ views: [ProjectItem]) -> [WorkspaceViewSection] {
         var sections = [WorkspaceViewSection(id: .leading, title: nil, items: [])]
         for item in views {
-            if isDivider(item) {
+            if item.isDivider {
                 let title = item.name.trimmingCharacters(in: .whitespacesAndNewlines)
                 sections.append(
                     WorkspaceViewSection(id: .divider(item.id), title: title.isEmpty ? nil : title, items: []))

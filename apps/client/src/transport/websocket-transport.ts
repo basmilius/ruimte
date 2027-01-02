@@ -2,8 +2,6 @@ import { PROTOCOL_REFUSED_CLOSE_CODE, protocolMismatch, protocolOfRefusal } from
 import type { Link, LinkEvents } from './link-transport';
 import { protocolRefusal, withProtocol } from './protocol';
 
-export type { SocketAddress } from './link-transport';
-
 /* The wire as it always traveled: one WebSocket per connection, the credential in its URL. */
 export function socketLink(url: string, events: LinkEvents): Link {
     const socket = new WebSocket(withProtocol(url));

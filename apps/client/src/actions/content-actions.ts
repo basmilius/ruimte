@@ -1,5 +1,5 @@
 import { messageOf } from '@adecore/ui';
-import { ActionRefusal, type ActionCall, type ActionHandlers, type ActionInput, type ActionOutput } from '@ruimte/actions';
+import { ActionRefusal, withLine, type ActionCall, type ActionHandlers, type ActionInput, type ActionOutput } from '@ruimte/actions';
 import {
     DiagramContentSchema,
     diagramProblemIn,
@@ -15,13 +15,14 @@ import {
 } from '@ruimte/contracts';
 import { z } from 'zod';
 import type { StoreApi } from 'zustand';
-import { isOnScreen, unknownCanvas } from '@/actions/action-reach';
+import { canvasNow, isOnScreen, lastStep, unknownCanvas } from '@/actions/action-reach';
 import { asksFirst } from '@/actions/developer-actions';
 import { plural } from '@/actions/words';
 import { fitTextBox } from '@/canvas-model/drawing-measure';
 import { copyTextOrRefuse, writeClipboardItem } from '@/clipboard';
+import { saveBlob } from '@/download';
 import { lineElement, noteElement, shapeElement, textElement } from '@/drawing/gestures';
-import { liveCanvas, nextId, type CanvasState } from '@/state/canvas';
+import { liveCanvas, nextId } from '@/state/canvas';
 import { defaultDiagrams, type DiagramState } from '@/state/diagram';
 import type { DocumentState } from '@/state/document';
 import { defaultDrawings, DUPLICATE_OFFSET, isWritten, newSeed, withStyle, type DrawingState, type DrawingStyle } from '@/state/drawing';
@@ -58,7 +59,7 @@ async function withFonts(svg: string): Promise<string> {
 const LIVE_MACHINE: ContentMachine = {
     writeText: copyTextOrRefuse,
     writePng: (png) => writeClipboardItem({ 'image/png': png }),
-    save: async (blob, name, mime) => (await drawingExport()).download(blob, name, mime),
+    save: saveBlob,
     drawingPng: async (store) => (await drawingExport()).drawingPng(store),
     drawingSvg: async (store) => withFonts((await drawingExport()).drawingSvg(store)),
     diagramPng: async (store) => (await diagramExport()).diagramPng(store),
@@ -69,10 +70,6 @@ const LIVE_MACHINE: ContentMachine = {
 const MAX_NOTE_CHARACTERS = 12_000;
 /* A drawing read lists at most this many elements, front ones last, which is what a picture of it shows first. */
 const MAX_READ_ELEMENTS = 300;
-
-function withLine(body: string, text: string): string {
-    return body === '' ? text : `${body}${body.endsWith('\n') ? '' : '\n'}${text}`;
-}
 
 /*
  * The editor of a drawing or a diagram in a cell. Only one on screen holds what a person sees and
@@ -96,17 +93,20 @@ function editorOf<State>(
     return { view, store, name: view.name ?? viewId };
 }
 
-/* A step back through the editor's own history, honest only while nothing came after it. */
-function historyUndo<State extends { past: readonly unknown[]; undo(): void }>(store: StoreApi<State>, depth: number, name: string) {
+/* Takes back the step an action just made, honest only while nothing came after it. */
+function historyUndo<State extends { past: readonly unknown[]; undo(): void }>(store: StoreApi<State>, name: string) {
+    // The array itself: every step replaces it, and its length stays the same once the history is full.
+    const { past } = store.getState();
+
     return () => {
-        if (store.getState().past.length !== depth) {
+        if (store.getState().past !== past) {
             throw new ActionRefusal('stale-undo', `“${name}” changed after this action, so it cannot be safely undone here.`);
         }
         store.getState().undo();
     };
 }
 
-/* The elements an action names, or what is selected; a locked one stays out of every change but locking. */
+/* The elements an action names, or what is selected. Locked ones are included; a caller that must spare them filters. */
 function targetsOf(state: DrawingState, ids: readonly string[] | null | undefined, view: string): string[] {
     if (ids == null) {
         if (state.selection.length === 0) {
@@ -136,14 +136,12 @@ function drawnElement(spec: DrawnSpec, style: DrawingStyle): DrawingElement {
             return spec.color === null ? line : { ...line, stroke: spec.color };
         }
         case 'text': {
-            const text = { ...textElement({ x: spec.x, y: spec.y }, style, id, seed), text: spec.text ?? '', align: style.align } as DrawingElement & {
-                kind: 'text';
-            };
+            const text = { ...textElement({ x: spec.x, y: spec.y }, style, id, seed), text: spec.text ?? '' };
             const colored = spec.color === null ? text : { ...text, stroke: spec.color };
             return { ...colored, ...fitTextBox(colored) };
         }
         case 'note': {
-            const note = { ...noteElement(rect, style, id, seed), text: spec.text ?? '' } as DrawingElement & { kind: 'note' };
+            const note = { ...noteElement(rect, style, id, seed), text: spec.text ?? '' };
             const papered = spec.color === null ? note : { ...note, fillColor: spec.color };
             return { ...papered, ...fitTextBox(papered) };
         }
@@ -155,7 +153,7 @@ function drawnElement(spec: DrawnSpec, style: DrawingStyle): DrawingElement {
 }
 
 /* A copy beside the element, the way the drawing's own duplicate places one. */
-function offsetCopy<Element extends DrawingElement>(element: Element): Element {
+function offsetCopy(element: DrawingElement): DrawingElement {
     return { ...element, id: nextId('el'), x: element.x + DUPLICATE_OFFSET, y: element.y + DUPLICATE_OFFSET, seed: newSeed() };
 }
 
@@ -236,9 +234,8 @@ export function contentActions(document: StoreApi<DocumentState>, overrides: Par
 
     /* One history step over the elements, with the undo that takes exactly that step back. */
     const edited = (store: StoreApi<DrawingState>, view: string, next: DrawingElement[], elementIds: string[], viewId: string) => {
-        const depth = store.getState().past.length;
         store.getState().replaceElements(next);
-        return { output: { viewId, view, elementIds }, undo: historyUndo(store, depth + 1, view) };
+        return { output: { viewId, view, elementIds }, undo: historyUndo(store, view) };
     };
 
     const copied = async (format: 'png' | 'svg', png: () => Promise<Blob | null>, svg: () => Promise<string>): Promise<void> => {
@@ -285,13 +282,13 @@ export function contentActions(document: StoreApi<DocumentState>, overrides: Par
             if (next === body) {
                 return { output };
             }
-            const depth = canvas.past.length;
             canvas.updateNode(nodeId, { body: next }, true);
+            const made = lastStep(canvasNow(document, viewId));
             return {
                 output,
                 undo: () => {
-                    const current: CanvasState | null = liveCanvas(viewId);
-                    if (current === null || current.past.length !== depth + 1 || current.nodes[nodeId]?.body !== next) {
+                    const current = liveCanvas(viewId);
+                    if (current === null || lastStep(current) !== made || current.nodes[nodeId]?.body !== next) {
                         throw new ActionRefusal('stale-undo', 'The note changed after this was written, so it cannot be safely undone here.');
                     }
                     current.undo();
@@ -315,6 +312,9 @@ export function contentActions(document: StoreApi<DocumentState>, overrides: Par
         'drawing.addElements': ({ viewId, elements, copies }) => {
             const { store, name } = drawing(viewId);
             const state = store.getState();
+            if (elements?.some((spec) => spec.kind === 'text' && (spec.text ?? '').trim() === '')) {
+                throw new ActionRefusal('empty-text', 'A text element shows nothing without words; give it a text.');
+            }
             const added = copies != null ? copies.map(offsetCopy) : (elements ?? []).map((spec) => drawnElement(spec, state.style));
             if (added.length === 0) {
                 throw new ActionRefusal('nothing-to-draw', 'Name at least one element to draw.');
@@ -361,7 +361,14 @@ export function contentActions(document: StoreApi<DocumentState>, overrides: Par
             if (changedIds.length === 0) {
                 return { output: { viewId, view: name, elementIds: [] } };
             }
-            return edited(store, name, next, changedIds, viewId);
+            // As in the editor: an empty text takes itself off the drawing, and an empty note is still a sheet of paper.
+            const kept = text?.trim() === '' ? next.filter((element) => element.kind !== 'text' || !changedIds.includes(element.id)) : next;
+            const result = edited(store, name, kept, changedIds, viewId);
+            if (kept.length < next.length) {
+                const left = new Set(kept.map((element) => element.id));
+                store.setState({ selection: store.getState().selection.filter((id) => left.has(id)), editingTextId: null });
+            }
+            return result;
         },
         'drawing.deleteElements': ({ viewId, elementIds }) => {
             const { store, name } = drawing(viewId);
@@ -442,10 +449,9 @@ export function contentActions(document: StoreApi<DocumentState>, overrides: Par
                     }
                 };
             }
-            const depth = store.getState().past.length;
             store.getState().replaceElements(content.elements);
             store.setState({ selection: [], editingTextId: null });
-            return { output: { viewId, view: name, elements: content.elements.length }, undo: historyUndo(store, depth + 1, name) };
+            return { output: { viewId, view: name, elements: content.elements.length }, undo: historyUndo(store, name) };
         },
         'drawing.copy': async ({ viewId, format }) => {
             const { view, store, name } = drawing(viewId);
@@ -524,11 +530,17 @@ export function contentActions(document: StoreApi<DocumentState>, overrides: Par
                     }
                 };
             }
-            const depth = store.getState().past.length;
             store.getState().replaceContent(content);
             return {
-                output: { viewId, rev: store.getState().rev, nodes: content.nodes.length, groups: content.groups.length, edges: content.edges.length },
-                undo: historyUndo(store, depth + 1, name)
+                output: {
+                    viewId,
+                    view: name,
+                    rev: store.getState().rev,
+                    nodes: content.nodes.length,
+                    groups: content.groups.length,
+                    edges: content.edges.length
+                },
+                undo: historyUndo(store, name)
             };
         },
         'diagram.updateNode': ({ viewId, diagramNodeId, label, tone }) => {
@@ -542,9 +554,8 @@ export function contentActions(document: StoreApi<DocumentState>, overrides: Par
             if (next.label === node.label && next.tone === node.tone) {
                 return { output: { viewId, view: name, diagramNodeId, label: node.label, changed: false } };
             }
-            const depth = state.past.length;
             state.replaceContent(withDiagramNode(state.content, diagramNodeId, next));
-            return { output: { viewId, view: name, diagramNodeId, label: next.label, changed: true }, undo: historyUndo(store, depth + 1, name) };
+            return { output: { viewId, view: name, diagramNodeId, label: next.label, changed: true }, undo: historyUndo(store, name) };
         },
         'diagram.resetPosition': ({ viewId, diagramNodeId }) => {
             const { store, name } = diagram(viewId);
@@ -553,9 +564,8 @@ export function contentActions(document: StoreApi<DocumentState>, overrides: Par
             if (node.pos === undefined) {
                 return { output: { viewId, view: name, diagramNodeId, label: node.label, changed: false } };
             }
-            const depth = state.past.length;
             state.resetPosition(diagramNodeId);
-            return { output: { viewId, view: name, diagramNodeId, label: node.label, changed: true }, undo: historyUndo(store, depth + 1, name) };
+            return { output: { viewId, view: name, diagramNodeId, label: node.label, changed: true }, undo: historyUndo(store, name) };
         },
         'diagram.copy': async ({ viewId, format }) => {
             const { view, store, name } = diagram(viewId);

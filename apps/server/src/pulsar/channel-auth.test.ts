@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { DIRECT_COMPRESSION, DIRECT_COMPRESSION_OFFERED, DIRECT_STREAM_COMPRESSION, type DirectCompression } from '@ruimte/contracts';
+import { DIRECT_COMPRESSION, DIRECT_COMPRESSION_OFFERED, DIRECT_EARLY_FRAME, type DirectCompression } from '@ruimte/contracts';
 import { localChannelProof } from '@ruimte/pulsar';
 import { authenticateChannel } from './channel-auth.ts';
 import type { DirectChannel } from './data-channel.ts';
@@ -12,20 +12,17 @@ function fakeChannel(): {
     channel: DirectChannel;
     sent: string[];
     compressionAtSend: Array<DirectCompression | null>;
-    deflating: () => boolean;
     compression: () => DirectCompression | null;
     answer(frame: object): void;
+    held: string[];
 } {
     const sent: string[] = [];
     const compressionAtSend: Array<DirectCompression | null> = [];
+    const held: string[] = [];
     let reader: (frame: string) => void = () => undefined;
     let compression: DirectCompression | null = null;
     const channel: DirectChannel = {
-        label: 'ruimte',
         isOpen: true,
-        get deflating() {
-            return compression !== null;
-        },
         get compression() {
             return compression;
         },
@@ -41,18 +38,22 @@ function fakeChannel(): {
         receiveWith: (listener) => {
             reader = listener;
         },
+        holdFrames: (frames) => {
+            held.push(...frames);
+        },
         receiveBinaryWith: () => undefined,
         deflate: (mode: DirectCompression = DIRECT_COMPRESSION) => {
             compression = mode;
         },
-        acceptDeflated: () => undefined
+        acceptDeflated: () => undefined,
+        carryBinaryOver: () => false
     };
     return {
         channel,
         sent,
         compressionAtSend,
-        deflating: () => compression !== null,
         compression: () => compression,
+        held,
         answer: (frame) => reader(JSON.stringify(frame))
     };
 }
@@ -78,14 +79,13 @@ async function secretProof(extra: object = {}): Promise<object> {
 
 describe('authenticateChannel', () => {
     test('the challenge offers streaming and stateless deflate, and enables the chosen mode after the verdict', async () => {
-        for (const chosen of [DIRECT_STREAM_COMPRESSION, DIRECT_COMPRESSION] as const) {
-            const { channel, sent, compressionAtSend, deflating, compression, answer } = fakeChannel();
+        for (const chosen of DIRECT_COMPRESSION_OFFERED) {
+            const { channel, sent, compressionAtSend, compression, answer } = fakeChannel();
             const access = authenticate(channel);
             expect(JSON.parse(sent[0]!).compression).toEqual([...DIRECT_COMPRESSION_OFFERED]);
             answer(await secretProof({ compression: chosen }));
             expect(await access).toEqual({ reachability: 'lan', sessionId: null });
             expect(JSON.parse(sent[1]!).type).toBe('direct.accepted');
-            expect(deflating()).toBe(true);
             expect(compression()).toBe(chosen);
             expect(compressionAtSend).toEqual([null, null]);
             channel.send('{"id":"application"}');
@@ -95,12 +95,31 @@ describe('authenticateChannel', () => {
 
     test('a client that chose nothing, or something this daemon does not know, gets every frame as it is', async () => {
         for (const extra of [{}, { compression: 'zstd' }]) {
-            const { channel, deflating, compression, answer } = fakeChannel();
+            const { channel, compression, answer } = fakeChannel();
             const access = authenticate(channel);
             answer(await secretProof(extra));
             expect(await access).not.toBeNull();
-            expect(deflating()).toBe(false);
             expect(compression()).toBeNull();
         }
+    });
+
+    test('one frame behind the proof waits for whoever reads the channel next, and a refused client has none read', async () => {
+        const request = { id: 'protocol', type: 'endpoint.info', payload: {} };
+        const admitted = fakeChannel();
+        const access = authenticate(admitted.channel);
+        expect(JSON.parse(admitted.sent[0]!).abilities).toContain(DIRECT_EARLY_FRAME);
+        admitted.answer(await secretProof());
+        admitted.answer(request);
+        admitted.answer({ id: 'another' });
+        expect(admitted.held).toEqual([]);
+        expect(await access).not.toBeNull();
+        expect(admitted.held).toEqual([JSON.stringify(request)]);
+
+        const refused = fakeChannel();
+        const refusal = authenticate(refused.channel);
+        refused.answer(await secretProof({ proof: 'wrong' }));
+        refused.answer(request);
+        expect(await refusal).toBeNull();
+        expect(refused.held).toEqual([]);
     });
 });

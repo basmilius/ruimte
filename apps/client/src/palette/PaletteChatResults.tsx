@@ -1,5 +1,5 @@
 import { CliMark } from '@adecore/agents-react/providers';
-import { CommandPalette, Icon, RelativeTime } from '@adecore/ui';
+import { CommandPalette, Icon, RelativeTime, Tooltip } from '@adecore/ui';
 import type { ChatExternalSession, ChatSearchHit } from '@ruimte/contracts';
 import { MessageSquare, Terminal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -7,8 +7,13 @@ import type { PaletteRow } from '@/palette/palette-entries';
 
 export type ChatRow = PaletteRow & ({ hit: ChatSearchHit; session?: undefined } | { hit?: undefined; session: ChatExternalSession });
 
-function Snippet({ hit }: { hit: ChatSearchHit }) {
+export function Snippet({ hit }: { hit: Pick<ChatSearchHit, 'snippet' | 'matchStart' | 'matchLength'> }) {
     const end = hit.matchStart + hit.matchLength;
+
+    if (hit.matchLength === 0) {
+        return hit.snippet;
+    }
+
     return (
         <>
             {hit.snippet.slice(0, hit.matchStart)}
@@ -31,7 +36,9 @@ function HitItem({ row, hit, onRun }: { row: ChatRow; hit: ChatSearchHit; onRun(
     );
 }
 
-function ExternalItem({ row, session, onRun }: { row: ChatRow; session: ChatExternalSession; onRun(row: ChatRow): void }) {
+export type ExternalRow = PaletteRow & { session: ChatExternalSession };
+
+export function ExternalItem<Row extends PaletteRow>({ row, session, onRun }: { row: Row; session: ChatExternalSession; onRun(row: Row): void }) {
     const { t } = useTranslation('shell');
     return (
         <CommandPalette.Item
@@ -67,5 +74,25 @@ export function ExternalLabel() {
             <Icon icon={Terminal} size={14} className="shrink-0" />
             <span>{t('palette.externalSessions')}</span>
         </span>
+    );
+}
+
+/* What could not be read, in the footer after what was, with each reason in the tooltip. */
+export function FooterFailures({ label, reasons }: { label: string; reasons: readonly string[] }) {
+    return (
+        <>
+            {' · '}
+            <Tooltip
+                label={
+                    <span className="flex flex-col gap-0.5">
+                        {reasons.map((reason, i) => (
+                            <span key={i}>{reason}</span>
+                        ))}
+                    </span>
+                }
+            >
+                <span className="text-status-error">{label}</span>
+            </Tooltip>
+        </>
     );
 }

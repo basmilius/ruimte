@@ -4,14 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
 import { BYTES_READ_MAX_BYTES, FS_WRITE_PIECE_BYTES, type FsListResult, type ServerFrame } from '@ruimte/contracts';
-import { MachineHome } from '../disk/machine-home.ts';
+import type { Area } from '../area.ts';
+import { MachineHome, NO_MACHINE_HOME } from '../disk/machine-home.ts';
 import { Dispatcher } from '../dispatcher.ts';
+import { grepFiles } from '../fs/grep.ts';
 import { readServedFile } from '../fs/read.ts';
 import { FolderWatcher } from '../fs/watch.ts';
 import { realTimers } from '../timers.ts';
 import { bytesArea } from './bytes.ts';
 import { fsArea } from './fs.ts';
-import { askOnce, NO_LANGUAGE_SERVERS } from './test-helpers.ts';
+import { askOnce, byteSourcesWith, NO_LANGUAGE_SERVERS } from './test-helpers.ts';
 
 const GIF = new TextEncoder().encode('GIF89a and then some');
 
@@ -44,12 +46,13 @@ beforeEach(async () => {
     const machineHome = new MachineHome(home);
     fsArea({
         watcher: folders,
+        grep: grepFiles,
         boundaryOf: async () => ({ folders: [root], worktreesOf: async () => [], worktreesRoot: join(home, 'worktrees') }),
         machineHome,
         language: NO_LANGUAGE_SERVERS,
         timers: realTimers
     }).handlers?.(dispatcher);
-    bytesArea({ sources: { attachment: async () => null, projectIcon: async () => null, file: readServedFile }, machineHome }).handlers?.(dispatcher);
+    bytesArea({ sources: byteSourcesWith({ file: readServedFile }), machineHome }).handlers?.(dispatcher);
 });
 
 afterEach(async () => {
@@ -323,6 +326,7 @@ describe('files that go past the language servers', () => {
         dispatcher = new Dispatcher();
         fsArea({
             watcher: new FolderWatcher('linux', new FakeWatch(), 0),
+            grep: grepFiles,
             boundaryOf: async () => ({ folders: [root], worktreesOf: async () => [], worktreesRoot: join(home, 'worktrees') }),
             machineHome: new MachineHome(home),
             language: language as never,
@@ -642,10 +646,28 @@ describe('bytes within a project', () => {
         expect(left.filter((name) => name.endsWith('.part') || name === 'aborted.bin' || name === 'theirs.bin')).toEqual([]);
     });
 
+    test.each([
+        ['fs.writeStart', { path: 'left.txt', expectedMtime: 0, size: 1 }],
+        ['fs.writeBytesStart', { path: 'left.bin', size: 1 }]
+    ])('%s starts no upload for a client that closed while its target was judged', async (type, payload) => {
+        const frames: ServerFrame[] = [];
+        const client = { id: 'leaving', closed: false, send: (frame: ServerFrame) => void frames.push(frame) };
+        const handled = dispatcher.handle(
+            client,
+            JSON.stringify({ id: 'start', type, payload: { ...payload, path: join(project, payload.path), within: project } })
+        );
+
+        client.closed = true;
+        await handled;
+
+        expect(frames).toMatchObject([{ ok: false, error: { code: 'closed' } }]);
+    });
+
     test('ends the uploads of a client whose channel closed', async () => {
         const own = new Dispatcher();
         const area = fsArea({
             watcher: folders,
+            grep: grepFiles,
             boundaryOf: async () => ({ folders: [root], worktreesOf: async () => [], worktreesRoot: join(home, 'worktrees') }),
             machineHome: new MachineHome(home),
             language: NO_LANGUAGE_SERVERS,
@@ -665,5 +687,67 @@ describe('bytes within a project', () => {
             ok: false,
             error: { code: 'upload-gone' }
         });
+    });
+});
+
+describe('ending a search in files', () => {
+    /* The signal of every search by its query; none answers before its signal ends it. */
+    let signals: Map<string, AbortSignal>;
+    let area: Area;
+    let own: Dispatcher;
+
+    beforeEach(() => {
+        signals = new Map();
+        own = new Dispatcher();
+        area = fsArea({
+            watcher: folders,
+            grep: (_cwd, query, options) => {
+                const signal = options!.signal!;
+                signals.set(query, signal);
+
+                return new Promise((resolve) => {
+                    signal.addEventListener('abort', () => resolve({ matches: [], files: 0, truncated: true }));
+                });
+            },
+            boundaryOf: async () => ({ folders: [root], worktreesOf: async () => [], worktreesRoot: join(home, 'worktrees') }),
+            machineHome: { refuse: async () => undefined, policy: async () => NO_MACHINE_HOME },
+            language: NO_LANGUAGE_SERVERS,
+            timers: realTimers
+        });
+        area.handlers?.(own);
+    });
+
+    async function start(client: string, query: string, searchId?: string): Promise<{ answer: Promise<ServerFrame> }> {
+        const answer = askOnce(own, { id: client }, 'fs.grep', { cwd: root, query, searchId });
+
+        while (!signals.has(query)) {
+            await Promise.resolve();
+        }
+
+        return { answer };
+    }
+
+    function running(): string[] {
+        return [...signals].filter(([, signal]) => !signal.aborted).map(([query]) => query);
+    }
+
+    test('a canceled search ends, and one of another surface or another client lives on', async () => {
+        const { answer } = await start('window', 'old', 'palette-1');
+        await start('window', 'beside', 'panel-1');
+        await start('other window', 'elsewhere', 'palette-1');
+
+        expect(await askOnce(own, { id: 'window' }, 'fs.grepCancel', { searchId: 'palette-1' })).toMatchObject({ ok: true });
+        expect(await answer).toMatchObject({ ok: true, result: { matches: [], truncated: true } });
+        expect(running()).toEqual(['beside', 'elsewhere']);
+    });
+
+    test('a client that goes away takes all its searches with it, and no other', async () => {
+        await start('window', 'named', 'palette-1');
+        await start('window', 'unnamed');
+        await start('other window', 'elsewhere', 'palette-1');
+
+        await area.closed?.('window', {} as never);
+
+        expect(running()).toEqual(['elsewhere']);
     });
 });

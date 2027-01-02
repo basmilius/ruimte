@@ -9,6 +9,8 @@ struct ProjectRowMarks: Equatable {
     var status: AgentStatus?
     /// Its own turn ended while work it started still runs.
     var delegating = false
+    /// Nothing runs for it, and a sub-agent waits on a person.
+    var childAsks = false
     var unseen = false
     /// A chat with something typed on this phone and never sent.
     var draft = false
@@ -19,6 +21,10 @@ struct ProjectRowMarks: Equatable {
     var snoozedUntil: Date?
     /// Between turns, only commands or monitors it left running, which wake it once they end.
     var background: ProjectBackground?
+    /// What the last turn of its chat stopped on.
+    var stop: NodeStop?
+    /// Works, but nothing was heard of it for a while.
+    var silent = false
 
     var needsYou: Bool { status == .needsYou && snoozedUntil == nil }
     var working: Bool { !needsYou && (status == .running || delegating) }
@@ -38,10 +44,14 @@ struct ProjectMarkSources {
     var statuses: [String: AgentStatus] = [:]
     var unseen: Set<String> = []
     var delegating: Set<String> = []
+    var childAsks: Set<String> = []
     /// What each chat runs in the background (`ChatInfo.background`).
     var background: [String: [ChatActivity.Background]] = [:]
     var drafts: Set<String> = []
     var warnings: Set<String> = []
+    /// Since when a node works without a word, in epoch milliseconds.
+    var silentSince: [String: Double] = [:]
+    var stops: [String: NodeStop] = [:]
     var shared: Set<String> = []
     var snoozes: [String: Date] = [:]
     var waits: [String: ChatWait] = [:]
@@ -70,7 +80,11 @@ enum ProjectListLogic {
     /// terminal whose shell ended reads as an error too, which is no failure to time.
     static func tone(_ marks: ProjectRowMarks, kind: String) -> MobileTone? {
         if marks.needsYou { return .waiting }
+        if marks.stop?.hasFailed == true { return .failed }
+        if marks.silent && (marks.working || marks.background != nil) { return .silent }
+        if marks.stop != nil { return .paused }
         if marks.working { return .working }
+        if marks.childAsks { return .waiting }
         if kind == "chat" && marks.status == .error { return .error }
         return marks.unseen ? .done : nil
     }
@@ -80,7 +94,11 @@ enum ProjectListLogic {
         if marks.needsYou, let since = sources.waits[id]?.requests.map(\.createdAt).filter({ $0 > 0 }).min() {
             return Date(timeIntervalSince1970: since / 1000)
         }
+        if case .failed(let at) = marks.stop { return Date(timeIntervalSince1970: at / 1000) }
+        if marks.silent, let since = sources.silentSince[id] { return Date(timeIntervalSince1970: since / 1000) }
+        if marks.stop != nil { return nil }
         if marks.working { return now }
+        if marks.childAsks { return nil }
         return sources.finishedAt[id].map { Date(timeIntervalSince1970: $0 / 1000) }
     }
 
@@ -99,23 +117,29 @@ enum ProjectListLogic {
         let ids = nodes.map(\.id)
         // A canvas keeps the draft dot and the snooze on the row of the node itself.
         let waking = ids.filter { sources.snoozes[$0] == nil }
+        let stops = waking.compactMap { sources.stops[$0] }
         return ProjectRowMarks(
             status: heaviest(waking.map { sources.statuses[$0] }),
             delegating: ids.contains { sources.delegating.contains($0) },
+            childAsks: waking.contains { sources.childAsks.contains($0) },
             unseen: ids.contains { sources.unseen.contains($0) },
             warning: sources.warnings.contains(id) || ids.contains { sources.warnings.contains($0) },
             shared: sources.shared.contains(id),
-            background: waking.lazy.compactMap { background(of: $0, sources: sources) }.first)
+            background: waking.lazy.compactMap { background(of: $0, sources: sources) }.first,
+            stop: stops.first(where: \.hasFailed) ?? stops.first,
+            silent: waking.contains { sources.silentSince[$0] != nil })
     }
 
     static func marks(node: ProjectItem, sources: ProjectMarkSources) -> ProjectRowMarks {
         let id = node.id
         return ProjectRowMarks(
             status: sources.statuses[id], delegating: sources.delegating.contains(id),
+            childAsks: sources.childAsks.contains(id),
             unseen: sources.unseen.contains(id),
             draft: node.kind == "chat" && sources.drafts.contains(id),
             warning: sources.warnings.contains(id), snoozedUntil: sources.snoozes[id],
-            background: background(of: id, sources: sources))
+            background: background(of: id, sources: sources), stop: sources.stops[id],
+            silent: sources.silentSince[id] != nil)
     }
 
     static func backgroundLine(_ background: ProjectBackground, now: Date = .now) -> String {
@@ -125,7 +149,9 @@ enum ProjectListLogic {
         }
         return background.description.isEmpty
             ? String(localized: "A command it started still runs.")
-            : String(localized: "\(background.description) still runs.", comment: "%@ is a command or monitor, such as Run the tests")
+            : String(
+                localized: "\(background.description) still runs.",
+                comment: "%@ is a command or monitor, such as Run the tests")
     }
 
     /// Only a chat between turns: a turn, sub-agents and a wait on a person each say more than a command left running.
@@ -139,16 +165,20 @@ enum ProjectListLogic {
     }
 
     /// The actions a view offers; a node of a canvas only offers what acts on its session.
-    static func actions(for item: ProjectItem, isView: Bool, status: AgentStatus?, canFork: Bool) -> [ProjectRowAction] {
+    static func actions(for item: ProjectItem, isView: Bool, status: AgentStatus?, canFork: Bool) -> [ProjectRowAction]
+    {
         let kind = item.kind
         var actions: [ProjectRowAction] = []
         if isView && kind != "unknown" { actions += [.rename, .icon, .settings] }
         if kind == "chat" && canFork { actions.append(.fork) }
-        if kind == "chat" || kind == "terminal" { actions.append(.snooze) }
+        if canSnooze(item) { actions.append(.snooze) }
         if kind == "chat" && status == .running { actions.append(.stopTurn) }
         if isView { actions.append(.delete) }
         return actions
     }
+
+    /// Only what asks for a person itself. A canvas asks through its nodes, each with a snooze of its own.
+    static func canSnooze(_ item: ProjectItem) -> Bool { item.kind == "chat" || item.kind == "terminal" }
 
     /// A view the list leaves out, as `isUnlistedView` in `packages/contracts` has it: a chat an extension draws or
     /// nobody wrote in yet, and a hidden chat or canvas (an inline edit, or the canvas another machine draws its nodes
@@ -169,14 +199,12 @@ enum ProjectListLogic {
     }
 }
 
-/// The part of a project's list that lives on this phone: which canvases are unfolded while the page shows, which
-/// chats hold a draft, and which nodes the machine warns about.
+/// The part of a project's list that lives on this phone: which canvases are unfolded while the page shows, and which
+/// chats hold a draft.
 @MainActor @Observable
 final class ProjectListState {
     private(set) var expanded: Set<String> = []
     private(set) var drafts: Set<String> = []
-    private(set) var warnings: Set<String> = []
-    @ObservationIgnored private var live: LiveResource?
 
     func isExpanded(_ id: String) -> Bool { expanded.contains(id) }
 
@@ -187,30 +215,8 @@ final class ProjectListState {
     func readDrafts(machineID: String, chatIDs: [String]) {
         drafts = Set(
             chatIDs.filter { id in
-                (try? ChatDraftFiles(machineID: machineID, chatID: id).read())?.holdsMessage == true
+                let saved = try? ChatDraftFiles(machineID: machineID, chatID: id).read()
+                return DraftSync.of(machineID)?.holdsDraft(id, saved: saved) ?? (saved?.holdsMessage == true)
             })
-    }
-
-    /// Follows the machine's process warnings, which it pushes to every client whether or not it watches processes.
-    func watchWarnings(_ client: any MachineRequesting) {
-        guard live == nil else { return }
-        let live = LiveResource(
-            client: client, events: [.apply(.processesAlerts, as: ProcessesAlerts.self) { [weak self] in self?.receive($0) }],
-            read: { [weak self] in
-                guard let list = try? await client.request(.processesListAlerts).decoded(as: ProcessesAlerts.self)
-                else { return }
-                self?.receive(list)
-            })
-        self.live = live
-        live.start()
-    }
-
-    func stopWatching() {
-        live?.stop()
-        live = nil
-    }
-
-    private func receive(_ list: ProcessesAlerts) {
-        warnings = Set(list.alerts.compactMap(\.nodeId))
     }
 }

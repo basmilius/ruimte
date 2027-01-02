@@ -8,9 +8,6 @@ import SwiftUI
 /// composer while it shows, as `ChatPromptFeed` in the desktop's chat does. A child is followed while it runs or waits
 /// on a person, and each answer goes to the chat that asked.
 @MainActor @Observable final class ChatPromptFeed {
-    // As `CHAT_REQUEST_LIMITS.perChat` in the contracts: past this a chat's info no longer names every request.
-    static let requestsPerChat = 8
-
     @ObservationIgnored private let session: SharedMachineSession?
     private(set) var children: [String: ChatModel] = [:]
     private var sources: [String: ChatPromptSource] = [:]
@@ -25,7 +22,8 @@ import SwiftUI
         var found: [String: ChatPromptSource] = [:]
         var seen: Set<String> = [parent.chatID]
         func visit(_ model: ChatModel) {
-            for agent in model.activitySubagents {
+            for row in model.activitySubagents {
+                let agent = ChatSubagents.current(row, in: session?.tasks, forkedAt: model.info?.forkOf?.at)
                 guard let childID = agent.childId, !childID.isEmpty, !seen.contains(childID) else { continue }
                 let waiting = attention?.needsYou(childID) == true
                 guard agent.status == .running || waiting else { continue }
@@ -77,7 +75,8 @@ import SwiftUI
     /// A request of another chat stands only while that chat still says it waits on it.
     static func stillWaiting(_ item: ChatItem, info: ChatInfo) -> Bool {
         guard info.status == "needs-you" else { return false }
-        guard let requests = info.requests, requests.count < requestsPerChat else { return true }
+        // A full list may have been cut off, so it cannot say that a request is gone.
+        guard let requests = info.requests, requests.count < WireConstants.chatRequestsPerChat else { return true }
         return requests.contains { $0.requestId == item.requestId }
     }
 
@@ -113,7 +112,8 @@ struct ChatPromptFeedTracking: ViewModifier {
                 prompts.update(model.pending, others: feed.subjects, loaded: model.isAttached)
             }
             .onAppear { prompts.update(model.pending, others: feed.subjects, loaded: model.isAttached) }
-            .onChange(of: feed.wanted(under: model, attention: attention)) { _, wanted in
+            // A chat the session still holds knows its waiting agents from the first frame.
+            .onChange(of: feed.wanted(under: model, attention: attention), initial: true) { _, wanted in
                 if visible { feed.follow(wanted, client: model.client, machineID: model.machineID) }
             }
     }

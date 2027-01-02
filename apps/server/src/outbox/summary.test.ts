@@ -4,7 +4,7 @@ import { ManualClock } from '@adecore/agents/testing';
 import { compileUi } from '@adecore/intelligent-ui';
 import type { ChatItem, ChatNoteItem, ChatTurnItem, ProjectCanvasView } from '@ruimte/contracts';
 import { assistantTexts, turnsOf } from '../chat/chat-test-helpers.ts';
-import { leadProject, removeNodes, sayAndSettle, writeLeadTranscript } from '../chat/lead-chat-test-helpers.ts';
+import { leadProject, removeNodes, sayAndSettle, writeTranscript } from '../chat/lead-chat-test-helpers.ts';
 import { RUIMTE_UI_FENCE } from '../context/ui-fence.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import { bootTestDaemon, releasedProject, type TestDaemon } from '../testing/test-daemon.ts';
@@ -47,7 +47,7 @@ describe('a fork summarizing for its original', () => {
         await say('chat-lead', 'alpha');
         await say('chat-lead', 'bravo');
         const turns = items('chat-lead').filter((item) => item.kind === 'turn');
-        await writeLeadTranscript(daemon, folder, turns);
+        await writeTranscript(daemon, folder, turns);
         const answer = await daemon.request('chat.fork', { chatId: 'chat-lead', turnId: turns[0]!.id });
         const { nodeId } = (answer as { result: { nodeId: string } }).result;
         await daemon.chats.create({ chatId: nodeId });
@@ -116,10 +116,16 @@ describe('a fork summarizing for its original', () => {
         const [owed] = daemon.outbox.list();
 
         await daemon.stop();
-        await boot();
+        // The delivery under way at the stop comes after the chats are written, so it leaves the whole of it to the next start.
         await daemon.worker.settled();
+        expect(summaryNotes(items('chat-lead'))).toHaveLength(0);
+        expect(daemon.outbox.list().map((entry) => entry.id)).toEqual([owed!.id]);
+
+        await boot();
         await daemon.chats.create({ chatId: 'chat-lead' });
-        expect(summaryNotes(items('chat-lead'))).toHaveLength(1);
+        // The worker takes up what was owed beside the start, so it may be idle before it has begun.
+        await daemon.until(() => summaryNotes(items('chat-lead')).length === 1);
+        await daemon.worker.settled();
 
         // The same entry once more, as a crash after the note and before the entry went would leave it.
         await daemon.worker.enqueue(projectId, 'chat-lead', {
@@ -129,6 +135,22 @@ describe('a fork summarizing for its original', () => {
         await daemon.worker.settled();
         expect(summaryNotes(items('chat-lead'))).toHaveLength(1);
         expect(daemon.chats.get('chat-lead')!.preambles).toHaveLength(1);
+    });
+
+    test('an original deleted while the fork writes, or before the delivery, is said in the fork', async () => {
+        const forkId = await forked();
+        const warnings = () => items(forkId).filter((item) => item.kind === 'note' && item.text.startsWith('The summary could not be delivered'));
+        await removeNodes(store, projectId, ['chat-lead']);
+        // The turn a summary opened while the original was still there settles once it is gone.
+        const turnId = (await daemon.chatManager.openSummaryTurn(forkId, { text: 'sum up', label: 'Summary', note: 'Writing', summaryFor: 'chat-lead' }))!;
+        await daemon.until(() => warnings().length === 1);
+
+        // Owed before the original went, so the prune of what is gone comes ahead of the delivery.
+        await daemon.outbox.put(projectId, 'chat-lead', { kind: 'deliver-summary', payload: { forkId, turnId, text: 'found it' } }, 0, 0);
+        await daemon.outbox.prune(projectId, new Set([forkId]));
+        daemon.worker.start();
+        await daemon.worker.settled();
+        expect(warnings()).toHaveLength(2);
     });
 
     test('a chat that is no fork is refused, and so is a fork whose original left the project', async () => {

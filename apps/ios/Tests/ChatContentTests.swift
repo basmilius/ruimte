@@ -27,12 +27,98 @@ final class ChatContentTests: XCTestCase {
         XCTAssertEqual(blocks[0].rows, [["Command", "Value"], ["`a|b`", "a\\|b"]])
     }
 
+    func testAnEscapedPipeInCodeLosesItsBackslash() {
+        let blocks = MarkdownBlock.parse(
+            #"""
+            | Type | Path |
+            | --- | --- |
+            | `string \| null` | `C:\` |
+            """#)
+        XCTAssertEqual(blocks[0].rows, [["Type", "Path"], ["`string | null`", #"`C:\`"#]])
+    }
+
+    func testATableNeedsADividerWithAsManyCellsAsItsHeader() {
+        let blocks = MarkdownBlock.parse("Pick A | B\n---\nDone")
+        XCTAssertEqual(blocks.map(\.kind), [.paragraph, .rule, .paragraph])
+        XCTAssertEqual(blocks[0].text, "Pick A | B")
+        XCTAssertEqual(MarkdownBlock.parse("A | B\n--- | ---\n1 | 2").map(\.kind), [.table])
+    }
+
+    func testCodeBetweenThreeBackticksOnOneLineOpensNoBlock() {
+        let text = "Run this:\n\n```npm install```\n\nThen open the app."
+        let blocks = MarkdownBlock.parse(text)
+        XCTAssertEqual(blocks.map(\.kind), [.paragraph, .paragraph, .paragraph])
+        XCTAssertEqual(blocks[1].text, "```npm install```")
+        XCTAssertEqual(MarkdownSegments.settled(text), ["Run this:\n\n", "```npm install```\n\n"])
+        XCTAssertEqual(MarkdownBlock.parse("~~~a`b\ncode\n~~~").map(\.kind), [.code("a`b")])
+    }
+
+    func testEveryPictureOfAParagraphStandsBetweenItsText() {
+        XCTAssertEqual(
+            MarkdownPiece.split("![before](a.png) ![after](b.png)", cwd: "/p"),
+            [.file(path: "/p/a.png", name: "before"), .file(path: "/p/b.png", name: "after")])
+        XCTAssertEqual(
+            MarkdownPiece.split("![a](a.png)\n![b](shots/b (1).png)", cwd: "/p"),
+            [.file(path: "/p/a.png", name: "a"), .file(path: "/p/shots/b (1).png", name: "b")])
+        XCTAssertEqual(
+            MarkdownPiece.split("![logo](https://x.dev/logo.png) See [docs](https://y.dev)", cwd: "/p"),
+            [.web(URL(string: "https://x.dev/logo.png")!, name: "logo"), .text("See [docs](https://y.dev)")])
+        XCTAssertEqual(
+            MarkdownPiece.split("Now **![shot](a.png)** done", cwd: "/p"),
+            [.text("Now"), .file(path: "/p/a.png", name: "shot"), .text("done")])
+    }
+
+    func testAPictureInCodeALinkOrBehindABackslashStaysText() {
+        for text in [
+            "No picture here ", "`![a](a.png)`", "``![a](a.png) ` ``", "[![badge](b.svg)](https://ci.dev)",
+            #"\![a](a.png)"#, "![a](#section)", "![a](a.p",
+        ] {
+            XCTAssertEqual(MarkdownPiece.split(text, cwd: "/p"), [.text(text)])
+        }
+        XCTAssertEqual(MarkdownPiece.split("![a](a.png)", cwd: nil), [.text("![a](a.png)")])
+    }
+
     func testSettledBlocksPreserveLooseListsAndUnfinishedFences() {
         let text = "First\n\n- One\n\n- Two\n\n```swift\nlet value = 1\n\n"
         let segments = MarkdownSegments.split(text)
         XCTAssertEqual(segments.joined(), text)
         XCTAssertEqual(MarkdownSegments.settled(text), ["First\n\n- One\n\n- Two\n\n"])
         XCTAssertEqual(MarkdownSegments.settled("An unfinished paragraph\n\n"), [])
+    }
+
+    func testTheEmptyLinesUnderACardAreNoBlockOfTheirOwn() {
+        XCTAssertEqual(MarkdownSegments.split("\n\nFirst\n\nSecond"), ["First\n\n", "Second"])
+        XCTAssertEqual(MarkdownSegments.settled("\n\nFirst"), [])
+    }
+
+    func testTheOpenEndOfAWrittenTextReadsAsWhatItBecomes() async {
+        for (written, read) in [
+            ("against the **forty ", "against the **forty** "), ("the *content ", "the *content* "),
+            ("in `fixtures and ", "in `fixtures and` "), ("a ~~gone ", "a ~~gone~~ "), ("says [which ", "says which "),
+            ("**all of [this ", "**all of this** "), ("says [which file](https://exam", "says which file"),
+            ("and **", "and "), ("**done** and [a](b) and `c * d` ", "**done** and [a](b) and `c * d` "),
+            ("2 * 3 and snake_case and a\\*b ", "2 * 3 and snake_case and a\\*b "), ("a [x] and ", "a [x] and "),
+        ] {
+            XCTAssertEqual(MarkdownOpenEnd.closed(written), read)
+        }
+        let cache = MarkdownBlockCache()
+        func texts(_ text: String, open: Bool = true) async -> [String] {
+            await cache.parse(text, open: open).map(\.text)
+        }
+        let table = await texts("Before\n\n| Step | Be")
+        XCTAssertEqual(table, ["Before"])
+        let headed = await texts("Before\n\n| Step | Before |\n")
+        XCTAssertEqual(headed, ["Before"])
+        let divided = await texts("Before\n\n| Step | Before |\n| --- ")
+        XCTAssertEqual(divided, ["Before"])
+        let done = await texts("Before\n\n| Step | **Be", open: false)
+        XCTAssertEqual(done, ["Before", "| Step | **Be"])
+        let earlier = await texts("A **lone mark\n\nand **more")
+        XCTAssertEqual(earlier, ["A **lone mark", "and **more**"])
+        let item = await cache.parse("- One\n- **Two ", open: true)
+        XCTAssertEqual(item.last?.children.map(\.text), ["**Two** "])
+        let cell = await cache.parse("| a |\n| --- |\n| **b", open: true)
+        XCTAssertEqual(cell.last?.rows, [["a"], ["**b**"]])
     }
 
     func testSettledSectionTitlesWaitForTheChunkUnderThem() {
@@ -57,6 +143,18 @@ final class ChatContentTests: XCTestCase {
         XCTAssertEqual(replaced.map(\.text), ["Replacement"])
     }
 
+    func testWindowsLineEndingsReadAsAnyOther() async {
+        let source =
+            "# Title\n\nFirst\nline\n\n- One\n- Two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```sh\nmake\n```\n\n> Quote\n\n"
+            + "See [guide][ref].\n\n[ref]: https://example.com"
+        let windows = source.replacingOccurrences(of: "\n", with: "\r\n")
+        XCTAssertEqual(MarkdownBlock.parse(windows), MarkdownBlock.parse(source))
+        XCTAssertEqual(MarkdownInline.references(windows), MarkdownInline.references(source))
+        let blocks = await MarkdownBlockCache().parse(windows)
+        XCTAssertEqual(blocks, MarkdownBlock.parse(source))
+        XCTAssertEqual(MarkdownSegments.settled("One\r\n\r\nTwo\r\n\r\nThree"), ["One\n\n", "Two\n\n"])
+    }
+
     func testFileReferencesResolveOnTheMachineAndKeepLineNumbers() {
         XCTAssertEqual(
             ChatFileReference.parse("src/App.swift:42:7", cwd: "/project"),
@@ -78,6 +176,25 @@ final class ChatContentTests: XCTestCase {
         XCTAssertNil(ChatFileReference.parse("#section", cwd: "/project", explicit: true))
     }
 
+    func testALinkToAFileBesideTheChatKeepsItsLineThoughItsNameReadsAsAScheme() throws {
+        func link(_ text: String) throws -> ChatFileReference? {
+            ChatFileReference.link(try XCTUnwrap(URL(string: text)), cwd: "/project")
+        }
+        XCTAssertEqual(try link("App.swift:12"), ChatFileReference(path: "/project/App.swift", line: 12))
+        XCTAssertEqual(try link("Makefile:3:7"), ChatFileReference(path: "/project/Makefile", line: 3))
+        XCTAssertEqual(try link("src/App.swift:12"), ChatFileReference(path: "/project/src/App.swift", line: 12))
+        XCTAssertEqual(try link("file:///project/App.swift"), ChatFileReference(path: "/project/App.swift", line: nil))
+        XCTAssertNil(try link("tel:112"))
+        XCTAssertNil(try link("javascript:alert(1)"))
+        XCTAssertNil(try link("ftp://example.com/App.swift:12"))
+    }
+
+    func testAReplyStrippedOfItsMarkdownKeepsItsLines() {
+        XCTAssertEqual(
+            ChatThought.stripMarkdown("First **para**.\n\nSecond para.\n\n- one\n- two\n\n```sh\ncode\n```"),
+            "First para.\n\nSecond para.\n\n- one\n- two\n\ncode")
+    }
+
     func testReferenceDefinitionsResolveLinksWithoutBecomingParagraphs() {
         let source = "See [guide][ref].\n\n[ref]: https://example.com"
         let blocks = MarkdownBlock.parse(source)
@@ -85,14 +202,6 @@ final class ChatContentTests: XCTestCase {
         let text = MarkdownInline.parse(blocks[0].text, references: MarkdownInline.references(source))
         XCTAssertEqual(String(text.characters), "See guide.")
         XCTAssertEqual(text.runs.compactMap(\.link), [URL(string: "https://example.com")!])
-    }
-
-    func testHeadingsFollowTheFlatScaleOfTheDesktop() {
-        XCTAssertEqual(MarkdownHeading.font(1), .title3.weight(.semibold))
-        XCTAssertEqual(MarkdownHeading.font(2), .headline)
-        XCTAssertEqual(MarkdownHeading.font(4), .headline)
-        XCTAssertEqual(MarkdownHeading.style(1), .title3)
-        XCTAssertEqual(MarkdownHeading.style(3), .body)
     }
 
     func testInlineCodeAndPillsStandASizeBelowTheTextAroundThem() {
@@ -193,6 +302,20 @@ final class ChatContentTests: XCTestCase {
             ["twin-a"])
     }
 
+    func testAModelInTheNameOfAViewIsPartOfItsOneChip() {
+        let name = "Try @model:claude/opus today"
+        let lookup = ChatReferenceLookup(
+            items: [ChatReferable(id: "try", name: name, kind: "note", group: .canvas)], known: true)
+        for text in ["See #\(name).", "See [it](#try)."] {
+            let marked = ChatInlineMarks.marked(
+                MarkdownInline.parse(text, references: ""), font: nil, mentions: [], skills: [], cwd: nil,
+                references: ChatInlineReferences(named: true, lookup: lookup))
+            let pad = String(ChatInlineMarks.padding)
+            XCTAssertEqual(String(marked.characters), "See \(pad)#\(name)\(pad).")
+            XCTAssertEqual(marked.runs[ChatPillAttribute.self].compactMap { $0.0?.kind }, [.reference("sticky-note")])
+        }
+    }
+
     func testAReplyLinksToAnIdUnderItsCurrentNameAndAnUnknownIdKeepsOnlyItsWords() {
         let lookup = ChatReferenceLookup(
             items: [
@@ -225,5 +348,45 @@ final class ChatContentTests: XCTestCase {
             ChatDraftSyntax.renaming(
                 "Read #Plan and #Plan B, not `#Plan`", from: ["plan": "Plan", "long": "Plan B"], to: current),
             "Read #Roadmap and #Plan B, not `#Plan`")
+    }
+
+    func testASentMessageKeepsTwoReferencesOfOneNameApart() {
+        let sent = ["first": "Plan", "second": "Plan 2"]
+        let read = { (names: [String]) -> (text: String, ids: [String]) in
+            let current = ChatDraftSyntax.respelled(
+                [ChatDraftReference(id: "first", title: names[0]), ChatDraftReference(id: "second", title: names[1])],
+                sent: sent)
+            let text = ChatDraftSyntax.renaming("Compare #Plan with #Plan 2", from: sent, to: current)
+            return (text, ChatDraftSyntax.presentReferences(in: text, references: current))
+        }
+        XCTAssertEqual(read(["Plan", "Plan"]).text, "Compare #Plan with #Plan 2")
+        XCTAssertEqual(read(["Plan", "Plan"]).ids, ["first", "second"])
+        XCTAssertEqual(read(["Plan", "Roadmap"]).text, "Compare #Plan with #Roadmap")
+        // Renamed to one name since.
+        XCTAssertEqual(read(["Roadmap", "Roadmap"]).text, "Compare #Roadmap with #Plan 2")
+        XCTAssertEqual(read(["Roadmap", "Roadmap"]).ids, ["first", "second"])
+    }
+
+    func testASentMessageFollowsNamesThatMovedToAnotherView() {
+        let sent = ["first": "Plan", "second": "Next"]
+        let current = ChatDraftSyntax.respelled(
+            [ChatDraftReference(id: "first", title: "Next"), ChatDraftReference(id: "second", title: "Plan 2")],
+            sent: sent)
+        let text = ChatDraftSyntax.renaming("Finish #Plan 2 weeks before #Next", from: sent, to: current)
+        XCTAssertEqual(text, "Finish #Next 2 weeks before #Plan 2")
+        XCTAssertEqual(ChatDraftSyntax.presentReferences(in: text, references: current), ["first", "second"])
+    }
+
+    func testANameKeptFromTheMessageGivesWayToACurrentOne() {
+        let sent = ["first": "Plan", "second": "Plan 2", "third": "Notes"]
+        let titles = { (names: [String]) -> [String] in
+            ChatDraftSyntax.respelled(
+                zip(["first", "second", "third"], names).map { ChatDraftReference(id: $0, title: $1) }, sent: sent
+            ).map(\.title)
+        }
+        XCTAssertEqual(titles(["Roadmap", "Roadmap", "Plan"]), ["Roadmap", "Plan 2", "Plan"])
+        XCTAssertEqual(titles(["Roadmap", "Roadmap", "Plan 2"]), ["Roadmap", "Roadmap 2", "Plan 2"])
+        // The one the message already calls by the shared name keeps it, whatever the order.
+        XCTAssertEqual(titles(["Notes", "Next", "Notes"]), ["Plan", "Next", "Notes"])
     }
 }

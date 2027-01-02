@@ -9,14 +9,19 @@ struct GitRepositoryPage: View {
     let repositories: GitRepositories
     let path: String
     var workspace: MobileWorkspace?
+    /// Opens a view of the project, closing Git; nil where nothing can.
+    var openView: ((String) -> Void)?
     @State private var actions: GitBranchActions
 
-    init(client: any MachineRequesting, repositories: GitRepositories, path: String, workspace: MobileWorkspace? = nil)
-    {
+    init(
+        client: any MachineRequesting, repositories: GitRepositories, path: String, workspace: MobileWorkspace? = nil,
+        openView: ((String) -> Void)? = nil
+    ) {
         self.client = client
         self.repositories = repositories
         self.path = path
         self.workspace = workspace
+        self.openView = openView
         _actions = State(initialValue: GitBranchActions(repositories: repositories, path: path))
     }
 
@@ -28,16 +33,12 @@ struct GitRepositoryPage: View {
             if repositories.busy {
                 GitBusyRow(text: repositories.progress ?? String(localized: "Working"))
             }
-            if let problem = repositories.problem {
+            if let problem = repositories.problem ?? refs.problem {
                 Label(problem, lucideIcon: "triangle-alert").foregroundStyle(MobileStyle.statusError)
             }
             if let checkout {
                 Section {
-                    LabeledContent(
-                        "Branch",
-                        value: checkout.branch
-                            ?? (checkout.status?.detached == true
-                                ? String(localized: "Detached HEAD") : String(localized: "No commits")))
+                    LabeledContent("Branch", value: GitPanel.pillTitle([checkout]))
                     if let upstream = checkout.status?.upstream {
                         LabeledContent("Upstream", value: upstream)
                     }
@@ -97,7 +98,9 @@ struct GitRepositoryPage: View {
                         Label(String(localized: "History"), lucideIcon: "git-commit-horizontal")
                     }
                     NavigationLink {
-                        GitWorktreesPage(client: client, repositories: repositories, repo: path, workspace: workspace)
+                        GitWorktreesPage(
+                            client: client, repositories: repositories, repo: path, workspace: workspace,
+                            openView: openView)
                     } label: {
                         Label(String(localized: "Worktrees"), lucideIcon: "folder-git-2")
                     }
@@ -163,10 +166,7 @@ struct GitDivergedRow: View {
     }
 
     private func pull(_ strategy: String) {
-        Task {
-            await repositories.act(
-                client: client, cwd: checkout.path, kind: "pull", extra: ["strategy": .string(strategy)])
-        }
+        Task { await repositories.pull(client: client, cwd: checkout.path, strategy: strategy) }
     }
 }
 
@@ -207,32 +207,31 @@ struct GitIncomingBanner: View {
     }
 
     private func pull(_ strategy: String?) {
-        Task {
-            await repositories.act(
-                client: client, cwd: checkout.path, kind: "pull",
-                extra: strategy.map { ["strategy": .string($0)] } ?? [:])
-        }
+        Task { await repositories.pull(client: client, cwd: checkout.path, strategy: strategy) }
     }
 }
 
 @MainActor @Observable final class GitRefsState {
     private(set) var refs: [GitRef] = []
     private(set) var stashes: [GitStash] = []
-    private(set) var loading = false
+    private let state = RemotePageState()
 
     var branches: [GitRef] { refs.filter { $0.kind == .local } }
+    var loading: Bool { state.loading }
+    /// Why the last read failed; what an earlier one found stays.
+    var problem: String? { state.problem }
 
     func clear() {
         refs = []
         stashes = []
+        state.problem = nil
     }
 
     func load(client: any MachineRequesting, cwd: String) async {
-        loading = refs.isEmpty
-        defer { loading = false }
-        if let answer = try? await client.request(.gitRefs, payload: .object(["cwd": .string(cwd)]))
-            .decoded(as: GitRefsResult.self)
-        {
+        await state.read(loaded: !refs.isEmpty) { stillTheLatest in
+            let answer = try await client.request(.gitRefs, payload: .object(["cwd": .string(cwd)]))
+                .decoded(as: GitRefsResult.self)
+            try stillTheLatest()
             refs = answer.refs
             stashes = answer.stashes
         }

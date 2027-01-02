@@ -174,6 +174,8 @@ describe('isSystemSettingsPane', () => {
 });
 
 describe('hardenGuestPreferences', () => {
+    const ownsNone = (): boolean => false;
+
     test('strips a preload and Node from a browser node or a preview', () => {
         for (const partition of ['persist:ruimte', 'preview']) {
             const preferences: GuestWebPreferences = {
@@ -184,7 +186,7 @@ describe('hardenGuestPreferences', () => {
                 contextIsolation: false,
                 sandbox: false
             };
-            expect(hardenGuestPreferences(preferences)).toBe(true);
+            expect(hardenGuestPreferences(preferences, ownsNone)).toBe(true);
             expect(preferences).toEqual({
                 partition,
                 nodeIntegration: false,
@@ -199,24 +201,24 @@ describe('hardenGuestPreferences', () => {
     test('a page never takes the window out of fullscreen itself', () => {
         for (const partition of ['persist:ruimte', 'preview']) {
             const asked: GuestWebPreferences = { partition, disableHtmlFullscreenWindowResize: false };
-            expect(hardenGuestPreferences(asked)).toBe(true);
+            expect(hardenGuestPreferences(asked, ownsNone)).toBe(true);
             expect(asked.disableHtmlFullscreenWindowResize).toBe(true);
 
             const missing: GuestWebPreferences = { partition };
-            expect(hardenGuestPreferences(missing)).toBe(true);
+            expect(hardenGuestPreferences(missing, ownsNone)).toBe(true);
             expect(missing.disableHtmlFullscreenWindowResize).toBe(true);
         }
 
         const refused: GuestWebPreferences = { partition: 'persist:other', disableHtmlFullscreenWindowResize: false };
-        expect(hardenGuestPreferences(refused)).toBe(false);
+        expect(hardenGuestPreferences(refused, ownsNone)).toBe(false);
         expect(refused).toEqual({ partition: 'persist:other', disableHtmlFullscreenWindowResize: false });
     });
 
     test("refuses any other session, the app window's own among them", () => {
-        expect(hardenGuestPreferences({})).toBe(false);
-        expect(hardenGuestPreferences({ partition: '' })).toBe(false);
-        expect(hardenGuestPreferences({ partition: 'persist:other' })).toBe(false);
-        expect(hardenGuestPreferences({ partition: 'ruimte' })).toBe(false);
+        expect(hardenGuestPreferences({}, ownsNone)).toBe(false);
+        expect(hardenGuestPreferences({ partition: '' }, ownsNone)).toBe(false);
+        expect(hardenGuestPreferences({ partition: 'persist:other' }, ownsNone)).toBe(false);
+        expect(hardenGuestPreferences({ partition: 'ruimte' }, ownsNone)).toBe(false);
     });
 
     test("takes a machine's partition only when the window made it, whatever the element named", () => {
@@ -224,7 +226,6 @@ describe('hardenGuestPreferences', () => {
 
         expect(hardenGuestPreferences({ partition: mine }, (partition) => partition === mine)).toBe(true);
         expect(hardenGuestPreferences({ partition: 'ruimte-machine-other' }, (partition) => partition === mine)).toBe(false);
-        expect(hardenGuestPreferences({ partition: mine })).toBe(false);
     });
 });
 
@@ -271,7 +272,6 @@ describe('the render window', () => {
     test('has an in-memory partition of its own that no webview may name', () => {
         expect(RENDER_PARTITION.startsWith('persist:')).toBe(false);
         expect(RENDER_PARTITION.startsWith('ruimte-machine-')).toBe(false);
-        expect(hardenGuestPreferences({ partition: RENDER_PARTITION })).toBe(false);
         expect(hardenGuestPreferences({ partition: RENDER_PARTITION }, () => true)).toBe(false);
     });
 });

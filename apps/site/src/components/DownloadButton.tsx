@@ -3,7 +3,7 @@
 import { Download } from 'lucide-react';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { downloadPlatform } from '@/lib/download-platform';
-import { PLATFORMS, type Platform } from '@/lib/release.ts';
+import { PLATFORMS, type Platform, STATION_URL } from '@/lib/release.ts';
 
 interface LatestRelease {
     readonly version: string;
@@ -46,10 +46,10 @@ export function DownloadButton() {
     const detail = build === null ? null : platform === 'mac' ? build.arch : `${build.format}, ${build.arch}`;
 
     return (
-        <div className="flex flex-col items-start gap-3">
+        <div className="flex flex-col items-center gap-3">
             <a
                 href={available ? `/download/${platform}` : '#download'}
-                className="inline-flex items-center gap-2.5 rounded-full bg-text px-6 py-3.5 text-[15px] font-medium text-bg shadow-[0_1px_2px_rgb(0_0_0/0.2)] transition-[background-color,transform] hover:bg-white active:scale-[0.96]"
+                className="inline-flex items-center h-13 gap-2.5 rounded-action bg-white px-6 text-[17px] font-medium text-black transition-[background-color,transform] hover:bg-white/90 active:scale-[0.96]"
             >
                 <Download size={18} strokeWidth={2.2} />
                 {available && build !== null ? `Download for ${build.os}` : 'Choose a download'}
@@ -70,7 +70,7 @@ export function DownloadButton() {
                 </a>
             </div>
             {!available && (
-                <a href="https://station.ruimte.app" className="text-[14px] text-text underline underline-offset-4">
+                <a href={STATION_URL} className="text-[14px] text-text underline underline-offset-4">
                     Open the web app
                 </a>
             )}

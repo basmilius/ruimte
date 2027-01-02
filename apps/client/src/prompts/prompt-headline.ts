@@ -1,7 +1,7 @@
 import { toolSummary } from '@adecore/agents-react/chat';
 import type { PromptSubject } from '@adecore/agents-react/prompts';
 import i18next from 'i18next';
-import { isRuimtePrompt, launchApprovalHeading, mergeProposalHeading, tunnelProposalHeading } from '@/prompts/ruimte-prompts';
+import { isRuimtePrompt, launchApprovalHeading, mergeProposalHeading, tunnelProposalHeading, waitingHeading } from '@/prompts/ruimte-prompts';
 
 /*
  * What a prompt asks, as one line for the folded stack: the words its card is headed with, so the
@@ -22,6 +22,9 @@ export function promptHeadline(subject: PromptSubject): string {
     if (data.kind === 'computer-approval') {
         return i18next.t('prompts:computer.heading', { app: data.request.app.name });
     }
+    if (data.kind === 'browser-run-approval') {
+        return i18next.t('prompts:browserRun.heading', { host: data.request.host });
+    }
     if (data.kind === 'secret-request') {
         return data.request.label;
     }
@@ -37,8 +40,5 @@ export function promptHeadline(subject: PromptSubject): string {
     if (data.kind === 'launch-approval') {
         return launchApprovalHeading(data.approval);
     }
-    if (data.request?.title) {
-        return data.request.title;
-    }
-    return data.request ? i18next.t(`prompts:waiting.${data.request.kind}`, { tool: data.request.toolName }) : i18next.t('prompts:waiting.heading');
+    return data.request?.title || waitingHeading(data.request);
 }

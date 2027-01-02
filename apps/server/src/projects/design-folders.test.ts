@@ -1,18 +1,16 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { beforeEach, describe, expect, test } from 'bun:test';
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withNodeAsView, type ProjectView } from '@ruimte/contracts';
+import { tempHomes } from '../temp-home-test-helpers.ts';
 import { moveDesignFolders, settleDesignFolders, takenDesignFolders } from './design-folders.ts';
+
+const newProject = tempHomes('ruimte-designs-');
 
 let project: string;
 
 beforeEach(async () => {
-    project = await mkdtemp(join(tmpdir(), 'ruimte-designs-'));
-});
-
-afterEach(async () => {
-    await rm(project, { recursive: true, force: true });
+    project = await newProject();
 });
 
 function design(id: string, path: string): ProjectView {

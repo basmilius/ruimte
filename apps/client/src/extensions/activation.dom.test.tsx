@@ -4,6 +4,7 @@ import { defaultCanvases, focusedCanvas } from '@/state/canvas';
 import type { CanvasNode } from '@/state/canvas-model';
 import { useDocument } from '@/state/document';
 import { useFiles } from '@/state/files';
+import { canvasOf } from '../../testing/project-fixtures';
 
 const CARD = { kind: 'extension', id: 'card-1', extension: 'acme.board', type: 'card' };
 
@@ -11,10 +12,6 @@ let stop: (() => void) | null = null;
 
 function note(id: string): CanvasNode {
     return { id, kind: 'note', title: id, x: 0, y: 0, w: 100, h: 100 } as CanvasNode;
-}
-
-function canvasView(id: string): never {
-    return { kind: 'canvas', id, name: id, nodes: [], texts: [], edges: [], layouts: [] } as never;
 }
 
 function twoCells(left: string, right: string) {
@@ -91,7 +88,7 @@ describe('watching what loads an extension', () => {
 
     test('asks when a node of the extension comes in a cell without the focus, and then wants it loaded', () => {
         jest.useFakeTimers();
-        useDocument.setState({ views: [canvasView('view-1'), canvasView('view-2')], activeViewId: 'view-1', layout: twoCells('view-1', 'view-2') });
+        useDocument.setState({ views: [canvasOf('view-1'), canvasOf('view-2')], activeViewId: 'view-1', layout: twoCells('view-1', 'view-2') });
 
         let checks = 0;
 
@@ -125,7 +122,7 @@ describe('watching what loads an extension', () => {
             raw: { kind: 'extension', id: 'view-2', name: 'Board', extension: 'acme.board', type: 'board' }
         };
 
-        useDocument.setState({ views: [canvasView('view-1'), board], activeViewId: 'view-1', layout: twoCells('view-1', 'view-1b') });
+        useDocument.setState({ views: [canvasOf('view-1'), board], activeViewId: 'view-1', layout: twoCells('view-1', 'view-1b') });
 
         let checks = 0;
 

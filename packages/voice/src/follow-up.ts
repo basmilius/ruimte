@@ -20,8 +20,6 @@ export interface VoiceChatThread {
     activeTurnId: string | null | undefined;
 }
 
-const MAX_ANSWER_CHARS = 12_000;
-
 /*
  * What the voice gets of an answer. It summarizes in a sentence or two, so more only costs appends
  * before it can speak; the rest stays in the chat, where chat.read reads it on request.
@@ -34,8 +32,7 @@ function answerOf(thread: VoiceChatThread, turnId: string): string {
         .filter((item): item is Extract<ChatItem, { kind: 'assistant' }> => item.kind === 'assistant' && item.turnId === turnId && !item.parentToolUseId)
         .map((item) => item.text.trim())
         .filter(Boolean)
-        .join('\n\n')
-        .slice(0, MAX_ANSWER_CHARS);
+        .join('\n\n');
 }
 
 /*

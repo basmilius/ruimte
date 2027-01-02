@@ -6,6 +6,7 @@ interface DialogRequest {
     body?: string;
     danger?: boolean;
     field?: { placeholder?: string; initial?: string };
+    // Answered by index, since two choices may read the same.
     choices?: readonly string[];
     answer(value: string | null): void;
 }

@@ -2,6 +2,7 @@ import type { ComponentType } from 'react';
 import type {
     AgentInfo,
     AgentMode,
+    agents,
     CanvasArea,
     CanvasView,
     ClientEvents,
@@ -130,15 +131,7 @@ export interface TestHostAnswers {
      */
     'agents.stream'?(options: { prompt: string; context?: string[]; provider?: string; signal: AbortSignal }): Answer<string[]> | AsyncIterable<string>;
     /** A chat node on the canvas in front by default. */
-    'agents.start'?(options: {
-        prompt?: string;
-        provider?: string;
-        title?: string;
-        mode?: AgentMode;
-        near?: NodeRef[];
-        folder?: string;
-        hidden?: boolean;
-    }): Answer<NodeRef>;
+    'agents.start'?(options: Parameters<typeof agents.start>[0]): Answer<NodeRef>;
     'chats.list'?(): Answer<ChatSummary[]>;
     'chats.send'?(chatId: string, text: string): Answer<void>;
     'files.readText'?(path: string): Answer<string>;
@@ -218,8 +211,7 @@ export interface TestToast {
     reveal: boolean;
 }
 
-/** Something drawn into the page of a `*.dom.test.tsx` file. Each step waits for what React does after it. */
-/** Each step lets React finish inside `act` and waits on no timer, so it works under `jest.useFakeTimers()` too. */
+/** Something drawn into the page of a `*.dom.test.tsx` file. Each step lets React finish inside `act` and waits on no timer, so it works under `jest.useFakeTimers()` too. */
 export interface TestScreen {
     container: HTMLElement;
     /** What the page says, as a person reads it. */

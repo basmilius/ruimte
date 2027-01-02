@@ -129,8 +129,12 @@ final class VoiceCoordinator {
     private(set) var route: String?
     /// Per machine, whether it holds an OpenAI key for Voice, as `voice.keyStatus` last said.
     private(set) var keys: [String: Bool] = [:]
-    /// Per machine, how Voice talks there as the machine last said; absent while it stores none or was not read.
+    /// The machines whose last `voice.keyStatus` failed; what they said before still stands in `keys`.
+    private(set) var uncheckedKeys: Set<String> = []
+    /// Per machine, how Voice talks there, with a choice the machine has yet to answer; absent until it was read.
     private(set) var stored: [String: VoicePreferences] = [:]
+    /// The same without that choice, for when the machine refuses it.
+    @ObservationIgnored private var confirmed: [String: VoicePreferences] = [:]
 
     @ObservationIgnored private let makeMedia: @MainActor () -> any VoiceMedia
     @ObservationIgnored private let makeAudio: @MainActor () -> any VoiceAudio
@@ -195,12 +199,12 @@ final class VoiceCoordinator {
     /// Whether the mic button shows for a project on this machine: the app may use the microphone, the machine
     /// answers `voice.start`, and `voice.keyStatus` last said it holds a key. A machine without one offers no mic.
     func offers(machineID: String, client: any MachineRequesting) -> Bool {
-        declaresMicrophone && (client as? MachineFeatures)?.answers(.voiceStart) == true && keys[machineID] == true
+        declaresMicrophone && client.machineAnswers(.voiceStart) && keys[machineID] == true
     }
 
     /// Asks the machine whether it holds a key, once it answers the request.
     func refreshKey(machineID: String, client: any MachineRequesting) async {
-        guard declaresMicrophone, (client as? MachineFeatures)?.answers(.voiceKeyStatus) == true else {
+        guard declaresMicrophone, client.machineAnswers(.voiceKeyStatus) else {
             keys[machineID] = nil
             return
         }
@@ -208,8 +212,10 @@ final class VoiceCoordinator {
             let result = try WireRequest.voiceKeyStatus.validateResult(try await client.request(.voiceKeyStatus))
                 .decoded(as: VoiceKeyStatus.self)
             keys[machineID] = result.present
+            uncheckedKeys.remove(machineID)
+        } catch is CancellationError {
         } catch {
-            keys[machineID] = nil
+            uncheckedKeys.insert(machineID)
         }
     }
 
@@ -222,7 +228,7 @@ final class VoiceCoordinator {
 
     /// Whether the machine keeps how Voice talks, so the phone can show and change it there.
     func keepsPreferences(client: any MachineRequesting) -> Bool {
-        (client as? MachineFeatures)?.answers(.voicePreferences) == true
+        client.machineAnswers(.voicePreferences)
     }
 
     /// Reads what the machine stores and follows every change any client makes, once it answers the request.
@@ -230,6 +236,7 @@ final class VoiceCoordinator {
         preferenceWatches.removeValue(forKey: machineID)?()
         guard keepsPreferences(client: client) else {
             stored[machineID] = nil
+            confirmed[machineID] = nil
             return
         }
         preferenceWatches[machineID] = client.subscribe(.voicePreferences) { [weak self] state in
@@ -248,7 +255,6 @@ final class VoiceCoordinator {
 
     /// Stores a choice on the machine, shown at once and taken back when the machine refuses it.
     func setPreferences(_ chosen: VoicePreferences, machineID: String, client: any MachineRequesting) async {
-        let before = stored[machineID]
         stored[machineID] = chosen
         var payload: [String: JSONValue] = ["language": .string(chosen.language), "voice": .string(chosen.voice)]
         if let speechEagerness = chosen.speechEagerness { payload["speechEagerness"] = .string(speechEagerness) }
@@ -259,20 +265,24 @@ final class VoiceCoordinator {
                 )
                 .decoded(as: VoicePreferencesState.self), machineID: machineID)
         } catch {
-            stored[machineID] = before
+            stored[machineID] = confirmed[machineID]
         }
     }
 
     private func adopt(_ state: VoicePreferencesState, machineID: String) {
-        guard let preferences = state.preferences else {
-            stored[machineID] = VoicePreferences(
-                language: deviceLanguage(), voice: VoicePreferences.defaultVoice,
-                speechEagerness: state.supportsSpeechEagerness == true ? VoicePreferences.defaultSpeechEagerness : nil)
-            return
-        }
-        stored[machineID] = VoicePreferences(
-            language: preferences.language.rawValue, voice: preferences.voice.rawValue,
-            speechEagerness: preferences.speechEagerness?.rawValue)
+        let adopted =
+            if let preferences = state.preferences {
+                VoicePreferences(
+                    language: preferences.language.rawValue, voice: preferences.voice.rawValue,
+                    speechEagerness: preferences.speechEagerness?.rawValue)
+            } else {
+                VoicePreferences(
+                    language: deviceLanguage(), voice: VoicePreferences.defaultVoice,
+                    speechEagerness: state.supportsSpeechEagerness == true
+                        ? VoicePreferences.defaultSpeechEagerness : nil)
+            }
+        stored[machineID] = adopted
+        confirmed[machineID] = adopted
     }
 
     // MARK: Who holds it
@@ -297,11 +307,6 @@ final class VoiceCoordinator {
         guard phase == .idle, owner == nil else { return }
         attempt += 1
         let current = attempt
-        // An end leaves nothing behind, but a start never builds on what an earlier one might have.
-        for cancel in subscriptions { cancel() }
-        subscriptions = []
-        media?.close()
-        media = nil
         owner = scene
         lastScene = scene
         self.target = target
@@ -370,7 +375,7 @@ final class VoiceCoordinator {
             try await media.accept(answer: result.sdp)
             guard current == attempt else { return }
             try audio.activate(owner: scene)
-            route = (audio as? AudioRouteNaming)?.route
+            route = audio.route
         } catch is CancellationError {
             if current == attempt { end(nil, tellMachine: true) }
         } catch {
@@ -383,8 +388,6 @@ final class VoiceCoordinator {
         guard owner == scene else { return }
         end(nil, tellMachine: true)
     }
-
-    func sceneClosed(_ scene: String) { stop(scene: scene) }
 
     /// Turns the microphone off or on again; the session and the reply go on either way.
     func setMuted(_ muted: Bool, scene: String) {
@@ -425,7 +428,7 @@ final class VoiceCoordinator {
         }
     }
 
-    func confirm(scene: String, token: String, decision: String) async -> Bool {
+    private func confirm(scene: String, token: String, decision: String) async -> Bool {
         guard owner == scene, let sessionID, let client else { return false }
         let payload: JSONValue = .object([
             "sceneId": .string(scene), "sessionId": .string(sessionID), "token": .string(token),
@@ -544,7 +547,6 @@ final class VoiceCoordinator {
         case .caption(let caption):
             transcript.add(caption)
             heard(caption.speaker)
-        case .started: break
         case .lost:
             let message = String(localized: "The audio connection to OpenAI dropped, so Voice stopped.")
             end(.message(message), tellMachine: true)
@@ -674,9 +676,3 @@ final class VoiceCoordinator {
         return error.localizedDescription
     }
 }
-
-@MainActor protocol AudioRouteNaming {
-    var route: String? { get }
-}
-
-extension AudioSessionController: AudioRouteNaming {}

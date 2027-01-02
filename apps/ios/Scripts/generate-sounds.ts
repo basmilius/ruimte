@@ -1,26 +1,17 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { SOUND_MOTIFS, SOUND_PACKS } from '../../client/src/state/sounds.ts';
 import { root, writeGenerated } from './generated.ts';
 
 // The desktop's notification packs, so a push on the phone sounds as the same event does on the computer.
 const source = resolve(root, '../client/src/attention/sounds');
-const checking = process.argv.includes('--check');
 const events = Object.entries(SOUND_MOTIFS) as [string, string][];
+
+const outputs = new Map<string, string | Uint8Array>();
 
 for (const pack of SOUND_PACKS) {
     for (const [, motif] of events) {
-        const from = readFileSync(resolve(source, pack, `${motif}.wav`));
-        const destination = resolve(root, 'App/Resources/Sounds', `ruimte-${pack}-${motif}.wav`);
-        if (checking) {
-            if (!existsSync(destination) || !readFileSync(destination).equals(from)) {
-                throw new Error(`Stale generated file: ${destination}`);
-            }
-        } else {
-            await mkdir(resolve(destination, '..'), { recursive: true });
-            await writeFile(destination, from);
-        }
+        outputs.set(`App/Resources/Sounds/ruimte-${pack}-${motif}.wav`, readFileSync(resolve(source, pack, `${motif}.wav`)));
     }
 }
 
@@ -38,4 +29,6 @@ ${events.map(([event, motif]) => `        "${event}": "${motif}",`).join('\n')}
 }
 `;
 
-await writeGenerated(new Map([['Shared/Notifications/NotificationSoundTable.swift', swift]]), `${SOUND_PACKS.length} sound packs`);
+outputs.set('Shared/Notifications/NotificationSoundTable.swift', swift);
+
+await writeGenerated(outputs, `${SOUND_PACKS.length} sound packs`);

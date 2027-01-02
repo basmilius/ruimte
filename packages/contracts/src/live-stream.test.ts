@@ -33,7 +33,7 @@ describe('h264KeyFrame', () => {
 
 describe('LiveStreamDecoder', () => {
     test('a reused input buffer cannot change a partial header or an earlier frame', () => {
-        const frames = [0, 3, 0, 15].map((length, sequence) => ({ sequence, width: 7, height: 8, data: new Uint8Array(length).fill(sequence) }));
+        const frames = [0, 3, 0, 15].map((length, sequence) => ({ sequence, width: 640, height: 360, data: new Uint8Array(length).fill(sequence) }));
         const bytes = Uint8Array.from([...LIVE_STREAM_MAGIC, ...frames.flatMap((frame) => [...encodeLiveStreamFrame(frame)])]);
 
         for (let size = 1; size <= bytes.length; size++) {
@@ -60,18 +60,6 @@ describe('LiveStreamDecoder', () => {
         decoder.push(header.subarray(0, 3));
 
         expect(() => decoder.push(header.subarray(3))).toThrow('too large');
-    });
-
-    test('decodes frames split across arbitrary transport chunks', () => {
-        const encoded = encodeLiveStreamFrame({ sequence: 17, width: 640, height: 360, data: new Uint8Array([1, 2, 3, 4]) });
-        const bytes = new Uint8Array(LIVE_STREAM_MAGIC.byteLength + encoded.byteLength);
-        bytes.set(LIVE_STREAM_MAGIC);
-        bytes.set(encoded, LIVE_STREAM_MAGIC.byteLength);
-        const decoder = new LiveStreamDecoder();
-
-        expect(decoder.push(bytes.slice(0, 5))).toEqual([]);
-        expect(decoder.push(bytes.slice(5, 13))).toEqual([]);
-        expect(decoder.push(bytes.slice(13))).toEqual([{ sequence: 17, width: 640, height: 360, data: new Uint8Array([1, 2, 3, 4]) }]);
     });
 
     test('rejects an unknown stream preamble', () => {

@@ -32,7 +32,7 @@ export function bunLiveSocket(url: string, key: string): LiveSocket {
  * and anything else named for audio or its buffer). The daemon never needs it, so it is dropped as it comes in,
  * before anything could log, count or keep it.
  */
-export function isAudioEvent(type: string): boolean {
+function isAudioEvent(type: string): boolean {
     return /(^|[._])(input_|output_)?audio([._]|$)/.test(type) || type.includes('audio_buffer');
 }
 

@@ -1,8 +1,8 @@
 'use client';
 
-import { BrowserBody, TerminalBody } from '../../app/bodies.tsx';
+import { BrowserBody, NoteText, TerminalBody } from '../../app/bodies.tsx';
 import { CanvasEdge, CanvasNode } from '../../app/canvas.tsx';
-import { AssistantText, ToolRow, UserBubble } from '../../app/chat.tsx';
+import { AssistantText, ToolRow, TurnHeader, UserBubble } from '../../app/chat.tsx';
 import { Dock } from '../../app/chrome.tsx';
 import { useTimeline } from '../../film/playback.ts';
 import { Stage } from '../../film/Stage.tsx';
@@ -37,7 +37,7 @@ function CanvasScene() {
             <CanvasEdge from={CHAT} to={BROWSER} look="target" shown={step >= 3} />
             <CanvasNode rect={GROUP} kind="group" title="Context" />
             <CanvasNode rect={NOTE} kind="note" title="Brief">
-                <div className="px-3 py-2.5 text-[14px] leading-[21px] text-text">An expired cart must not break checkout.</div>
+                <NoteText>An expired cart must not break checkout.</NoteText>
             </CanvasNode>
             <CanvasNode rect={TERMINAL} kind="terminal" title="tests">
                 <TerminalBody>
@@ -54,10 +54,11 @@ function CanvasScene() {
                     <div className="text-term-dim">cart.test.ts: expired cart</div>
                 </TerminalBody>
             </CanvasNode>
-            <CanvasNode rect={CHAT} kind="chat" agent title="Fix the cart" status={step === 3 ? 'running' : 'idle'} selected={step >= 1}>
+            <CanvasNode rect={CHAT} kind="chat" agent title="Fix the cart" status={step >= 2 ? 'running' : 'idle'} selected={step >= 1}>
                 <div className="flex flex-col gap-3 px-4 pt-4">
                     <UserBubble>Fix the two failing tests, then check the cart page.</UserBubble>
-                    {step >= 2 && <ToolRow tool="read" label="Read" detail="tests" />}
+                    {step >= 2 && <TurnHeader seconds={step === 3 ? 38 : 4} state="working" counts={step === 3 ? '3 steps' : '1 step'} />}
+                    {step >= 2 && <ToolRow tool="ruimte" part="Context" detail="read tests" live={step === 2} />}
                     <AssistantText shown={step === 3} text="Both fail on an expired cart. Fixed, and opening the cart page to check it." />
                 </div>
             </CanvasNode>

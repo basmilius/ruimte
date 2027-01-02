@@ -40,6 +40,8 @@ export const COARSE_INTERVAL_MS = 5 * 60_000;
 const OTHER_LIMIT = 50;
 /* A moment for a killed tree to reparent or exit before the reading that is meant to see it. */
 const NUDGE_DELAY_MS = 300;
+/* A warning about a full disk has to go soon after a person makes room, which the coarse interval is too slow for. */
+export const LOW_VOLUME_INTERVAL_MS = 10_000;
 
 type ProcessErrorCode = 'processes-unsupported' | 'process-gone' | 'process-foreign' | 'process-refused';
 
@@ -47,11 +49,11 @@ class ProcessError extends CodedError<ProcessErrorCode> {}
 
 interface ProcessMonitorOptions {
     sampler: ProcessSampler | null;
-    sessions(): { id: string; pid: number; exited: boolean; agent: AgentInfo | null; label?: string }[];
+    sessions(): { id: string; pid: number; exited: boolean; agent: AgentInfo | null; heardAt: number | null; label?: string }[];
     chats(): { id: string; pid: number; provider: AgentKind; status: AgentStatus; updatedAt: number; quietNoted: boolean }[];
     /* What this daemon's sessions carry as `RUIMTE_CONTEXT_URL`, so a stray of another daemon on the machine is not ours. */
     contextUrl(): string | null;
-    projectOf?(nodeId: string): string | null;
+    projectOf(nodeId: string): string | null;
     reportsEnd(kind: AgentKind): boolean;
     /* The machine's home and the open projects, whose volumes are watched for room. */
     folders(): Promise<string[]>;
@@ -96,6 +98,7 @@ export class ProcessMonitor {
     private commandLines = new Map<string, CommandLine | null>();
     private timer: ReturnType<typeof setTimeout> | null = null;
     private nudgeTimer: ReturnType<typeof setTimeout> | null = null;
+    private volumeTimer: ReturnType<typeof setInterval> | null = null;
     private running = false;
     private failureLogged = false;
 
@@ -105,11 +108,7 @@ export class ProcessMonitor {
         this.daemonPid = options.daemonPid ?? process.pid;
         this.uid = options.uid ?? process.getuid?.() ?? -1;
         this.judge = new StuckJudge(options.thresholds);
-        this.volumes = new VolumeWatch({ folders: options.folders, read: options.readVolume ?? readVolume, onChange: () => this.announce() });
-    }
-
-    get supported(): boolean {
-        return this.sampler !== null;
+        this.volumes = new VolumeWatch({ folders: options.folders, read: options.readVolume ?? readVolume, onChange: () => this.volumesChanged() });
     }
 
     subscribe(clientId: string, sink: SessionSink): () => void {
@@ -131,6 +130,7 @@ export class ProcessMonitor {
             clearTimeout(this.nudgeTimer);
             this.nudgeTimer = null;
         }
+        this.watchLowVolumes();
     }
 
     /* A panel opened, or changed its scope or sort. The tempo goes up and the history comes back at once. */
@@ -185,6 +185,13 @@ export class ProcessMonitor {
         this.volumes.dismiss(id);
         if (this.published.some((alert) => alert.id === id)) {
             this.publish(this.published.filter((alert) => alert.id !== id));
+        }
+    }
+
+    /* An agent that speaks again is not silent, and the next reading may be minutes away. No dismissal, so a later silence warns again. */
+    agentHeard(sessionId: string): void {
+        if (this.published.some((alert) => alert.kind === 'silent' && alert.nodeId === sessionId)) {
+            this.publish(this.published.filter((alert) => alert.kind !== 'silent' || alert.nodeId !== sessionId));
         }
     }
 
@@ -271,15 +278,36 @@ export class ProcessMonitor {
 
         this.publish(this.judge.observe(this.observationOf(raw, latest, durationMs, sessions, chats, strays)));
         this.sendSamples(latest, finePoint, coarsePoint, reset);
-        void bestEffort('Reading the room on the volumes', this.volumes.check(raw.at));
+        this.checkVolumes(raw.at);
+    }
+
+    private checkVolumes(at: number): void {
+        void bestEffort('Reading the room on the volumes', this.volumes.check(at));
+    }
+
+    private volumesChanged(): void {
+        this.watchLowVolumes();
+        this.announce();
+    }
+
+    private watchLowVolumes(): void {
+        const wanted = this.running && this.volumes.alerts().length > 0;
+
+        if (wanted && this.volumeTimer === null) {
+            this.volumeTimer = setInterval(() => this.checkVolumes(Date.now()), LOW_VOLUME_INTERVAL_MS);
+        } else if (!wanted && this.volumeTimer !== null) {
+            clearInterval(this.volumeTimer);
+            this.volumeTimer = null;
+        }
     }
 
     private readTable(): RawSample | null {
-        if (this.sampler === null) {
+        const { sampler } = this;
+        if (sampler === null) {
             return null;
         }
         try {
-            return this.sampler.sample();
+            return sampler.sample();
         } catch (e) {
             if (!this.failureLogged) {
                 this.failureLogged = true;
@@ -302,7 +330,7 @@ export class ProcessMonitor {
         const disk = machineDisk(rates);
         return {
             cores: raw.machine.cores,
-            cpu: machineRate(this.live, raw).cpu,
+            cpu: machineRate(this.live, raw),
             memoryUsed: raw.machine.memoryUsed,
             memoryTotal: raw.machine.memoryTotal,
             diskRead: disk.read,
@@ -387,16 +415,30 @@ export class ProcessMonitor {
                 }
                 const processes = group.entries.map((entry) => this.observed(latest, entry));
                 if (group.kind === 'terminal') {
-                    const agent = sessionsById.get(group.nodeId)?.agent;
+                    const session = sessionsById.get(group.nodeId);
+                    const agent = session?.agent;
                     const state =
                         agent && agent.live
-                            ? { kind: agent.kind, status: agent.status, updatedAt: agent.updatedAt, reportsEnd: this.options.reportsEnd(agent.kind) }
+                            ? {
+                                  kind: agent.kind,
+                                  status: agent.status,
+                                  updatedAt: agent.updatedAt,
+                                  heardAt: session.heardAt ?? agent.updatedAt,
+                                  reportsEnd: this.options.reportsEnd(agent.kind)
+                              }
                             : null;
                     return [{ nodeId: group.nodeId, kind: 'terminal', agent: state, processes }];
                 }
                 const chat = chatsById.get(group.nodeId);
                 const state = chat
-                    ? { kind: chat.provider, status: chat.status, updatedAt: chat.updatedAt, reportsEnd: false, quietNoted: chat.quietNoted }
+                    ? {
+                          kind: chat.provider,
+                          status: chat.status,
+                          updatedAt: chat.updatedAt,
+                          heardAt: chat.updatedAt,
+                          reportsEnd: false,
+                          quietNoted: chat.quietNoted
+                      }
                     : null;
                 return [{ nodeId: group.nodeId, kind: 'chat', agent: state, processes }];
             }),
@@ -430,6 +472,7 @@ export class ProcessMonitor {
             ppid: process.ppid,
             name: process.name,
             ownFamily: latest.index.ownFamily.get(entry.identity) ?? null,
+            args: this.commandLines.get(entry.identity)?.args ?? null,
             readable: process.readable,
             cpu: rate?.cpu ?? null,
             memory: rate?.memory ?? null,
@@ -444,7 +487,7 @@ export class ProcessMonitor {
         const cores = after.machine.cores;
         return {
             at: after.at,
-            cpu: machineRate(before, after).cpu,
+            cpu: machineRate(before, after),
             cpuRuimte: ruimte.cpu === null ? null : ruimte.cpu / cores,
             memory: after.machine.memoryUsed,
             memoryRuimte: ruimte.memory,
@@ -462,7 +505,7 @@ export class ProcessMonitor {
         reset: boolean
     ): ProcessesSampleEvent {
         const groups = groupsFor(latest.index, latest.rates, scope, sort, OTHER_LIMIT).map((group) => {
-            const projectId = group.nodeId === null ? null : (this.options.projectOf?.(group.nodeId) ?? null);
+            const projectId = group.nodeId === null ? null : this.options.projectOf(group.nodeId);
             return projectId === null ? group : { ...group, projectId };
         });
         return { at: latest.at, scope, machine: latest.machine, groups, fine, coarse, reset };

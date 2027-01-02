@@ -25,6 +25,11 @@ export function receiveWarnings(endpointId: string, { alerts, volumes = [] }: Pi
         useToasts.getState().dismiss(toastId(endpointId, gone.id));
     }
 
+    // The toast stays until the disk has room, so its figure has to follow.
+    for (const volume of volumes.filter((entry) => useToasts.getState().toasts.some((toast) => toast.id === toastId(endpointId, entry.id)))) {
+        tell(endpointId, volume);
+    }
+
     const fresh = volumes.filter((volume) => !before.some((entry) => entry.id === volume.id && entry.since === volume.since));
 
     if (fresh.length === 0) {

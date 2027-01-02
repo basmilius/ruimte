@@ -7,6 +7,7 @@ import { fileExists } from '@adecore/utils/fs';
 import { isWithin } from '@adecore/utils/path';
 import type { ChatInfo } from '@ruimte/contracts';
 import { checkCwd } from '../agent-calls/project-paths.ts';
+import type { DatabasePlace } from '../database/agent-databases.ts';
 import { locateFile } from '../fs/locate.ts';
 import { cachedRepos } from '../git/repo-cache.ts';
 import { git, toplevel, GitError } from '../git/run.ts';
@@ -19,11 +20,6 @@ async function repositoryOf(directory: string): Promise<string | null> {
     } catch {
         return null;
     }
-}
-
-interface LinkPlace {
-    projectId: string;
-    folder: string;
 }
 
 /*
@@ -76,7 +72,7 @@ export async function resolveUiProjectLink(
     const access = UiSourceAccessSchema.parse(input);
     const place = host.place(info.chatId);
     if (!place || place.projectId !== access.projectId || (await realpath(place.folder)) !== access.folder) {
-        return { state: 'plain', code: 'access-unavailable', reason: 'This chat moved to another project since the agent wrote this.' };
+        return { state: 'plain', code: 'access-unavailable', reason: 'This chat has moved to another project.' };
     }
     if (target.type === 'Node') {
         const node = host.node(target.id);
@@ -84,7 +80,7 @@ export async function resolveUiProjectLink(
             throw new ChatUiRefusal('target-unavailable', 'This node is outside the project or no longer available.');
         }
         if (node.hidden) {
-            return { state: 'plain', label: node.title, reason: 'This agent works out of sight and has no node or view to open.' };
+            return { state: 'plain', label: node.title, reason: 'This agent works in the background and has nothing to open.' };
         }
         return { state: 'chip', projectId: place.projectId, target, label: node.title, viewId: node.canvasId ?? undefined };
     }
@@ -98,7 +94,7 @@ export async function resolveUiProjectLink(
     return resolvePath(host, place, access, cwd, target, history);
 }
 
-async function resolveCommit(host: UiSourceHosts, place: LinkPlace, access: UiSourceAccess, cwd: string, wanted: string): Promise<UiLinkResolution> {
+async function resolveCommit(host: UiSourceHosts, place: DatabasePlace, access: UiSourceAccess, cwd: string, wanted: string): Promise<UiLinkResolution> {
     // The agent's own repository first, then every other checkout of the project folder (submodules, repositories beside it).
     const candidates = new Set<string>();
     for (const directory of [cwd, ...(await cachedRepos(place.folder)).repos.map((repo) => repo.path)]) {
@@ -127,7 +123,7 @@ async function resolveCommit(host: UiSourceHosts, place: LinkPlace, access: UiSo
 }
 
 /* Where the agent's own folder has no such file, the first of the other folders `fs.locate` tries that holds it. */
-async function locatedPath(place: LinkPlace, access: UiSourceAccess, wanted: string): Promise<string> {
+async function locatedPath(place: DatabasePlace, access: UiSourceAccess, wanted: string): Promise<string> {
     const own = resolve(access.cwd, wanted);
     if (isAbsolute(wanted) || (await fileExists(own))) {
         return own;
@@ -138,7 +134,7 @@ async function locatedPath(place: LinkPlace, access: UiSourceAccess, wanted: str
 
 async function resolvePath(
     host: UiSourceHosts,
-    place: LinkPlace,
+    place: DatabasePlace,
     access: UiSourceAccess,
     cwd: string,
     target: Extract<UiLinkTarget, { type: 'File' | 'Diff' }>,

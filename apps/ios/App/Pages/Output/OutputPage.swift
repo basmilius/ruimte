@@ -58,6 +58,9 @@ struct OutputPage: View {
 
     var body: some View {
         PageList {
+            if store.reachable, store.items != nil, let problem = store.problem {
+                MachineProblemRow(problem: problem).pageListLoose()
+            }
             if store.reachable, let items = store.items, !items.isEmpty {
                 filters
                 TimelineView(.periodic(from: .now, by: 60)) { timeline in
@@ -81,7 +84,7 @@ struct OutputPage: View {
         .navigationTitle("Output")
         .navigationSubtitle(projectName ?? "")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $opened) { id in
+        .contentDestination(item: $opened) { id in
             OutputItemPage(
                 context: context, artifactID: id, title: store.items?.first { $0.id == id }?.title ?? "")
         }
@@ -150,10 +153,7 @@ struct OutputPage: View {
         Menu {
             items()
         } label: {
-            HStack(spacing: 6) {
-                Text(verbatim: title)
-                LucideIcon(name: "chevron-down", size: 14).foregroundStyle(MobileStyle.muted)
-            }
+            MenuPillLabel { Text(verbatim: title) }
         }
         .buttonStyle(MobileCapsuleButtonStyle(prominent: picked))
     }
@@ -175,6 +175,7 @@ struct OutputPage: View {
             }
         }
         .buttonStyle(.plain)
+        .markedBeside(item.id)
         .accessibilityIdentifier("output.item.\(item.id)")
         .contextMenu {
             Button(String(localized: "Open"), lucideIcon: "eye") { opened = item.id }
@@ -205,20 +206,6 @@ struct OutputKindGlyph: View {
 
     var body: some View {
         MobileStatusGlyph(tone: .idle, symbol: OutputKind.icon(kind)).accessibilityHidden(true)
-    }
-}
-
-/// Who made a version as a mark: a person, a routine, or an agent's CLI.
-struct OutputMakerIcon: View {
-    let provenance: OutputProvenance
-    var size: CGFloat = 14
-
-    var body: some View {
-        if provenance.maker == .agent, let agent = provenance.agent {
-            ChatProviderMark(provider: agent, size: size).accessibilityHidden(true)
-        } else {
-            Image(lucide: OutputKind.makerIcon(provenance.maker), size: size).accessibilityHidden(true)
-        }
     }
 }
 

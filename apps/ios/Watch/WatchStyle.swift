@@ -14,6 +14,7 @@ enum WatchStyle {
     static let row = Color(rgb: 0x202024)
 
     static let margin: CGFloat = 12
+    static let rowShape = RoundedRectangle(cornerRadius: 19, style: .continuous)
 }
 
 extension Color {

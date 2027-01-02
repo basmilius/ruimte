@@ -6,6 +6,7 @@ import { moveChatDialog } from '@/project/dialogs';
 import { useProposals } from '@/proposals/proposals';
 import { useUi } from '@/state/ui';
 import { clickOn, mount, openSubmenu, until, type Mounted } from '../../testing/dom';
+import { menuItem, menuLabels, typeInto } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
@@ -25,10 +26,6 @@ async function open(summary: { scratch?: boolean }, features?: RequestType[]): P
     await page.renderApp();
 }
 
-function menuLabels(): string[] {
-    return ([...document.querySelectorAll('[role="menuitem"]')] as HTMLElement[]).map((item) => item.textContent ?? '');
-}
-
 /* The fake machine answers every chat as running; a test that needs it quiet says so. */
 async function setChatStatus(status: 'idle' | 'running' | 'needs-you', patch: Partial<ChatInfo> = {}): Promise<void> {
     await act(async () => {
@@ -36,14 +33,6 @@ async function setChatStatus(status: 'idle' | 'running' | 'needs-you', patch: Pa
             byKey: Object.fromEntries(Object.entries(state.byKey).map(([key, row]) => [key, { ...row, info: { ...row.info, status, ...patch } }]))
         }));
     });
-}
-
-function moveRow(): HTMLElement | undefined {
-    return ([...document.querySelectorAll('[role="menuitem"]')] as HTMLElement[]).find((item) => item.textContent?.includes('Move to project'));
-}
-
-function makeProjectRow(): HTMLElement | undefined {
-    return ([...document.querySelectorAll('[role="menuitem"]')] as HTMLElement[]).find((item) => item.textContent?.includes('Make project'));
 }
 
 async function openViewMenu(viewId: string): Promise<void> {
@@ -67,7 +56,7 @@ describe('moving a chat out of Chats, from its view menu', () => {
         await openViewMenu(WRITTEN.id);
         await openSubmenu('Move to project');
         expect(menuLabels()).toEqual(expect.arrayContaining([expect.stringContaining('Make project…'), expect.stringContaining('Other project…')]));
-        await clickOn(makeProjectRow() ?? null);
+        await clickOn(menuItem('Make project'));
         expect(moveChatDialog.get()).toEqual({ chatId: WRITTEN.id, mode: 'make', projectId: null });
         await until(() => document.querySelector('[role="dialog"] #move-chat-name') !== null);
         expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Make project');
@@ -79,8 +68,8 @@ describe('moving a chat out of Chats, from its view menu', () => {
         await open({ scratch: true });
         await setChatStatus('needs-you');
         await openViewMenu(WRITTEN.id);
-        expect(moveRow()?.getAttribute('aria-disabled')).toBe('true');
-        await clickOn(moveRow() ?? null);
+        expect(menuItem('Move to project')?.getAttribute('aria-disabled')).toBe('true');
+        await clickOn(menuItem('Move to project'));
         expect(moveChatDialog.get()).toBeNull();
     });
 
@@ -93,8 +82,8 @@ describe('moving a chat out of Chats, from its view menu', () => {
         );
         await setChatStatus('needs-you', { activeTurnId: null });
         await openViewMenu(WRITTEN.id);
-        expect(moveRow()).toBeDefined();
-        expect(moveRow()!.getAttribute('aria-disabled')).not.toBe('true');
+        expect(menuItem('Move to project')).not.toBeNull();
+        expect(menuItem('Move to project')!.getAttribute('aria-disabled')).not.toBe('true');
         await openSubmenu('Move to project');
         expect(menuLabels()).toEqual(expect.arrayContaining([expect.stringContaining('Make project…'), expect.stringContaining('Other project…')]));
         await act(async () => useProposals.getState().forget('fake-machine'));
@@ -106,11 +95,7 @@ describe('moving a chat out of Chats, from its view menu', () => {
         async function openPalette(): Promise<void> {
             await act(async () => useUi.getState().setPaletteOpen(true));
             await until(() => paletteLabels().length > 2);
-            await act(async () => {
-                const field = document.querySelector<HTMLInputElement>('input[role="combobox"]')!;
-                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'project');
-                field.dispatchEvent(new Event('input', { bubbles: true }));
-            });
+            await typeInto(document.querySelector<HTMLInputElement>('input[role="combobox"]')!, 'project');
         }
 
         afterEach(async () => {
@@ -154,7 +139,7 @@ describe('moving a chat out of Chats, from its view menu', () => {
         await open({ scratch: true });
         await setChatStatus('idle', { delegating: true });
         await openViewMenu(WRITTEN.id);
-        expect(moveRow()?.getAttribute('aria-disabled')).toBe('true');
+        expect(menuItem('Move to project')?.getAttribute('aria-disabled')).toBe('true');
     });
 
     test('a chat in a project offers neither', async () => {

@@ -33,7 +33,7 @@ enum RoutineApproval {
         do {
             _ = try await client.request(answer == .approve ? .routineApprove : .routineDecline, payload: payload)
             return true
-        } catch MachineClientError.server(code: "digest-stale", _) {
+        } catch let error as MachineClientError where error.code == .digestStale {
             return false
         }
     }
@@ -45,8 +45,7 @@ enum RoutineApproval {
                 ? String(localized: "Added through the project file") : String(localized: "Changed outside Ruimte")
         }
         let title = VisibleText.of(madeBy.title)
-        // The daemon's `isExternalActor`: an external MCP client, which has no chat.
-        if madeBy.chatId.hasPrefix("external-") {
+        if isExternalActor(madeBy.chatId) {
             return String(localized: "Added by \(title)", comment: "%@ is the name of an external MCP client")
         }
         return String(localized: "Added by an agent in \"\(title)\"", comment: "%@ is the title of a chat")
@@ -134,13 +133,14 @@ struct RoutineApprovalCard: View {
                 }
                 switch card {
                 case .waiting:
-                    Text("A change to the routine asks again.").font(.caption).foregroundStyle(MobileStyle.muted)
+                    Text("You approve it again after a change to the routine.")
+                        .font(.caption).foregroundStyle(MobileStyle.muted)
                 case .declined:
                     Text("It does not run unless you approve it.").font(.caption).foregroundStyle(MobileStyle.muted)
                 case .changed:
                     warning(
                         String(
-                            localized: "This routine changed while you had it open. Read it again before you answer."),
+                            localized: "This routine changed while you looked at it. Check it again before you answer."),
                         icon: "triangle-alert")
                 }
                 if !connected {

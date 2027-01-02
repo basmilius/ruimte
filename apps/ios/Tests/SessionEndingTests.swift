@@ -28,7 +28,8 @@ final class SessionEndingTests: XCTestCase {
     func testADeleteSaysWhatEndsAndCountsTheAgentsTheyOpened() {
         XCTAssertNil(SessionEnding.warning(chats: 0, terminals: 0, agents: 3))
         XCTAssertEqual(
-            SessionEnding.warning(chats: 1, agents: 0), "The chat ends on this machine, and its conversation is gone.")
+            SessionEnding.warning(chats: 1, terminals: 0, agents: 0),
+            "The chat ends on this machine, and its conversation is gone.")
         XCTAssertEqual(
             SessionEnding.warning(chats: 0, terminals: 1, agents: 0),
             "The terminal ends on this machine, with everything running in it.")

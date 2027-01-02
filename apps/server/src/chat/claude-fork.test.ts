@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { claudeProjectSlug } from '@adecore/agents/chat';
 import { tempHomes } from '../temp-home-test-helpers.ts';
@@ -133,6 +133,25 @@ describe('forkClaudeTranscript', () => {
         expect(parse(await readFile(written.path, 'utf8')).some((entry) => entry.uuid === 'u2')).toBe(false);
         await written.undo();
         expect(await Bun.file(written.path).exists()).toBe(false);
+    });
+
+    test('the copy of a fork in a linked folder lands under the slug of the resolved one, where Claude Code runs', async () => {
+        const source = join(projects, claudeProjectSlug('/work/lexer'));
+        const folder = join(await realpath(projects), 'repo');
+        const link = join(projects, 'link');
+        await mkdir(source, { recursive: true });
+        await mkdir(folder);
+        await symlink(folder, link);
+        await writeFile(join(source, `${SESSION}.jsonl`), transcript());
+        const written = await forkClaudeTranscript({
+            projectsDir: projects,
+            cwd: '/work/lexer',
+            sessionId: SESSION,
+            at: 'whole',
+            forkCwd: link,
+            newSessionId: FORK
+        });
+        expect(written.path).toBe(join(projects, claudeProjectSlug(folder), `${FORK}.jsonl`));
     });
 
     test('a session with no transcript anywhere is refused', async () => {

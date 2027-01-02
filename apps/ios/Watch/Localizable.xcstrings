@@ -11,7 +11,7 @@
         }
       }
     },
-    "%@ goes on." : {
+    "%@ continues." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -96,7 +96,7 @@
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld bezig"
+            "value" : "%lld aan het werk"
           }
         }
       }
@@ -197,6 +197,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Beantwoord het op %@."
+          }
+        }
+      }
+    },
+    "Answer it on your iPhone." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beantwoord het op je iPhone."
           }
         }
       }
@@ -531,7 +541,7 @@
         }
       }
     },
-    "Not sure it arrived" : {
+    "May not have arrived" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -741,6 +751,26 @@
         }
       }
     },
+    "Paused" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gepauzeerd"
+          }
+        }
+      }
+    },
+    "Paused until %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gepauzeerd tot %@"
+          }
+        }
+      }
+    },
     "Stopped with an error" : {
       "localizations" : {
         "nl" : {
@@ -781,16 +811,6 @@
         }
       }
     },
-    "The agent was told no." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "De agent kreeg nee te horen."
-          }
-        }
-      }
-    },
     "The chat did not load." : {
       "localizations" : {
         "nl" : {
@@ -811,7 +831,7 @@
         }
       }
     },
-    "The machine did not take it. The agent still waits." : {
+    "The machine did not accept it. The agent still waits." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -916,7 +936,17 @@
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bezig"
+            "value" : "Aan het werk"
+          }
+        }
+      }
+    },
+    "You denied this request." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je hebt dit verzoek geweigerd."
           }
         }
       }

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { parsePanel, parseWidth, shownPanel, useUi } from './ui';
+import { memoryStorage } from '../../testing/memory-storage';
+import { parseWidth, shownPanel, useUi } from './ui';
 
 describe('ui', () => {
     beforeEach(() => {
@@ -26,16 +27,6 @@ describe('ui', () => {
         expect(useUi.getState().panel).toEqual({ open: false, kind: 'git' });
         useUi.getState().togglePanel();
         expect(useUi.getState().panel).toEqual({ open: true, kind: 'git' });
-    });
-
-    // The panels live in the project's local file now; the keys below are only what a project that
-    // has none of its own starts from, so reading them is the half that still matters.
-    test('the panel the legacy key names is what a project without panels starts from, and anything else is a closed files panel', () => {
-        expect(parsePanel('git')).toEqual({ open: true, kind: 'git' });
-        expect(parsePanel('closed:git')).toEqual({ open: false, kind: 'git' });
-        expect(parsePanel(null)).toEqual({ open: false, kind: 'files' });
-        expect(parsePanel('terminal')).toEqual({ open: false, kind: 'files' });
-        expect(parsePanel('closed:terminal')).toEqual({ open: false, kind: 'files' });
     });
 
     test('a width has to be a positive number', () => {
@@ -118,11 +109,7 @@ describe('the sidebar width', () => {
         stored = new Map();
         Object.defineProperty(globalThis, 'localStorage', {
             configurable: true,
-            value: {
-                getItem: (key: string) => stored.get(key) ?? null,
-                setItem: (key: string, value: string) => void stored.set(key, value),
-                removeItem: (key: string) => void stored.delete(key)
-            }
+            value: memoryStorage(stored)
         });
     });
 

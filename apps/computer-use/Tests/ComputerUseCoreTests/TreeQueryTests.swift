@@ -69,6 +69,14 @@ struct WaitConditionTests {
         #expect(!WaitCondition.value(element: 1, "100").holds([], value: nil))
     }
 
+    @Test func anEmptyValueHoldsOnAnEmptyFieldAndNotOnAMissingOne() {
+        let empty = WaitCondition.value(element: 1, "")
+        #expect(empty.holds(nil, value: ""))
+        #expect(empty.holds(nil, value: "\n"))
+        #expect(!empty.holds(nil, value: "Hello"))
+        #expect(!empty.holds(nil, value: nil))
+    }
+
     @Test func losingTheTreeDoesNotProveTextDisappeared() {
         #expect(!WaitCondition.gone("Exporting").holds(nil, value: nil))
         #expect(!WaitCondition.text("Done").holds(nil, value: nil))
@@ -102,9 +110,8 @@ private final class Posted {
 struct PacedTests {
     @Test func postsEveryStepInOrder() async {
         let posted = Posted()
-        let sent = await Paced.run([1, 2, 3], gap: .zero) { posted.steps.append($0) }
+        await Paced.run([1, 2, 3], gap: .zero) { posted.steps.append($0) }
         #expect(posted.steps == [1, 2, 3])
-        #expect(sent == 3)
     }
 
     @Test func sendsNothingPastTheStepUnderWayOnceCancelled() async {
@@ -116,7 +123,7 @@ struct PacedTests {
                 withUnsafeCurrentTask { $0?.cancel() }
             }
         }
-        #expect(await task.value == 1)
+        await task.value
         #expect(posted.steps == [1])
     }
 }

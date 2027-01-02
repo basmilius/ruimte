@@ -1,37 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { fakeClaude, ManualClock } from '@adecore/agents/testing';
-import type { ChatTurnItem, ProjectContent } from '@ruimte/contracts';
-import { projectOverlays } from '../projects/overlays.ts';
-import { projectLinks } from '../projects/project-file-test-helpers.ts';
-import { ProjectStore } from '../projects/project-store.ts';
-import { bootTestDaemon, type TestDaemon } from '../testing/test-daemon.ts';
+import type { ChatTurnItem } from '@ruimte/contracts';
+import type { ProjectStore } from '../projects/project-store.ts';
+import { canvasContent } from '../testing/canvas-content.ts';
+import { bootTestDaemon, releasedProject, stopAll, type TestDaemon } from '../testing/test-daemon.ts';
 import { answerWake } from '../tunnels/tunnel-proposals.ts';
 
 const CHAT = 'chat-tunnels';
 const CONFIRMED = answerWake({ action: 'add', hostname: 'app.bmnw.nl', port: 5173 }, 'confirmed');
 
-function content(): ProjectContent {
-    return {
-        name: 'repo',
-        color: '#123456',
-        views: [
-            {
-                kind: 'canvas',
-                id: 'main',
-                name: 'Canvas',
-                nodes: [{ id: CHAT, kind: 'chat', title: 'Tunnels', x: 0, y: 0, w: 560, h: 640, provider: 'claude' }],
-                texts: [],
-                edges: [],
-                layouts: []
-            }
-        ]
-    };
-}
+const CONTENT = canvasContent([{ id: CHAT, kind: 'chat', title: 'Tunnels', x: 0, y: 0, w: 560, h: 640, provider: 'claude' }]);
 
 let root: string;
+let home: string;
 let folder: string;
 let store: ProjectStore;
 let projectId: string;
@@ -41,21 +22,12 @@ let releaseTurn: (() => void) | null = null;
 let heldTurn = Promise.withResolvers<void>();
 
 beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'ruimte-deliver-answer-'));
-    folder = join(root, 'repo');
-    await mkdir(folder, { recursive: true });
-    store = new ProjectStore(join(root, 'home'), projectLinks(), projectOverlays(join(root, 'home')));
-
-    const opened = await store.openProject({ folder });
-
-    projectId = opened.summary.projectId;
-    await store.save(projectId, opened.document.rev, content());
-    store.release(projectId);
+    ({ root, home, folder, store, projectId } = await releasedProject('ruimte-deliver-answer-', CONTENT));
     holdTurn = false;
     releaseTurn = null;
     heldTurn = Promise.withResolvers<void>();
     daemon = await bootTestDaemon({
-        home: join(root, 'home'),
+        home,
         store,
         clock: new ManualClock(),
         claudeCli: (io) =>
@@ -76,11 +48,7 @@ beforeEach(async () => {
     await daemon.chats.create({ chatId: CHAT, provider: 'claude', cwd: folder });
 });
 
-afterEach(async () => {
-    await daemon.stop();
-    store.closeAll();
-    await rm(root, { recursive: true, force: true });
-});
+afterEach(() => stopAll([daemon], store, root));
 
 function answered(): ChatTurnItem[] {
     return (daemon.chats.get(CHAT)?.thread.list() ?? []).filter((item): item is ChatTurnItem => item.kind === 'turn' && item.label === CONFIRMED.label);

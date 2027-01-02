@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 import type { ProjectView } from '@ruimte/contracts';
-import { nodesOfView } from '@/state/view-nodes';
 import { callerName, showViewNotice } from './show-view';
 
 function canvas(id: string, nodes: { id: string; title: string }[]): ProjectView {
@@ -19,8 +18,8 @@ describe('callerName', () => {
     const views: ProjectView[] = [canvas('main', [{ id: 'term-1', title: 'Refactor' }]), { kind: 'chat', id: 'chat-1', name: 'Planner', node: {} }];
 
     test('a node on a canvas is its title, a session of its own the name of its view', () => {
-        expect(callerName(views, nodesOfView, 'term-1')).toBe('Refactor');
-        expect(callerName(views, nodesOfView, 'chat-1')).toBe('Planner');
+        expect(callerName(views, 'term-1')).toBe('Refactor');
+        expect(callerName(views, 'chat-1')).toBe('Planner');
     });
 
     test('a later chat of a design is called by its own name', () => {
@@ -32,11 +31,11 @@ describe('callerName', () => {
             node: {},
             chats: [{ id: 'later-1', name: 'Second pass', node: {} }]
         };
-        expect(callerName([...views, design as ProjectView], nodesOfView, 'later-1')).toBe('Second pass');
+        expect(callerName([...views, design as ProjectView], 'later-1')).toBe('Second pass');
     });
 
     test('an id this client has not got yet has no name, and the banner says so in its own words', () => {
-        expect(callerName(views, nodesOfView, 'term-9')).toBeNull();
+        expect(callerName(views, 'term-9')).toBeNull();
         expect(showViewNotice({ agent: null, view: 'Board', follow: true, alreadyThere: false }).message).toStartWith('An agent showed Board');
     });
 });

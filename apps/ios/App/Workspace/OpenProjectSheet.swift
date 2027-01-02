@@ -37,6 +37,7 @@ struct OpenProjectSheet: View {
     @State var path: [OpenProjectStep] = []
     @State private var search = ""
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.movedOn) private var movedOn
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -46,6 +47,7 @@ struct OpenProjectSheet: View {
                     PageGroup(String(localized: "Recent")) {
                         ForEach(Array(recent)) { row in
                             Button {
+                                movedOn()
                                 choose(row.workspace(runtime))
                             } label: {
                                 PageRow(
@@ -105,7 +107,7 @@ struct OpenProjectSheet: View {
     private func state(of machine: Machine) -> String {
         let session = runtime.session(for: machine)
         guard session.connected else {
-            return ProjectMachineHeading.state(reach: .offline, latency: nil, lastSeen: session.lastSeen)
+            return MachineStateLine.state(reach: .offline, latency: nil, lastSeen: session.lastSeen)
         }
         let open = projects.open.filter { $0.machine.id == machine.id }.count
         guard open > 0 else { return String(localized: "Online") }
@@ -155,6 +157,7 @@ private struct OpenProjectFolderPage: View {
     @State private var listing: FsListResult?
     @State private var state = RemotePageState()
     @State private var opening = RemotePageState()
+    @Environment(\.movedOn) private var movedOn
 
     /// Folders with a `.git` in them, which open as projects rather than one folder deeper.
     private var repositories: Set<String> {
@@ -247,6 +250,7 @@ private struct OpenProjectFolderPage: View {
     }
 
     private func open(_ folder: String) async {
+        movedOn()
         await opening.perform {
             let result = try await session.rpc.request(
                 .projectOpen, payload: .object(["folder": .string(folder), "createFolder": .bool(false)]))

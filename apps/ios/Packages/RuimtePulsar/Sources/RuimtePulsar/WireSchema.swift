@@ -78,7 +78,7 @@ public enum JSONValue: Codable, Sendable, Equatable {
         return JSONValue(serialized: object)
     }
 
-    /// U+FEFF as UTF-8 or as a `﻿` escape in any case.
+    /// U+FEFF as UTF-8 or as a `\ufeff` escape in any case.
     static func holdsByteOrderMark(_ data: Data) -> Bool {
         data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> Bool in
             var index = 0
@@ -202,31 +202,41 @@ extension KeyedDecodingContainer {
 }
 
 public enum WireSchema {
-    private static let schemas: Result<JSONValue, Error> = Result {
-        guard let url = Bundle.module.url(forResource: "schemas", withExtension: "json") else {
-            throw WireValidationError.invalid("Missing generated schemas")
+    /// The schemas of a notification, apart from the rest: the notification extension reads only these, and reading all
+    /// of them would cost it most of the memory iOS gives it.
+    private static let pushSchemas = load("push-schemas")
+    private static let schemas = load("schemas")
+
+    private static func load(_ resource: String) -> Result<JSONValue, Error> {
+        Result {
+            guard let url = Bundle.module.url(forResource: resource, withExtension: "json") else {
+                throw WireValidationError.invalid("Missing generated \(resource)")
+            }
+            return try JSONValue.decode(Data(contentsOf: url))
         }
-        return try JSONValue.decode(Data(contentsOf: url))
+    }
+
+    private static func schema(_ name: String) throws -> JSONValue? {
+        if let schema = try pushSchemas.get()[name] { return schema }
+        return try schemas.get()[name]
     }
 
     /// Loads the schemas off the caller's thread at launch, so the first frame on the main actor finds them ready. A
     /// static `let` initializes once under a lock, so a validation that comes first waits for this load.
     public static func preload() {
-        Task.detached(priority: .userInitiated) { _ = schemas }
-    }
-
-    /// The generated schema of `name`, for a choice the app offers from what the wire takes, such as the languages of
-    /// `voice.start`, so the two never drift apart.
-    public static func schema(_ name: String) -> JSONValue? {
-        try? schemas.get()[name]
+        Task.detached(priority: .userInitiated) { _ = (pushSchemas, schemas) }
     }
 
     /// Every generated schema by name, for tests that hold what the app implements to what the schemas stamp.
-    static var all: [String: JSONValue] { (try? schemas.get())?.objectValue ?? [:] }
+    static var all: [String: JSONValue] {
+        [pushSchemas, schemas].reduce(into: [:]) { all, file in
+            all.merge((try? file.get())?.objectValue ?? [:]) { first, _ in first }
+        }
+    }
 
     @discardableResult
     public static func validate(_ name: String, _ value: JSONValue) throws -> JSONValue {
-        guard let schema = try schemas.get()[name] else { throw WireValidationError.invalid("Unknown schema: \(name)") }
+        guard let schema = try schema(name) else { throw WireValidationError.invalid("Unknown schema: \(name)") }
         return try parse(value, schema: schema, path: name, definitions: schema["$defs"])
     }
 
@@ -368,12 +378,23 @@ public enum WireSchema {
             }
             for (key, property) in properties {
                 if let input = object[key] {
-                    result[key] = try parse(input, schema: property, path: "\(path).\(key)", definitions: definitions)
+                    let path = "\(path).\(key)"
+                    if property["x-catch"] == .bool(true) {
+                        // What a newer machine says there is no reason to refuse what it stands in.
+                        result[key] = try? parse(input, schema: property, path: path, definitions: definitions)
+                    } else {
+                        result[key] = try parse(input, schema: property, path: path, definitions: definitions)
+                    }
                 } else if let fallback = property["default"] {
                     result[key] = fallback
                 } else if required.contains(.string(key)) {
                     throw WireValidationError.invalid("Missing \(path).\(key)")
                 }
+            }
+            if let source = object["quoteSource"], properties["quotes"] != nil, properties["quoteSource"] == nil,
+                result["quotes"] == nil
+            {
+                result["quotes"] = quotes(of: source, in: object["text"]?.stringValue ?? "")
             }
             for refinement in schema["x-refinements"]?.arrayValue ?? [] {
                 guard refinementHolds(refinement, result) else { throw fail() }
@@ -383,6 +404,26 @@ public enum WireSchema {
         default: throw WireValidationError.invalid("Unsupported generated schema at \(path)")
         }
         return value
+    }
+
+    /// The `quotes` of a message from a machine before them, which named the source of the one blockquote its text opens
+    /// with. Reads as ADE CORE's `stored-json.ts` does.
+    private static func quotes(of source: JSONValue, in text: String) -> JSONValue? {
+        guard let itemID = source["itemId"], itemID.stringValue != nil,
+            let block = text.range(of: #"^(?:>(?: [^\n]*)?(?:\n|\z))+"#, options: .regularExpression)
+        else { return nil }
+        func place(_ index: String.Index) -> JSONValue { .number(Double(index.utf16Offset(in: text))) }
+        func end(from start: String.Index, to end: String.Index) -> String.Index {
+            text[start..<end].lastIndex { !$0.isWhitespace }.map(text.index(after:)) ?? start
+        }
+        let question = end(from: text.startIndex, to: block.upperBound)
+        var quote: [String: JSONValue] = [
+            "from": .number(0), "to": place(question), "source": .object(["kind": .string("reply"), "itemId": itemID]),
+        ]
+        if let answer = text[question...].firstIndex(where: { !$0.isWhitespace }) {
+            quote["answer"] = .object(["from": place(answer), "to": place(end(from: answer, to: text.endIndex))])
+        }
+        return .array([.object(quote)])
     }
 
     /// The key on a member of an open union this app cannot read, which the generated decoders read as `unknown`.
@@ -486,8 +527,8 @@ public enum WireSchema {
             && property["x-project-entry"] == nil
     }
 
-    private static func projectEntry(_ input: JSONValue, metadata: JSONValue?) throws -> JSONValue {
-        guard let metadata, var entry = input.objectValue else { return input }
+    private static func projectEntry(_ input: JSONValue, metadata: JSONValue) throws -> JSONValue {
+        guard var entry = input.objectValue else { return input }
         let isNode = metadata["node"] == .bool(true)
         if entry["kind"] == .string("unknown"), var raw = entry["raw"]?.objectValue {
             if isNode {

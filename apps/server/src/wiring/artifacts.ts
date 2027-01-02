@@ -5,6 +5,7 @@ import { agentProvenance } from '../artifacts/artifact-provenance.ts';
 import { ArtifactStore } from '../artifacts/artifact-store.ts';
 import { Artifacts } from '../artifacts/artifacts.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
+import { artifactReference, type Reference } from '../projects/references.ts';
 import type { AgentStores, AgentsBundle } from './agents.ts';
 import type { DaemonBundles } from './bundles.ts';
 import type { Later } from './later.ts';
@@ -14,6 +15,8 @@ import type { ProjectsBundle } from './projects.ts';
 export interface ArtifactsBundle {
     store: ArtifactStore;
     artifacts: Artifacts;
+    /* What a `#` to an artifact stands for in a chat's own project; null for the id of anything else. */
+    reference(chatId: string, id: string): Reference | null;
 }
 
 interface ArtifactsInput {
@@ -53,11 +56,19 @@ export async function wireArtifacts(input: ArtifactsInput): Promise<ArtifactsBun
         store,
         home,
         machineId,
-        projects: { known: () => projects.known(), projectOf: (id) => projects.locate(id)?.projectId ?? null },
+        projects: {
+            known: () => projects.known(),
+            projectOf: (id) => projects.locate(id)?.projectId ?? null,
+            placing: (chatId) => projects.index.projectsPlacing(chatId)
+        },
         chats: { findAttachment: (chatId, id) => chatManager.findAttachment(chatId, id), hasStored: (chatId) => chats.hasStored(chatId) },
         machineHome: input.machineHome,
         provenanceOf,
         pinned: () => pinnedVersionsOf(projects.index.pinnedArtifactVersions())
     });
-    return { store, artifacts };
+    return {
+        store,
+        artifacts,
+        reference: (chatId, id) => artifactReference(id, projects.locate(chatId)?.projectId ?? null, (artifactId) => store.get(artifactId))
+    };
 }

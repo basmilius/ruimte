@@ -1,6 +1,6 @@
 import { withFlags, isCanvasView } from '@ruimte/contracts';
 import { migrateFilesCell, NO_LOOSE } from '@/layout/legacy-files-cell';
-import { focusedViewId, layoutOf, viewIdsIn } from '@/layout/split';
+import { cleanLayout, focusedViewId, layoutOf, locateView, openableViewIds, viewIdsIn } from '@/layout/split';
 import { forgetCameraHistories } from '@/state/camera-history';
 import type { DocumentState } from '@/state/document';
 import { localOfView, looseIdsOf, openEditors, settledOn, splitTrash, type DocumentKit } from '@/state/document-model';
@@ -8,7 +8,8 @@ import { localOfView, looseIdsOf, openEditors, settledOn, splitTrash, type Docum
 export function createDocumentContentSlice({
     set,
     get,
-    peers
+    peers,
+    commit
 }: DocumentKit): Pick<
     DocumentState,
     'load' | 'reload' | 'setShared' | 'setFlags' | 'takeAccounts' | 'applyMerge' | 'heldNodeIds' | 'exportViews' | 'fileViews' | 'exportLocal'
@@ -74,11 +75,31 @@ export function createDocumentContentSlice({
         },
 
         applyMerge(merged, canvases, shared, flags) {
-            const { views, trashed } = splitTrash(merged, get().trashed);
+            const before = get();
+            const { views, trashed } = splitTrash(merged, before.trashed);
+            const kept = new Set(views.map((view) => view.id));
+            const gone = before.views.filter((view) => !kept.has(view.id));
+            // Read before the list changes, since a view that left it would count as a loose one.
+            const loose = looseIdsOf(before);
             set({ views, shared, flags, trashed, merging: true });
             for (const [viewId, patch] of Object.entries(canvases)) {
                 peers.canvases.peek(viewId)?.getState().applyExternal(patch);
             }
+
+            if (gone.length > 0) {
+                set((state) => ({
+                    viewLocal: Object.fromEntries(Object.entries(state.viewLocal).filter(([viewId]) => kept.has(viewId))),
+                    lastCanvasViewId: gone.some((view) => view.id === state.lastCanvasViewId) ? (views.find(isCanvasView)?.id ?? null) : state.lastCanvasViewId
+                }));
+                const { layout } = get();
+
+                if (layout !== null && gone.some((view) => locateView(layout, view.id) !== null)) {
+                    commit(cleanLayout(layout, openableViewIds(views), loose));
+                    // Emptied by another writer, not by the person, so the Chats project may open its first chat again.
+                    set({ emptyLayout: false });
+                }
+            }
+
             set({ merging: false });
         },
 
@@ -117,11 +138,9 @@ export function createDocumentContentSlice({
                 ...peers.diagrams.live().map(([viewId]) => viewId)
             ]);
             const next = { ...viewLocal };
-            for (const viewId of open) {
-                next[viewId] = localOfView(
-                    views.find((view) => view.id === viewId),
-                    peers
-                );
+            // The editor of a view that was just deleted lives until the grid lets go of it, and has nothing left to say.
+            for (const view of views.filter((each) => open.has(each.id))) {
+                next[view.id] = localOfView(view, peers);
             }
             return {
                 activeViewId: layout === null ? null : focusedViewId(layout),

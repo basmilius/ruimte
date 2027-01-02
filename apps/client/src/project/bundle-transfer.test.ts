@@ -55,14 +55,12 @@ describe('moveBundle', () => {
     test('moves 600 KB in three pieces that add up to the bundle, each one after the last landed', async () => {
         const log: string[] = [];
         const received: Uint8Array[] = [];
-        const sent: number[] = [];
 
-        await moveBundle(source(log), target(log, received), 'bundle-one', BUNDLE.length, (bytes) => sent.push(bytes));
+        await moveBundle(source(log), target(log, received), 'bundle-one', BUNDLE.length);
 
         expect(received).toHaveLength(3);
         expect(received.map((piece) => piece.length)).toEqual([BYTES_CHUNK_MAX, BYTES_CHUNK_MAX, BUNDLE.length - 2 * BYTES_CHUNK_MAX]);
         expect(Buffer.concat(received)).toEqual(Buffer.from(BUNDLE));
-        expect(sent).toEqual([BYTES_CHUNK_MAX, 2 * BYTES_CHUNK_MAX, BUNDLE.length]);
         expect(log).toEqual([
             `read 0+${BYTES_CHUNK_MAX}`,
             'git.bundlePut',
@@ -94,7 +92,7 @@ describe('moveBundle', () => {
 
     test('stops when the other machine did not keep a piece', async () => {
         const forgetful: BundleTarget = { request: async () => ({ received: 0 }) as never };
-        await expect(moveBundle(source([]), forgetful, 'bundle-one', BUNDLE.length)).rejects.toThrow('lost');
+        await expect(moveBundle(source([]), forgetful, 'bundle-one', BUNDLE.length)).rejects.toThrow('did not receive everything');
     });
 });
 

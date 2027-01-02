@@ -2,6 +2,7 @@ import type { ChatCore } from '@adecore/agents/chat';
 import type { AgentInfo, ChatDelivery, ChatInfo, ChatItem } from '@ruimte/contracts';
 import { voiceActions } from '../actions/voice-actions.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
+import { loadStoredChat } from '../chat/stored-chat.ts';
 import type { SessionManager } from '../sessions/manager.ts';
 import { defineAgentFeature } from './feature.ts';
 
@@ -11,9 +12,11 @@ interface ChatThreadHost {
     info?(chatId: string): Promise<ChatInfo | null>;
 }
 
-/* A prompt into a chat the machine runs, the way a person's composer sends one; Voice prompts no chat that is only a record. */
+/* A prompt into a chat the machine runs, the way a person's composer sends one. */
 interface ChatPromptHost {
     running(chatId: string): boolean;
+    /* Takes a chat that is only a record back into memory, as opening it does, without starting its CLI; false when it has no record. */
+    load(chatId: string): Promise<boolean>;
     send(chatId: string, text: string, delivery: ChatDelivery | undefined): Promise<{ queued: boolean; turnId: string }>;
     /* The daemon's own `chat.clear`, stopping a turn in the way: whoever calls it asked the person first. */
     clear(chatId: string): Promise<void>;
@@ -48,6 +51,7 @@ function chatAccess(chats: ChatCore, sessions: SessionManager): Pick<AgentHost, 
         },
         chatPrompts: {
             running: (chatId) => chats.get(chatId) !== undefined,
+            load: (chatId) => loadStoredChat(chats, chatId),
             send: (chatId, text, delivery) => chats.send(chatId, text, delivery === undefined ? {} : { delivery }),
             clear: (chatId) => chats.clear(chatId, true),
             answer: (chatId, requestId, answers) => chats.answer(chatId, requestId, answers),

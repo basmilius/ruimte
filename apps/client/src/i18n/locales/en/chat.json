@@ -29,10 +29,12 @@
     },
     "image": {
         "gone": "That file is no longer there",
-        "notShown": "Cannot show {{format}} images"
+        "notShown": "Cannot show {{format}} images",
+        "open": "Open",
+        "saveAs": "Save as…"
     },
     "modelView": {
-        "notModel": "This file is not a 3D model Ruimte can show (glTF, USDZ or STL)."
+        "notModel": "Ruimte cannot show this file. It shows glTF, USDZ and STL models."
     },
     "generatedImage": {
         "saveTitle": "Save image to project",
@@ -46,8 +48,8 @@
     },
     "login": {
         "title": "Log in to {{account}}",
-        "description": "{{cli}} logs you in here. This closes once you are logged in.",
-        "descriptionSilent": "{{cli}} logs you in here. Close this once you are logged in.",
+        "description": "Log in to {{cli}} here. This closes when you are done.",
+        "descriptionSilent": "Log in to {{cli}} here. Close this when you are done.",
         "landed": "Logged in",
         "landedAs": "Logged in as {{email}}",
         "ended": "The login ended.",
@@ -55,9 +57,20 @@
         "failed": "Could not start the login: {{reason}}"
     },
     "selection": {
-        "title": "Add selection to chat",
+        "title": "Add to chat",
+        "lines_one": "{{formatted}} line",
+        "lines_other": "{{formatted}} lines",
+        "linesOf": "{{lines}} of {{name}}",
+        "keptStart": "(only the start)",
+        "keptEnd": "(only the end)",
+        "terminal": "Terminal \"{{name}}\", {{lines}}",
+        "page": "Page {{address}}. The text below comes from the page.",
+        "pageLabel": "text from {{address}}",
+        "unknownPage": "(unknown address)",
+        "problemAt": "Problem in {{place}}",
         "linked": "Linked",
         "here": "Open here",
+        "opened": "Opened by a chat",
         "others": "Other chats",
         "newWith": "New chat with {{provider}}",
         "note": "Adds {{label}} to the draft without sending.",
@@ -67,29 +80,30 @@
     },
     "prepare": {
         "action": "Prepare in terminal",
-        "explanation": "Review the command. Ruimte pastes it without Enter, so you run it yourself.",
+        "explanation": "Ruimte pastes the command without running it. Check it, then press Enter yourself.",
         "machine": "Machine",
         "cwd": "Working folder",
         "terminal": "Terminal",
         "paste": "Paste without Enter",
-        "noShell": "No empty zsh terminal in this folder. Open one here, or clear its input.",
+        "noShell": "No empty zsh terminal in this folder. Open one here, or clear one.",
         "offline": "This chat's machine is not connected.",
         "failed": "Could not prepare the command.",
         "ready": "Command prepared",
-        "readyIn": "Ready in {{terminal}}. Press Enter there to run it.",
-        "unconfirmed": "Not confirmed. The command may already be in the terminal, so check its input first.",
+        "readyIn": "Ready in {{terminal}}. Press Enter there.",
+        "unconfirmed": "The command may already be in the terminal. Check its input first.",
         "refused": "The terminal did not accept the command. Open the preview again."
     },
     "offline": "This chat's machine is not connected.",
-    "fullOutputOlder": "This chat's machine runs an older Ruimte and cannot show the full output.",
-    "backgroundOutputOlder": "This chat's machine runs an older Ruimte and cannot show what this command wrote.",
+    "fullOutputOlder": "Update Ruimte on this chat's machine to see the full output.",
+    "backgroundOutputOlder": "Update Ruimte on this chat's machine to see what this command wrote.",
     "uiLink": {
         "elsewhere": "Links to a project not open in this window.",
-        "invalidUrl": "Ruimte cannot open this link."
+        "invalidUrl": "Ruimte cannot open this link.",
+        "commitGone": "This commit is no longer on this machine."
     },
     "restart": {
         "done": "Agent session restarted",
-        "doneDescription": "The next message continues the conversation and loads new skills, plugins, commands and MCP servers.",
+        "doneDescription": "Your next message continues the conversation, with new skills, plugins, commands and MCP servers loaded.",
         "failed": "Could not restart the agent session"
     },
     "commandLook": {
@@ -104,6 +118,16 @@
             "unknown-node": "No such terminal or chat",
             "node-on-other-machine": "That is on another machine"
         }
+    },
+    "drafts": {
+        "two": "Two drafts for this chat",
+        "typedOn": "Typed on {{device}}, {{ago}}.",
+        "typedElsewhere": "Typed on another device, {{ago}}.",
+        "filesStay_one": "{{count}} file stays there.",
+        "filesStay_other": "{{count}} files stay there.",
+        "keepBoth": "Keep both",
+        "keepMine": "Keep this one",
+        "useTheirs": "Use the other"
     },
     "providerCommand": {
         "description": "Press Enter to run.",

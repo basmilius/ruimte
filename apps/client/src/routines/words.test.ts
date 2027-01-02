@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { AgendaBlock } from './agenda';
-import { clockWords, everyWords, foldWords, scheduleWords } from './words';
+import { clockWords, foldWords, scheduleWords } from './words';
 
 // The test region writes its own clock, so a time is read back through the same words.
 function at(time: string): string {
@@ -25,10 +25,6 @@ describe('a repeat within a day in words', () => {
             `Tuesday, every 4 hours from ${at('06:00')} to ${at('22:00')}`
         );
     });
-
-    test('writes a step in minutes or hours', () => {
-        expect([15, 45, 60, 180].map(everyWords)).toEqual(['every 15 minutes', 'every 45 minutes', 'every hour', 'every 3 hours']);
-    });
 });
 
 describe('a folded chip in words', () => {
@@ -44,6 +40,13 @@ describe('a folded chip in words', () => {
     test('says how often the rest of the day runs and until when', () => {
         expect(foldWords({ kind: 'coming', key: 'c', at: 0, blocks: [block('next'), block('next')], every: 60, to: '17:00' }, 'UTC')).toBe(
             `every hour until ${at('17:00')}`
+        );
+    });
+
+    test('ends at the last time of the day where the schedule is on another clock', () => {
+        const last = { ...block('next'), at: Date.UTC(2026, 9, 26, 21, 0) };
+        expect(foldWords({ kind: 'coming', key: 'c', at: 0, blocks: [block('next'), last], every: 60, to: null }, 'UTC')).toBe(
+            `every hour until ${at('21:00')}`
         );
     });
 

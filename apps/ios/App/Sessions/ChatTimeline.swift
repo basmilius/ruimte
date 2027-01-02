@@ -21,13 +21,14 @@ struct ChatTimeline: UIViewControllerRepresentable {
     var topInset: CGFloat = 0
     var bottomInset: CGFloat = 0
     var composer: AnyView?
-    var composerFade: ChatComposerFadeLink?
+    /// Whether the last row of the composer is folded away.
+    var composerFolded = false
     var latestButton: AnyView?
     var status: AnyView?
     var onViewportHeightChanged: (CGFloat) -> Void = { _ in }
     var dismissKeyboard: () -> Void = {}
-    var scrollToLatest = 0
     var onMessagesBelowChanged: (Bool) -> Void = { _ in }
+    var onReadsBackChanged: (Bool) -> Void = { _ in }
     /// Called on every pass that finds the reader near the top with nothing waiting to go in.
     var onNearTop: () -> Void = {}
 
@@ -42,20 +43,20 @@ struct ChatTimeline: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: ChatTimelineController, context: Context) {
-        controller.bind(presentation)
+        controller.bind(presentation, uiModels: uiModels)
         controller.dismissKeyboard = dismissKeyboard
         controller.onMessagesBelowChanged = onMessagesBelowChanged
+        controller.onReadsBackChanged = onReadsBackChanged
         controller.onNearTop = onNearTop
         controller.onViewportHeightChanged = onViewportHeightChanged
-        composerFade?.attach(controller)
-        controller.setComposer(composer, latestButton: latestButton)
+        controller.setComposer(composer, folded: composerFolded, latestButton: latestButton)
         controller.setStatus(status)
         context.animate {
             controller.setViewportInsets(top: topInset, bottom: bottomInset)
         }
         controller.update(entries: presentation.entries, revision: presentation.revision)
         controller.askForEarlierNearTop()
-        controller.scrollToLatest(command: scrollToLatest)
+        controller.scrollToLatest(command: presentation.latestRequest)
         controller.scrollToItem(presentation.requestedItemID, command: presentation.scrollRequest)
     }
 }
@@ -73,26 +74,6 @@ struct ChatToolCallsSetting: ViewModifier {
     }
 }
 
-/// How far below the composer's top the timeline starts to fade, so it keeps showing behind what stands above the
-/// field. It goes straight to the controller: as view state it re-rendered the screen from the composer's own layout
-/// pass, and the app hung in that loop.
-@MainActor final class ChatComposerFadeLink {
-    private weak var controller: ChatTimelineController?
-    private var start: CGFloat = 0
-
-    func update(_ start: CGFloat) {
-        guard abs(start - self.start) >= 0.5 else { return }
-        self.start = start
-        controller?.setComposerFadeStart(start)
-    }
-
-    fileprivate func attach(_ controller: ChatTimelineController) {
-        guard self.controller !== controller else { return }
-        self.controller = controller
-        controller.setComposerFadeStart(start)
-    }
-}
-
 struct ChatViewportGeometry: Equatable {
     let contentHeight: CGFloat
     let height: CGFloat
@@ -104,6 +85,9 @@ struct ChatViewportGeometry: Equatable {
     /// Within one and a half screens of the top, so the page before is there before the reader reaches the edge.
     func isNearTop(_ offset: CGFloat) -> Bool { offset + topInset < height * 1.5 }
     func isNearBottom(_ offset: CGFloat) -> Bool { bottom - offset <= 80 }
+    /// Whether the reader left the end for good. It leaves the inset out and turns back later than it starts, since the
+    /// composer that folds on it changes the inset and would turn it back by itself.
+    func readsBack(_ offset: CGFloat, before: Bool) -> Bool { contentHeight - height - offset > (before ? -40 : 40) }
 
     func revealing(_ frame: CGRect, from offset: CGFloat) -> CGFloat {
         let available = max(0, height - topInset - bottomInset - 16)
@@ -185,6 +169,9 @@ final class ChatTimelineCollection: UICollectionView {
         super.init(frame: frame, collectionViewLayout: layout)
         // Streaming and disclosures resize the hosted view without reconfiguring its collection cell.
         selfSizingInvalidation = .enabledIncludingConstraints
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(returnsToForeground), name: UIApplication.willEnterForegroundNotification,
+            object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
@@ -200,6 +187,26 @@ final class ChatTimelineCollection: UICollectionView {
     private var scrollingToTarget = false
     private var measuredGeometry: ChatViewportGeometry?
     private var contentChangePending = true
+    /// How long rows that just came on screen take to measure themselves.
+    static let settling = 0.6
+    /// The same after a jump to the end, short enough to leave an answer that starts right after it its motion.
+    static let arriving = 0.25
+    private static let followKey = "follow"
+    private var follow = ChatFollow()
+    /// When the list goes on to its end, while that is still to come.
+    private var followDue: Double?
+    /// Where the rows on screen started when the list last followed its end; nil while something else moves it.
+    private var followedTops: [String: CGFloat]?
+    /// Until then the end is taken at once: rows that just came on screen still measure themselves, and what was missed
+    /// in the background is there already.
+    private var jumpsUntil = 0.0
+    /// Replaced by a test, which has no frames of its own.
+    var clock: () -> Double = CACurrentMediaTime
+
+    /// The offset the list is at or, while it follows its end, on its way to.
+    var settledOffset: CGFloat {
+        viewport.followsLatest && followedTops != nil ? geometry.bottom : contentOffset.y
+    }
 
     var geometry: ChatViewportGeometry {
         ChatViewportGeometry(
@@ -218,13 +225,26 @@ final class ChatTimelineCollection: UICollectionView {
         scrollingToTarget = false
         viewport.beginInteraction()
         readingAnchor = nil
+        stopFollowing()
     }
 
-    func finishUserScroll() {
+    /// `staying` leaves the reader there while more comes in below, also where the end is in view.
+    func finishUserScroll(staying: Bool = false) {
         guard viewport.isInteracting else { return }
         viewport.finishInteraction(geometry: geometry, offset: contentOffset.y)
+        if staying { viewport.readHere() }
         readingAnchor = viewport.followsLatest ? nil : captureReadingAnchor?()
         setNeedsLayout()
+    }
+
+    /// Puts what stands `top` points under the top of a row at the top of the list, and leaves the reader there.
+    func showInside(_ id: String, top: CGFloat) {
+        guard let frame = itemFrame?(id) else { return }
+        beginUserScroll()
+        let start = -adjustedContentInset.top
+        let end = max(start, contentSize.height + adjustedContentInset.bottom - bounds.height)
+        contentOffset.y = min(max(frame.minY + top - adjustedContentInset.top, start), end)
+        finishUserScroll(staying: true)
     }
 
     func changeDisclosure(
@@ -250,18 +270,19 @@ final class ChatTimelineCollection: UICollectionView {
 
     private func cancelProgrammaticScroll() {
         scrollingToTarget = false
+        stopFollowing()
         stopScrollingAndZooming()
     }
 
-    func scrollToLatest(animated: Bool) {
+    /// Stands at the end from the next layout pass on, wherever it was. Rows that come on screen for it measure themselves
+    /// only then, and the end they move is taken at once too.
+    func goToLatest() {
         cancelProgrammaticScroll()
         expansion = nil
         readingAnchor = nil
-        // Suppress anchor restoration while pending self-sizing catches up to the explicit scroll command.
-        scrollingToTarget = true
-        layoutIfNeeded()
         viewport.followLatest()
-        scroll(to: geometry.bottom, animated: animated)
+        jumpToEnd(for: Self.arriving)
+        setNeedsLayout()
     }
 
     func scrollToTop(animated: Bool) {
@@ -335,6 +356,149 @@ final class ChatTimelineCollection: UICollectionView {
         return CGPoint(x: proposed.x, y: geometry.clamped(offset))
     }
 
+    /// The rows may have been measured anew since the offset was last set. They stay where they are on screen, and from
+    /// there the list goes to its end on the curve the words are written on.
+    private func followEnd(moved: Bool) {
+        let end = geometry.bottom
+        let now = clock()
+        var shift: CGFloat? = 0
+        var shifts: [String: CGFloat] = [:]
+        if let tops = followedTops {
+            // The row that moved up the most holds its place: under one that grows the list has yet to go on, under one
+            // that folds away it is at its end already.
+            if moved {
+                for (id, top) in tops { shifts[id] = itemTop?(id).map { $0 - top } }
+                shift = shifts.values.min()
+            }
+        } else {
+            follow.rest(at: contentOffset.y)
+            followedTops = [:]
+        }
+        let drawn = follow.drawn(at: now).position
+        if let shift, abs(end - drawn - shift) <= bounds.height, now >= jumpsUntil,
+            easesFollowing
+        {
+            let before = (position: follow.position + shift, end: follow.end + shift)
+            let wait = follow.go(to: end, shift: shift, lead: lead(from: drawn + shift), now: now)
+            if let wait { goOn(after: wait) }
+            place(follow.position)
+            if (follow.position, follow.end) != before { visibleCells.forEach(drawBehind) }
+            if let held = shifts.filter({ $0.value == shift }).keys.compactMap({ itemTop?($0) }).min() {
+                closeGap(above: held, shift: shift, shifts: shifts)
+            }
+        } else {
+            if now >= jumpsUntil { jumpsUntil = now + Self.settling }
+            follow.rest(at: end)
+            place(end)
+            visibleCells.forEach(drawBehind)
+        }
+        let inset = contentOffset.y + adjustedContentInset.top
+        followedTops = Dictionary(
+            captureReadingAnchor?()?.rows.map { ($0.id, $0.distanceFromTop + inset) } ?? [],
+            uniquingKeysWith: { first, _ in first })
+    }
+
+    /// How far the list may stand ahead of `drawn`: it drops a row it has passed, which is still on screen there. Under a
+    /// long answer it can stand at the end right away, since every offset it takes costs SwiftUI a pass through that row.
+    private func lead(from drawn: CGFloat) -> CGFloat {
+        // What is under the header may go.
+        let least = max(60, adjustedContentInset.top)
+        let bottom = visibleCells.lazy.map(\.frame.maxY).filter { $0 > drawn + least + 1 }.min()
+        return max(least, (bottom ?? 0) - 1 - drawn)
+    }
+
+    /// Text that moves while VoiceOver reads it would move under its cursor.
+    private var easesFollowing: Bool {
+        window != nil && !UIAccessibility.isReduceMotionEnabled && !UIAccessibility.isVoiceOverRunning
+    }
+
+    private func place(_ offset: CGFloat) {
+        guard abs(contentOffset.y - offset) >= 0.1 else { return }
+        adjustingOffset = true
+        UIView.performWithoutAnimation { contentOffset = CGPoint(x: contentOffset.x, y: offset) }
+        adjustingOffset = false
+    }
+
+    private func goOn(after wait: Double) {
+        let due = clock() + wait
+        if let followDue, followDue <= due { return }
+        followDue = due
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            // An earlier one took its place.
+            guard let self, followDue == due else { return }
+            followDue = nil
+            setNeedsLayout()
+        }
+    }
+
+    /// Draws a row as far behind its place as the list is ahead, and has Core Animation close that. An offset set on
+    /// every frame would have SwiftUI go through every row on screen each time.
+    func drawBehind(_ cell: UICollectionViewCell) {
+        let now = clock()
+        let drawn = follow.drawn(at: now)
+        guard followedTops != nil, abs(follow.end - drawn.position) >= 0.1 else {
+            return cell.layer.removeAnimation(forKey: Self.followKey)
+        }
+        // Past its place while the list has yet to go on, and held there, so a late frame shows no step back.
+        let motion = spring(
+            from: follow.position - drawn.position, to: follow.position - follow.end,
+            velocity: drawn.velocity / (follow.end - drawn.position))
+        motion.fillMode = .forwards
+        motion.isRemovedOnCompletion = follow.position == follow.end
+        motion.beginTime = cell.layer.convertTime(now, from: nil)
+        cell.layer.add(motion, forKey: Self.followKey)
+    }
+
+    /// A row that goes away between two others leaves the ones above it where they were too, and they go to their place
+    /// from there. Held to the row below, a question would jump down and come back up once its answer is done.
+    private func closeGap(above held: CGFloat, shift: CGFloat, shifts: [String: CGFloat]) {
+        for case let cell as ChatHostingCell in visibleCells {
+            guard let id = cell.entryID, let own = shifts[id], own - shift >= 0.5, let top = itemTop?(id), top < held
+            else { continue }
+            let motion = spring(from: shift - own, to: 0)
+            motion.beginTime = cell.layer.convertTime(clock(), from: nil)
+            cell.layer.add(motion, forKey: nil)
+        }
+    }
+
+    /// Moves a layer on the curve of the words, on top of where it is.
+    private func spring(from: CGFloat, to: CGFloat, velocity: CGFloat = 0) -> CASpringAnimation {
+        let motion = CASpringAnimation(keyPath: "position.y")
+        motion.isAdditive = true
+        motion.fromValue = from
+        motion.toValue = to
+        motion.mass = 1
+        motion.stiffness = ChatSpring.pace * ChatSpring.pace
+        motion.damping = 2 * ChatSpring.pace
+        motion.initialVelocity = velocity
+        motion.duration = motion.settlingDuration
+        motion.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+        return motion
+    }
+
+    /// Stops where the rows are drawn now, so whatever moves the list next starts from what a person sees.
+    func stopFollowing() {
+        guard followedTops != nil else { return }
+        place(follow.drawn(at: clock()).position)
+        followedTops = nil
+        visibleCells.forEach(drawBehind)
+    }
+
+    /// A touch lands on what is drawn, which is not where the list has its rows while they move.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let behind = followedTops == nil ? 0 : follow.position - follow.drawn(at: clock()).position
+        return super.hitTest(CGPoint(x: point.x, y: point.y - behind), with: event)
+    }
+
+    func jumpToEnd(for seconds: Double) { jumpsUntil = clock() + seconds }
+
+    @objc private func returnsToForeground() { jumpToEnd(for: ChatPacer.missedWindow) }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { stopFollowing() } else { jumpToEnd(for: Self.settling) }
+    }
+
     override func layoutSubviews() {
         let resizingViewport =
             measuredGeometry.map {
@@ -357,11 +521,14 @@ final class ChatTimelineCollection: UICollectionView {
         }
         let currentGeometry = geometry
         // Following holds on every idle pass, so a native offset change while typing returns to the latest message.
-        let needsRestoration = viewport.followsLatest || contentChangePending || measuredGeometry != currentGeometry
+        let moved = contentChangePending || measuredGeometry != currentGeometry
+        let needsRestoration = viewport.followsLatest || moved
         measuredGeometry = currentGeometry
         contentChangePending = false
         if revealExpansion() { return }
         guard needsRestoration else { return }
+        if viewport.followsLatest && !animatesViewport { return followEnd(moved: moved) }
+        stopFollowing()
         let anchorOffset = itemTop.flatMap { readingAnchor?.offset(inset: adjustedContentInset.top, itemTop: $0) }
         if let offset = viewport.offset(geometry: geometry, readingAnchor: anchorOffset),
             abs(contentOffset.y - offset) >= 1
@@ -383,6 +550,7 @@ final class ChatTimelineCollection: UICollectionView {
 @MainActor
 final class ChatTimelineController: UIViewController, UICollectionViewDelegate, UIGestureRecognizerDelegate {
     var dismissKeyboard: () -> Void = {}
+    var onReadsBackChanged: (Bool) -> Void = { _ in }
     var onMessagesBelowChanged: (Bool) -> Void = { _ in }
     var onNearTop: () -> Void = {}
     var onViewportHeightChanged: (CGFloat) -> Void = { _ in }
@@ -390,9 +558,14 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
     private var lastItemScrollCommand = 0
     private var requestedItem: String?
     private var messagesBelow = false
+    private var readsBack = false
+    private var composerFolded = false
+    private var foldingComposer: AnyView?
+    private var composerMoves = false
+    private var foldedHeight: CGFloat = 0
     private let client: any MachineRequesting
     private let chatID: String
-    private let uiModels: ChatUiModels?
+    private var uiModels: ChatUiModels?
     private let workspace: MobileWorkspace?
     private var presentation: ChatPresentation
     init(
@@ -401,6 +574,8 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
     ) {
         self.presentation = presentation
         self.lastItemScrollCommand = presentation.scrollRequest
+        lastScrollCommand = presentation.latestRequest
+        messagesShown = presentation.messagesAdded
         self.client = client
         self.chatID = chatID
         self.uiModels = uiModels
@@ -412,15 +587,14 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
     private var collection: ChatTimelineCollection!
     private var source: UICollectionViewDiffableDataSource<Int, String>!
     private var items: [String: ChatTimelineEntry] = [:]
+    private var shownRows = ChatShownRows()
     private var paddings: [String: ChatRowPadding] = [:]
     private var lastRevision = -1
+    private var messagesShown = 0
     private var pendingUpdate: ([ChatTimelineEntry], Int)?
     private var displayLink: CADisplayLink?
     private var applyingSnapshot = false
-    private var composerHost: UIHostingController<AnyView>?
-    private var composerFade: ChatComposerFade?
-    private var composerFadeTop: NSLayoutConstraint?
-    private var composerFadeStart: CGFloat = 0
+    private var composerHost: ChatComposerHost?
     /// The composer on the keyboard, or half the home indicator's area up while none is up.
     private var composerBottom: NSLayoutConstraint?
     /// How far a docked keyboard reaches up into the view, read from the keyboard's own frame. This view's keyboard
@@ -469,6 +643,12 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         tap.cancelsTouchesInView = false
         tap.delegate = self
         collection.addGestureRecognizer(tap)
+        let touch = UILongPressGestureRecognizer(target: self, action: #selector(holdTimeline))
+        touch.minimumPressDuration = 0
+        touch.cancelsTouchesInView = false
+        touch.delaysTouchesEnded = false
+        touch.delegate = self
+        collection.addGestureRecognizer(touch)
         collection.captureReadingAnchor = { [weak self] in self?.visibleAnchor() }
         collection.itemFrame = { [weak self] id in
             guard let self, let index = self.source.indexPath(for: id) else { return nil }
@@ -488,32 +668,39 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         let registration = UICollectionView.CellRegistration<ChatHostingCell, String> {
             [weak self] cell, _, id in
             guard let self, let item = self.items[id] else { return }
+            cell.entryID = id
+            self.shownRows.build(item)
             cell.host(in: self) {
                 ChatEntryView(
                     entry: item, presentation: self.presentation, client: self.client, chatID: self.chatID,
                     workspace: self.workspace
                 )
                 .environment(\.chatUiModels, self.uiModels)
+                .environment(\.chatTimelineID, self.shownRows.timeline)
                 .environment(
                     \.chatPictureWillDraw, ChatPictureWillDrawAction { [weak cell] in cell?.pictureWillDraw(top: $0) }
+                )
+                .environment(
+                    \.chatRevealInside,
+                    ChatPictureWillDrawAction { [weak self] in self?.collection.showInside(id, top: $0) }
                 )
                 .id(id)
                 .environment(
                     \.chatWillExpand,
                     ChatWillExpandAction(id: id) { [weak self] expanding, headerOffset in
                         guard let self else { return }
+                        // A turn and a run of calls open rows of their own under theirs.
+                        let opensRows = item.kind == .turnFold || item.kind == .tools
                         let ids = self.source.snapshot().itemIdentifiers
                         let next = ids.firstIndex(of: id).flatMap { index in
                             ids.indices.contains(index + 1) ? ids[index + 1] : nil
                         }
                         self.collection.changeDisclosure(
-                            id: id, followingID: item.kind == .turnFold ? next : nil,
-                            throughEnd: item.kind == .turnFold && next == nil,
+                            id: id, followingID: opensRows ? next : nil, throughEnd: opensRows && next == nil,
                             expanding: expanding, headerOffset: headerOffset,
                             animated: !UIAccessibility.isReduceMotionEnabled)
                     }
                 )
-                .disclosureGroupStyle(ChatDisclosureStyle())
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 .fixedSize(horizontal: false, vertical: true)
                 // The collection owns toolbar and keyboard insets; individual messages must scroll through them.
@@ -534,10 +721,14 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         }
     }
 
-    func bind(_ presentation: ChatPresentation) {
+    func bind(_ presentation: ChatPresentation, uiModels: ChatUiModels?) {
         guard self.presentation !== presentation else { return }
         self.presentation = presentation
+        self.uiModels = uiModels
+        collection?.jumpToEnd(for: ChatTimelineCollection.settling)
         lastItemScrollCommand = presentation.scrollRequest
+        lastScrollCommand = presentation.latestRequest
+        messagesShown = presentation.messagesAdded
         requestedItem = nil
         lastRevision = -1
         items = [:]
@@ -583,28 +774,61 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         collection.layoutIfNeeded()
     }
 
-    /// How much of the timeline's bottom the composer covers, the gap under it included.
+    /// How much of the timeline's bottom the composer covers, the gap under it included, as if nothing of it were
+    /// folded: the messages stay where they are while it folds.
     private var composerCover: CGFloat? {
-        composerHost.map { max(0, collection.frame.maxY - $0.view.frame.minY) }
+        composerHost.map { max(0, collection.frame.maxY - $0.view.frame.minY) + foldedHeight }
     }
 
-    func setComposer(_ content: AnyView?, latestButton: AnyView?) {
+    /// Slides the composer to its new height as one move of its layer. The messages take no part in it.
+    private func foldComposer() {
+        guard let content = foldingComposer, let host = composerHost else { return }
+        foldingComposer = nil
+        let before = host.view.frame.height + foldedHeight
+        composerMoves = true
+        let move = {
+            host.content = content
+            host.view.layoutIfNeeded()
+            host.view.invalidateIntrinsicContentSize()
+            self.view.layoutIfNeeded()
+        }
+        if view.window == nil || UIAccessibility.isReduceMotionEnabled {
+            move()
+        } else {
+            UIView.animate(
+                springDuration: 0.35, bounce: 0, options: [.allowUserInteraction, .beginFromCurrentState],
+                animations: move)
+        }
+        composerMoves = false
+        foldedHeight = composerFolded ? max(0, before - host.view.frame.height) : 0
+        updateComposerCover()
+    }
+
+    func setComposer(_ content: AnyView?, folded: Bool = false, latestButton: AnyView?) {
         loadViewIfNeeded()
         guard let content else {
             removeHost(&latestButtonHost)
-            removeHost(&composerHost)
-            composerFade?.removeFromSuperview()
-            composerFade = nil
-            composerFadeTop = nil
+            if let composerHost { remove(composerHost) }
+            composerHost = nil
             composerBottom = nil
             applyKeyboard()
             view.keyboardLayoutGuide.keyboardDismissPadding = 0
             return
         }
-        if let composerHost {
-            composerHost.rootView = content
+        if composerHost != nil {
+            if folded != composerFolded {
+                composerFolded = folded
+                foldingComposer = content
+                // Out of the update that brought it, or the host renders later and jumps to its new size.
+                DispatchQueue.main.async { [weak self] in self?.foldComposer() }
+            } else if foldingComposer != nil {
+                foldingComposer = content
+            } else {
+                composerHost?.content = content
+            }
         } else {
-            let host = ChatComposerHost(rootView: content)
+            composerFolded = folded
+            let host = ChatComposerHost(content: content, width: view.bounds.width)
             host.laidOut = { [weak self] in self?.updateComposerCover() }
             install(host)
             composerHost = host
@@ -613,23 +837,13 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
             // pills close to the edge without meeting its corners. The timeline keeps running behind the composer.
             let bottom = host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
             composerBottom = bottom
-            let fade = ChatComposerFade()
-            view.insertSubview(fade, aboveSubview: collection)
-            composerFade = fade
-            let fadeTop = fade.topAnchor.constraint(equalTo: host.view.topAnchor)
-            composerFadeTop = fadeTop
             NSLayoutConstraint.activate([
                 host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
                 host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
                 bottom,
-                fade.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                fade.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                fadeTop,
-                fade.bottomAnchor.constraint(equalTo: collection.bottomAnchor),
             ])
             applyKeyboard()
         }
-        composerFadeTop?.constant = composerFadeStart + ChatComposerFade.band
         if let latestButton, let composerHost {
             if let latestButtonHost {
                 latestButtonHost.rootView = latestButton
@@ -707,10 +921,14 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
 
     private func removeHost(_ host: inout UIHostingController<AnyView>?) {
         guard let removing = host else { return }
-        removing.willMove(toParent: nil)
-        removing.view.removeFromSuperview()
-        removing.removeFromParent()
+        remove(removing)
         host = nil
+    }
+
+    private func remove(_ host: UIViewController) {
+        host.willMove(toParent: nil)
+        host.view.removeFromSuperview()
+        host.removeFromParent()
     }
 
     override func viewSafeAreaInsetsDidChange() {
@@ -778,6 +996,11 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         return min(view.bounds.height, max(0, view.bounds.maxY - local.minY))
     }
 
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        composerHost?.width = view.bounds.width
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         // A chat that comes on screen while a keyboard is up, or a view that changed its size under one.
@@ -790,7 +1013,8 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         }
         updateComposerCover()
         let height = max(0, collection.bounds.height - viewportInsets.top)
-        if height != reportedViewportHeight {
+        // A finger that drags the keyboard away changes it on every frame, and each report draws the whole screen again.
+        if height != reportedViewportHeight, !collection.isTracking {
             reportedViewportHeight = height
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
@@ -801,6 +1025,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
     }
 
     private func updateComposerCover() {
+        guard !composerMoves else { return }
         updateViewportInsets()
         // The cover differs by a rounding error from one layout to the next, which set the padding anew on nearly
         // every frame of a dragged keyboard.
@@ -837,16 +1062,12 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         chatPresentationLog.notice("timeline moved to \(name, privacy: .public)")
     }
 
-    func setComposerFadeStart(_ start: CGFloat) {
-        composerFadeStart = start
-        composerFadeTop?.constant = start + ChatComposerFade.band
-    }
-
     func scrollToLatest(command: Int) {
         guard command != lastScrollCommand else { return }
         lastScrollCommand = command
         loadViewIfNeeded()
-        collection.scrollToLatest(animated: !UIAccessibility.isReduceMotionEnabled)
+        collection.goToLatest()
+        collection.layoutIfNeeded()
     }
 
     func scrollToItem(_ id: String?, command: Int) {
@@ -864,7 +1085,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         collection.beginUserScroll()
         collection.layoutIfNeeded()
         collection.scrollToItem(at: index, at: .top, animated: false)
-        collection.finishUserScroll()
+        collection.finishUserScroll(staying: presentation.revealStays)
     }
 
     /// A page that waits to go in has not moved the reader away from the top yet, so it asks for none.
@@ -877,12 +1098,29 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
 
     private func reportViewportPosition() {
         askForEarlierNearTop()
-        let below = !collection.geometry.isNearBottom(collection.contentOffset.y)
+        let back = collection.geometry.readsBack(collection.settledOffset, before: readsBack)
+        if back != readsBack {
+            readsBack = back
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.onReadsBackChanged(self.readsBack)
+            }
+        }
+        let below = !collection.geometry.isNearBottom(collection.settledOffset)
         guard below != messagesBelow else { return }
         messagesBelow = below
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.onMessagesBelowChanged(self.messagesBelow)
+        }
+    }
+
+    /// A finger on the list stops it at once, and following goes on when it leaves without a scroll.
+    @objc private func holdTimeline(_ touch: UILongPressGestureRecognizer) {
+        switch touch.state {
+        case .began: collection.stopFollowing()
+        case .ended, .cancelled, .failed: collection.setNeedsLayout()
+        default: break
         }
     }
 
@@ -920,6 +1158,10 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         let held = collection.userIsScrolling && prepends ? visibleAnchor() : nil
         pendingUpdate = nil
         collection.prepareForContentChange()
+        // Whoever sent it, a message shows right away to a reader at the end. One who reads back stays where they are.
+        let sent = presentation.messagesAdded != messagesShown && collection.viewport.followsLatest
+        messagesShown = presentation.messagesAdded
+        if sent { collection.goToLatest() }
         let interactionRevision = collection.viewport.interactionRevision
         let previous = items
         let previousPaddings = paddings
@@ -964,6 +1206,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
             // later, and that frame would show the shifted rows. While the snapshot still counts as applying, so the
             // offset of the moment before the shift asks for no page.
             if let held { collection.keepInPlace(held) }
+            if sent { collection.layoutIfNeeded() }
         }
     }
 
@@ -972,6 +1215,38 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         guard !visible.rows.isEmpty else { return nil }
         return ChatReadingAnchor(
             rows: visible.rows.map { ChatReadingAnchor.Row(id: $0.id, distanceFromTop: $0.frame.minY - visible.top) })
+    }
+
+    func collectionView(
+        _ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath
+    ) {
+        collection.drawBehind(cell)
+        rowShows(true, in: cell)
+    }
+
+    func collectionView(
+        _ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt indexPath: IndexPath
+    ) {
+        // A row that is built again may show in its new cell before the old one goes.
+        let id = (cell as? ChatHostingCell)?.entryID
+        guard !collection.visibleCells.contains(where: { $0 !== cell && ($0 as? ChatHostingCell)?.entryID == id })
+        else { return }
+        rowShows(false, in: cell)
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        for cell in collection.visibleCells { rowShows(true, in: cell) }
+    }
+
+    /// Told from here, since the view in a cell that left the screen is kept for the next row and does not disappear.
+    private func rowShows(_ shows: Bool, in cell: UICollectionViewCell) {
+        guard let id = (cell as? ChatHostingCell)?.entryID else { return }
+        if !shows {
+            shownRows.leave(id)
+        } else if let entry = items[id] {
+            shownRows.enter(entry)
+        }
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { collection.beginUserScroll() }
@@ -989,6 +1264,8 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         collection.targetOffset(proposedContentOffset)
     }
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        // Reports the height the drag left out.
+        view.setNeedsLayout()
         if !decelerate {
             collection.finishUserScroll()
             scheduleUpdate()
@@ -1010,6 +1287,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         chatPresentationLog.notice("timeline disappeared")
         displayLink?.invalidate()
         displayLink = nil
+        for cell in collection.visibleCells { rowShows(false, in: cell) }
     }
 }
 
@@ -1039,6 +1317,24 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
 /// after the timeline's own pass, and the latest message would then sit under the field until the next one.
 private final class ChatComposerHost: UIHostingController<AnyView> {
     var laidOut: (() -> Void)?
+    var content: AnyView { didSet { show() } }
+    /// SwiftUI reports a new intrinsic size only when the size at no given width changes, and there a draft is one line
+    /// however long it is. At a width of its own the content has one height, so the host always takes that.
+    var width: CGFloat { didSet { if width != oldValue { show() } } }
+
+    init(content: AnyView, width: CGFloat) {
+        self.content = content
+        self.width = width
+        super.init(rootView: Self.sized(content, width))
+    }
+
+    @available(*, unavailable) required dynamic init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+    private func show() { rootView = Self.sized(content, width) }
+
+    private static func sized(_ content: AnyView, _ width: CGFloat) -> AnyView {
+        AnyView(content.frame(width: width > 0 ? width : nil))
+    }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
@@ -1068,40 +1364,8 @@ private final class ChatTimelineRootView: UIView {
     }
 }
 
-/// Covers the timeline under the composer and fades it out along the composer's top edge, so a message does not show
-/// through the glass. A cover rather than a mask on the timeline, which would render every scrolled frame offscreen.
-@MainActor
-private final class ChatComposerFade: UIView {
-    static let band: CGFloat = 72
-    private let edge = UIView()
-    private let gradient = CAGradientLayer()
-
-    init() {
-        super.init(frame: .zero)
-        translatesAutoresizingMaskIntoConstraints = false
-        isUserInteractionEnabled = false
-        backgroundColor = MobileStyle.surfaceColor
-        edge.backgroundColor = MobileStyle.surfaceColor
-        // Eased, so a message stays readable well into the field before it goes.
-        gradient.colors = [0, 0.2, 0.55, 1].map { UIColor.black.withAlphaComponent($0).cgColor }
-        gradient.locations = [0, 0.4, 0.75, 1]
-        edge.layer.mask = gradient
-        addSubview(edge)
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        edge.frame = CGRect(x: 0, y: -Self.band, width: bounds.width, height: Self.band)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        gradient.frame = edge.bounds
-        CATransaction.commit()
-    }
-}
-
 final class ChatHostingCell: UICollectionViewListCell {
+    var entryID: String?
     private let hosting = UIHostingController(rootView: AnyView(EmptyView()))
     private var resizePending = false
     private var growsUpwards = false
@@ -1110,16 +1374,12 @@ final class ChatHostingCell: UICollectionViewListCell {
         super.init(frame: frame)
         // Scroll cells own their insets. Window safe areas must never reposition a message inside its cell.
         hosting.safeAreaRegions = []
-        hosting.sizingOptions = [.intrinsicContentSize]
         hosting.view.backgroundColor = .clear
-        hosting.view.translatesAutoresizingMaskIntoConstraints = false
+        // Not by constraints, for which Auto Layout asks a view its ideal size and baselines on every change of its
+        // height, and an answer lays out every block it has to say those.
+        hosting.view.frame = contentView.bounds
+        hosting.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         contentView.addSubview(hosting.view)
-        NSLayoutConstraint.activate([
-            hosting.view.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            hosting.view.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            hosting.view.topAnchor.constraint(equalTo: contentView.topAnchor),
-            hosting.view.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-        ])
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
@@ -1139,15 +1399,16 @@ final class ChatHostingCell: UICollectionViewListCell {
         }
         growsUpwards = false
         hosting.rootView = AnyView(
-            content()
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGSize.self) {
-                    $0.size
-                } action: { [weak self] size in
-                    self?.contentSizeChanged(size)
-                }
+            ChatRowTop {
+                content()
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGSize.self) {
+                        $0.size
+                    } action: { [weak self] size in
+                        self?.contentSizeChanged(size)
+                    }
+            }
         )
-        hosting.view.invalidateIntrinsicContentSize()
     }
 
     override func preferredLayoutAttributesFitting(_ layoutAttributes: UICollectionViewLayoutAttributes)
@@ -1182,9 +1443,25 @@ final class ChatHostingCell: UICollectionViewListCell {
     }
 }
 
+/// Holds a row to the top of its cell. The cell takes the height of what it shows a pass later, and SwiftUI would center
+/// it in there until then, half a line too high while an answer grows.
+private struct ChatRowTop: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let size = subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) ?? .zero
+        guard let height = proposal.height, height < .greatestFiniteMagnitude else { return size }
+        return CGSize(width: size.width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+}
+
 extension EnvironmentValues {
     @Entry var chatWillExpand = ChatWillExpandAction()
     @Entry var chatPictureWillDraw = ChatPictureWillDrawAction()
+    /// Scrolls to what stands this many points under the top of the row.
+    @Entry var chatRevealInside = ChatPictureWillDrawAction()
 }
 
 struct ChatPictureWillDrawAction: Equatable {
@@ -1238,28 +1515,6 @@ struct ChatExpansionButton<Label: View>: View {
     }
 }
 
-private struct ChatDisclosureStyle: DisclosureGroupStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ChatExpansionButton(expanding: !configuration.isExpanded) {
-                configuration.isExpanded.toggle()
-            } label: {
-                HStack(spacing: 8) {
-                    configuration.label
-                    Spacer(minLength: 0)
-                    Image(lucide: configuration.isExpanded ? "chevron-down" : "chevron-right", size: 12)
-                        .foregroundStyle(MobileStyle.muted)
-                }
-                .frame(minHeight: 28).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(configuration.isExpanded ? "Expanded" : "Collapsed")
-            if configuration.isExpanded { configuration.content }
-        }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-    }
-}
-
 struct ChatEntryView: View {
     let entry: ChatTimelineEntry
     let presentation: ChatPresentation
@@ -1272,40 +1527,17 @@ struct ChatEntryView: View {
         Group {
             switch entry.kind {
             case .activity: ChatWorkingRow(entry: entry, presentation: presentation)
-            case .turnFold:
-                if let record = entry.items.first, let turn = record.item.turnItem {
-                    let turnID = turn.turnId ?? turn.id
-                    let expanded = entry.expandable && presentation.expandedTurns.contains(turnID)
-                    // A line and not a button, like the tool lines it hides; the work reads fainter than the time.
-                    let line = HStack(spacing: 8) {
-                        if entry.expandable {
-                            Image(lucide: expanded ? "chevron-down" : "chevron-right", size: 12)
-                        }
-                        Text(ChatPresentation.turnLabel(turn, items: entry.items.map(\.item)))
-                            .layoutPriority(1)
-                        let work = ChatToolPresentation.turnSummary(entry.items.compactMap(\.item.toolItem))
-                        if !work.isEmpty {
-                            Text(ChatToolPresentation.turnLine(work)).foregroundStyle(MobileStyle.faint)
-                        }
-                    }
-                    .font(.footnote).lineLimit(1).foregroundStyle(
-                        turn.state == .error ? MobileStyle.statusError : MobileStyle.muted
-                    )
-                    .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).contentShape(Rectangle())
-                    Group {
-                        if entry.expandable {
-                            ChatExpansionButton(expanding: !expanded) {
-                                presentation.toggleTurn(turnID)
-                            } label: {
-                                line
-                            }.buttonStyle(.plain)
-                                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-                        } else {
-                            line.accessibilityElement(children: .combine)
-                        }
-                    }
-                    .modifier(ChatForkMenu(presentation: presentation, turnID: record.id))
+            case .turnFold: ChatTurnFoldRow(entry: entry, presentation: presentation)
+            case .call:
+                if let tool = entry.items.first?.item.toolItem {
+                    ChatToolRow(
+                        item: tool, awaitingApproval: presentation.awaitingApproval.contains(tool.toolUseId),
+                        nested: entry.nested,
+                        fold: ChatCallFold(open: entry.expanded) {
+                            presentation.toggleCall(entry.id, holds: entry.expanded ? entry.holds : nil)
+                        })
                 }
+            case .tools: ChatToolGroupRow(entry: entry, presentation: presentation)
             case .forks:
                 if let turn = entry.items.first {
                     ChatForksRow(forkIDs: presentation.forks[turn.id] ?? [], presentation: presentation)
@@ -1313,20 +1545,18 @@ struct ChatEntryView: View {
             case .turnStart:
                 if let turn = entry.items.first?.item.turnItem {
                     let task = turn.taskToolUseId ?? ""
-                    Button {
-                        presentation.openSubagent(toolUseID: task)
-                    } label: {
-                        Label(
-                            ChatPresentation.agentTurnLabel(turn), lucideIcon: turn.wakeup == true ? "clock" : "bot",
-                            iconSize: 14
-                        )
-                        .lineLimit(1).font(.footnote).foregroundStyle(MobileStyle.muted).frame(minHeight: 28)
-                    }.buttonStyle(.plain).disabled(task.isEmpty)
+                    ChatLine(press: task.isEmpty ? .none : .leads { presentation.openSubagent(toolUseID: task) }) {
+                        Image(lucide: turn.wakeup == true ? "clock" : "bot", size: ChatLineMetrics.icon)
+                    } words: {
+                        Text(ChatPresentation.agentTurnLabel(turn)).lineLimit(1)
+                    } side: {
+                        Text(verbatim: ChatLineWords.clock(turn.createdAt)).monospacedDigit()
+                    }
                 }
             case .selectionSwitch:
                 if let from = entry.switchedFrom, let to = entry.items.first?.item.turnItem?.selection {
-                    ChatSelectionSwitchRule(
-                        from: from, to: to, models: presentation.chatModels(), provider: presentation.info?.provider)
+                    ChatSelectionSwitchRow(
+                        from: from, to: to, models: presentation.chatModels(), provider: presentation.provider)
                 }
             case .changedFiles:
                 if let turn = entry.items.first {
@@ -1340,11 +1570,11 @@ struct ChatEntryView: View {
 
             case .message:
                 if let item = entry.items.first {
-                    ChatObservedRow(record: item, client: client, chatID: chatID, presentation: presentation)
-                }
-            case .liveThought:
-                if let record = entry.items.first, case .thinking(let thought) = record.item {
-                    ChatLiveThoughtRow(item: thought)
+                    if let tool = item.item.toolItem, let thought = entry.thought?.item.thinkingItem {
+                        GeneratedImageRow(item: tool, thought: thought)
+                    } else {
+                        ChatObservedRow(record: item, client: client, chatID: chatID, presentation: presentation)
+                    }
                 }
             case .visual:
                 if let visual = entry.visual {
@@ -1354,41 +1584,17 @@ struct ChatEntryView: View {
                 if let card = entry.output {
                     ChatOutputCardView(card: card, presentation: presentation, client: client)
                 }
-            case .tools:
-                DisclosureGroup(
-                    isExpanded: Binding(
-                        get: { presentation.expandedGroups.contains(entry.id) },
-                        set: {
-                            if $0 != presentation.expandedGroups.contains(entry.id) {
-                                presentation.toggleGroup(entry.id)
-                            }
-                        }
-                    )
-                ) {
-                    ForEach(entry.items) { item in
-                        ChatObservedRow(record: item, client: client, chatID: chatID, presentation: presentation)
-                    }
-                } label: {
-                    let tools = entry.items.compactMap(\.item.toolItem)
-                    let running = tools.filter { $0.state == .running }.count
-                    let failures = ChatToolPresentation.groupFailures(tools)
-                    HStack(spacing: 8) {
-                        // The call running last wears the live tone, as a running call's own line does.
-                        ChatToolMarkView(mark: ChatToolPresentation.groupMark(tools))
-                            .foregroundStyle(running > 0 ? MobileStyle.accent : MobileStyle.muted)
-                        if running > 0 {
-                            Text("\(tools.count) tool calls").lineLimit(1)
-                            Text("\(running) running").foregroundStyle(MobileStyle.faint).fixedSize()
-                        } else {
-                            Text(ChatToolPresentation.groupLabel(tools).attributed).lineLimit(1)
-                        }
-                        // The failures stand apart in the error tone, so the run's own line keeps its tone.
-                        if let failures {
-                            Text(verbatim: "· \(failures)").foregroundStyle(MobileStyle.statusError).fixedSize()
-                        }
-                    }
-                    .font(.footnote).monospacedDigit()
-                    .foregroundStyle(MobileStyle.muted)
+            case .todos:
+                if let list = entry.todos { ChatTodosRow(list: list, presentation: presentation) }
+            case .computer:
+                ChatComputerCard(
+                    entry: entry, presentation: presentation, client: client, chatID: chatID, workspace: workspace)
+            case .browser:
+                ChatBrowserCard(
+                    entry: entry, presentation: presentation, client: client, chatID: chatID, workspace: workspace)
+            case .limit:
+                if let run = entry.limit {
+                    ChatLimitRunRow(run: run, expanded: entry.expanded, presentation: presentation)
                 }
             }
         }
@@ -1396,8 +1602,10 @@ struct ChatEntryView: View {
             ChatLinkRouting(
                 context: ChatContentContext(
                     client: client, chatID: chatID, cwd: presentation.cwd, workspace: workspace,
-                    connected: presentation.connected, scopeID: uiModels?.scopeID,
-                    referenced: presentation.referenced))
+                    connected: presentation.connected, blocksReady: presentation.blocksReady,
+                    scopeID: uiModels?.scopeID,
+                    referenced: presentation.referenced, output: presentation.projectOutput, home: presentation.home,
+                    commits: presentation.commits))
         )
         .background { ChatRowFlashLight(presentation: presentation, entryID: entry.id) }
         .frame(maxWidth: entry.visual?.wide == true ? .infinity : MobileMetrics.chatColumn, alignment: .leading)
@@ -1432,11 +1640,10 @@ struct ChatObservedRow: View {
     let record: ChatItemState
     let client: any MachineRequesting
     let chatID: String
-    /// The thread the row stands in, when that thread can fork or lead to another chat.
-    var presentation: ChatPresentation?
+    let presentation: ChatPresentation
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let bookmark = bookmarkable ? presentation?.bookmarks[record.id] : nil {
+            if let bookmark = bookmarkable ? presentation.bookmarks[record.id] : nil {
                 ChatBookmarkMarker(bookmark: bookmark).frame(maxWidth: MobileMetrics.chatColumn).frame(
                     maxWidth: .infinity)
             }
@@ -1445,7 +1652,8 @@ struct ChatObservedRow: View {
                     ChatMessageMenu(
                         text: ChatSubagents.handbackReport(record.item) ?? text,
                         presentation: forkable ? presentation : nil, turnID: record.item.turnId ?? "",
-                        bookmarks: bookmarkable ? presentation : nil, itemID: record.id))
+                        bookmarks: bookmarkable ? presentation : nil, itemID: record.id,
+                        quotes: quotable ? presentation : nil))
         }
     }
 
@@ -1460,7 +1668,12 @@ struct ChatObservedRow: View {
     }
 
     /// Whether this row can carry a bookmark: a message of the chat's own thread.
-    private var bookmarkable: Bool { presentation?.forkable == true && ChatBookmarks.markable(record.item) }
+    private var bookmarkable: Bool { presentation.ownThread && ChatBookmarks.markable(record.item) }
+
+    private var quotable: Bool {
+        guard presentation.ownThread, case .assistant = record.item else { return false }
+        return record.item.parentToolUseID == nil
+    }
 
     /// Whether "Fork from here" belongs on this row: what the person asked or the answer of a turn.
     private var forkable: Bool {
@@ -1475,19 +1688,23 @@ private struct ChatTimelineRow: View {
     let record: ChatItemState
     let client: any MachineRequesting
     let chatID: String
-    let presentation: ChatPresentation?
+    let presentation: ChatPresentation
     @Environment(\.chatUiModels) private var uiModels
     @Environment(\.chatContent) private var context
+    @Environment(\.chatTimelineID) private var timelineID
     var body: some View {
         content
             .frame(maxWidth: MobileMetrics.chatColumn, alignment: record.item.userItem != nil ? .trailing : .leading)
             .frame(maxWidth: .infinity)
     }
 
+    private var isAway: Bool { timelineID.map { !record.shownIn.contains($0) } ?? false }
+
     private var imageSave: (@MainActor (JSONValue) async throws -> String?)? {
-        guard let uiModels, uiModels.chatID == chatID, context?.workspace != nil, context?.connected == true else {
-            return nil
-        }
+        // The sheet that saves stands over the chat's own screen.
+        guard !presentation.isReadBack, let uiModels, uiModels.chatID == chatID, context?.workspace != nil,
+            context?.connected == true
+        else { return nil }
         return { attachment in
             try await uiModels.imageSave.open(attachmentID: attachment.text("id"))
         }
@@ -1495,7 +1712,8 @@ private struct ChatTimelineRow: View {
 
     /// Only the chat's own reply can hand a command to a terminal, never a sub-agent's text.
     private func replySource(_ reply: ChatAssistantItem) -> ChatReplySource? {
-        record.item.parentToolUseID == nil ? ChatReplySource(itemID: reply.id, streaming: reply.streaming) : nil
+        guard !presentation.isReadBack, record.item.parentToolUseID == nil else { return nil }
+        return ChatReplySource(itemID: reply.id, streaming: reply.streaming)
     }
 
     private var content: some View {
@@ -1504,17 +1722,18 @@ private struct ChatTimelineRow: View {
             case .user(let message):
                 ChatUserMessage(item: message, client: client, chatID: chatID, presentation: presentation)
             case .assistant(let reply):
-                Group {
-                    if let trees = record.replyTrees, let uiModels, uiModels.chatID == chatID {
-                        UiReplyView(item: reply, trees: trees, presentation: presentation) { block in
-                            uiModels.cache.model(itemID: reply.id, block: block)
-                        }
-                    } else {
-                        ChatStreamingMessage(text: reply.text, streaming: reply.streaming)
-                    }
+                let models = uiModels?.chatID == chatID ? uiModels : nil
+                let trees = record.replyTrees
+                UiReplyView(
+                    item: reply, trees: models == nil ? nil : trees,
+                    pacer: models == nil && trees != nil ? nil : record.pacer, presentation: presentation
+                ) { block in
+                    models?.cache.model(itemID: reply.id, block: block)
                 }
                 .environment(\.markdownTableBleed, ChatTimeline.rowInset)
                 .environment(\.chatNamesReferences, true)
+                // Asked only for a reply with blocks, so scrolling draws no other row again.
+                .environment(\.chatRowIsAway, trees != nil && isAway)
                 // A message sent since changes no older reply.
                 .transformEnvironment(\.chatReferenceLookup) { lookup in
                     lookup.referenced.removeAll { $0.at > reply.createdAt }
@@ -1525,9 +1744,7 @@ private struct ChatTimelineRow: View {
                 ChatThinkingRow(item: thought)
             case .tool(let tool):
                 if let report = ChatSubagents.handbackReport(record.item) {
-                    Text("Report").font(.caption.weight(.medium)).foregroundStyle(MobileStyle.faint)
-                        .accessibilityAddTraits(.isHeader)
-                    MarkdownMessage(text: report)
+                    ChatReportCard(text: report)
                 } else if let sent = RuimteCommandLook.sent(of: tool) {
                     ChatAgentSentMessage(item: tool, sent: sent)
                 } else if UiGeneratedImage.isGeneration(tool) {
@@ -1535,61 +1752,36 @@ private struct ChatTimelineRow: View {
                 } else if let workflow = tool.workflow {
                     ChatWorkflowRow(item: tool, workflow: workflow, presentation: presentation)
                 } else {
-                    ChatToolRow(
-                        item: tool, awaitingApproval: presentation?.awaitingApproval.contains(tool.toolUseId) == true)
+                    ChatToolRow(item: tool)
                 }
-            case .subagent(let agent):
-                DisclosureGroup(agent.description) {
-                    Text(SubagentStatusWord(agent.status).title).font(.caption)
-                    MarkdownMessage(text: agent.result ?? agent.summary ?? agent.prompt ?? "")
-                }
+            // The timeline draws a sub-agent as an entry of its own and a turn not at all.
+            case .subagent, .turn: EmptyView()
             case .approval(let approval):
                 ChatApprovalHistoryLine(approval: approval)
             case .question(let asked):
-                ForEach(Array(asked.questions.enumerated()), id: \.offset) { _, question in
-                    Label(question.question, lucideIcon: "message-circle-question-mark", iconSize: 14).font(
-                        .subheadline)
-                    if asked.state == .answered, let answer = asked.answers?[question.id] {
-                        Text(answer).font(.subheadline)
-                    } else if asked.state == .cancelled {
-                        Text("(not answered)").font(.caption).foregroundStyle(MobileStyle.muted)
-                    } else if asked.state == .dismissed {
-                        Text("(dismissed)").font(.caption).foregroundStyle(MobileStyle.muted)
-                    }
-                }
+                ChatQuestionHistoryLines(asked: asked)
             case .note(let note):
                 if let message = note.message {
-                    ChatSentMessage(message: message, client: client, chatID: chatID)
+                    ChatSentMessage(
+                        message: message, at: note.createdAt, client: client, chatID: chatID, presentation: presentation
+                    )
                 } else if note.said == true {
-                    ChatRuimteSaid(text: note.text)
+                    ChatRuimteSaid(text: note.text, at: note.createdAt)
                 } else {
                     ChatNoteRow(item: note, presentation: presentation)
                 }
-            case .turn(let turn):
-                Label(
-                    turn.label
-                        ?? String(
-                            localized: "Turn \(turn.state.rawValue)",
-                            comment: "%@ is the state of the turn as the machine names it"),
-                    lucideIcon: "circle-dashed", iconSize: 14
-                ).font(.caption).foregroundStyle(MobileStyle.muted)
-                if let files = turn.checkpointDiff?.files, !files.isEmpty {
-                    DisclosureGroup("\(files.count) changed files") {
-                        ForEach(Array(files.enumerated()), id: \.offset) { _, file in
-                            Text(file.path).font(.caption.bold())
-                            CodeMessage(text: file.diff)
-                        }
-                    }
-                }
             case .compaction(let compaction):
-                ChatCompactionRule(
+                ChatCompactionRow(
                     preTokens: compaction.preTokens.map(Double.init), postTokens: compaction.postTokens.map(Double.init)
                 )
             case .secret(let secret):
                 ChatSecretHistoryLine(item: secret)
             case .unknown(let unknown):
-                Label(ChatUnknownItem.words(unknown), lucideIcon: "info", iconSize: 14)
-                    .font(.callout).foregroundStyle(MobileStyle.muted)
+                ChatLine(tone: ChatUnknownItem.waitsForAnswer(unknown) ? .waiting : nil) {
+                    Image(lucide: "info", size: ChatLineMetrics.icon)
+                } words: {
+                    Text(ChatUnknownItem.words(unknown))
+                }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1604,7 +1796,7 @@ enum ChatUnknownItem {
             : String(localized: "Update Ruimte to see this.")
     }
 
-    private static func waitsForAnswer(_ item: ChatItemUnknown) -> Bool {
+    static func waitsForAnswer(_ item: ChatItemUnknown) -> Bool {
         switch item.kind {
         case "approval": item.raw["decision"] == .string("pending")
         case "question": item.raw["state"] == .string("pending")
@@ -1615,79 +1807,121 @@ enum ChatUnknownItem {
 
 /// What became of a secret card, one quiet line in the work log. It names the card and never a value.
 enum ChatSecretRecord {
-    static func symbol(_ outcome: ChatSecretItemOutcome) -> String {
-        switch outcome {
-        case .saved: "checkmark.circle"
-        case .declined: "minus.circle"
-        case .timedOut: "clock"
-        case .cancelled: "xmark.circle"
-        }
-    }
-
     static func words(_ outcome: ChatSecretItemOutcome) -> String {
         switch outcome {
-        case .saved: String(localized: "Saved")
-        case .declined: String(localized: "Declined")
-        case .timedOut: String(localized: "Not answered in time")
-        case .cancelled: String(localized: "No longer needed")
+        case .saved: String(localized: "saved", comment: "What became of a request for a secret, lowercase")
+        case .declined: String(localized: "declined", comment: "What became of a request for a secret, lowercase")
+        case .timedOut:
+            String(localized: "not answered in time", comment: "What became of a request for a secret, lowercase")
+        case .cancelled: String(localized: "no longer needed", comment: "What became of a request, lowercase")
         }
     }
-
-    static func line(_ item: ChatSecretItem) -> String { "\(item.label) · \(words(item.outcome))" }
 }
 
 private struct ChatSecretHistoryLine: View {
     let item: ChatSecretItem
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: ChatSecretRecord.symbol(item.outcome)).font(.caption).foregroundStyle(MobileStyle.faint)
-                .accessibilityHidden(true)
-            Text(ChatSecretRecord.line(item)).foregroundStyle(MobileStyle.muted).lineLimit(1)
+        let declined = item.outcome == .declined
+        ChatLine(tone: declined ? .failed : nil) {
+            Image(lucide: "shield", size: ChatLineMetrics.icon)
+        } words: {
+            Text(item.label).lineLimit(1)
+        } side: {
+            Text(ChatSecretRecord.words(item.outcome))
+                .foregroundStyle(declined ? MobileStyle.statusError : MobileStyle.muted)
         }
-        .font(.caption)
-        .frame(minHeight: 28)
-        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The report a sub-agent handed back: the result of its conversation, so a card that stands open.
+struct ChatReportCard: View {
+    let text: String
+    @State private var open = true
+
+    var body: some View {
+        ChatLineCard(open: open, press: .folds { open.toggle() }) {
+            Image(lucide: "file-text", size: ChatLineMetrics.icon)
+        } words: {
+            Text("Report").chatLineName().accessibilityAddTraits(.isHeader)
+        } side: {
+        } content: {
+            MarkdownMessage(text: text).padding(.horizontal, ChatLineMetrics.cardPadding).padding(.bottom, 12)
+        }
+    }
+}
+
+/// The questions the person was asked and what they answered, a line each; the form itself lived on the composer.
+private struct ChatQuestionHistoryLines: View {
+    let asked: ChatQuestionItem
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(asked.questions.enumerated()), id: \.offset) { _, question in
+                ChatLine {
+                    Image(lucide: "message-circle-question-mark", size: ChatLineMetrics.icon)
+                } words: {
+                    Text(words(question)).textSelection(.enabled)
+                } side: {
+                    if asked.state == .cancelled {
+                        Text("not answered", comment: "A question of an agent, lowercase")
+                    } else if asked.state == .dismissed {
+                        Text("dismissed", comment: "A question of an agent, lowercase")
+                    }
+                }
+            }
+        }
+    }
+
+    private func words(_ question: ChatQuestionItemQuestionsItem) -> AttributedString {
+        var words = AttributedString(question.question)
+        if asked.state == .answered, let answer = asked.answers?[question.id], !answer.isEmpty {
+            var said = AttributedString("  \(answer)")
+            said.foregroundColor = MobileStyle.text
+            words += said
+        }
+        return words
     }
 }
 
 /// The outcome of a permission request, one quiet line with what the call was about; the request itself lived on the
-/// composer.
+/// composer. Only a refusal has a color.
 private struct ChatApprovalHistoryLine: View {
     let approval: ChatApprovalItem
 
     var body: some View {
         let denied = approval.decision == .deny
-        let summary = ChatToolPresentation.summary(name: approval.toolName, input: approval.input)
-        HStack(spacing: 8) {
-            Image(lucide: denied ? "x" : "check", size: 14)
-                .foregroundStyle(denied ? MobileStyle.statusError : MobileStyle.faint)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(Self.decisionWord(approval.decision))
-                    .foregroundStyle(denied ? MobileStyle.statusError : MobileStyle.faint)
-                Text(approval.toolName).foregroundStyle(MobileStyle.muted)
-                if !summary.isEmpty {
-                    Text(summary).font(.system(.caption, design: .monospaced)).foregroundStyle(MobileStyle.faint)
-                        .truncationMode(
-                            ChatToolPresentation.summaryIsPath(name: approval.toolName, input: approval.input)
-                                ? .middle : .tail
-                        )
-                        .layoutPriority(-1)
-                }
+        let allowed = approval.decision == .allow || approval.decision == .allowAlways
+        let summary = ChatLineWords.flat(
+            ChatToolPresentation.line(name: approval.toolName, input: approval.input))
+        ChatLine(tone: denied ? .failed : nil) {
+            Image(lucide: "hand", size: ChatLineMetrics.icon)
+        } words: {
+            if allowed { Text(Self.decisionWord(approval.decision)).lineLimit(1).layoutPriority(1) }
+            // A command or a file says itself what was asked; anything else is named after its tool.
+            if summary.isEmpty || !ChatToolPresentation.known(approval.toolName) {
+                Text(approval.toolName).lineLimit(1).layoutPriority(1)
             }
-            .lineLimit(1)
+            if !summary.isEmpty {
+                Text(summary).chatLineCode()
+                    .truncationMode(
+                        ChatToolPresentation.summaryIsPath(name: approval.toolName, input: approval.input)
+                            ? .middle : .tail)
+            }
+        } side: {
+            if !allowed {
+                Text(Self.decisionWord(approval.decision))
+                    .foregroundStyle(denied ? MobileStyle.statusError : MobileStyle.muted)
+            }
         }
-        .font(.caption)
-        .frame(minHeight: 28)
-        .accessibilityElement(children: .combine)
     }
 
     private static func decisionWord(_ decision: ChatApprovalDecision) -> String {
         switch decision {
         case .allow: String(localized: "Allowed")
         case .allowAlways: String(localized: "Always allowed")
-        case .deny: String(localized: "Denied")
-        case .cancelled: String(localized: "No longer needed")
+        case .deny: String(localized: "denied", comment: "What became of a permission request, lowercase")
+        case .cancelled: String(localized: "no longer needed", comment: "What became of a request, lowercase")
         case .pending: decision.rawValue
         }
     }

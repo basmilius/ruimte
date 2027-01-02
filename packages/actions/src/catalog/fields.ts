@@ -12,6 +12,7 @@ import {
     ModelSelectionSchema,
     NodeKindSchema,
     NODE_ACCENT_NAMES,
+    PageErrorCountsSchema,
     PROJECT_VIEW_KINDS,
     PlanSchema,
     ROUTINE_LIMITS,
@@ -19,6 +20,7 @@ import {
     RoutineScheduleSchema,
     RuntimeModeSchema,
     SECRET_VARIABLE_PATTERN,
+    UncopiedFileSchema,
     UNKNOWN_KIND
 } from '@ruimte/contracts';
 import { z } from 'zod';
@@ -113,16 +115,12 @@ export const PERSON_AND_VOICE: readonly ActionActorKind[] = ['person', 'voice'];
 export const PERSON_VOICE_AND_AGENT: readonly ActionActorKind[] = ['person', 'voice', 'agent'];
 /* Every actor of a project's own: an extension runs only the actions that name it. */
 export const PERSON_VOICE_AGENT_AND_AUTOMATION: readonly ActionActorKind[] = ['person', 'voice', 'agent', 'automation'];
-/* What an extension with the permission may run, as an agent's verb, held to the fields an agent gives. */
-export const AGENT_AND_EXTENSION: readonly ActionActorKind[] = ['agent', 'extension'];
 export const PERSON_VOICE_AGENT_AND_EXTENSION: readonly ActionActorKind[] = ['person', 'voice', 'agent', 'extension'];
 /* What a person's gesture, an agent's verb and an extension may all do, held to the fields an agent gives. */
 export const PERSON_AGENT_AND_EXTENSION: readonly ActionActorKind[] = ['person', 'agent', 'extension'];
-/* What only a client runs: no agent reaches a client, so an agent is left out. */
+/* What a person, Voice and automation run and an agent does not. */
 export const CLIENT_ACTORS: readonly ActionActorKind[] = ['person', 'voice', 'automation'];
 export const AGENT: readonly ActionActorKind[] = ['agent'];
-/* What an agent's verb starts, and Voice and an extension may start too: an AI Chat of the person's own CLI, held to the fields they may give. */
-export const AGENT_VOICE_AND_EXTENSION: readonly ActionActorKind[] = ['agent', 'voice', 'extension'];
 export const PERSON: readonly ActionActorKind[] = ['person'];
 /* What a person's gesture and an agent's verb both do, and Voice has no words for yet. */
 export const PERSON_AND_AGENT: readonly ActionActorKind[] = ['person', 'agent'];
@@ -171,7 +169,16 @@ export const browserOutcome = z.object({
     nodeId,
     // Whether anyone has the page open; nobody watching is an answer and never an error.
     open: z.boolean(),
-    page: z.object({ url: z.string(), title: z.string(), loading: z.boolean(), canGoBack: z.boolean(), canGoForward: z.boolean() }).nullable(),
+    page: z
+        .object({
+            url: z.string(),
+            title: z.string(),
+            loading: z.boolean(),
+            canGoBack: z.boolean(),
+            canGoForward: z.boolean(),
+            pageErrors: PageErrorCountsSchema.optional()
+        })
+        .nullable(),
     error: z.string().nullable()
 });
 
@@ -321,6 +328,8 @@ export const agentNodeKind = z.enum(['chat', 'terminal']);
 export const agentReads = z.array(nodeId).nullable().describe('Nodes the new agent can read from its first turn: a line is drawn from each of them into it');
 // A dry run draws nothing, so its lines have no id yet.
 export const drawnLine = z.object({ edgeId: z.string().nullable(), from: nodeId, to: nodeId });
+// The ignored files of the project that did not arrive in the worktree of the start; absent when all did.
+export const uncopied = z.array(UncopiedFileSchema);
 export const canvasLine = z.object({ edgeId: z.string(), from: nodeId, to: nodeId, label: z.string().nullable() });
 export const worktreeBranch = z.string().min(1).describe('The branch of the worktree');
 export const worktreeRepo = agentField(z.string().min(1)).describe(
@@ -361,6 +370,8 @@ export const databaseConnection = z
     .min(1)
     .describe('The connection by id, or by its name when no other connection of the project carries that name');
 export const databaseSchema = z.string().min(1).nullable();
+/* The SQLite file a call opened, told to a caller in a worktree, where the project folder may hold another copy. */
+export const databaseFile = z.object({ path: z.string(), place: z.enum(['worktree', 'project']) }).nullable();
 export const languagePath = z
     .string()
     .trim()
@@ -377,23 +388,43 @@ export const languageSpan = z.object({
     endColumn: z.number().int()
 });
 export const languageType = languageSpan.extend({ name: z.string(), kind: z.string(), detail: z.string().nullable() });
+export const languageDiagnostic = languageSpan.extend({
+    severity: z.enum(['error', 'warning', 'information', 'hint']),
+    server: z.string(),
+    source: z.string().nullable(),
+    code: z.string().nullable(),
+    message: z.string()
+});
 // What every answer of the language servers says besides itself: the file, whether its text is an editor's, and the servers.
 export const languageHead = { path: z.string(), unsaved: z.boolean(), servers: languageServers };
 export const DATABASE_QUERY_ROWS = 100;
 export const DATABASE_QUERY_MAX_ROWS = 1000;
 export const launchName = z.string().trim().min(1).describe('The id of a launch, or its name when no other launch of the project carries that name');
+// The worktree the asking agent works in, when a launch does not run in it and so not on its code.
+export const outsideWorktree = z.string().optional();
 export const launchStarted = z.object({
     launchId: z.string(),
     name: z.string(),
     kind: LaunchConfigKindSchema,
     members: z.array(z.string()),
+    // The folder each started launch runs in; absent when nothing started.
+    folders: z.array(z.object({ launchId: z.string(), folder: z.string() })).optional(),
+    outsideWorktree,
     // Nothing started: a card in the asking chat asks a person to approve what is listed, and their answer wakes the chat.
     waiting: z
         .object({
             requestId: z.string(),
             // Where the card stands: under the asking chat, under another chat that asked first, or on the project's canvases.
             card: z.enum(['yours', 'another-chat', 'project']),
-            held: z.array(z.object({ launchId: z.string(), command: z.string(), cwd: z.string() })),
+            held: z.array(
+                z.object({
+                    launchId: z.string(),
+                    command: z.string(),
+                    cwd: z.string(),
+                    // What the run in the asking agent's worktree gets there, whatever the launch itself sets.
+                    worktreePort: z.object({ port: z.number(), variable: z.string() }).optional()
+                })
+            ),
             // How the chat's last card for the launch ended, when that woke nobody.
             previous: z.string().optional()
         })
@@ -500,7 +531,9 @@ export const resolvedTarget = z.object({
     viewId: z.string().nullable(),
     view: z.string().nullable(),
     endpointId: z.string().nullable(),
-    machine: z.string().nullable()
+    machine: z.string().nullable(),
+    // Only on an AI Chat outside any project: the Chats project that holds it.
+    projectId: z.string().optional()
 });
 
 export type ActionActorKind = z.infer<typeof ActionActorKindSchema>;

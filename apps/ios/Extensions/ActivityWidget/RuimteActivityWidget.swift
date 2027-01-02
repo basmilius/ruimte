@@ -94,7 +94,7 @@ private struct ActivityCompactIndicator: View {
     let presentation: ActivityPresentation
 
     var body: some View {
-        LucideIcon(presentation.singleAgent?.icon ?? presentation.statusIcon, size: 16)
+        LucideIcon(presentation.singleAgent?.icon ?? presentation.countIcon, size: 16)
             .foregroundStyle(presentation.color)
             .frame(width: 18, height: 18)
             .accessibilityLabel(presentation.singleAgent?.title ?? presentation.title)
@@ -229,6 +229,7 @@ struct ActivityPresentation {
 
     private var working: Int64 { state.runningCount ?? (state.phase == .needsYou || state.phase == .done ? 0 : 1) }
     private var waiting: Int64 { state.attentionCount ?? (state.phase == .needsYou ? 1 : 0) }
+    private var failed: Int { Int(state.failedCount ?? 0) }
     var singleAgent: PushActivityAgent? {
         guard !stale, state.phase != .done, working + waiting == 1, state.agents?.count == 1 else { return nil }
         return state.agents?.first
@@ -241,33 +242,37 @@ struct ActivityPresentation {
     var color: Color {
         stale
             ? .activityStale
-            : state.phase == .done ? .activityDone : waiting > 0 ? .activityNeedsYou : .activityRunning
+            : state.phase == .done
+                ? (failed > 0 ? .activityFailed : .activityDone) : waiting > 0 ? .activityNeedsYou : .activityRunning
     }
-    var statusIcon: LucideIconName {
-        if state.phase == .done { return .check }
-        return waiting > 0 ? .circleAlert : .loaderCircle
+    private var finished: String {
+        failed > 0 ? String(localized: "\(failed) agents failed") : String(localized: "Work finished")
     }
     var title: String {
         if stale { return String(localized: "Waiting for an update") }
-        if state.phase == .done { return String(localized: "Work finished") }
+        if state.phase == .done { return finished }
         if waiting > 0 { return String(localized: "\(Int(waiting)) agents need you") }
         return String(localized: "\(Int(working)) agents running")
     }
     var subtitle: String {
         if stale { return String(localized: "The machine has not sent a recent update.") }
-        if state.phase == .done { return String(localized: "Your agents have finished their work.") }
+        if state.phase == .done {
+            return failed > 0
+                ? String(localized: "Open Ruimte to see what went wrong.")
+                : String(localized: "Your agents have finished their work.")
+        }
         return String(localized: "Open Ruimte to see your agents.")
     }
     /// What the header says on the right: how many wait on you, otherwise how many work.
     var headline: String {
         if stale { return String(localized: "Last known status") }
-        if state.phase == .done { return String(localized: "Work finished") }
-        if waiting > 0 { return String(localized: "\(Int(waiting)) needs you", comment: "Agents waiting on a person") }
+        if state.phase == .done { return finished }
+        if waiting > 0 { return String(localized: "\(Int(waiting)) need you") }
         return String(localized: "\(Int(working)) working")
     }
     var countIcon: LucideIconName {
         if stale { return .clock }
-        if state.phase == .done { return .check }
+        if state.phase == .done { return failed > 0 ? .circleX : .check }
         return waiting > 0 ? .hand : .loaderCircle
     }
     /// The number beside the icon in the compact island; none once the work is done or the activity went stale.
@@ -293,6 +298,7 @@ extension Color {
     fileprivate static let activityRunning = RuimteColors.statusRunning.onDark
     fileprivate static let activityNeedsYou = RuimteColors.statusNeedsYou.onDark
     fileprivate static let activityDone = RuimteColors.statusIdle.onDark
+    fileprivate static let activityFailed = RuimteColors.statusError.onDark
     fileprivate static let activityStale = RuimteColors.muted.onDark
 }
 

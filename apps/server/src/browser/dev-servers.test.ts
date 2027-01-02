@@ -45,6 +45,35 @@ describe('probeDevServers', () => {
         expect(servers).toEqual([{ port: 8000 }]);
     });
 
+    it.each([
+        ['<title>Shell</title><body>', 'stays open', { port: 3000, title: 'Shell' }],
+        ['<html><body>', 'breaks off', { port: 3000 }]
+    ])('keeps a server whose page starts with %p and %s', async (start, how, server) => {
+        const servers = await probeDevServers([3000], async () => {
+            const sent = [new TextEncoder().encode(start)];
+            const body = new ReadableStream<Uint8Array>({
+                pull: (controller) => {
+                    const next = sent.shift();
+
+                    if (next !== undefined) {
+                        controller.enqueue(next);
+
+                        return;
+                    }
+
+                    if (how === 'breaks off') {
+                        throw new Error('The probe ran out of time');
+                    }
+
+                    return new Promise(() => undefined);
+                }
+            });
+
+            return new Response(body, { headers: { 'content-type': 'text/html' } });
+        });
+        expect(servers).toEqual([server]);
+    });
+
     it('finds a server that listens on ::1 alone, and says so', async () => {
         const servers = await probeDevServers([5173, 3000], async (input) => {
             if (input === 'http://[::1]:5173/') {

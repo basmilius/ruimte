@@ -3,7 +3,7 @@
 import { Button, IconButton, Pill, Switch, Table } from '@adecore/ui';
 import { SettingsRow, SettingsSection } from '@adecore/ui/settings';
 import { MoreHorizontal } from 'lucide-react';
-import { SettingsFrame } from './SettingsFrame.tsx';
+import { AgentsSettingsFrame, SettingsFrame } from './SettingsFrame.tsx';
 
 /* The columns of `tunnels/HostnamesSection.tsx` and `CredentialsSection.tsx`. */
 const HOSTNAME_COLUMNS = [{ width: 'minmax(0,3fr)' }, { width: 'minmax(0,2fr)', hideBelow: 'md' }, { width: 'auto', align: 'end' }] as const;
@@ -39,7 +39,7 @@ export function SettingsTunnels() {
     return (
         <SettingsFrame
             active="Tunnels"
-            description="Reach Ruimte's MCP and your dev servers from outside."
+            description="Reach Ruimte and your dev servers from outside."
             label="The Settings dialog on Tunnels. In the Cloudflare card, the API token reaches 2 domains on Bas, with Remove, and the tunnel ruimte-studio-4f2a runs on this computer, with Stop using. Under Hostnames, with an Add hostname button, a table lists the MCP on bmnw.nl and a dev server on passly.dev that points to localhost:3000, each with a switch and a menu, and under Already on this tunnel a hostname someone else added."
         >
             <SettingsSection title="Cloudflare">
@@ -89,10 +89,7 @@ export function SettingsTunnels() {
 /* The MCP tab of Agents with the external MCP on: its switch, one client, and the hostname that brings it outside. */
 export function SettingsMcp() {
     return (
-        <SettingsFrame
-            active="Agents"
-            description="What agents and chats start with and what they may do."
-            tabs={['Agents', 'Chats', 'Terminal', 'Computer use', 'MCP']}
+        <AgentsSettingsFrame
             tab="MCP"
             height={700}
             label="The Settings dialog on Agents, with its MCP tab open. The External MCP switch is on, with the address on this machine under it. Under External clients, with a New bearer button, a table lists one client, Hosted bot. Below it, From outside this machine names the MCP hostname on the tunnel, with Open Tunnels."
@@ -142,6 +139,6 @@ export function SettingsMcp() {
                     control={<Button onClick={() => undefined}>Open Tunnels</Button>}
                 />
             </SettingsSection>
-        </SettingsFrame>
+        </AgentsSettingsFrame>
     );
 }

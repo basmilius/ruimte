@@ -3,33 +3,93 @@ import RuimteTransport
 import SwiftUI
 
 enum DeviceViews {
-    static func existing(in views: [StoredView], device: MachineDevice) -> String? {
+    static func existing(in views: [StoredView], device: DeviceInfo) -> String? {
         views.first { view in
             guard case .device(let shown) = view else { return false }
-            return shown.device.platform == device.platform && shown.device.kind == device.kind
-                && shown.device.name == device.name && shown.device.runtime == device.runtime
+            return DeviceView.matches(device, shown.device)
         }?.id
     }
 
-    static func view(for device: MachineDevice, id: String = "device-\(UUID().uuidString)") -> JSONValue {
+    /// A project file names the device the way a person does, since its id is the machine's own.
+    static func view(for device: DeviceInfo, id: String = "device-\(UUID().uuidString)") -> JSONValue {
         .object([
             "id": .string(id), "kind": .string("device"), "name": .string(device.name),
-            "device": device.reference,
+            "device": .object([
+                "platform": .string(device.platform.rawValue), "kind": .string(device.kind.rawValue),
+                "name": .string(device.name), "runtime": .string(device.runtime),
+            ]),
         ])
     }
 }
 
-/// The simulators, emulators and phones of a machine, grouped as the desktop's devices panel groups them. A running
-/// one shows a read-only preview; Open as view puts it in a project, which is where it is driven.
+/// Where a device goes as a view: into the project its list was opened from, or one a person picks.
+enum DevicePlacement {
+    case here(() -> Void)
+    case projects([ProjectSummary], (ProjectSummary) -> Void)
+}
+
+struct OpenDeviceAsView: View {
+    let placement: DevicePlacement
+
+    var body: some View {
+        switch placement {
+        case .here(let open):
+            Button(String(localized: "Open as view"), lucideIcon: "square-plus", action: open)
+        case .projects(let projects, let open):
+            Menu {
+                ForEach(projects, id: \.projectId) { project in
+                    Button(project.name) { open(project) }
+                }
+            } label: {
+                Label(String(localized: "Open as view"), lucideIcon: "square-plus")
+            }
+            .disabled(projects.isEmpty)
+        }
+    }
+}
+
+/// The devices of a project's machine, where Open as view adds to that project.
+struct ProjectDevicesPage: View {
+    let workspace: MobileWorkspace
+    let open: (String) -> Void
+    @State private var devices: MachineDevices
+
+    init(workspace: MobileWorkspace, open: @escaping (String) -> Void) {
+        self.workspace = workspace
+        self.open = open
+        let endpoint = workspace.session.endpoint
+        _devices = State(initialValue: MachineDevices(client: workspace.client) { endpoint.info?.platform })
+    }
+
+    var body: some View {
+        MachineDevicesPage(
+            session: workspace.session, devices: devices, target: .project(workspace, open: open))
+    }
+}
+
+/// The simulators, emulators and phones of a machine, grouped as the desktop's devices panel groups them. A tap opens
+/// the screen of one, where it is driven; Open as view puts it in a project.
 struct MachineDevicesPage: View {
+    enum Target {
+        case project(MobileWorkspace, open: (String) -> Void)
+        case any(MachineProjectList)
+    }
+
+    private struct Shown: Hashable {
+        let device: DeviceInfo
+
+        func hash(into hasher: inout Hasher) { hasher.combine(device.id) }
+    }
+
     let session: SharedMachineSession
     let devices: MachineDevices
-    let projects: MachineProjectList
+    let target: Target
     @State private var opening: String?
     @State private var problem: String?
-    @State private var previewing: String?
-    @State private var erasing: MachineDevice?
+    @State private var shown: Shown?
+    @State private var erasing: DeviceInfo?
     @Environment(\.openMobileWorkspace) private var openWorkspace
+    @Environment(\.movedOn) private var movedOn
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
@@ -50,7 +110,7 @@ struct MachineDevicesPage: View {
         }
         .navigationTitle("Devices")
         .navigationSubtitle(session.endpoint.label ?? session.machine.name)
-        .navigationBarTitleDisplayMode(MobileDevice.isPad ? .automatic : .inline)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -64,9 +124,14 @@ struct MachineDevicesPage: View {
         .task(id: session.connected) {
             if session.connected && session.endpoint.streamingAllowed { await devices.watch() }
         }
+        .onAppear { projects?.follow() }
+        .onDisappear { projects?.unfollow() }
         .refreshable { await devices.load() }
-        .mobileSheet(isPresented: Binding(get: { previewing != nil }, set: { if !$0 { previewing = nil } })) {
-            preview
+        .navigationDestination(item: $shown) { shown in
+            DeviceViewPage(client: session.rpc, device: shown.device, placement: placement(shown.device))
+                .navigationTitle(shown.device.name)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar(.hidden, for: .tabBar)
         }
         .alert(Text("Erase \(erasing?.name ?? "")?"), isPresented: $erasing.isPresent(), presenting: erasing) {
             device in
@@ -78,6 +143,22 @@ struct MachineDevicesPage: View {
     }
 
     private var wide: Bool { MobileDevice.isWide(sizeClass) }
+
+    private var projects: MachineProjectList? {
+        if case .any(let projects) = target { projects } else { nil }
+    }
+
+    private func placement(_ device: DeviceInfo) -> DevicePlacement {
+        switch target {
+        case .project(let workspace, let open):
+            .here { Task { await add(device, to: workspace, open: open) } }
+        case .any(let projects):
+            .projects(projects.listed) { project in
+                shown = nil
+                Task { await open(device, in: project) }
+            }
+        }
+    }
 
     private var grid: some View {
         ScrollView {
@@ -135,23 +216,25 @@ struct MachineDevicesPage: View {
         }
     }
 
-    @ViewBuilder private func cell(_ device: MachineDevice) -> some View {
-        if device.booted && device.canStream {
+    @ViewBuilder private func cell(_ device: DeviceInfo) -> some View {
+        if device.booted && device.capabilities.stream {
             RunningDeviceCard(
-                client: session.rpc, device: device, busy: devices.changing[device.id] != nil,
-                opening: opening == device.id, projects: projects.listed,
-                open: { project in Task { await open(device, in: project) } },
-                shutdown: { Task { await devices.shutdown(device) } })
+                client: session.rpc, device: device, busy: devices.changing[device.id] != nil || opening == device.id,
+                open: { shown = Shown(device: device) },
+                shutdown: { Task { await devices.shutdown(device) } }
+            )
+            .contextMenu { menu(device) }
         } else {
             row(device)
         }
     }
 
     /// A device in one line: its kind's glyph, its name, its system and state, then what it is doing or the one thing
-    /// to do. A running one that streams opens its preview, where it opens as a view.
-    private func row(_ device: MachineDevice) -> some View {
-        let changing = devices.changing[device.id] != nil || device.state == .transitioning
-        let previews = device.booted && device.canStream
+    /// to do. One that streams opens its screen, which starts a stopped one too.
+    private func row(_ device: DeviceInfo) -> some View {
+        let changing =
+            devices.changing[device.id] != nil || opening == device.id || device.state == .transitioning
+        let opens = device.capabilities.stream
         return PageRow(
             title: device.name,
             subtitle: device.runtime.isEmpty ? device.stateText : "\(device.runtime) · \(device.stateText)"
@@ -160,76 +243,45 @@ struct MachineDevicesPage: View {
         } trailing: {
             if changing {
                 MobileStateMark(tone: .working)
-            } else if device.state == .shutdown && device.canBoot {
+            } else if device.state == .shutdown && device.capabilities.boot {
                 Button("Start") { Task { await devices.boot(device) } }
                     .buttonStyle(.mobileCapsuleSmall)
             } else if device.waitsOnPerson {
                 Button("Retry") { Task { await devices.load() } }
                     .buttonStyle(.mobileCapsuleSmall)
-            } else if device.booted && device.kind == .physical && previews {
-                PageChevron()
             } else if device.booted {
-                MobileStatus(
-                    title: String(localized: "On", comment: "A device that is running"), color: MobileStyle.positive)
+                HStack(spacing: MobileSpacing.small) {
+                    if device.kind != .physical {
+                        MobileStatus(
+                            title: String(localized: "On", comment: "A device that is running"),
+                            color: MobileStyle.positive)
+                    }
+                    if opens { PageChevron() }
+                }
             }
         }
         .contentShape(Rectangle())
         .onTapGesture {
-            if previews { previewing = device.id }
+            if opens { shown = Shown(device: device) }
         }
         .contextMenu { menu(device) }
     }
 
-    @ViewBuilder private func menu(_ device: MachineDevice) -> some View {
-        if device.booted && device.canStream {
-            Button(String(localized: "Preview"), lucideIcon: "eye") { previewing = device.id }
-        }
-        Menu {
-            ForEach(projects.listed, id: \.projectId) { project in
-                Button(project.name) {
-                    Task { await open(device, in: project) }
-                }
-            }
-        } label: {
-            Label(String(localized: "Open as view"), lucideIcon: "square-plus")
-        }
-        .disabled(projects.listed.isEmpty)
-        if device.state == .shutdown && device.canBoot {
+    @ViewBuilder private func menu(_ device: DeviceInfo) -> some View {
+        OpenDeviceAsView(placement: placement(device))
+        if device.state == .shutdown && device.capabilities.boot {
             Button(String(localized: "Start"), lucideIcon: "power") { Task { await devices.boot(device) } }
         }
-        if device.booted && device.canShutdown {
+        if device.booted && device.capabilities.shutdown {
             Button(String(localized: "Shut down"), lucideIcon: "power") { Task { await devices.shutdown(device) } }
         }
-        if device.canErase {
+        if DeviceTools.canErase(device) {
             Button(String(localized: "Erase…"), lucideIcon: "eraser", role: .destructive) { erasing = device }
         }
     }
 
-    private var preview: some View {
-        NavigationStack {
-            ScrollView {
-                if let id = previewing, let device = devices.device(id) {
-                    RunningDeviceCard(
-                        client: session.rpc, device: device, busy: devices.changing[device.id] != nil,
-                        opening: opening == device.id, projects: projects.listed,
-                        open: { project in
-                            previewing = nil
-                            Task { await open(device, in: project) }
-                        },
-                        shutdown: { Task { await devices.shutdown(device) } }
-                    )
-                    .padding(.horizontal, PageMetrics.margin)
-                    .navigationTitle(device.name)
-                }
-            }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { CloseButton { previewing = nil } }
-            }
-        }
-    }
-
-    private func open(_ device: MachineDevice, in project: ProjectSummary) async {
+    private func open(_ device: DeviceInfo, in project: ProjectSummary) async {
+        movedOn()
         opening = device.id
         defer { opening = nil }
         let workspace = MobileWorkspace(
@@ -241,40 +293,54 @@ struct MachineDevicesPage: View {
             workspace.stop()
             return
         }
-        var id = DeviceViews.existing(in: workspace.storedViews, device: device)
-        if id == nil {
-            let view = DeviceViews.view(for: device)
-            do {
-                try await workspace.addNow(view.stableID) { $0.setting("views", .array($0.list("views") + [view])) }
-            } catch {
-                problem = error.localizedDescription
-                workspace.stop()
-                return
-            }
-            id = view.stableID
+        do {
+            let id = try await view(of: device, in: workspace)
+            problem = nil
+            openWorkspace(workspace, view: id)
+        } catch {
+            problem = error.localizedDescription
+            workspace.stop()
         }
-        problem = nil
-        openWorkspace(workspace, view: id)
+    }
+
+    private func add(_ device: DeviceInfo, to workspace: MobileWorkspace, open: (String) -> Void) async {
+        guard opening == nil else { return }
+        movedOn()
+        opening = device.id
+        defer { opening = nil }
+        do {
+            let id = try await view(of: device, in: workspace)
+            problem = nil
+            open(id)
+        } catch {
+            // The list shows why, so the screen over it goes.
+            problem = error.localizedDescription
+            shown = nil
+        }
+    }
+
+    /// The project's view of a device, made when it has none.
+    private func view(of device: DeviceInfo, in workspace: MobileWorkspace) async throws -> String {
+        if let id = DeviceViews.existing(in: workspace.storedViews, device: device) { return id }
+        let view = DeviceViews.view(for: device)
+        try await workspace.addNow(view.stableID) { $0.setting("views", .array($0.list("views") + [view])) }
+        return view.stableID
     }
 }
 
 private struct RunningDeviceCard: View {
-    let device: MachineDevice
+    let device: DeviceInfo
     let busy: Bool
-    let opening: Bool
-    let projects: [ProjectSummary]
-    let open: (ProjectSummary) -> Void
+    let open: () -> Void
     let shutdown: () -> Void
     @State private var preview: MachineDevicePreview
 
     init(
-        client: any MachineRequesting, device: MachineDevice, busy: Bool, opening: Bool, projects: [ProjectSummary],
-        open: @escaping (ProjectSummary) -> Void, shutdown: @escaping () -> Void
+        client: any MachineRequesting, device: DeviceInfo, busy: Bool, open: @escaping () -> Void,
+        shutdown: @escaping () -> Void
     ) {
         self.device = device
         self.busy = busy
-        self.opening = opening
-        self.projects = projects
         self.open = open
         self.shutdown = shutdown
         _preview = State(initialValue: MachineDevicePreview(client: client, device: device))
@@ -282,33 +348,19 @@ private struct RunningDeviceCard: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            screen
+            Button(action: open) { screen }.buttonStyle(.plain)
             VStack(alignment: .leading, spacing: 6) {
                 Text(device.name).font(.callout.weight(.semibold)).lineLimit(2)
                 MobileStatus(
                     title: device.displayRuntime.isEmpty
                         ? device.stateText : "\(device.stateText) · \(device.displayRuntime)",
                     color: MobileStyle.positive)
-                Text(
-                    preview.unavailable
-                        ?? String(localized: "Read-only preview. Open it as a view in a project to use it.")
-                )
-                .font(.caption).foregroundStyle(MobileStyle.muted)
+                if let unavailable = preview.unavailable {
+                    Text(unavailable).font(.caption).foregroundStyle(MobileStyle.muted)
+                }
                 HStack(spacing: 6) {
-                    Menu {
-                        ForEach(projects, id: \.projectId) { project in
-                            Button(project.name) { open(project) }
-                        }
-                    } label: {
-                        if opening {
-                            ProgressView()
-                        } else {
-                            Text("Open as view")
-                        }
-                    }
-                    .buttonStyle(.mobileCapsuleSmallProminent)
-                    .disabled(projects.isEmpty || opening)
-                    if device.canShutdown {
+                    Button("Open", action: open).buttonStyle(.mobileCapsuleSmallProminent)
+                    if device.capabilities.shutdown {
                         Button(action: shutdown) {
                             if busy {
                                 ProgressView()

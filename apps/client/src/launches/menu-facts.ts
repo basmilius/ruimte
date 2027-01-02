@@ -1,4 +1,4 @@
-import type { MenuFacts, MenuHost } from '@/commands/menu-context';
+import type { MenuFacts } from '@/commands/menu-context';
 import { chosenLaunchId, offersBeforeStart, worktreeTaskCandidates } from '@/launches/actions';
 import { launchViews } from '@/launches/model';
 import { useLaunches } from '@/launches/state';
@@ -11,6 +11,7 @@ interface MenuLaunch {
     name: string;
     /* A process of it runs, or is being stopped; a group through its members. */
     live: boolean;
+    liveInWorktree?: boolean;
 }
 
 declare module '@/commands/menu-context' {
@@ -26,19 +27,29 @@ declare module '@/commands/menu-context' {
     }
 }
 
-export function launchFacts(_host: MenuHost): Pick<MenuFacts, 'launches' | 'chosenLaunch' | 'beforeStart' | 'afterSettle'> {
+export function launchFacts(): Pick<MenuFacts, 'launches' | 'chosenLaunch' | 'beforeStart' | 'afterSettle'> {
     const projectId = useProject.getState().current?.projectId;
     const key = projectId === undefined ? null : endpointKey(currentEndpointId(), projectId);
-    const { documents, statuses } = useLaunches.getState();
+    const { documents, statuses, worktreeRuns } = useLaunches.getState();
     const document = key === null ? undefined : documents[key];
     if (key === null || document === undefined) {
         return { launches: [], chosenLaunch: chosenLaunchId(), beforeStart: { tasks: [], chosen: null }, afterSettle: { tasks: [], chosen: null } };
     }
     const views = launchViews(document, statuses[key] ?? {});
+    const inWorktrees = new Set(
+        Object.values(worktreeRuns[key] ?? {})
+            .filter((status) => status.state !== 'exited')
+            .map((status) => status.launchId)
+    );
     const tasks = worktreeTaskCandidates(document).map((launch) => ({ id: launch.id, name: launch.name }));
 
     return {
-        launches: document.launches.map((launch) => ({ id: launch.id, name: launch.name, live: views.get(launch.id)?.live === true })),
+        launches: document.launches.map((launch) => ({
+            id: launch.id,
+            name: launch.name,
+            live: views.get(launch.id)?.live === true,
+            liveInWorktree: inWorktrees.has(launch.id)
+        })),
         chosenLaunch: chosenLaunchId(),
         beforeStart: { tasks: offersBeforeStart() ? tasks : [], chosen: document.beforeStart?.launchId ?? null },
         afterSettle: { tasks, chosen: document.afterSettle?.launchId ?? null }

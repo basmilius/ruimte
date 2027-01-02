@@ -1,3 +1,4 @@
+import { accentStrengthOf } from '@ruimte/contracts';
 import { useEffect, useMemo, useRef } from 'react';
 import { BrowserContextMenu } from '@/browser/BrowserContextMenu';
 import { createGuestCanvasInput } from '@/browser/guest-canvas-input';
@@ -5,6 +6,7 @@ import { oncePerFrame } from '@/browser/once-per-frame';
 import { belowSinceOf, pageFar, wakeAt } from '@/browser/page-distance';
 import { canvasPagePlace, maximizedPageHeight, TOOLBAR_PX } from '@/browser/page-place';
 import { pageSnapshots, usePageSnapshots } from '@/browser/page-snapshots';
+import { boldFrameOver, boldFrameStep } from '@/canvas-model/bold-frame';
 import { pageClipPath, type PageHole } from '@/canvas-model/page-clip';
 import { RENDER_DISTANCE_ZOOM, rendersAtZoom } from '@/canvas-model/render-distance';
 import { browserRegistry, useBrowser } from '@/clients/browser/registry';
@@ -46,6 +48,7 @@ interface Covering {
     hidden: unknown;
     selection: unknown;
     aimed: unknown;
+    frameStep: number;
     over: Record<string, PageHole[]>;
 }
 
@@ -73,6 +76,7 @@ const MAX_COVERINGS = 16;
 
 function coveringIn(viewId: string, canvas: CanvasState): Record<string, PageHole[]> {
     const aimed = canvas.linkDraft?.over ?? null;
+    const frameStep = boldFrameStep(canvas.camera.zoom);
     const cached = coveringCache.get(viewId);
     if (
         cached &&
@@ -80,17 +84,18 @@ function coveringIn(viewId: string, canvas: CanvasState): Record<string, PageHol
         cached.order === canvas.order &&
         cached.hidden === canvas.hidden &&
         cached.selection === canvas.selection &&
-        cached.aimed === aimed
+        cached.aimed === aimed &&
+        cached.frameStep === frameStep
     ) {
         return cached.over;
     }
     const ringed = new Set(aimed === null ? canvas.selection : [...canvas.selection, aimed]);
-    const over = nodesOverBrowsers(canvas.nodes, canvas.order, canvas.hidden, ringed);
+    const over = nodesOverBrowsers(canvas.nodes, canvas.order, canvas.hidden, ringed, frameStep);
     // Each entry holds a whole canvas, so the views a person left do not stay for the life of the window.
     if (coveringCache.size >= MAX_COVERINGS && !coveringCache.has(viewId)) {
         coveringCache.clear();
     }
-    coveringCache.set(viewId, { nodes: canvas.nodes, order: canvas.order, hidden: canvas.hidden, selection: canvas.selection, aimed, over });
+    coveringCache.set(viewId, { nodes: canvas.nodes, order: canvas.order, hidden: canvas.hidden, selection: canvas.selection, aimed, frameStep, over });
     return over;
 }
 
@@ -268,7 +273,6 @@ function DesktopWebviewParking() {
                         zoom: canvas!.camera.zoom,
                         distance,
                         maximized: maximized === nodeId,
-                        onCanvas: true,
                         active: isNodeActive(canvas!.bodyFocusId, nodeId),
                         recording: pageSnapshots.recording(key, view.viewId, inSight),
                         gesturing: canvas!.gesturing || canvas!.panning,
@@ -330,7 +334,8 @@ function DesktopWebviewParking() {
                    which the camera's scale is applied to afterwards. */
                 const covering = coveringIn(view.viewId, canvas!)[nodeId] ?? [];
                 const holes = covering.map((hole) => ({ ...hole, x: hole.x - pageLeft, y: hole.y - pageTop }));
-                host.style.clipPath = pageClipPath(width, height, holes) ?? '';
+                const frame = accentStrengthOf(node!) === 'bold' ? boldFrameOver(width, height, camera.zoom).map((band) => ({ ...band, radius: 0 })) : [];
+                host.style.clipPath = pageClipPath(width, height, [...holes, ...frame]) ?? '';
             }
             if (wake !== null) {
                 clearTimeout(wake);

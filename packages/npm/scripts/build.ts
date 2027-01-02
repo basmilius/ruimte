@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util';
 import { helperFileName } from '@adecore/database/host';
 import { BUILD_FILE, daemonFiles } from '@ruimte/service/runtime';
 import { catalogOf, EXTENSION_DIR, extensionManifest, launcherManifest, platformManifest } from '../src/manifest';
-import { LAUNCHER_NAME, targetId, TARGETS } from '../src/targets';
+import { LAUNCHER_NAME, ripgrepNameOf, targetId, TARGETS } from '../src/targets';
 
 /*
  * Lays out every package that goes to npm, ready for `npm publish` in each folder:
@@ -82,7 +82,9 @@ for (const target of targets) {
     // The Android screen server and its license, which the daemon pushes onto a device from `bin/native`.
     await copyNative(source, dir, 'scrcpy-server');
     await copyNative(source, dir, 'scrcpy-server.LICENSE');
+    await copyNative(source, dir, 'webkit-pages', [], true);
     await copyNative(source, dir, helperFileName(target.os), ['adecore-database.LICENSE'], true);
+    await copyNative(source, dir, ripgrepNameOf(target.os), ['ripgrep.LICENSE'], true);
 
     // An artifact download drops the mode, and npm packs the mode it finds.
     for (const name of files.filter((file) => file !== BUILD_FILE)) {

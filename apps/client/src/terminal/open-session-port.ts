@@ -10,7 +10,7 @@ export async function openVerifiedSessionPort(id: string, url: string, machineId
     if (host?.kind !== 'terminal') {
         return;
     }
-    if (!machineId || !localBrowserRouteAvailable(currentEndpointId(), url, machineId)) {
+    if (!localBrowserRouteAvailable(currentEndpointId(), url, machineId)) {
         throw new Error('The browser cannot reach the machine that owns this session port');
     }
     const canvas = canvasOfNode(id)?.getState();

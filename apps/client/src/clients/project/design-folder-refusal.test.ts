@@ -1,20 +1,17 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { designPlaces, type ProjectCanvasView, type ProjectNode, type ProjectView } from '@ruimte/contracts';
+import { designPlaces, type ProjectNode, type ProjectView } from '@ruimte/contracts';
 import { useDocument } from '@/state/document';
+import { canvasOf } from '../../../testing/project-fixtures';
 import { restoreDesignFolders } from './design-folder-refusal';
 
 function design(id: string, path: string): ProjectNode {
     return { id, kind: 'design', title: id, x: 0, y: 0, w: 480, h: 640, provider: 'claude', path };
 }
 
-function canvas(id: string, nodes: ProjectNode[]): ProjectCanvasView {
-    return { kind: 'canvas', id, name: id, nodes, texts: [], edges: [], layouts: [] };
-}
-
 // A shared canvas with a design on it, and a private one beside it with a design view of its own.
 const VIEWS: ProjectView[] = [
-    canvas('team', [design('board', 'pricing')]),
-    canvas('notes', []),
+    canvasOf('team', [design('board', 'pricing')]),
+    canvasOf('notes', []),
     { kind: 'design', id: 'landing', name: 'Landing', path: 'landing', node: { provider: 'claude' } }
 ];
 const SHARED = ['team'];
@@ -61,8 +58,8 @@ describe('restoring design folders after a refused save', () => {
                 name: 'p',
                 color: '#000',
                 views: [
-                    canvas('team', [design('board', 'pricing'), { id: 'n1', kind: 'note', title: 'n1', x: 600, y: 0, w: 100, h: 80 }]),
-                    canvas('notes', [])
+                    canvasOf('team', [design('board', 'pricing'), { id: 'n1', kind: 'note', title: 'n1', x: 600, y: 0, w: 100, h: 80 }]),
+                    canvasOf('notes', [])
                 ],
                 shared: SHARED
             },

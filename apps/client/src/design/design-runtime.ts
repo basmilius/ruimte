@@ -11,7 +11,7 @@ import { SPACE_CONTROLS } from '@/surface/canvas/space-pan';
  * stage draws its popovers over the frame from the rectangles this reports. Every message is JSON-RPC
  * with a method of `DESIGN_METHODS`, checked again by the stage.
  */
-const RUNTIME = String.raw`(function () {
+export const DESIGN_RUNTIME = String.raw`(function () {
     if (window.__ruimteDesign) { return; }
     window.__ruimteDesign = true;
     var M = ${JSON.stringify(DESIGN_METHODS)};
@@ -21,7 +21,7 @@ const RUNTIME = String.raw`(function () {
     var canvas = false, world = null, layer = null;
     var camera = { x: PAD, y: PAD, zoom: 1 };
     var spaceHere = false, spaceThere = false, dragging = false, swallowClick = false;
-    var tool = 'view', hovered = null, selected = null, pins = [], tweaks = null;
+    var tool = 'view', hovered = null, selected = null, editing = null, pins = [], tweaks = null;
 
     function post(method, params) {
         if (!staged) { return; }
@@ -113,6 +113,8 @@ const RUNTIME = String.raw`(function () {
         world.id = 'ruimte-design-world';
         while (body.firstChild) { world.appendChild(body.firstChild); }
         body.appendChild(world);
+        var edits = document.getElementById('ruimte-edits');
+        if (edits) { edits.textContent = inWorld(edits.textContent); }
         var style = document.createElement('style');
         style.textContent = 'html, body { overflow: hidden !important; height: 100% !important; } #ruimte-design-world { position: absolute; left: 0; top: 0; width: max-content; min-width: 100vw; transform-origin: 0 0; } html.ruimte-design-grab, html.ruimte-design-grab * { cursor: grab !important; } html.ruimte-design-grabbing, html.ruimte-design-grabbing * { cursor: grabbing !important; user-select: none !important; }';
         document.head.appendChild(style);
@@ -146,7 +148,7 @@ const RUNTIME = String.raw`(function () {
 
     addEventListener('pointerdown', function () { post(M.press, {}); }, true);
 
-    // A key in the frame never reaches the window, so Escape goes to the stage; text being edited in place lets go of it first.
+    // A key without a modifier never reaches the window, so Escape goes to the stage; text being edited in place lets go of it first.
     addEventListener('keydown', function (event) {
         if (event.key !== 'Escape' || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) { return; }
         var target = event.target;
@@ -170,6 +172,15 @@ const RUNTIME = String.raw`(function () {
 
     // What an element is, for a comment, an edit or a person reading which one they picked.
 
+    // A selector names an element as the file has it, where no world stands between the body and its children.
+    function inWorld(css) {
+        return world ? css.replace(/(^|[\s}])body > (?!#ruimte-design-world)/g, '$1body > #ruimte-design-world > ') : css;
+    }
+
+    function find(selector) {
+        return document.querySelector(inWorld(selector));
+    }
+
     function selectorOf(element) {
         var parts = [];
         var node = element;
@@ -183,7 +194,7 @@ const RUNTIME = String.raw`(function () {
             parts.unshift(node.tagName.toLowerCase() + ':nth-of-type(' + index + ')');
             node = node.parentElement;
         }
-        return parts.length === 0 ? 'body' : 'body ' + (world ? '> #ruimte-design-world ' : '') + '> ' + parts.join(' > ');
+        return parts.length === 0 ? 'body' : 'body > ' + parts.join(' > ');
     }
 
     function optionOf(element) {
@@ -248,7 +259,7 @@ const RUNTIME = String.raw`(function () {
             layer.appendChild(box(selected.getBoundingClientRect(), 'selected', null));
         }
         pins.forEach(function (pin) {
-            var target = document.querySelector(pin.selector);
+            var target = find(pin.selector);
             if (!target) { return; }
             var rect = target.getBoundingClientRect();
             var mark = document.createElement('div');
@@ -285,8 +296,10 @@ const RUNTIME = String.raw`(function () {
             var before = element.innerText;
             element.contentEditable = 'true';
             element.focus();
+            editing = element;
             element.addEventListener('blur', function done() {
                 element.removeEventListener('blur', done);
+                editing = null;
                 element.contentEditable = 'false';
                 if (element.innerText !== before) {
                     post(M.text, { element: describe(element), before: before.slice(0, 2000), after: element.innerText.slice(0, 2000) });
@@ -322,7 +335,7 @@ const RUNTIME = String.raw`(function () {
         var root = document.documentElement;
         Object.keys(values).forEach(function (name) {
             var value = values[name];
-            root.style.setProperty('--tweak-' + name, typeof value === 'number' ? String(value) : String(value));
+            root.style.setProperty('--tweak-' + name, String(value));
             root.setAttribute('data-tweak-' + name, String(value));
         });
         window.ruimteTweaks = values;
@@ -351,12 +364,14 @@ const RUNTIME = String.raw`(function () {
             grabCursor();
         } else if (data.method === M.tool && typeof params.tool === 'string') {
             tool = params.tool;
+            // The stage takes a text change only for a moment after Edit, so a text still open is sent now.
+            if (editing && tool !== 'edit') { editing.blur(); }
             hovered = null;
             selected = null;
             document.documentElement.style.cursor = tool === 'comment' ? 'crosshair' : tool === 'edit' ? 'default' : '';
             draw();
         } else if (data.method === M.style && typeof params.selector === 'string' && params.styles) {
-            var target = document.querySelector(params.selector);
+            var target = find(params.selector);
             if (target) { Object.keys(params.styles).forEach(function (key) { target.style.setProperty(key, params.styles[key], 'important'); }); draw(); }
         } else if (data.method === M.pins && Array.isArray(params.pins)) {
             pins = params.pins;
@@ -387,11 +402,9 @@ const RUNTIME = String.raw`(function () {
     }
 })();`;
 
-export const DESIGN_RUNTIME = RUNTIME;
-
 /* The page with the design runtime at the end of its body, so it runs once the page's own markup is there. */
 export function withDesignRuntime(html: string): string {
-    const script = `<script data-ruimte-design>${RUNTIME}</script>`;
+    const script = `<script data-ruimte-design>${DESIGN_RUNTIME}</script>`;
     const end = html.search(/<\/body\s*>/i);
 
     return end === -1 ? `${html}${script}` : `${html.slice(0, end)}${script}${html.slice(end)}`;

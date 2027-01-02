@@ -1,4 +1,7 @@
 import { afterAll, expect, test } from 'bun:test';
+import { once } from 'node:events';
+import { get, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { serveDevExtensionFiles } from './dev-extension-files';
 
 const server = serveDevExtensionFiles(
@@ -9,18 +12,34 @@ const server = serveDevExtensionFiles(
 
 afterAll(() => server.close());
 
-test('answers extension files for the dev origin, and nothing else', async () => {
+async function portOf(listener: Server): Promise<number> {
     // On a fast machine the server listens before the test starts, and the event has passed.
-    if (!server.listening) {
-        await new Promise((resolve) => server.once('listening', resolve));
+    if (!listener.listening) {
+        await once(listener, 'listening');
     }
 
-    const { port } = server.address() as { port: number };
+    return (listener.address() as AddressInfo).port;
+}
+
+test('answers extension files for the dev origin, and nothing else', async () => {
+    const port = await portOf(server);
     const file = await fetch(`http://127.0.0.1:${port}/__extensions/a.b/dev-1/client/index.js`);
 
     expect(file.headers.get('content-type')).toBe('text/javascript');
     expect(await file.text()).toBe('http://localhost:4212 /__extensions/a.b/dev-1/client/index.js');
     expect((await fetch(`http://127.0.0.1:${port}/src/main.tsx`)).status).toBe(404);
+});
+
+test('refuses a path that is no address', async () => {
+    const port = await portOf(server);
+    const status = await new Promise((resolve, reject) => {
+        get({ host: '127.0.0.1', port, path: '//' }, (response) => {
+            response.resume();
+            resolve(response.statusCode);
+        }).on('error', reject);
+    });
+
+    expect(status).toBe(400);
 });
 
 test("lets only Vite's page, and a sandboxed frame loading a part of itself, read a file across origins", async () => {
@@ -31,11 +50,7 @@ test("lets only Vite's page, and a sandboxed frame loading a part of itself, rea
     );
 
     try {
-        if (!open.listening) {
-            await new Promise((resolve) => open.once('listening', resolve));
-        }
-
-        const { port } = open.address() as { port: number };
+        const port = await portOf(open);
         const allowedFor = async (headers: Record<string, string>) =>
             (await fetch(`http://127.0.0.1:${port}/__extensions/a.b/dev-1/client/index.js`, { headers })).headers.get('access-control-allow-origin');
 
@@ -61,11 +76,7 @@ test('answers a request whose file could not be read, rather than leaving it ope
     );
 
     try {
-        if (!failing.listening) {
-            await new Promise((resolve) => failing.once('listening', resolve));
-        }
-
-        const { port } = failing.address() as { port: number };
+        const port = await portOf(failing);
 
         expect((await fetch(`http://127.0.0.1:${port}/__extensions/a.b/dev-1/client/index.js`)).status).toBe(500);
     } finally {

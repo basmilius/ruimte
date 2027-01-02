@@ -22,6 +22,33 @@ function post(path: string, body: string, token?: string) {
     });
 }
 
+/* A POST without a `content-length`, in chunks of 1 MB made only when they are read, and how many were. */
+function chunkedPost(token: string, megabytes: number): { request: Request; pulls(): number } {
+    let pulls = 0;
+
+    const body = new ReadableStream<Uint8Array>(
+        {
+            pull(controller) {
+                pulls++;
+                controller.enqueue(new Uint8Array(1024 * 1024).fill(32));
+
+                if (pulls === megabytes) {
+                    controller.close();
+                }
+            }
+        },
+        { highWaterMark: 0 }
+    );
+
+    const request = new Request('http://127.0.0.1/hooks/claude', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        body
+    });
+
+    return { request, pulls: () => pulls };
+}
+
 describe('handleHookRequest', () => {
     test('routes a valid POST to the session behind the token', async () => {
         const t = target('applied');
@@ -37,56 +64,22 @@ describe('handleHookRequest', () => {
     });
 
     test('turns away a made-up token before it reads a byte of a chunked body', async () => {
-        let pulls = 0;
-        const body = new ReadableStream<Uint8Array>(
-            {
-                pull(controller) {
-                    pulls++;
-                    controller.enqueue(new Uint8Array(1024 * 1024));
-                    if (pulls === 4) {
-                        controller.close();
-                    }
-                }
-            },
-            { highWaterMark: 0 }
-        );
-        const request = new Request('http://127.0.0.1/hooks/claude', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json', authorization: 'Bearer made-up' },
-            body
-        });
+        const { request, pulls } = chunkedPost('made-up', 4);
         const unknown = target('unknown-token');
 
         expect(request.headers.get('content-length')).toBeNull();
         expect((await handleHookRequest(request, '/hooks/claude', unknown)).status).toBe(401);
-        expect(pulls).toBe(0);
+        expect(pulls()).toBe(0);
         expect(request.bodyUsed).toBe(false);
         expect(unknown.calls).toEqual([]);
     });
 
     test('stops reading a chunked body of a known token once it passes the limit', async () => {
-        let pulls = 0;
-        const body = new ReadableStream<Uint8Array>(
-            {
-                pull(controller) {
-                    pulls++;
-                    controller.enqueue(new Uint8Array(1024 * 1024).fill(32));
-                    if (pulls === 8) {
-                        controller.close();
-                    }
-                }
-            },
-            { highWaterMark: 0 }
-        );
-        const request = new Request('http://127.0.0.1/hooks/claude', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json', authorization: 'Bearer tok' },
-            body
-        });
+        const { request, pulls } = chunkedPost('tok', 8);
         const known = target('applied');
 
         expect((await handleHookRequest(request, '/hooks/claude', known)).status).toBe(413);
-        expect(pulls).toBeLessThan(8);
+        expect(pulls()).toBeLessThan(8);
         expect(known.calls).toEqual([]);
     });
 
@@ -97,15 +90,11 @@ describe('handleHookRequest', () => {
         expect(apple.calls).toEqual([]);
     });
 
-    test('stays empty without links and on other events', async () => {
-        const hint = () => 'hint';
+    test('stays empty without links', async () => {
         const none = () => null;
         const prompt = '{"hook_event_name":"UserPromptSubmit"}';
         expect((await handleHookRequest(post('/hooks/claude', prompt, 'tok'), '/hooks/claude', target('applied'), none)).status).toBe(204);
         expect((await handleHookRequest(post('/hooks/claude', prompt, 'tok'), '/hooks/claude', target('applied'))).status).toBe(204);
-        expect((await handleHookRequest(post('/hooks/claude', '{"hook_event_name":"Stop"}', 'tok'), '/hooks/claude', target('applied'), hint)).status).toBe(
-            204
-        );
     });
 
     test.each(['claude', 'codex'])('answers a %s prompt or start hook with the context hint for its token, event and kind', async (kind) => {

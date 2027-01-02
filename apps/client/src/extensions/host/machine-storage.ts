@@ -12,6 +12,10 @@ interface Entry {
     readers: number;
     // Goes up with each write, so an answer to a read asked before it does not put the old value back.
     writes: number;
+    // The writes of this window without an answer yet. While there are any, what the machine says shows only once the last is answered.
+    pending: number;
+    // Goes up with each value the machine tells of. It tells of a write before it answers it.
+    told: number;
     listeners: Set<() => void>;
     stop: () => void;
 }
@@ -29,6 +33,14 @@ function changed(entry: Entry): void {
     }
 }
 
+/* Shows what the machine holds, unless a newer write of this window is still on its way there. */
+function showConfirmed(entry: Entry): void {
+    if (entry.pending === 0) {
+        entry.value = entry.confirmed;
+        changed(entry);
+    }
+}
+
 // No machine, or one from before the extension API: it keeps what it had, or the initial value, as for a key never written.
 function unreachable(e: unknown): boolean {
     return e instanceof TransportError && (e.code === 'unavailable' || e.code === 'not-connected');
@@ -43,16 +55,24 @@ function subscribe(link: StorageLink, full: string, id: string, key: string, rep
     let entry = entries.get(full);
 
     if (entry === undefined) {
-        const created: Entry = { value: undefined, confirmed: undefined, readers: 0, writes: 0, listeners: new Set(), stop: () => undefined };
+        const created: Entry = {
+            value: undefined,
+            confirmed: undefined,
+            readers: 0,
+            writes: 0,
+            pending: 0,
+            told: 0,
+            listeners: new Set(),
+            stop: () => undefined
+        };
         const read = (): void => {
             const writes = created.writes;
 
             void extensionRequest(link, 'extension.storageGet', { id, key }).then(
                 ({ value }) => {
                     if (entries.get(full) === created && created.writes === writes) {
-                        created.value = value;
                         created.confirmed = value;
-                        changed(created);
+                        showConfirmed(created);
                     }
                 },
                 (e: unknown) => {
@@ -70,10 +90,10 @@ function subscribe(link: StorageLink, full: string, id: string, key: string, rep
         });
         const stopChanges = link.on('extension.storageChanged', (change) => {
             if (change.id === id && change.key === key && entries.get(full) === created) {
-                created.value = change.value;
                 created.confirmed = change.value;
                 created.writes += 1;
-                changed(created);
+                created.told += 1;
+                showConfirmed(created);
             }
         });
 
@@ -129,9 +149,11 @@ export function useMachineStorage<Value>(
             }
 
             const entry = entries.get(full);
-            const writes = entry === undefined ? 0 : ++entry.writes;
+            const told = entry?.told;
 
             if (entry !== undefined) {
+                entry.writes += 1;
+                entry.pending += 1;
                 entry.value = next;
                 changed(entry);
             }
@@ -139,13 +161,16 @@ export function useMachineStorage<Value>(
             void extensionRequest(link, 'extension.storageSet', { id, key, value: next }).then(
                 () => {
                     if (entry !== undefined) {
-                        entry.confirmed = next;
+                        // A machine that tells of writes told of this one before it answered, so what it said last stands.
+                        entry.confirmed = entry.told === told ? next : entry.confirmed;
+                        entry.pending -= 1;
+                        showConfirmed(entry);
                     }
                 },
                 (e: unknown) => {
-                    if (entry !== undefined && entries.get(full) === entry && entry.writes === writes) {
-                        entry.value = entry.confirmed;
-                        changed(entry);
+                    if (entry !== undefined) {
+                        entry.pending -= 1;
+                        showConfirmed(entry);
                     }
 
                     report(`storage ${key}: ${messageOf(e)}`);

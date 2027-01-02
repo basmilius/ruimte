@@ -34,11 +34,7 @@ function openFailure(e: unknown, path: string): unknown {
  * lies inside it too, and never `.git` or `.ruimte`. The piece reads from the file it opened, without following a link
  * swapped in and without waiting on a pipe, and every piece looks again, so the daemon holds nothing between two.
  */
-export async function readBytesWithin(
-    payload: FsReadBytesPayload,
-    boundary: WriteBoundary,
-    noFollow: number = constants.O_NOFOLLOW ?? 0
-): Promise<BytesReadHeader & { bytes: Uint8Array }> {
+export async function readBytesWithin(payload: FsReadBytesPayload, boundary: WriteBoundary): Promise<BytesReadHeader & { bytes: Uint8Array }> {
     const real = await realOrNull(payload.path);
 
     if (real === null) {
@@ -47,7 +43,7 @@ export async function readBytesWithin(
 
     assertOpenGround(rootOf(await realRoots(boundary), real, payload.path), real, payload.path, 'read');
 
-    const handle = await open(real, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | noFollow).catch((e: unknown) => {
+    const handle = await open(real, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0)).catch((e: unknown) => {
         throw openFailure(e, payload.path);
     });
 

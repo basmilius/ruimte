@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { prefixed } from './prefixed.ts';
-import { USAGE_REPORT_MAX_COUNTERS } from './usage-report.ts';
-import { USAGE_DAY_DESCRIPTION, USAGE_MAX_COUNT, USAGE_MAX_DAYS_PER_BATCH, usageCohortProblem } from './usage.ts';
+import { USAGE_REPORT_MAX_COUNTERS, UsageCountSchema } from './usage-report.ts';
+import { USAGE_DAY_DESCRIPTION, USAGE_MAX_DAYS_PER_BATCH, usageCohortProblem } from './usage.ts';
 
 /*
  * The usage report the desktop app sends Observatory's Desktop app: the same description of a day as a
@@ -260,7 +260,7 @@ export const USAGE_DESKTOP_COMMANDS = [
     'codeBlockEndWithSelection'
 ] as const;
 
-export const USAGE_DESKTOP_GENERATED_COMMANDS = [
+const USAGE_DESKTOP_GENERATED_COMMANDS = [
     'agentChat',
     'agentTerminal',
     'agentViewChat',
@@ -278,23 +278,17 @@ export const USAGE_DESKTOP_GENERATED_COMMANDS = [
     'layoutDelete'
 ] as const;
 
-// Rows the table lost, which an older client still counts: a day that names one would fail as a whole.
-export const USAGE_DESKTOP_RETIRED_COMMANDS = ['tabUngroup', 'issueStart', 'prShow', 'prWatchStop', 'prShowIn'] as const;
-
-export type UsageDesktopCommand =
-    | (typeof USAGE_DESKTOP_COMMANDS)[number]
-    | (typeof USAGE_DESKTOP_GENERATED_COMMANDS)[number]
-    | (typeof USAGE_DESKTOP_RETIRED_COMMANDS)[number];
+export type UsageDesktopCommand = (typeof USAGE_DESKTOP_COMMANDS)[number] | (typeof USAGE_DESKTOP_GENERATED_COMMANDS)[number];
 
 // A command that came through the menu's accelerator because the page never saw the key counts as the menu's.
-export const USAGE_COMMAND_SOURCES = ['menu', 'shortcut', 'palette'] as const;
+const USAGE_COMMAND_SOURCES = ['menu', 'shortcut', 'palette'] as const;
 export type UsageCommandSource = (typeof USAGE_COMMAND_SOURCES)[number];
 
-// The client's `PanelKind`s; `apps/client/src/desktop/usage.test.ts` holds `PANELS` against them.
+// The client's `PanelKind`s; `apps/client/src/commands/usage.test.ts` holds the panel registry against them.
 export const USAGE_DESKTOP_PANELS = ['files', 'git', 'databases', 'devices', 'output', 'processes', 'launches', 'problems', 'voice'] as const;
 export type UsageDesktopPanel = (typeof USAGE_DESKTOP_PANELS)[number];
 
-// The client's `SettingsSectionId`s, and `storage`, which an older client still counts: it is under a machine's detail now.
+// The client's `SettingsSectionId`s.
 export const USAGE_DESKTOP_SETTINGS_SECTIONS = [
     'appearance',
     'keyboard',
@@ -302,7 +296,6 @@ export const USAGE_DESKTOP_SETTINGS_SECTIONS = [
     'terminal',
     'views',
     'files',
-    'storage',
     'providers',
     'voice',
     'computer',
@@ -313,9 +306,9 @@ export const USAGE_DESKTOP_SETTINGS_SECTIONS = [
 ] as const;
 export type UsageDesktopSettingsSection = (typeof USAGE_DESKTOP_SETTINGS_SECTIONS)[number];
 
-export const USAGE_MACHINE_MODES = ['local', 'none'] as const;
+const USAGE_MACHINE_MODES = ['local', 'none'] as const;
 
-const COMMANDS: readonly UsageDesktopCommand[] = [...USAGE_DESKTOP_COMMANDS, ...USAGE_DESKTOP_GENERATED_COMMANDS, ...USAGE_DESKTOP_RETIRED_COMMANDS];
+const COMMANDS: readonly UsageDesktopCommand[] = [...USAGE_DESKTOP_COMMANDS, ...USAGE_DESKTOP_GENERATED_COMMANDS];
 
 export const USAGE_DESKTOP_COUNTERS = [
     'windows.opened',
@@ -336,13 +329,11 @@ export function isUsageDesktopCounter(name: unknown): name is UsageDesktopCounte
     return typeof name === 'string' && DESKTOP_COUNTERS.has(name);
 }
 
-const CountSchema = z.number().int().min(1).max(USAGE_MAX_COUNT);
-
 export const UsageDesktopDaySchema = z
     .strictObject({
         ...USAGE_DAY_DESCRIPTION,
         // Zeros are left out.
-        counts: z.partialRecord(z.enum(USAGE_DESKTOP_COUNTERS), CountSchema)
+        counts: z.partialRecord(z.enum(USAGE_DESKTOP_COUNTERS), UsageCountSchema)
     })
     .refine((day) => !usageCohortProblem(day), { message: 'The cohort week is after the day', path: ['cohortWeek'] })
     .refine((day) => Object.keys(day.counts).length <= USAGE_REPORT_MAX_COUNTERS, { message: 'Too many counters in a day', path: ['counts'] });

@@ -1,22 +1,37 @@
-import { readFile, rm, writeFile } from 'node:fs/promises';
-import { writeAtomic } from '@adecore/utils/fs';
-import { PROJECT_VERSION, mergeFiles, migrateSharedFile, type ProjectChatView, type ProjectDocument, type ProjectPrivateFile } from '@ruimte/contracts';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { FakeWatch } from '@adecore/agents/testing';
+import {
+    PROJECT_VERSION,
+    mergeFiles,
+    migrateSharedFile,
+    type ProjectChatView,
+    type ProjectDocument,
+    type ProjectPrivateFile,
+    type ViewImageVariant
+} from '@ruimte/contracts';
 import type { ScratchChatOptions } from '../chat/scratch-project.ts';
+import { DiagramStore } from './diagram-store.ts';
+import { DrawingStore } from './drawing-store.ts';
+import { HiddenAgentStore } from './hidden-agents.ts';
+import { projectOverlays } from './overlays.ts';
 import { documentPathInFolder, parsePrivateFile, privatePathOf } from './project-files.ts';
-import type { ProjectLinks, ProjectStore } from './project-store.ts';
+import { ProjectIndex } from './project-index.ts';
+import { ProjectStore, type ProjectLinks } from './project-store.ts';
 import type { ProjectWriteIO } from './project-write.ts';
+import { viewIconFileOf, viewIconsDirOf, type ViewIconSide } from './view-icons.ts';
 
 /* A home the test made in the temp folder, which no checkout holds, without asking git. */
 export const OUTSIDE_CHECKOUT: ScratchChatOptions = { insideCheckout: async () => false };
 
-/*
- * Project writes in the same order, without a single fsync. Every write flushes several files, which the
- * Windows runner makes slow enough to time out a test that writes many times; durability has tests of its own.
- */
-export const UNSYNCED_WRITE_IO: ProjectWriteIO = {
-    write: (path, content, mode) => writeAtomic(path, content, mode),
-    remove: (path) => rm(path, { force: true })
-};
+/* An index of no project, with no hidden agent; nothing reads the home, which only names where they would be kept. */
+export function emptyIndex(): ProjectIndex {
+    return new ProjectIndex(new HiddenAgentStore('/no-home'));
+}
+
+export function viewIconPathOf(documentPath: string, side: ViewIconSide, variant: ViewImageVariant): string {
+    return join(viewIconsDirOf(documentPath, side), viewIconFileOf(variant));
+}
 
 export async function chatViewsOf(store: ProjectStore, projectId: string): Promise<ProjectChatView[]> {
     return (await store.read(projectId)).views.filter((view): view is ProjectChatView => view.kind === 'chat');
@@ -69,7 +84,7 @@ export function projectLinks(links: Partial<ProjectLinks> = {}): ProjectLinks {
         tracked: async () => false,
         endSession: async () => undefined,
         personSaved: async () => undefined,
-        launches: { opened: () => undefined, holdsChanged: () => undefined, running: () => 0, end: async () => 0 },
+        launches: { opened: () => undefined, running: () => 0, end: async () => 0 },
         language: { end: async () => undefined },
         provenance: { forget: async () => undefined },
         databases: { closeProject: () => undefined, forgetProject: async () => undefined },
@@ -80,4 +95,17 @@ export function projectLinks(links: Partial<ProjectLinks> = {}): ProjectLinks {
         now: () => 0,
         ...links
     };
+}
+
+/* A project store with the drawings and diagrams of its views, all on one fake watch. */
+export function viewFileStores(
+    home: string,
+    writeIO?: ProjectWriteIO
+): { watch: FakeWatch; projects: ProjectStore; drawings: DrawingStore; diagrams: DiagramStore } {
+    const watch = new FakeWatch();
+    const projects = new ProjectStore(home, projectLinks({ viewFiles: () => [drawings, diagrams] }), projectOverlays(home), watch, writeIO);
+    const drawings = new DrawingStore(projects, watch);
+    const diagrams = new DiagramStore(projects, watch);
+
+    return { watch, projects, drawings, diagrams };
 }

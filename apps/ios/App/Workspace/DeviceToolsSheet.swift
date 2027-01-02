@@ -378,10 +378,11 @@ struct DeviceToolsSheet: View {
     }
 }
 
-/// Takes a hardware keyboard's keys while a device's screen shows and hands them to the device; touches pass
-/// through to the screen beneath.
+/// Takes a hardware keyboard's keys while a device's screen shows, and this phone's own keyboard while `typing`, and
+/// hands them to the device; touches pass through to the screen beneath.
 struct DeviceKeyCatcher: UIViewRepresentable {
     let model: DeviceViewModel
+    let typing: Bool
 
     func makeUIView(context: Context) -> DeviceKeyView {
         let view = DeviceKeyView()
@@ -391,18 +392,49 @@ struct DeviceKeyCatcher: UIViewRepresentable {
 
     func updateUIView(_ view: DeviceKeyView, context: Context) {
         view.model = model
+        view.typing = typing
     }
 }
 
-final class DeviceKeyView: UIView {
+final class DeviceKeyView: UIView, UIKeyInput {
     weak var model: DeviceViewModel?
+    var typing = false {
+        didSet {
+            guard typing != oldValue else { return }
+            if !isFirstResponder { becomeFirstResponder() }
+            reloadInputViews()
+        }
+    }
+    /// Stands in for the keyboard, which would otherwise come up with the page.
+    private let noKeyboard = UIView()
+    var autocapitalizationType = UITextAutocapitalizationType.none
+    var autocorrectionType = UITextAutocorrectionType.no
+    var spellCheckingType = UITextSpellCheckingType.no
+    var smartQuotesType = UITextSmartQuotesType.no
+    var smartDashesType = UITextSmartDashesType.no
+    var smartInsertDeleteType = UITextSmartInsertDeleteType.no
+    var hasText: Bool { true }
     /// The keys sent down, so each gets its up even when the chord changed in between.
     private var held: Set<Int> = []
 
     override var canBecomeFirstResponder: Bool { true }
+    override var inputView: UIView? { typing ? nil : noKeyboard }
+
+    func insertText(_ text: String) { model?.type(text) }
+
+    func deleteBackward() { model?.type("\u{8}") }
+
+    /// The keyboard also goes by its own key, or under a sheet.
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned, typing { Task { [weak model] in model?.typing = false } }
+        return resigned
+    }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        inputAssistantItem.leadingBarButtonGroups = []
+        inputAssistantItem.trailingBarButtonGroups = []
         if window != nil { becomeFirstResponder() }
     }
 

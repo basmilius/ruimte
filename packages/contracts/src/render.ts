@@ -6,7 +6,6 @@ export const RenderBoundsSchema = z.object({ x: z.number(), y: z.number(), w: z.
 
 // The client resolves these names in its current theme; paper and edge are the sticky-note palettes.
 export const RenderColorSchema = z.object({ tone: DrawingColorSchema, palette: z.enum(['ink', 'paper', 'edge']) });
-export type RenderColor = z.infer<typeof RenderColorSchema>;
 
 export const RenderPathSchema = z.object({
     d: z.string(),
@@ -15,7 +14,6 @@ export const RenderPathSchema = z.object({
     strokeWidth: z.number().nonnegative(),
     dash: z.array(z.number().nonnegative()).nullable()
 });
-export type RenderPath = z.infer<typeof RenderPathSchema>;
 
 export const RenderTextSchema = z.object({
     text: z.string(),
@@ -28,7 +26,6 @@ export const RenderTextSchema = z.object({
     font: DrawingFontSchema,
     color: RenderColorSchema
 });
-export type RenderText = z.infer<typeof RenderTextSchema>;
 
 export const RenderElementSchema = z.object({
     id: z.string(),
@@ -41,7 +38,6 @@ export const RenderElementSchema = z.object({
     paths: z.array(RenderPathSchema),
     text: z.array(RenderTextSchema)
 });
-export type RenderElement = z.infer<typeof RenderElementSchema>;
 
 export const RenderSceneResultSchema = z.object({
     rev: z.number().int().nonnegative(),
@@ -49,7 +45,6 @@ export const RenderSceneResultSchema = z.object({
     // Back to front; each element draws its paths before its text.
     elements: z.array(RenderElementSchema)
 });
-export type RenderSceneResult = z.infer<typeof RenderSceneResultSchema>;
 
 export const RENDER_REQUEST_SCHEMAS = {
     'drawing.paths': { payload: DrawingTargetPayloadSchema, result: RenderSceneResultSchema }

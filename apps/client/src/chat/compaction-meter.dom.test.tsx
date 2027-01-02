@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { ChatInfo, ChatItem } from '@ruimte/contracts';
 import { act } from 'react';
-import { clickOn, layOutChat, mount, until, type Mounted } from '../../testing/dom';
+import { chatInfoOf } from '../../testing/chat-info';
+import { openChatPage } from '../../testing/chat-page';
+import { clickOn, layOutChat, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { claudeProvider } from '../../testing/fake-provider';
-import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { chatView } from '../../testing/project-fixtures';
 
 const CLAUDE = claudeProvider({ chat: true, terminal: true, hooks: true, diffs: 'before-after', slashCommands: true, compaction: 'prompt' });
 
@@ -12,27 +14,12 @@ const CLAUDE = claudeProvider({ chat: true, terminal: true, hooks: true, diffs: 
 let views = 0;
 let chatId: string;
 let machine: FakeMachine;
-let workspace: FakeWorkspace;
 let page: Mounted;
+let close: () => Promise<void>;
 let restoreLayout: () => void;
 
 function infoOf(id: string, usage: Partial<ChatInfo['usage']>): ChatInfo {
-    return {
-        chatId: id,
-        createdAt: 0,
-        provider: 'claude',
-        cwd: '/work/atlas',
-        agentSessionId: null,
-        model: null,
-        selection: { model: 'model', options: {} },
-        runtimeMode: 'supervised',
-        status: 'idle',
-        running: false,
-        activeTurnId: null,
-        slashCommands: [],
-        usage: { turns: 3, contextTokens: 150_000, contextWindow: 200_000, costUsd: 0, ...usage },
-        background: []
-    } as unknown as ChatInfo;
+    return chatInfoOf(id, { usage: { turns: 3, contextTokens: 150_000, contextWindow: 200_000, costUsd: 0, ...usage } });
 }
 
 const THREAD: ChatItem[] = [
@@ -41,10 +28,7 @@ const THREAD: ChatItem[] = [
 ];
 
 async function openChat(): Promise<void> {
-    const chat = { kind: 'chat', id: chatId, name: 'Agent', node: { provider: 'claude' } };
-    workspace = await openFakeWorkspace(machine, { views: [chat] } as never, { activeViewId: chatId, views: {} });
-    page = mount();
-    await page.renderApp();
+    ({ page, close } = await openChatPage(machine, [chatView(chatId)]));
     await until(() => page.host.textContent?.includes('Done reading.') === true);
 }
 
@@ -66,8 +50,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-    await page.unmount();
-    workspace.close();
+    await close();
     restoreLayout();
 });
 

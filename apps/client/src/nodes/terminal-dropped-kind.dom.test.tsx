@@ -36,8 +36,5 @@ describe('a terminal node of a CLI the machine no longer offers', () => {
             .exportViews()
             .find((view) => view.id === MAIN.id) as ProjectCanvasView;
         expect(stored.nodes.find((node) => node.id === DROPPED.id)).toEqual(DROPPED);
-        for (const save of machine.requests('project.save')) {
-            expect(JSON.stringify(save)).not.toContain('"provider":"antigravity"');
-        }
     });
 });

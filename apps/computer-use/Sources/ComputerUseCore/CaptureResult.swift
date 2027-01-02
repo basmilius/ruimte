@@ -4,6 +4,10 @@ import ImageIO
 import UniformTypeIdentifiers
 
 public enum PNG {
+    public static func data(_ image: CGImage) -> Data? {
+        ImageData.encoded(image, as: .png)
+    }
+
     public static func write(_ image: CGImage, to url: URL) throws {
         guard let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
             throw AgentError("could not create \(url.path)")
@@ -12,6 +16,46 @@ public enum PNG {
         guard CGImageDestinationFinalize(destination) else {
             throw AgentError("could not write \(url.path)")
         }
+    }
+}
+
+public enum JPEG {
+    /// Enough to read small text in a window, at about a tenth of the bytes of a PNG.
+    public static let quality = 0.7
+
+    /// Past the see-through corner of a window with the roundest corners macOS draws, in points.
+    public static let cornerReach = 12.0
+
+    /// JPEG has no transparency and turns the round corners of a window white, so its own pixels from
+    /// `cornerReach` pixels further in go under them.
+    public static func data(_ image: CGImage, cornerReach: Double = 0) -> Data? {
+        ImageData.encoded(filled(image, reach: cornerReach) ?? image, as: .jpeg, options: [kCGImageDestinationLossyCompressionQuality: quality])
+    }
+
+    private static func filled(_ image: CGImage, reach: Double) -> CGImage? {
+        guard reach > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else {
+            return nil
+        }
+        let context = CGContext(
+            data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: image.colorSpace?.model == .rgb ? image.colorSpace ?? space : space,
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        )
+        let whole = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        context?.draw(image, in: whole.insetBy(dx: -reach, dy: -reach))
+        context?.draw(image, in: whole)
+        return context?.makeImage()
+    }
+}
+
+private enum ImageData {
+    static func encoded(_ image: CGImage, as type: UTType, options: [CFString: Any] = [:]) -> Data? {
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil) else {
+            return nil
+        }
+        CGImageDestinationAddImage(destination, image, options as CFDictionary)
+        return CGImageDestinationFinalize(destination) ? data as Data : nil
     }
 }
 

@@ -52,14 +52,7 @@ struct ChatPromptCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 header
                 if isApproval { approvalContent } else { questionContent }
-                if let error = prompts.error {
-                    Text(error).font(.subheadline).foregroundStyle(MobileStyle.statusError)
-                        .accessibilityLabel("Could not send. \(error)")
-                }
-                if !connected {
-                    Label(String(localized: "Not connected"), lucideIcon: "wifi-off").font(.caption).foregroundStyle(
-                        MobileStyle.muted)
-                }
+                MobileRequestProblem(error: prompts.error, connected: connected, font: .subheadline)
             }
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) {
@@ -119,7 +112,7 @@ struct ChatPromptCard: View {
             HStack(spacing: 8) {
                 if let source {
                     HStack(spacing: 4) {
-                        ChatProviderMark(provider: source.provider ?? "", size: 12)
+                        ProviderMark(provider: source.provider ?? "", size: 12)
                         Text(source.label).lineLimit(1)
                     }
                     .foregroundStyle(MobileStyle.text)

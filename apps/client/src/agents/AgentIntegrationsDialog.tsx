@@ -1,16 +1,20 @@
 import { CliMark } from '@adecore/agents-react/providers';
 import { Button, Dialog, FormError, ScrollArea, Skeleton } from '@adecore/ui';
-import type { AgentIntegration, AgentIntegrationFile, AgentIntegrationReport, AgentKind, FromMachine } from '@ruimte/contracts';
-import { useEffect } from 'react';
+import type { AgentIntegration, AgentIntegrationFile, AgentIntegrationReport, AgentIntegrationsSummary, FromMachine } from '@ruimte/contracts';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { agentIntegrationsDialog } from '@/controllers/agent-integrations';
 import {
+    agentIntegrationsDialog,
+    awaitsChoice,
     INTEGRATION_NAMES,
+    isMigrated,
     pendingReview,
     providersToKeep,
     setAgentIntegration,
     useAgentIntegrations,
-    useIntegrationChoice
+    useIntegrationChoice,
+    withoutSkipped,
+    type AgentIntegrationsOpening
 } from '@/controllers/agent-integrations';
 import { fireAndForget } from '@/transport-api/transport';
 
@@ -42,18 +46,15 @@ export function IntegrationReports({ reports }: { reports: readonly AgentIntegra
 }
 
 /*
- * What Ruimte writes for a provider and what stops working without it; shared by the dialog and the settings row.
- * `files` is null while the list loads. The consequence of saying no is only news while it is not allowed yet,
- * unless the caller asks for it (a row about to be kept or removed).
+ * What Ruimte writes for a provider and what stops working without it, as its settings row shows it. `files` is
+ * null while the list loads. The consequence of saying no is only news while it is not allowed yet.
  */
 export function IntegrationDetails({
     entry,
-    files,
-    consequence = entry.state !== 'on'
+    files
 }: {
     entry: Pick<FromMachine<AgentIntegration>, 'provider' | 'state'>;
     files: readonly AgentIntegrationFile[] | null;
-    consequence?: boolean;
 }) {
     const { t } = useTranslation('settings');
     const own = files?.filter((file) => file.provider === entry.provider) ?? [];
@@ -72,18 +73,73 @@ export function IntegrationDetails({
                     </ul>
                 </div>
             )}
-            {consequence && <p>{t('agents.integrations.off', { provider: INTEGRATION_NAMES[entry.provider] ?? entry.provider })}</p>}
-            {entry.provider === 'codex' && <p>{t('agents.integrations.codexRule')}</p>}
-            {entry.provider === 'antigravity' && <p>{t('agents.integrations.antigravityRule')}</p>}
+            {entry.state !== 'on' && <p>{t('agents.integrations.off', { provider: INTEGRATION_NAMES[entry.provider] ?? entry.provider })}</p>}
         </div>
     );
 }
 
-// What a person gets from allowing each CLI, in one line; the files and the details live in the settings.
-const DIALOG_GAINS: Partial<Record<AgentKind, string>> = {
-    codex: 'settings:agents.integrations.dialog.statusAndTool',
-    antigravity: 'settings:agents.integrations.dialog.doneAndTool'
-};
+interface IntegrationChoicesProps {
+    summary: FromMachine<AgentIntegrationsSummary> | null;
+    choice: ReturnType<typeof useIntegrationChoice>;
+    /* Whether the first question takes the focus. */
+    focused?: boolean;
+}
+
+/* Every CLI Ruimte may change the settings of, each with its question or what became of it. */
+export function IntegrationChoices({ summary, choice: { reports, busy, error, change }, focused = false }: IntegrationChoicesProps) {
+    const { t } = useTranslation('settings');
+    const firstAsked = (summary?.providers ?? []).find((entry) => reports[entry.provider] === undefined && awaitsChoice(entry));
+
+    return (
+        <>
+            {(summary?.providers ?? []).map((entry) => {
+                const own = reports[entry.provider];
+                // After a choice the card shows its state; only a file that went wrong is named.
+                const failed = own?.filter((report) => report.outcome === 'failed' || report.outcome === 'refused') ?? [];
+                const migrated = isMigrated(entry);
+                return (
+                    <section key={entry.provider} className="rounded-lg border border-border bg-surface bg-clip-padding p-3.5">
+                        <h3 className="flex items-center gap-2 text-sm font-semibold text-text">
+                            <CliMark kind={entry.provider} size={16} decorative />
+                            {INTEGRATION_NAMES[entry.provider] ?? entry.provider}
+                        </h3>
+                        {migrated && (
+                            <p className="mt-1 text-sm text-text-muted">
+                                {t('agents.integrations.migrated', { provider: INTEGRATION_NAMES[entry.provider] ?? entry.provider })}
+                            </p>
+                        )}
+                        {/* Antigravity has no hook for work under way or a question. */}
+                        <p className="mt-1 text-sm text-text-muted">
+                            {t(`agents.integrations.dialog.${entry.provider === 'antigravity' ? 'done' : 'status'}`)}
+                        </p>
+                        {failed.length > 0 ? (
+                            <IntegrationReports reports={failed} />
+                        ) : own === undefined && awaitsChoice(entry) ? (
+                            <div className="mt-3 flex items-center gap-2">
+                                <Button
+                                    variant="primary"
+                                    autoFocus={focused && entry === firstAsked}
+                                    disabled={busy !== null}
+                                    onClick={() => void change(entry.provider, true)}
+                                >
+                                    {t(migrated ? 'agents.integrations.keep' : 'agents.integrations.allow')}
+                                </Button>
+                                <Button variant="secondary" disabled={busy !== null} onClick={() => void change(entry.provider, false)}>
+                                    {t(migrated ? 'agents.integrations.remove' : 'agents.integrations.deny')}
+                                </Button>
+                            </div>
+                        ) : (
+                            <p className="mt-2 text-xs text-text-muted">
+                                {t(entry.state === 'on' ? 'agents.integrations.state.on' : 'agents.integrations.state.off')}
+                            </p>
+                        )}
+                    </section>
+                );
+            })}
+            {error !== null && <FormError>{error.message}</FormError>}
+        </>
+    );
+}
 
 /*
  * Asks once, per CLI, whether Ruimte may write its status hooks into that CLI's global settings. A
@@ -91,29 +147,39 @@ const DIALOG_GAINS: Partial<Record<AgentKind, string>> = {
  * shows them once, preselected to stay.
  */
 export function AgentIntegrationsDialog() {
+    const opening = agentIntegrationsDialog.useRequest();
+    // What the popup keeps showing while it animates closed.
+    const [shown, setShown] = useState(opening);
+
+    if (opening !== null && opening !== shown) {
+        setShown(opening);
+    }
+
+    // The key gives every opening its own answers and failures.
+    return shown === null ? null : <Consent key={shown.id} open={opening !== null} skipped={shown.skipped} />;
+}
+
+function Consent({ open, skipped }: { open: boolean; skipped: AgentIntegrationsOpening['skipped'] }) {
     const { t } = useTranslation(['settings', 'common']);
-    const open = agentIntegrationsDialog.useOpen();
-    const summary = useAgentIntegrations();
-    const { reports, busy, error, change: choose } = useIntegrationChoice();
+    const summary = withoutSkipped(useAgentIntegrations(), skipped);
+    const choice = useIntegrationChoice();
+    const { reports, busy } = choice;
     const answered = Object.keys(reports).length > 0;
     const pending = pendingReview(summary);
-    const firstAsked = (summary?.providers ?? []).find(
-        (entry) => reports[entry.provider] === undefined && (entry.state === 'unset' || (entry.state === 'on' && !entry.reviewed))
-    );
 
-    // Answered in another window: nothing is left to ask here, unless this window shows the report of its own answer.
+    // Answered in another window: nothing is left to ask here, unless this window shows the report of its own answer or waits for it.
     useEffect(() => {
-        if (open && !pending && !answered) {
-            agentIntegrationsDialog.set(false);
+        if (open && !pending && !answered && busy === null) {
+            agentIntegrationsDialog.set(null);
         }
-    }, [open, pending, answered]);
+    }, [open, pending, answered, busy]);
 
     // Leaving a migrated row without a choice keeps what it has, which counts as having seen it.
     const close = (): void => {
         for (const provider of providersToKeep(summary, Object.keys(reports), busy)) {
             void fireAndForget('setAgentIntegration', setAgentIntegration(provider, true));
         }
-        agentIntegrationsDialog.set(false);
+        agentIntegrationsDialog.set(null);
     };
 
     return (
@@ -122,51 +188,8 @@ export function AgentIntegrationsDialog() {
                 <Dialog.Title>{t('settings:agents.integrations.dialog.title')}</Dialog.Title>
                 <Dialog.Description className="mt-1">{t('settings:agents.integrations.dialog.description')}</Dialog.Description>
                 <ScrollArea className="mt-4 -mx-1" viewportClassName="flex flex-col gap-3 px-1">
-                    {(summary?.providers ?? []).map((entry) => {
-                        const own = reports[entry.provider];
-                        // After a choice the card shows its state; only a file that went wrong is named.
-                        const failed = own?.filter((report) => report.outcome === 'failed' || report.outcome === 'refused') ?? [];
-                        const migrated = entry.state === 'on' && !entry.reviewed;
-                        return (
-                            <section key={entry.provider} className="rounded-lg border border-border bg-surface bg-clip-padding p-3.5">
-                                <h3 className="flex items-center gap-2 text-sm font-semibold text-text">
-                                    <CliMark kind={entry.provider} size={16} />
-                                    {INTEGRATION_NAMES[entry.provider] ?? entry.provider}
-                                </h3>
-                                {migrated && (
-                                    <p className="mt-1 text-sm text-text-muted">
-                                        {t('settings:agents.integrations.migrated', { provider: INTEGRATION_NAMES[entry.provider] ?? entry.provider })}
-                                    </p>
-                                )}
-                                <p className="mt-1 text-sm text-text-muted">
-                                    {t(DIALOG_GAINS[entry.provider] ?? 'settings:agents.integrations.dialog.status')}
-                                </p>
-                                {failed.length > 0 ? (
-                                    <IntegrationReports reports={failed} />
-                                ) : own === undefined && (entry.state === 'unset' || migrated) ? (
-                                    <div className="mt-3 flex items-center gap-2">
-                                        <Button
-                                            variant="primary"
-                                            autoFocus={entry === firstAsked}
-                                            disabled={busy !== null}
-                                            onClick={() => void choose(entry.provider, true)}
-                                        >
-                                            {t(migrated ? 'settings:agents.integrations.keep' : 'settings:agents.integrations.allow')}
-                                        </Button>
-                                        <Button variant="secondary" disabled={busy !== null} onClick={() => void choose(entry.provider, false)}>
-                                            {t(migrated ? 'settings:agents.integrations.remove' : 'settings:agents.integrations.deny')}
-                                        </Button>
-                                    </div>
-                                ) : (
-                                    <p className="mt-2 text-xs text-text-muted">
-                                        {t(entry.state === 'on' ? 'settings:agents.integrations.state.on' : 'settings:agents.integrations.state.off')}
-                                    </p>
-                                )}
-                            </section>
-                        );
-                    })}
+                    <IntegrationChoices summary={summary} choice={choice} focused />
                 </ScrollArea>
-                {error !== null && <FormError className="mt-3">{error.message}</FormError>}
                 <Dialog.Footer>
                     <Button disabled={busy !== null} onClick={close}>
                         {t(pending ? 'settings:agents.integrations.notNow' : 'common:action.done')}

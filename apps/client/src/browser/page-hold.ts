@@ -1,6 +1,14 @@
-import { BROWSER_LOAD_TIMEOUT_MS, BROWSER_START_TIMEOUT_MS, type BrowserDriveEvent, type BrowserDriveResult, type BrowserPageState } from '@ruimte/contracts';
+import {
+    BROWSER_LOAD_TIMEOUT_MS,
+    BROWSER_START_TIMEOUT_MS,
+    type BrowserDriveEvent,
+    type BrowserDriveResult,
+    type BrowserPageState,
+    type PageErrors
+} from '@ruimte/contracts';
 import { base64Of } from '@/base64';
 import { pageSnapshots } from '@/browser/page-snapshots';
+import { readPageErrors, usePageErrors } from '@/clients/browser/page-errors';
 import { browserRegistry, useBrowser, type BrowserState } from '@/clients/browser/registry';
 import { endpointKey, isOfEndpoint, splitKey } from '@/state/keys';
 import type { Transport } from '@/transport-api/transport';
@@ -11,7 +19,7 @@ import { watchPool } from '@/transport/pool-watch';
 const WAITS_FOR_SIGN_IN = 'The page asks for a user name and password, and only the person can fill those in';
 
 /* What the daemon is told about a page this client holds; the icon and the stream are the client's own. */
-export function pageStateOf(browserId: string, row: BrowserState): BrowserPageState {
+export function pageStateOf(browserId: string, row: BrowserState, pageErrors?: PageErrors): BrowserPageState {
     return {
         browserId,
         url: row.url,
@@ -19,7 +27,8 @@ export function pageStateOf(browserId: string, row: BrowserState): BrowserPageSt
         loading: row.loading,
         canGoBack: row.canGoBack,
         canGoForward: row.canGoForward,
-        error: row.signIn !== null ? WAITS_FOR_SIGN_IN : row.error === null ? row.streamError : `${row.error.description} (${row.error.code})`
+        error: row.signIn !== null ? WAITS_FOR_SIGN_IN : row.error === null ? row.streamError : `${row.error.description} (${row.error.code})`,
+        ...(pageErrors === undefined ? {} : { pageErrors: { since: pageErrors.since, errors: pageErrors.errors, warnings: pageErrors.warnings } })
     };
 }
 
@@ -68,7 +77,7 @@ async function answer(endpointId: string, event: BrowserDriveEvent): Promise<Bro
     }
     const state = (): BrowserPageState | undefined => {
         const row = useBrowser.getState().byKey[key];
-        return row === undefined ? undefined : pageStateOf(event.browserId, row);
+        return row === undefined ? undefined : pageStateOf(event.browserId, row, readPageErrors(key));
     };
     const action = event.action;
     if (action.kind === 'shot') {
@@ -80,9 +89,9 @@ async function answer(endpointId: string, event: BrowserDriveEvent): Promise<Bro
     }
     if (action.kind === 'text') {
         const text = await browserRegistry.text(key);
-        return text === null
-            ? { askId: event.askId, state: state(), error: 'This client could not read the text of the page' }
-            : { askId: event.askId, state: state(), text };
+        const pageErrors = readPageErrors(key);
+        const answered = { askId: event.askId, state: state(), ...(pageErrors === undefined ? {} : { pageErrors }) };
+        return text === null ? { ...answered, error: 'This client could not read the text of the page' } : { ...answered, text };
     }
     if ((action.kind === 'back' || action.kind === 'forward' || action.kind === 'reload' || action.kind === 'stop') && !browserRegistry.attached(key)) {
         return { askId: event.askId, state: state(), error: 'The page has not finished opening yet' };
@@ -116,15 +125,18 @@ async function answer(endpointId: string, event: BrowserDriveEvent): Promise<Bro
 export function startPageHolds(): () => void {
     return watchPool((link: Transport, endpointId: string) => {
         /* What the machine was told, per page, so a change is one message and a still page is none. */
-        const told = new Map<string, BrowserState>();
+        const told = new Map<string, { row: BrowserState; pageErrors: PageErrors | undefined }>();
         const report = (): void => {
             const rows = useBrowser.getState().byKey;
+            const errorsByKey = usePageErrors.getState().byKey;
             for (const [key, row] of Object.entries(rows)) {
-                if (!isOfEndpoint(key, endpointId) || !browserRegistry.has(key) || told.get(key) === row) {
+                const pageErrors = errorsByKey[key];
+                const last = told.get(key);
+                if (!isOfEndpoint(key, endpointId) || !browserRegistry.has(key) || (last?.row === row && last.pageErrors === pageErrors)) {
                     continue;
                 }
-                told.set(key, row);
-                void fireAndForget('browser.hold', link.request('browser.hold', { state: pageStateOf(splitKey(key).id, row) }));
+                told.set(key, { row, pageErrors });
+                void fireAndForget('browser.hold', link.request('browser.hold', { state: pageStateOf(splitKey(key).id, row, pageErrors) }));
             }
             for (const key of [...told.keys()]) {
                 if (rows[key] === undefined || !browserRegistry.has(key)) {
@@ -141,6 +153,7 @@ export function startPageHolds(): () => void {
             },
             subscriptions: [
                 useBrowser.subscribe(report),
+                usePageErrors.subscribe(report),
                 link.on('browser.drive', (payload) => {
                     void answer(endpointId, payload).then((result) => fireAndForget('browser.driveResult', link.request('browser.driveResult', result)));
                 })

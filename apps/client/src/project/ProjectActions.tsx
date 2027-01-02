@@ -1,23 +1,87 @@
 import { copyText, Icon, Menu } from '@adecore/ui';
 import { isRecentProject } from '@ruimte/contracts';
 import { AppWindow, Copy, CornerUpRight, ListX, Settings2, X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useSyncExternalStore, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { forgetListedProjectLocally, type ProjectMenuRow } from '@/clients/project/list';
+import { askToLeave } from '@/project/leave-conflict';
 import { deleteProject } from '@/project/open';
 import { canOpenWindows, moveToNewWindow, openInNewWindow } from '@/project/windows';
 import { fileManagerName } from '@/state/server';
+import { revealFile } from '@/surface/reveal-file';
 import { fireAndForget } from '@/transport-api/transport';
 import { transportFor } from '@/transport/index';
+import { unsavedWork } from '@/workspace/unsaved-work';
+
+/* A menu is read once, when it opens. */
+function neverChanges(): () => void {
+    return () => undefined;
+}
 
 /* A machine that is not connected may be gone for good, so its row leaves this client's list alone. */
-function removeFromRecent(row: ProjectMenuRow): void {
+async function removeFromRecent(row: ProjectMenuRow): Promise<void> {
     if (!row.connected) {
         forgetListedProjectLocally(row.endpointId, row.summary.projectId);
         return;
     }
 
-    void fireAndForget('project.delete', deleteProject(row.endpointId, row.summary.projectId, false));
+    const lost = unsavedWork(row.endpointId, row.summary.projectId);
+
+    if (lost !== null && !(await askToLeave({ name: row.summary.name, lost: lost.line }))) {
+        return;
+    }
+
+    await fireAndForget('project.delete', deleteProject(row.endpointId, row.summary.projectId, false, lost));
+}
+
+/* The folder of a project on the machine it sits on, which shows it in its own file manager. */
+export function ProjectFolderActions({
+    endpointId,
+    folder,
+    platform,
+    connected
+}: {
+    endpointId: string;
+    folder: string;
+    platform: string | null;
+    connected: boolean;
+}) {
+    const { t } = useTranslation('shell');
+
+    return (
+        <>
+            <Menu.Item
+                disabled={!connected}
+                onClick={() => {
+                    const transport = transportFor(endpointId);
+
+                    if (transport !== null) {
+                        revealFile(transport, folder);
+                    }
+                }}
+            >
+                <Icon icon={CornerUpRight} size={14} /> {t('projectMenu.openIn', { app: fileManagerName(platform) })}
+            </Menu.Item>
+            <Menu.Item onClick={() => copyText(folder)}>
+                <Icon icon={Copy} size={14} /> {t('projectMenu.copyPath')}
+            </Menu.Item>
+        </>
+    );
+}
+
+/*
+ * Only the row goes; the folder and its files stay, so opening the folder again brings it back. Its menu leaves with
+ * the row, and the list stays open for the next one, unless a question comes first, which the menus would lie over.
+ */
+function RemoveFromRecent({ row }: { row: ProjectMenuRow }) {
+    const { t } = useTranslation('shell');
+    const asks = useSyncExternalStore(neverChanges, () => row.connected && unsavedWork(row.endpointId, row.summary.projectId) !== null);
+
+    return (
+        <Menu.Item closeOnClick={asks} onClick={() => void removeFromRecent(row)}>
+            <Icon icon={ListX} size={14} /> {t('projectMenu.removeFromRecent')}
+        </Menu.Item>
+    );
 }
 
 /*
@@ -29,13 +93,6 @@ export function ProjectPlaceActions({ row, platform, current }: { row: ProjectMe
     const { summary } = row;
     const folder = summary.scratch === true ? null : summary.folder || null;
 
-    const reveal = async (): Promise<void> => {
-        if (folder === null) {
-            return;
-        }
-        await fireAndForget('fs.reveal', transportFor(row.endpointId)?.request('fs.reveal', { path: folder }));
-    };
-
     return (
         <>
             {canOpenWindows() && (
@@ -46,24 +103,11 @@ export function ProjectPlaceActions({ row, platform, current }: { row: ProjectMe
                     <Icon icon={AppWindow} size={14} /> {t(current ? 'projectMenu.moveToNewWindow' : 'projectMenu.openInNewWindow')}
                 </Menu.Item>
             )}
-            {folder !== null && (
-                <>
-                    <Menu.Item disabled={!row.connected} onClick={() => void reveal()}>
-                        <Icon icon={CornerUpRight} size={14} /> {t('projectMenu.openIn', { app: fileManagerName(platform) })}
-                    </Menu.Item>
-                    <Menu.Item onClick={() => copyText(folder)}>
-                        <Icon icon={Copy} size={14} /> {t('projectMenu.copyPath')}
-                    </Menu.Item>
-                </>
-            )}
+            {folder !== null && <ProjectFolderActions endpointId={row.endpointId} folder={folder} platform={platform} connected={row.connected} />}
             {!current && isRecentProject(summary) && summary.scratch !== true && (
                 <>
                     <Menu.Separator />
-                    {/* Only the row goes; the folder and its files stay, so opening the folder again brings it back. Its
-                        menu leaves with the row, and the list stays open for the next one. */}
-                    <Menu.Item closeOnClick={false} onClick={() => removeFromRecent(row)}>
-                        <Icon icon={ListX} size={14} /> {t('projectMenu.removeFromRecent')}
-                    </Menu.Item>
+                    <RemoveFromRecent row={row} />
                 </>
             )}
         </>

@@ -1,27 +1,8 @@
 import Foundation
 import RuimtePulsar
-import Synchronization
 import Testing
 
 @testable import RuimteTransport
-
-private final class Measured: Sendable {
-    private let measures = Mutex<[LinkMeasure]>([])
-    var all: [LinkMeasure] { measures.withLock { $0 } }
-    func append(_ measure: LinkMeasure) { measures.withLock { $0.append(measure) } }
-}
-
-@MainActor private func measures(during body: () -> Void) -> [LinkMeasure] {
-    let measured = Measured()
-    LinkMeasures.$observer.withValue({ measured.append($0) }, operation: body)
-    return measured.all
-}
-
-@MainActor private func measuresAwaiting(_ body: () async -> Void) async -> [LinkMeasure] {
-    let measured = Measured()
-    await LinkMeasures.$observer.withValue({ measured.append($0) }, operation: body)
-    return measured.all
-}
 
 @MainActor private final class Stopwatch {
     var milliseconds: Double = 1_000
@@ -38,8 +19,8 @@ private final class Measured: Sendable {
         let links = FakeLinks()
         let stopwatch = Stopwatch()
         let pool = pool(stopwatch)
-        defer { pool.shutdown() }
-        let measured = measures {
+        defer { pool.disconnectAll() }
+        let measured = reports(to: LinkMeasures.$observer) {
             _ = pool.hold(machineID: "machine", open: links.open, events: .ignored)
             stopwatch.milliseconds += 420
             links.last.events.route(.localNetwork)
@@ -52,47 +33,56 @@ private final class Measured: Sendable {
         let links = FakeLinks()
         let stopwatch = Stopwatch()
         let pool = pool(stopwatch)
-        defer { pool.shutdown() }
+        defer { pool.disconnectAll() }
         let lease = pool.hold(machineID: "machine", open: links.open, events: .ignored)
         defer { lease.release() }
-        let failed = measures {
+        let failed = reports(to: LinkMeasures.$observer) {
             stopwatch.milliseconds += 20_000
             links.last.events.failing(.timeout)
             links.last.events.closed(TransportFailure.invalid("The direct connection did not come up."))
         }
         #expect(failed == [.connected(path: .direct, outcome: .failed, milliseconds: 20_000), .reconnecting(.timeout)])
         pool.reconnect(machineID: "machine")
-        let plain = measures { links.last.events.closed(nil) }
+        let plain = reports(to: LinkMeasures.$observer) { links.last.events.closed(nil) }
         #expect(plain == [.connected(path: .direct, outcome: .failed, milliseconds: 0), .reconnecting(.failed)])
     }
 
     @Test func anOpenLinkThatClosesIsADropAndNoFailedAttempt() {
         let links = FakeLinks()
         let pool = pool(Stopwatch())
-        defer { pool.shutdown() }
+        defer { pool.disconnectAll() }
         let lease = pool.hold(machineID: "machine", open: links.open, events: .ignored)
         defer { lease.release() }
         links.last.events.route(.relayed)
-        let opened = measures { links.last.events.opened() }
+        let opened = reports(to: LinkMeasures.$observer) { links.last.events.opened() }
         #expect(opened == [.connected(path: .turn, outcome: .ok, milliseconds: 0)])
-        let dropped = measures { links.last.events.closed(TransportFailure.invalid("The direct connection closed.")) }
+        let dropped = reports(to: LinkMeasures.$observer) {
+            links.last.events.closed(TransportFailure.invalid("The direct connection closed."))
+        }
         #expect(dropped == [.reconnecting(.dropped)])
     }
 
     @Test func anAskedReconnectIsASwitchAndAResumedSceneIsNone() {
         let links = FakeLinks()
         let pool = pool(Stopwatch())
-        defer { pool.shutdown() }
+        defer { pool.disconnectAll() }
         let lease = pool.hold(machineID: "machine", open: links.open, events: .ignored)
         defer { lease.release() }
         links.last.events.opened()
-        let asked = measures { pool.reconnect(machineID: "machine") }
+        let asked = reports(to: LinkMeasures.$observer) { pool.reconnect(machineID: "machine") }
         #expect(asked == [.reconnecting(.switch)])
-        let resumed = measures {
+        let resumed = reports(to: LinkMeasures.$observer) {
             pool.setScene("scene", foreground: false)
             pool.setScene("scene", foreground: true)
         }
         #expect(resumed.isEmpty)
+    }
+
+    private func refusal(of request: String) throws -> JSONValue {
+        .object([
+            "id": try field(JSONValue.decode(Data(request.utf8)), "id"), "ok": .bool(false),
+            "error": .object(["code": .string("x"), "message": .string("No.")]),
+        ])
     }
 
     @Test func aReplyIsMeasuredByThePathOfItsLink() async {
@@ -100,13 +90,12 @@ private final class Measured: Sendable {
         var client: MachineClient?
         client = MachineClient(
             send: { text in
-                let id = (try? JSONValue.decode(Data(text.utf8)))?["id"]?.stringValue ?? ""
                 stopwatch.milliseconds += 35
-                client?.receive(#"{"id":"\#(id)","ok":false,"error":{"code":"x","message":"No."}}"#)
+                client?.receive(try refusal(of: text))
             }, connected: true, now: { stopwatch.milliseconds })
-        let direct = await measuresAwaiting { _ = try? await client?.request(.serverPing) }
+        let direct = await reports(to: LinkMeasures.$observer) { _ = try? await client?.request(.serverPing) }
         client?.setRoute(.localNetwork)
-        let lan = await measuresAwaiting { _ = try? await client?.request(.serverPing) }
+        let lan = await reports(to: LinkMeasures.$observer) { _ = try? await client?.request(.serverPing) }
 
         #expect(direct == [.answered(path: .direct, milliseconds: 35)])
         #expect(lan == [.answered(path: .lan, milliseconds: 35)])
@@ -114,12 +103,8 @@ private final class Measured: Sendable {
 
     @Test func aMutationAndAPieceOfBytesAreNotMeasured() async {
         var client: MachineClient?
-        client = MachineClient(
-            send: { text in
-                let id = (try? JSONValue.decode(Data(text.utf8)))?["id"]?.stringValue ?? ""
-                client?.receive(#"{"id":"\#(id)","ok":false,"error":{"code":"x","message":"No."}}"#)
-            }, connected: true)
-        let measured = await measuresAwaiting {
+        client = MachineClient(send: { client?.receive(try refusal(of: $0)) }, connected: true)
+        let measured = await reports(to: LinkMeasures.$observer) {
             _ = try? await client?.request(.fsWrite)
             _ = try? await client?.request(.bytesRead)
         }
@@ -130,7 +115,7 @@ private final class Measured: Sendable {
     @Test func aRequestWithoutAReplyIsNotMeasured() async {
         let clock = FakeScheduler()
         let client = MachineClient(send: { _ in clock.advance() }, scheduler: clock, connected: true)
-        let measured = await measuresAwaiting { _ = try? await client.request(.serverPing) }
+        let measured = await reports(to: LinkMeasures.$observer) { _ = try? await client.request(.serverPing) }
         #expect(measured.isEmpty)
     }
 }

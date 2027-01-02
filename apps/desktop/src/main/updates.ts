@@ -13,12 +13,12 @@ interface UpdatesOptions {
     machine: Pick<Machine, 'controller' | 'handOver' | 'stopsOnQuit'>;
     /* Asks the person whether the install may end what it ends; true when nothing needs asking. */
     askBeforeInstall(stopsMachine: boolean): Promise<boolean>;
-    /* An install closes the windows, and one that holds a recording would refuse; false keeps the app open. */
-    settleCaptures(): Promise<boolean>;
+    /* An install closes the windows, and one that holds a recording or edits it cannot save may refuse; false keeps the app open. */
+    settleWindows(): Promise<boolean>;
     confirmQuit(confirmed: boolean): void;
 }
 
-export interface Updates {
+interface Updates {
     start(): void;
 }
 
@@ -67,7 +67,7 @@ export function installUpdates(ipc: DesktopIpc, options: UpdatesOptions): Update
             return;
         }
 
-        if (!(await options.settleCaptures())) {
+        if (!(await options.settleWindows())) {
             return;
         }
 

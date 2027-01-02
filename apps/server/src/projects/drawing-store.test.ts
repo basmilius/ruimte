@@ -2,18 +2,16 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { FakeWatch } from '@adecore/agents/testing';
+import type { FakeWatch } from '@adecore/agents/testing';
 import { fileExists } from '@adecore/utils/fs';
 import type { DrawingContent, DrawingElement, ProjectContent } from '@ruimte/contracts';
 import type { SessionEvent } from '../wire.ts';
-import { DrawingStore } from './drawing-store.ts';
-import { projectOverlays } from './overlays.ts';
-import { projectLinks } from './project-file-test-helpers.ts';
+import type { DrawingStore } from './drawing-store.ts';
+import { viewFileStores } from './project-file-test-helpers.ts';
 import { documentPathInFolder, serializeDrawing } from './project-files.ts';
-import { ProjectStore } from './project-store.ts';
+import type { ProjectStore } from './project-store.ts';
 
 let root: string;
-let home: string;
 let folder: string;
 let fake: FakeWatch;
 let projects: ProjectStore;
@@ -55,12 +53,9 @@ function drawingFile(viewId: string): string {
 
 beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'ruimte-drawings-'));
-    home = join(root, 'home');
     folder = join(root, 'repo');
     await mkdir(folder);
-    fake = new FakeWatch();
-    projects = new ProjectStore(home, projectLinks({ viewFiles: () => [drawings] }), projectOverlays(home), fake);
-    drawings = new DrawingStore(projects, fake);
+    ({ watch: fake, projects, drawings } = viewFileStores(join(root, 'home')));
     events = [];
     drawings.subscribe('c1', (event) => events.push(event));
     const opened = await projects.openProject({ folder });
@@ -214,6 +209,17 @@ describe('DrawingStore', () => {
 
         await drawings.copy(projectId, 'view-c', 'view-c');
         expect(await fileExists(drawingFile('view-c'))).toBe(false);
+    });
+
+    test('copying a file that cannot be read is refused, and leaves it where it is', async () => {
+        await projects.save(projectId, 1, content('view-a', 'view-b'));
+        await drawings.open(projectId, 'view-a');
+        for (const text of ['{ unfinished', JSON.stringify({ version: 99 }), JSON.stringify({ mine: true })]) {
+            await writeFile(drawingFile('view-a'), text);
+            await expect(drawings.copy(projectId, 'view-a', 'view-b')).rejects.toMatchObject({ code: 'drawing-invalid' });
+            expect(await readFile(drawingFile('view-a'), 'utf8')).toBe(text);
+        }
+        expect(await fileExists(drawingFile('view-b'))).toBe(false);
     });
 });
 

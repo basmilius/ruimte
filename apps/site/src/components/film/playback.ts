@@ -1,4 +1,4 @@
-import { createContext, type RefObject, useCallback, useContext, useEffect, useLayoutEffect, useState } from 'react';
+import { createContext, type RefObject, useContext, useEffect, useLayoutEffect, useState } from 'react';
 import { useReducedAnimations } from '../motion-preferences.ts';
 
 export const EASE = [0.22, 1, 0.36, 1] as const;
@@ -37,39 +37,28 @@ export function useTimeline(durations: readonly number[]): number {
     return still ? last : step;
 }
 
-export interface FilmPosition {
-    readonly chapter: number;
-    readonly step: number;
-    readonly jump: (chapter: number) => void;
-}
+/** A counter from `start` that goes up by one every `ms` while the scene plays, and starts over each time `running` changes. */
+export function useTicks(start: number, ms: number, running = true): number {
+    const { playing } = usePlayback();
+    const [ticks, setTicks] = useState(start);
+    const [wasRunning, setWasRunning] = useState(running);
 
-/**
- * The same walk over chapters: the last step of one leads into the first of the next, and a person
- * can jump to a chapter, which starts it over.
- */
-export function useFilm(chapters: readonly (readonly number[])[]): FilmPosition {
-    const { playing, still } = usePlayback();
-    const [position, setPosition] = useState({ chapter: 0, step: 0 });
-    const durations = chapters[position.chapter];
+    if (running !== wasRunning) {
+        setWasRunning(running);
+        setTicks(start);
+    }
 
     useEffect(() => {
-        if (!playing || still) {
+        if (!playing || !running) {
             return;
         }
-        const timer = window.setTimeout(() => {
-            setPosition(({ chapter, step }) => {
-                if (step < chapters[chapter].length - 1) {
-                    return { chapter, step: step + 1 };
-                }
-                return { chapter: (chapter + 1) % chapters.length, step: 0 };
-            });
-        }, durations[position.step]);
-        return () => window.clearTimeout(timer);
-    }, [playing, still, position, durations, chapters]);
 
-    const jump = useCallback((chapter: number) => setPosition({ chapter, step: 0 }), []);
+        const timer = window.setInterval(() => setTicks((current) => current + 1), ms);
 
-    return { chapter: position.chapter, step: still ? durations.length - 1 : position.step, jump };
+        return () => window.clearInterval(timer);
+    }, [playing, running, ms]);
+
+    return ticks;
 }
 
 /**

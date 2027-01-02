@@ -1,4 +1,5 @@
 import { VISUAL_HOST_PAGE } from '@adecore/agent-contracts/visual';
+import { FRAME_KEYS_SCRIPT } from './frame-keys.ts';
 import { VISUAL_HOST_HEADERS, VISUAL_HOST_PATH } from './index.ts';
 
 /*
@@ -9,7 +10,8 @@ import { VISUAL_HOST_HEADERS, VISUAL_HOST_PATH } from './index.ts';
  */
 export const VISUAL_HOST = {
     path: VISUAL_HOST_PATH,
-    body: VISUAL_HOST_PAGE,
+    // Before the host page's own script, which hands the realm to the agent's page.
+    body: VISUAL_HOST_PAGE.replace('<script>', () => `<script>${FRAME_KEYS_SCRIPT}</script><script>`),
     headers: VISUAL_HOST_HEADERS
 } as const;
 

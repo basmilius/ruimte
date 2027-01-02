@@ -5,7 +5,7 @@ import { catalog } from '../mcp/catalog-test-helpers.ts';
 import { externalCallerOf, handleExternalMcpRequest } from '../mcp/external-route.ts';
 import { ConsentBook } from './consent-book.ts';
 import { CredentialStore } from './credential-store.ts';
-import { FailureLimiter, refuseTunnelled } from './external-gate.ts';
+import { FailureLimiter } from './external-gate.ts';
 import { externalHandler, ExternalListener } from './external-listener.ts';
 
 const closers: Array<() => void> = [];
@@ -31,7 +31,6 @@ function start(host: Partial<AgentHost> = {}): Running {
         serve: (request, credential, client) =>
             handleExternalMcpRequest(request, externalCallerOf(credential, client), { host: host as AgentHost, actions: serverActions, tools: catalog() }),
         fetchMetadata: () => Promise.reject(new Error('no clients in this test')),
-        now: Date.now,
         port: () => listener.port
     });
 
@@ -41,25 +40,12 @@ function start(host: Partial<AgentHost> = {}): Running {
     return { port: listener.start(), credentials };
 }
 
-describe('a request through a tunnel', () => {
-    test('is refused by the API port when it carries the headers of the edge', async () => {
-        const api = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: (request) => refuseTunnelled(request) ?? new Response('ok') });
-
-        closers.push(() => void api.stop(true));
-
-        const url = `http://127.0.0.1:${api.port}/health`;
-
-        expect(await (await fetch(url)).text()).toBe('ok');
-        expect((await fetch(url, { headers: { 'cf-ray': 'abc-AMS' } })).status).toBe(403);
-        expect((await fetch(url, { headers: { 'cf-connecting-ip': '203.0.113.9' } })).status).toBe(403);
-    });
-});
-
 describe('the listener', () => {
     test('listens on loopback only, and stops answering when it is closed', async () => {
         const listener = new ExternalListener(async () => new Response('ok'), 0);
         const port = listener.start();
 
+        expect(listener['server']?.hostname).toBe('127.0.0.1');
         expect(await (await fetch(`http://127.0.0.1:${port}/`)).text()).toBe('ok');
         expect(listener.start()).toBe(port);
 

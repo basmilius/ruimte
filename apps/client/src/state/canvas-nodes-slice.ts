@@ -1,12 +1,12 @@
 import { DEFAULT_TITLES, emptyCanvasGroupIds, groupFrame, isUnknownNode, nodeColorPatch, withMemberIds } from '@ruimte/contracts';
-import { snapToGrid } from '@/canvas-model/math';
-import { arrangeGroupMembers } from '@/state/arrange-group';
+import { centerWorld, containsPoint, snapToGrid } from '@/canvas-model/math';
+import { arrangedPlacement, arrangeGroupMembers } from '@/state/arrange-group';
 import type { CanvasState } from '@/state/canvas';
+import { withoutStep } from '@/state/canvas-history';
 import {
     anchorOf,
     carriedByGroups,
     COLLAPSED_NODE_PX,
-    contains,
     droppedIntoGroups,
     goingWithDelete,
     GROUP_HEADER_PX,
@@ -41,13 +41,13 @@ export function createCanvasNodesSlice(
 > {
     return {
         // A node of an unknown kind is written back as read apart from its frame, so a color, a title or a patch would never reach the file.
-        setNodeColor(id, accent) {
+        setNodeColor(id, accent, strength) {
             set((s) => {
                 const node = s.nodes[id];
                 if (!node || isUnknownNode(node)) {
                     return {};
                 }
-                return { nodes: { ...s.nodes, [id]: { ...node, ...nodeColorPatch(node, accent) } }, ...remember(s) };
+                return { nodes: { ...s.nodes, [id]: { ...node, ...nodeColorPatch(node, accent, strength) } }, ...remember(s) };
             });
         },
         renameNode(id, title, source = 'user') {
@@ -57,15 +57,17 @@ export function createCanvasNodesSlice(
                 if (!node || isUnknownNode(node) || (node.title === title && (node.titleSource ?? null) === source)) {
                     return {};
                 }
-                return { nodes: { ...s.nodes, [id]: { ...node, title, titleSource: source ?? undefined } } };
+                return withoutStep(s, { nodes: { ...s.nodes, [id]: { ...node, title, titleSource: source ?? undefined } } });
             });
         },
         updateNode(id, patch, undoable = false) {
-            set((s) =>
-                s.nodes[id] && !isUnknownNode(s.nodes[id])
-                    ? { nodes: { ...s.nodes, [id]: { ...s.nodes[id], ...patch } }, ...(undoable ? remember(s) : {}) }
-                    : {}
-            );
+            set((s) => {
+                if (!s.nodes[id] || isUnknownNode(s.nodes[id])) {
+                    return {};
+                }
+                const nodes = { ...s.nodes, [id]: { ...s.nodes[id], ...patch } };
+                return undoable ? { nodes, ...remember(s) } : withoutStep(s, { nodes });
+            });
         },
         duplicateNode(id) {
             const source = get().nodes[id];
@@ -88,6 +90,7 @@ export function createCanvasNodesSlice(
                 nodes: droppedIntoGroups({ ...s, nodes: { ...s.nodes, [copyId]: copy } }, [copyId]),
                 order: [...s.order, copyId],
                 selection: [copyId],
+                navigationId: copyId,
                 ...remember(s)
             }));
         },
@@ -105,8 +108,7 @@ export function createCanvasNodesSlice(
             }
 
             const id = nextId('extension');
-            const { viewport, camera } = get();
-            const at = place ?? { x: (viewport.w / 2 - camera.x) / camera.zoom, y: (viewport.h / 2 - camera.y) / camera.zoom };
+            const at = place ?? centerWorld(get());
             const frame = { x: snapToGrid(at.x - size.width / 2), y: snapToGrid(at.y - size.height / 2), w: size.width, h: size.height };
             // Stored as it is here: a Ruimte without the extension keeps it whole, and none of it needs a new field on the wire.
             const raw = { kind: 'extension', id, extension, type, title, ...frame, data, ...(dataVersion === undefined ? {} : { dataVersion }) };
@@ -115,6 +117,7 @@ export function createCanvasNodesSlice(
                 nodes: droppedIntoGroups({ ...s, nodes: { ...s.nodes, [id]: { id, kind: 'unknown', title, ...frame, raw } as CanvasNode } }, [id]),
                 order: [...s.order, id],
                 selection: [id],
+                navigationId: id,
                 ...remember(s)
             }));
 
@@ -139,14 +142,14 @@ export function createCanvasNodesSlice(
         },
         addNode(kind, at, options = {}) {
             // Without a view nothing would ever save the node; the surfaces that offer one are hidden then, and this is the floor under them.
-            if (get().viewId === null && options.viewId === undefined) {
+            if (get().viewId === null) {
                 return null;
             }
             const id = nextId(kind);
             const size = defaultNodeSize(kind);
             // Made inside a group that is bound to a worktree, a node starts in that checkout.
             const host = Object.values(get().nodes)
-                .filter((node) => node.kind === 'group' && node.worktree && contains(node, at))
+                .filter((node) => node.kind === 'group' && node.worktree && containsPoint(node, at))
                 .sort((a, b) => a.w * a.h - b.w * b.h)[0];
             const node: CanvasNode = {
                 id,
@@ -177,6 +180,7 @@ export function createCanvasNodesSlice(
                 nodes: droppedIntoGroups({ ...s, nodes: { ...s.nodes, [id]: added } }, [id]),
                 order: [...s.order, id],
                 selection: [id],
+                navigationId: id,
                 ...remember(s)
             }));
             return id;
@@ -195,7 +199,7 @@ export function createCanvasNodesSlice(
             const carried = new Set(membersToGroup.flatMap((selected) => [...carriedByGroups(nodes, texts, [selected], lines)]));
             const inFrame = (selected: string): boolean => {
                 const at = anchorOf(selected, { nodes, texts, lines });
-                return at !== null && contains(frame, at);
+                return at !== null && containsPoint(frame, at);
             };
 
             const members = membersToGroup.filter((selected) => !carried.has(selected) && inFrame(selected));
@@ -205,7 +209,7 @@ export function createCanvasNodesSlice(
                 lines
             };
             placed.nodes = droppedIntoGroups(placed, members, id);
-            set((s) => ({ nodes: droppedIntoGroups(placed, [id]), order: [...s.order, id], selection: [id], ...remember(s) }));
+            set((s) => ({ nodes: droppedIntoGroups(placed, [id]), order: [...s.order, id], selection: [id], navigationId: id, ...remember(s) }));
             return id;
         },
         arrangeGroup(id) {
@@ -213,7 +217,7 @@ export function createCanvasNodesSlice(
             if (state.locks.move) {
                 return { refused: 'locked' };
             }
-            const result = arrangeGroupMembers(id, state.nodes, state.texts);
+            const result = arrangeGroupMembers(id, state);
             if ('refused' in result) {
                 return result;
             }
@@ -223,19 +227,7 @@ export function createCanvasNodesSlice(
             if (moved.length === 0 && !grew) {
                 return { moved };
             }
-            set((s) => {
-                const nodes = { ...s.nodes };
-                const texts = { ...s.texts };
-                for (const [movedId, to] of Object.entries(result.moves)) {
-                    if (nodes[movedId] !== undefined) {
-                        nodes[movedId] = { ...nodes[movedId], ...to };
-                    } else if (texts[movedId] !== undefined) {
-                        texts[movedId] = { ...texts[movedId], ...to };
-                    }
-                }
-                nodes[id] = { ...nodes[id]!, w: result.frame.w, h: result.frame.h };
-                return { nodes, texts, ...remember(s) };
-            });
+            set((s) => ({ ...arrangedPlacement(id, s, result.moves, result.frame), ...remember(s) }));
             return { moved };
         },
         deleteSelected() {
@@ -312,7 +304,9 @@ export function createCanvasNodesSlice(
             set({ nodes, hidden, selection: s.selection.filter((selected) => !hidden.has(selected)), ...remember(s) });
         },
         setGroupWorktree(id, worktree) {
-            set((s) => (s.nodes[id]?.kind === 'group' ? { nodes: { ...s.nodes, [id]: { ...s.nodes[id], worktree: worktree ?? undefined } } } : {}));
+            set((s) =>
+                s.nodes[id]?.kind === 'group' ? withoutStep(s, { nodes: { ...s.nodes, [id]: { ...s.nodes[id], worktree: worktree ?? undefined } } }) : {}
+            );
         }
     };
 }

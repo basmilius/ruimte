@@ -1,15 +1,19 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { ArtifactSummary, ArtifactVersion, ChatInfo, ChatItem } from '@ruimte/contracts';
+import type { ArtifactListPayload, ArtifactListResult, ArtifactSummary, ArtifactVersion, ChatItem } from '@ruimte/contracts';
 import { act } from 'react';
 import { WORKSPACE_CHAT_HOST } from '@/chat/workspace-host';
 import { useArtifactSelection } from '@/output/open';
 import { useDocument } from '@/state/document';
 import { useFiles } from '@/state/files';
 import { useProject } from '@/state/project';
-import { clickOn, layOutChat, mount, openToolCall, until, type Mounted } from '../../testing/dom';
+import { chatInfoOf } from '../../testing/chat-info';
+import { openChatPage } from '../../testing/chat-page';
+import { clickOn, drag, layOutChat, mount, openToolCall, until, type Mounted } from '../../testing/dom';
+import { buttonWithText } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { claudeProvider } from '../../testing/fake-provider';
-import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { openFakeWorkspace } from '../../testing/fake-workspace';
+import { canvasOf, chatView } from '../../testing/project-fixtures';
 
 const CLAUDE = claudeProvider({ chat: true, terminal: true, hooks: true, diffs: 'before-after', slashCommands: true });
 
@@ -20,28 +24,9 @@ let views = 0;
 let chatId: string;
 let saved: ArtifactSummary[];
 let machine: FakeMachine;
-let workspace: FakeWorkspace;
 let page: Mounted;
+let close: () => Promise<void>;
 let restoreLayout: () => void;
-
-function infoOf(id: string): ChatInfo {
-    return {
-        chatId: id,
-        createdAt: 0,
-        provider: 'claude',
-        cwd: '/work/atlas',
-        agentSessionId: null,
-        model: null,
-        selection: { model: 'model', options: {} },
-        runtimeMode: 'supervised',
-        status: 'idle',
-        running: false,
-        activeTurnId: null,
-        slashCommands: [],
-        usage: { turns: 1, contextTokens: 0, contextWindow: 200_000, costUsd: 0 },
-        background: []
-    } as unknown as ChatInfo;
-}
 
 function readShot(): ChatItem {
     return {
@@ -77,9 +62,24 @@ function artifact(artifactId: string, title: string, kind: string): ArtifactSumm
         createdAt: latest.createdAt,
         latest,
         versionCount: 1,
-        totalBytes: 4096
+        totalBytes: 4096,
+        chatIds: [chatId]
     };
 }
+
+/* The list as a machine answers it: of the project, or of the chats that made something. */
+function listed({ projectId, chatId: asked }: ArtifactListPayload): ArtifactListResult {
+    return asked === undefined
+        ? { artifacts: saved.filter((summary) => summary.projectId === projectId), elsewhere: saved.filter((summary) => summary.projectId !== projectId) }
+        : { artifacts: saved.filter((summary) => summary.chatIds?.includes(asked)) };
+}
+
+/* As a machine from before the list said which chats made an item. */
+function listedBefore(payload: ArtifactListPayload): ArtifactListResult {
+    return { artifacts: listed(payload).artifacts.map(({ chatIds: _chatIds, ...summary }) => summary) };
+}
+
+const changed = (artifactId: string) => act(async () => machine.emit('artifact.changed', { artifactId, projectId: 'project-atlas' }));
 
 function cards(): HTMLElement[] {
     return [...page.host.querySelectorAll('button[aria-label^="settings.png, "]')] as HTMLElement[];
@@ -97,10 +97,6 @@ function version(number: number, createdAt: number): ArtifactVersion {
     };
 }
 
-function buttonWithText(label: string): HTMLElement | null {
-    return ([...page.host.querySelectorAll('button')] as HTMLElement[]).find((button) => button.textContent?.trim() === label) ?? null;
-}
-
 beforeEach(async () => {
     restoreLayout = layOutChat();
     views += 1;
@@ -109,23 +105,20 @@ beforeEach(async () => {
     saved = [];
     machine = new FakeMachine();
     machine.answer('provider.list', () => ({ providers: [CLAUDE] }));
-    machine.answer('chat.attach', ({ chatId: attached }) => ({ info: infoOf(attached), items: [readShot()], seq: 1 }) as never);
+    machine.answer('chat.attach', ({ chatId: attached }) => ({ info: chatInfoOf(attached), items: [readShot()], seq: 1 }) as never);
     machine.answer('fs.read', () => ({ kind: 'binary' as const, mime: 'image/png', size: 4096, mtime: 1 }));
-    machine.answer('artifact.list', ({ chatId: asked }) => ({ artifacts: asked === chatId ? saved : [] }));
+    machine.answer('artifact.list', listed);
+    machine.answer('artifact.get', () => ({ artifact: saved[0]!, versions: [saved[0]!.latest], chatPresent: true }));
     machine.answer('artifact.save', () => {
         saved = [artifact('shot', 'settings.png', 'image')];
         return { artifactId: 'shot', versionId: 'shot-v1' };
     });
-    const chat = { kind: 'chat', id: chatId, name: 'Agent', node: { provider: 'claude' } };
-    workspace = await openFakeWorkspace(machine, { views: [chat] } as never, { activeViewId: chatId, views: {} });
-    page = mount();
-    await page.renderApp();
+    ({ page, close } = await openChatPage(machine, [chatView(chatId)]));
     await openToolCall(page.host, 'read-shot');
 });
 
 afterEach(async () => {
-    await page.unmount();
-    workspace.close();
+    await close();
     useFiles.setState({ tabs: [] });
     restoreLayout();
 });
@@ -135,7 +128,7 @@ describe('what a chat saved to Output', () => {
         saved = [artifact('shot', 'settings.png', 'image')];
         await act(async () => machine.emit('artifact.changed', { artifactId: 'shot', projectId: 'project-atlas' }));
         await until(() => cards().length === 1);
-        await act(async () => machine.emit('chat.event', { chatId, event: { type: 'reset', info: infoOf(chatId), items: [] }, seq: 2 }));
+        await act(async () => machine.emit('chat.event', { chatId, event: { type: 'reset', info: chatInfoOf(chatId), items: [] }, seq: 2 }));
         expect(page.host.querySelector('[data-find-item="read-shot"]')).toBeNull();
         expect(cards()).toHaveLength(0);
 
@@ -143,15 +136,9 @@ describe('what a chat saved to Output', () => {
         await act(async () => machine.emit('chat.event', { chatId, event: { type: 'item', item: next }, seq: 3 }));
         expect(cards()).toHaveLength(0);
 
-        machine.answer('chat.attach', () => ({ info: infoOf(chatId), items: [next], seq: 3 }) as never);
-        await page.unmount();
-        workspace.close();
-        workspace = await openFakeWorkspace(machine, { views: [{ kind: 'chat', id: chatId, name: 'Agent', node: { provider: 'claude' } }] } as never, {
-            activeViewId: chatId,
-            views: {}
-        });
-        page = mount();
-        await page.renderApp();
+        machine.answer('chat.attach', () => ({ info: chatInfoOf(chatId), items: [next], seq: 3 }) as never);
+        await close();
+        ({ page, close } = await openChatPage(machine, [chatView(chatId)]));
         await openToolCall(page.host, 'next-shot');
         expect(cards()).toHaveLength(0);
         expect(saved).toHaveLength(1);
@@ -161,12 +148,12 @@ describe('what a chat saved to Output', () => {
         machine.answer('artifact.get', () => ({ artifact: renewed, versions: [renewed.latest, version(1, renewed.createdAt)], chatPresent: true }));
         await act(async () => machine.emit('artifact.changed', { artifactId: 'shot', projectId: 'project-atlas' }));
         await until(() => cards().length === 1);
-        expect(cards()[0]!.textContent).toContain('Version 2 saved to Output');
+        expect(cards()[0]!.textContent).toContain('version 2');
     });
 
     test('a screenshot a tool read saves to Output and then stands as a card in the thread', async () => {
-        await until(() => buttonWithText('Save to Output') !== null);
-        await clickOn(buttonWithText('Save to Output'));
+        await until(() => buttonWithText('Save to Output', page.host) !== null);
+        await clickOn(buttonWithText('Save to Output', page.host));
         await until(() => machine.requests('artifact.save').length === 1);
         const request = machine.requests('artifact.save')[0]!;
         expect(request.projectId).toBe('project-atlas');
@@ -184,7 +171,7 @@ describe('what a chat saved to Output', () => {
         expect(useArtifactSelection.getState().versions['artifact:shot']).toBeUndefined();
     });
 
-    test('a second version joins the card as a row of its own, and a row opens its version', async () => {
+    test('a second version stands under the first as a card of its own, and a card opens its version', async () => {
         saved = [{ ...artifact('shot', 'settings.png', 'image'), latest: version(2, 1_761_400_100_000), versionCount: 2 }];
         machine.answer('artifact.get', () => ({
             artifact: {
@@ -200,13 +187,85 @@ describe('what a chat saved to Output', () => {
         }));
         await act(async () => machine.emit('artifact.changed', { artifactId: 'shot', projectId: 'project-atlas' }));
         await until(() => cards().length === 2);
-        expect(cards().map((card) => card.getAttribute('aria-label'))).toEqual(['settings.png, Saved to Output', 'settings.png, Version 2 saved to Output']);
-        expect(cards()[0]!.parentElement).toBe(cards()[1]!.parentElement);
+        expect(cards().map((card) => card.getAttribute('aria-label'))).toEqual(['settings.png, Saved to Output', 'settings.png, Saved to Output, version 2']);
         expect(cards()[1]!.textContent).not.toContain('KB');
 
         await clickOn(cards()[0]!);
         await until(() => useFiles.getState().tabs.some((tab) => tab.key === 'artifact:shot'));
         expect(useArtifactSelection.getState().versions['artifact:shot']).toBe('shot-v1');
+    });
+
+    test('a version removed from Output leaves the thread, also when one version is left', async () => {
+        const first = version(1, 1_761_400_000_000);
+        const second = version(2, 1_761_400_100_000);
+        saved = [{ ...artifact('shot', 'settings.png', 'image'), latest: second, versionCount: 2 }];
+        machine.answer('artifact.get', () => ({ artifact: saved[0]!, versions: [second, first], chatPresent: true }));
+        await act(async () => machine.emit('artifact.changed', { artifactId: 'shot', projectId: 'project-atlas' }));
+        await until(() => cards().length === 2);
+
+        saved = [{ ...saved[0]!, latest: first, versionCount: 1 }];
+        await act(async () => machine.emit('artifact.changed', { artifactId: 'shot', projectId: 'project-atlas' }));
+        await until(() => cards().length === 1);
+        expect(cards()[0]!.textContent).not.toContain('version 2');
+    });
+
+    test('reads the project once for every chat on the canvas, and once more for an item that is saved', async () => {
+        await close();
+        const others = Array.from({ length: 5 }, (_, i) => `${chatId}-node${i}`);
+        const canvas = canvasOf(
+            'canvas-atlas',
+            [chatId, ...others].map((id, i) => ({ id, kind: 'chat', title: id, provider: 'claude', x: i * 40, y: 0, w: 480, h: 520 }))
+        );
+        const workspace = await openFakeWorkspace(machine, { views: [canvas] }, { activeViewId: canvas.id, views: {} });
+        page = mount();
+        close = async () => {
+            await page.unmount();
+            workspace.close();
+        };
+        const before = machine.requests('artifact.list').length;
+        await page.renderApp();
+        await until(() => new Set(machine.requests('chat.attach').map((asked) => asked.chatId)).size === 6);
+        await until(() => machine.requests('artifact.list').length > before);
+        expect(machine.requests('artifact.list').slice(before)).toEqual([{ projectId: 'project-atlas' }]);
+
+        saved = [artifact('shot', 'settings.png', 'image')];
+        await changed('shot');
+        await until(() => cards().length === 1);
+        expect(machine.requests('artifact.list').slice(before)).toEqual([{ projectId: 'project-atlas' }, { projectId: 'project-atlas' }]);
+    });
+
+    test('a chat still shows what it saved before it moved into the project', async () => {
+        saved = [{ ...artifact('shot', 'settings.png', 'image'), projectId: 'chats' }];
+        await changed('shot');
+        await until(() => cards().length === 1);
+    });
+
+    test('an older machine is asked about the chat alone', async () => {
+        machine.answer('artifact.list', listedBefore);
+        saved = [artifact('shot', 'settings.png', 'image')];
+        await changed('shot');
+        await until(() => cards().length === 1);
+        expect(machine.requests('artifact.list')).toContainEqual({ chatId });
+    });
+
+    test('a new version of one item reads no versions of another', async () => {
+        const twice = (artifactId: string) => ({ ...artifact(artifactId, `${artifactId}.png`, 'image'), versionCount: 2 });
+        saved = ['one', 'two', 'three'].map(twice);
+        machine.answer('artifact.get', ({ artifactId }) => {
+            const summary = saved.find((entry) => entry.artifactId === artifactId)!;
+
+            return { artifact: summary, versions: [summary.latest], chatPresent: true };
+        });
+        await changed('one');
+        await until(() => machine.requests('artifact.get').length === 3);
+
+        saved = saved.map((summary) =>
+            summary.artifactId === 'two' ? { ...summary, versionCount: 3, latest: { ...summary.latest, versionId: 'two-v3', number: 3 } } : summary
+        );
+        await changed('two');
+        await until(() => machine.requests('artifact.get').length > 3);
+        await until(() => page.host.textContent!.includes('version 3'));
+        expect(machine.requests('artifact.get').slice(3)).toEqual([{ artifactId: 'two' }]);
     });
 
     test('a row dragged onto the sidebar becomes a view of the project', async () => {
@@ -215,20 +274,7 @@ describe('what a chat saved to Output', () => {
         await act(async () => machine.emit('artifact.changed', { artifactId: 'shot', projectId: 'project-atlas' }));
         await until(() => cards().length === 1);
 
-        const dataTransfer = new DataTransfer();
-        const fire = (target: Element, type: string): void => {
-            const event = new Event(type, { bubbles: true, cancelable: true });
-            Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
-            target.dispatchEvent(event);
-        };
-        const row = page.host.querySelector(`[data-sidebar-row="view:${chatId}"]`)!;
-        await act(async () => {
-            fire(cards()[0]!, 'dragstart');
-            fire(row, 'dragover');
-            fire(row, 'drop');
-            fire(cards()[0]!, 'dragend');
-        });
-
+        await drag(cards()[0]!, page.host.querySelector(`[data-sidebar-row="view:${chatId}"]`)!);
         await until(() => useDocument.getState().views.some((view) => view.kind === 'artifact'));
         expect(useDocument.getState().views.find((view) => view.kind === 'artifact')).toMatchObject({
             name: 'settings.png',
@@ -254,7 +300,14 @@ describe('what a chat saved to Output', () => {
 
         await until(() => page.host.querySelector('[role="group"][aria-label="Morning summary"]')?.textContent?.includes('green') === true);
         expect(machine.requests('bytes.read')[0]!.resource).toEqual({ kind: 'artifact', artifactId: 'morning', versionId: 'morning-v1', file: 0 });
-        expect(page.host.querySelector('button[aria-label="Morning summary, Saved to Output"]')).not.toBeNull();
+        const head = page.host.querySelector<HTMLElement>('button[aria-label="Morning summary, Saved to Output"]');
+        expect(head).not.toBeNull();
+
+        await clickOn(buttonWithText('Open', page.host));
+        await until(() => useFiles.getState().tabs.some((tab) => tab.key === 'artifact:morning'));
+
+        await clickOn(head);
+        expect(page.host.querySelector('[role="group"][aria-label="Morning summary"]')).toBeNull();
     });
 
     test('a visual and a generated image offer Save to Output, which names them by id', async () => {

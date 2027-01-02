@@ -1,40 +1,11 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { ProjectView, SplitLayout } from '@ruimte/contracts';
-import { PLAN_CLOSE_DELAY_MS, PlanPanelRules, type PlanClock, type PlanPanelState } from '@/plan/panel-rules';
+import { PLAN_CLOSE_DELAY_MS, PlanPanelRules, type PlanPanelState } from '@/plan/panel-rules';
 import { chatsInSight, type SightCanvas, type SightWorkspace } from '@/state/in-sight';
-
-class FakeClock implements PlanClock {
-    private now = 0;
-    private next = 1;
-    private readonly timers = new Map<number, { at: number; run: () => void }>();
-
-    setTimeout(run: () => void, ms: number): unknown {
-        const id = this.next++;
-        this.timers.set(id, { at: this.now + ms, run });
-        return id;
-    }
-
-    clearTimeout(handle: unknown): void {
-        this.timers.delete(handle as number);
-    }
-
-    advance(ms: number): void {
-        const until = this.now + ms;
-        for (;;) {
-            const due = [...this.timers.entries()].filter(([, timer]) => timer.at <= until).sort((one, other) => one[1].at - other[1].at)[0];
-            if (!due) {
-                break;
-            }
-            this.timers.delete(due[0]);
-            this.now = due[1].at;
-            due[1].run();
-        }
-        this.now = until;
-    }
-}
+import { ManualTimers } from '../../testing/manual-timers';
 
 let state: PlanPanelState;
-let clock: FakeClock;
+let clock: ManualTimers;
 let rules: PlanPanelRules;
 
 function sight(...chatIds: string[]): void {
@@ -43,8 +14,12 @@ function sight(...chatIds: string[]): void {
 
 beforeEach(() => {
     state = { anchor: null, open: false };
-    clock = new FakeClock();
-    rules = new PlanPanelRules({ get: () => state, set: (next) => (state = next), clock });
+    clock = new ManualTimers();
+    rules = new PlanPanelRules({
+        get: () => state,
+        set: (next) => (state = next),
+        clock: { setTimeout: (run, ms) => clock.set(run, ms), clearTimeout: (timer) => clock.clear(timer) }
+    });
 });
 
 describe('which plan the panel shows', () => {
@@ -90,7 +65,7 @@ describe('which plan the panel shows', () => {
         rules.created('chat-a', 'plan-1');
         sight('chat-b');
         sight('chat-b', 'chat-a');
-        clock.advance(PLAN_CLOSE_DELAY_MS * 4);
+        clock.tick(PLAN_CLOSE_DELAY_MS * 4);
         expect(state.anchor).toEqual({ chatId: 'chat-a', planId: 'plan-1', dismissed: false });
     });
 
@@ -110,23 +85,23 @@ describe('when the panel is open', () => {
 
     test('closed a moment after the anchor chat left, with the anchor kept', () => {
         sight();
-        clock.advance(PLAN_CLOSE_DELAY_MS - 1);
+        clock.tick(PLAN_CLOSE_DELAY_MS - 1);
         expect(state.open).toBe(true);
-        clock.advance(1);
+        clock.tick(1);
         expect(state).toEqual({ anchor: { chatId: 'chat-a', planId: 'plan-1', dismissed: false }, open: false });
     });
 
     test('a pan past the chat leaves the panel up', () => {
         sight();
-        clock.advance(PLAN_CLOSE_DELAY_MS - 50);
+        clock.tick(PLAN_CLOSE_DELAY_MS - 50);
         sight('chat-a');
-        clock.advance(PLAN_CLOSE_DELAY_MS * 2);
+        clock.tick(PLAN_CLOSE_DELAY_MS * 2);
         expect(state.open).toBe(true);
     });
 
     test('open again at once when the anchor chat comes back', () => {
         sight();
-        clock.advance(PLAN_CLOSE_DELAY_MS);
+        clock.tick(PLAN_CLOSE_DELAY_MS);
         expect(state.open).toBe(false);
         sight('chat-a');
         expect(state.open).toBe(true);
@@ -136,7 +111,7 @@ describe('when the panel is open', () => {
         rules.gone();
         sight();
         state = { anchor: { chatId: 'chat-a', planId: 'plan-1', dismissed: false }, open: false };
-        rules.settle();
+        sight();
         expect(state.open).toBe(false);
         sight('chat-a');
         expect(state.open).toBe(true);
@@ -147,7 +122,7 @@ describe('when the panel is open', () => {
         expect(state).toEqual({ anchor: { chatId: 'chat-a', planId: 'plan-1', dismissed: true }, open: false });
         sight('chat-a');
         sight();
-        clock.advance(PLAN_CLOSE_DELAY_MS);
+        clock.tick(PLAN_CLOSE_DELAY_MS);
         sight('chat-a');
         expect(state.open).toBe(false);
     });
@@ -211,7 +186,7 @@ describe('what counts as in sight for the plan panel', () => {
         sight('edge');
         rules.created('edge', 'plan-1');
         rules.sight(chatsInSight(workspace({}, opened), { planWidth: 360 }));
-        clock.advance(PLAN_CLOSE_DELAY_MS * 2);
+        clock.tick(PLAN_CLOSE_DELAY_MS * 2);
         expect(state.open).toBe(true);
     });
 });

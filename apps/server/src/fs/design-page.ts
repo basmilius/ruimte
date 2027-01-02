@@ -1,7 +1,7 @@
 import { realpath } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { CodedError } from '@adecore/agents';
-import { isBelow, isWithin } from '@adecore/utils/path';
+import { isBelow } from '@adecore/utils/path';
 import {
     assetPathOf,
     DESIGN_ASSET_MAX_BYTES,
@@ -17,19 +17,20 @@ import {
     type DesignFiles,
     type ProjectView
 } from '@ruimte/contracts';
-import { inspect, readServedFile } from './read.ts';
+import { toPosix } from '../disk/posix-path.ts';
+import { decodeWhole, inspect, readServedFile } from './read.ts';
 
 type DesignPathErrorCode = 'not-a-design' | 'outside-design';
 
-export class DesignPathError extends CodedError<DesignPathErrorCode> {}
+class DesignPathError extends CodedError<DesignPathErrorCode> {}
 
 /* What a project says of its designs: its folder, its views and which of them are shared. */
 export interface DesignProject {
     folder: string;
     views: readonly ProjectView[];
     shared: readonly string[];
-    /* The folders of its hidden design agents, by agent id and relative to the project folder; none where a caller reads only the views. */
-    agents?: readonly { id: string; folder: string }[];
+    /* The folders of its hidden design agents, by agent id and relative to the project folder. */
+    agents: readonly { id: string; folder: string }[];
     /* The Chats project, which keeps no designs of its own. */
     scratch?: boolean;
 }
@@ -47,7 +48,7 @@ export function designFoldersOf(project: DesignProject): Array<{ id: string; fol
             id: design.id,
             folder: resolve(project.folder, designFolderOf(design, isSharedDesign(design, project.shared)))
         })),
-        ...(project.agents ?? []).map((agent) => ({ id: agent.id, folder: resolve(project.folder, agent.folder) }))
+        ...project.agents.map((agent) => ({ id: agent.id, folder: resolve(project.folder, agent.folder) }))
     ];
 }
 
@@ -99,17 +100,9 @@ export function designPageByPath(project: DesignProject, path: string): DesignPa
         return null;
     }
 
-    const file = pagePathOf(relative(holding.folder, absolute).split(sep).join('/'));
+    const file = pagePathOf(toPosix(relative(holding.folder, absolute)));
 
     return file === null ? null : { folder: holding.folder, file };
-}
-
-function decodeStrict(bytes: Uint8Array): string | null {
-    try {
-        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-    } catch {
-        return null;
-    }
 }
 
 /*
@@ -129,7 +122,7 @@ async function folderFiles(projectFolder: string, folder: string): Promise<Desig
 
         const real = await realpath(join(root, ...path.split('/'))).catch(() => null);
 
-        return real !== null && isWithin(root, real) && real !== root ? real : null;
+        return real !== null && isBelow(root, real) ? real : null;
     };
 
     return {
@@ -150,7 +143,7 @@ async function folderFiles(projectFolder: string, folder: string): Promise<Desig
                 throw new DesignPageError({ kind: 'too-large', name: path, size: file.size, limit: DESIGN_PAGE_MAX_BYTES });
             }
 
-            const text = decodeStrict(await Bun.file(file.path).bytes());
+            const text = decodeWhole(await Bun.file(file.path).bytes());
 
             if (text === null) {
                 throw new DesignPageError({ kind: 'not-text', name: path });

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ServerFrame } from '@ruimte/contracts';
 import { DeviceControl } from '../devices/control.ts';
-import { SIMULATOR } from '../devices/device-test-helpers.ts';
+import { SIMULATOR, pngOf } from '../devices/device-test-helpers.ts';
 import { DeviceWatch } from '../devices/device-watch.ts';
 import { type DeviceManager } from '../devices/manager.ts';
 import { Dispatcher } from '../dispatcher.ts';
@@ -97,8 +97,8 @@ describe('device handlers', () => {
     });
 
     test("writes a person's capture under the machine's captures and answers its path and size", async () => {
-        const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 4, 0xb6, 0, 0, 0x0a, 0x3e]);
-        const devices = { capture: () => Promise.resolve(png) } as unknown as DeviceManager;
+        const png = pngOf(1206, 2622);
+        const devices = { screenshot: () => Promise.resolve(png) } as unknown as DeviceManager;
         const { dispatcher, frames, client } = setup(devices, () => true);
 
         await dispatcher.handle(client, request('device.capture', { backendId: 'simctl', platform: 'ios', deviceId: 'phone-1' }));
@@ -110,7 +110,7 @@ describe('device handlers', () => {
     });
 
     test("keeps a png another machine captured under this machine's captures, whatever the streaming policy, and refuses anything else", async () => {
-        const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 4, 0xb6, 0, 0, 0x0a, 0x3e]);
+        const png = pngOf(1206, 2622);
         const { dispatcher, frames, client } = setup({} as DeviceManager, () => false);
 
         await dispatcher.handle(client, request('device.importCapture', { deviceId: 'phone-1', data: Buffer.from(png).toString('base64') }));

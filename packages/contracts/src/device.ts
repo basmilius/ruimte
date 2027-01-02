@@ -59,7 +59,7 @@ export const DeviceCapabilitiesSchema = z.object({
     screenshot: z.boolean(),
     /* Absent means the buttons of an iPhone, which is what a physical iPhone announces. */
     buttons: AnnouncedListSchema.optional(),
-    /* Absent means every tool on an iOS simulator and none elsewhere. */
+    /* Absent means none. */
     tools: AnnouncedListSchema.optional(),
     permissions: AnnouncedListSchema.optional()
 });
@@ -100,6 +100,10 @@ export const DeviceListResultSchema = z.object({
  */
 export function deviceMatches(device: DeviceInfo, reference: DeviceReference): boolean {
     return device.platform === reference.platform && device.kind === reference.kind && device.name === reference.name && device.runtime === reference.runtime;
+}
+
+export function deviceReferenceOf({ platform, kind, name, runtime }: DeviceInfo): DeviceReference {
+    return { platform, kind, name, runtime };
 }
 
 export const DeviceTargetPayloadSchema = z.object({
@@ -189,6 +193,13 @@ const DeviceAppIdSchema = z.string().trim().min(1).max(256);
 /* An absolute path on the machine, never an upload; the daemon decides whether it may be read. */
 const DeviceMachinePathSchema = z.string().min(1).max(4096);
 
+/* What the photos app of either platform imports, by the extension of the file. */
+export const DEVICE_MEDIA_IMAGES: readonly string[] = ['.png', '.jpg', '.jpeg', '.heic', '.gif'];
+export const DEVICE_MEDIA_VIDEOS: readonly string[] = ['.mp4', '.mov'];
+
+/* How many pictures and videos one `addMedia` takes. */
+export const DEVICE_ADD_MEDIA_MAX = 20;
+
 export const DeviceActionPayloadSchema = z.discriminatedUnion('action', [
     z.object({ ...DeviceActionTarget, action: z.literal('setAppearance'), value: DeviceAppearanceSchema }),
     z.object({ ...DeviceActionTarget, action: z.literal('setTextSize'), value: DeviceTextSizeSchema }),
@@ -226,7 +237,7 @@ export const DeviceActionPayloadSchema = z.discriminatedUnion('action', [
     z.object({ ...DeviceActionTarget, action: z.literal('memoryWarning') }),
     z.object({ ...DeviceActionTarget, action: z.literal('setAllPermissions'), appId: DeviceAppIdSchema, decision: DevicePermissionDecisionSchema }),
     z.object({ ...DeviceActionTarget, action: z.literal('installApp'), path: DeviceMachinePathSchema }),
-    z.object({ ...DeviceActionTarget, action: z.literal('addMedia'), paths: z.array(DeviceMachinePathSchema).min(1).max(20) }),
+    z.object({ ...DeviceActionTarget, action: z.literal('addMedia'), paths: z.array(DeviceMachinePathSchema).min(1).max(DEVICE_ADD_MEDIA_MAX) }),
     z.object({ ...DeviceActionTarget, action: z.literal('erase') }),
     z.object({ ...DeviceActionTarget, action: z.literal('setFold'), value: DeviceFoldPoseSchema }),
     z.object({ ...DeviceActionTarget, action: z.literal('setHinge'), degrees: DeviceHingeSchema }),
@@ -245,6 +256,9 @@ export const DeviceCaptureResultSchema = z.object({
     width: z.number().int().min(1).max(32_768),
     height: z.number().int().min(1).max(32_768)
 });
+
+/* The largest png one `device.importCapture` carries, before its base64 comes to the length the schema takes. */
+export const DEVICE_IMPORT_CAPTURE_MAX_BYTES = 8 * 1024 * 1024;
 
 /*
  * A png another machine captured of one of its devices, written into this machine's captures so a view of
@@ -378,35 +392,13 @@ function known<Value extends string>(schema: z.ZodEnum<Record<Value, Value>>, an
 }
 
 const IOS_BUTTONS: readonly DeviceButton[] = ['home', 'swipeHome', 'appSwitcher', 'lock', 'siri'];
-/* What a simulator could do before a daemon announced its tools; one that announces them says the rest. */
-export const IOS_SIMULATOR_TOOLS: readonly DeviceTool[] = [
-    'openUrl',
-    'launchApp',
-    'terminateApp',
-    'appearance',
-    'textSize',
-    'liquidGlass',
-    'colorFilter',
-    'reduceMotion',
-    'increaseContrast',
-    'reduceTransparency',
-    'showBorders',
-    'voiceOver',
-    'location',
-    'clearLocation',
-    'permissions',
-    'push'
-];
 
 export function deviceButtons(device: Pick<DeviceInfo, 'capabilities'>): DeviceButton[] {
     return device.capabilities.buttons ? known(DeviceButtonSchema, device.capabilities.buttons) : [...IOS_BUTTONS];
 }
 
-export function deviceTools(device: Pick<DeviceInfo, 'capabilities' | 'kind' | 'platform'>): DeviceTool[] {
-    if (device.capabilities.tools) {
-        return known(DeviceToolSchema, device.capabilities.tools);
-    }
-    return device.platform === 'ios' && device.kind === 'simulator' ? [...IOS_SIMULATOR_TOOLS] : [];
+export function deviceTools(device: Pick<DeviceInfo, 'capabilities'>): DeviceTool[] {
+    return known(DeviceToolSchema, device.capabilities.tools ?? []);
 }
 
 export function devicePermissions(device: Pick<DeviceInfo, 'capabilities'>): DevicePermission[] {

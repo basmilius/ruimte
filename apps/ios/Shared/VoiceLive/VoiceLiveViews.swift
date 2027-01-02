@@ -82,7 +82,7 @@ struct VoiceLiveGlyph: View {
     private var icon: LucideIconName {
         switch content.phase {
         case .connecting, .stopping: .loaderCircle
-        case .ended: content.problem == nil ? .check : .triangleAlert
+        case .ended: content.problem == nil ? .check : .triangleExclamationPoint
         case .listening, .speaking, .acting: content.muted ? .micOff : .audioLines
         }
     }

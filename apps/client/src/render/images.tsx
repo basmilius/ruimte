@@ -99,7 +99,7 @@ export function StageImage({
     const state = useStageImage(src ?? '', path, read);
     const props = { alt, title, width, height, style };
     const placeholder = foreign === 'placeholder' && state.status === 'failed' && omitsMember(state.code);
-    const omitted = useMemberOmits(state.status === 'failed' && !placeholder ? state : null);
+    const omitted = useMemberOmits(state.status === 'failed' && !placeholder ? state.code : null);
 
     if (omitted) {
         return null;

@@ -26,27 +26,26 @@ import Testing
     }
 
     @Test func anAnswerNamesTheDigestThatWasOnScreen() async throws {
-        let machine = RoutineMachine()
+        let machine = ScriptedMachine()
         #expect(try await RoutineApproval.send(.approve, for: entry(digest: "one"), to: machine))
         #expect(try await RoutineApproval.send(.decline, for: entry(digest: "two"), to: machine))
-        #expect(machine.sent.map(\.0) == [.routineApprove, .routineDecline])
+        #expect(machine.requests == [.routineApprove, .routineDecline])
         #expect(
-            machine.sent.map(\.1)
+            machine.sent.map(\.payload)
                 == ["one", "two"].map { digest in
                     .object(["projectId": .string("p1"), "routineId": .string("deps"), "digest": .string(digest)])
                 })
     }
 
     @Test func aRoutineThatChangedIsNotApprovedAgainByItself() async throws {
-        let machine = RoutineMachine()
-        machine.failure = .server(code: "digest-stale", message: "It changed")
+        let machine = ScriptedMachine()
+        machine.refusals[.routineApprove] = "digest-stale"
         #expect(try await !RoutineApproval.send(.approve, for: entry(digest: "one"), to: machine))
         #expect(machine.sent.count == 1)
     }
 
     @Test func anyOtherFailureKeepsItsReason() async {
-        let machine = RoutineMachine()
-        machine.failure = .disconnected
+        let machine = ScriptedMachine([.routineApprove: { _ in throw MachineClientError.disconnected }])
         await #expect(throws: MachineClientError.disconnected) {
             try await RoutineApproval.send(.approve, for: entry(digest: "one"), to: machine)
         }
@@ -90,17 +89,4 @@ import Testing
             "deps", approved: approved, digest: digest, declined: declined, shared: shared, madeBy: madeBy
         ).routineEntry
     }
-}
-
-@MainActor private final class RoutineMachine: MachineRequesting {
-    var sent: [(WireRequest, JSONValue)] = []
-    var failure: MachineClientError?
-
-    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
-        sent.append((type, payload))
-        if let failure { throw failure }
-        return .object([:])
-    }
-
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void { {} }
 }

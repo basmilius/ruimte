@@ -3,10 +3,12 @@ import type { GitCompareResult } from '@ruimte/contracts';
 import { act } from 'react';
 import { useFiles } from '@/state/files';
 import { useUi } from '@/state/ui';
+import { openContextMenu } from '../../testing/canvas-page';
 import { clickOn, mount, openSubmenu, until, type Mounted } from '../../testing/dom';
-import { buttonWithText, menuItem } from '../../testing/dom-helpers';
+import { buttonWithText, chip, menuItem } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { emptyCanvas } from '../../testing/project-fixtures';
 import { closeBranchCompare, openComparison, openSnapshot, showBranchCompare } from './branch-compare';
 
 const CWD = '/work/atlas';
@@ -15,7 +17,7 @@ const RIGHT = 'b'.repeat(40);
 const BASE = 'c'.repeat(40);
 const MOVED = 'd'.repeat(40);
 const PATCH = 'diff --git a/cart.ts b/cart.ts\n--- a/cart.ts\n+++ b/cart.ts\n@@ -1,2 +1,2 @@\n head\n-old\n+new\n';
-const CANVAS = { kind: 'canvas' as const, id: 'main', name: 'Main', nodes: [], edges: [], texts: [], layouts: [] };
+const CANVAS = emptyCanvas();
 
 let machine: FakeMachine;
 let workspace: FakeWorkspace;
@@ -161,7 +163,7 @@ test('the comparison shows its files and reads the unfoldable sides from the com
         { cwd: CWD, commit: BASE, path: 'cart.ts' },
         { cwd: CWD, commit: RIGHT, path: 'cart.ts' }
     ]);
-    expect(document.body.textContent).toContain(`counted from the common ancestor ${BASE.slice(0, 7)}`);
+    expect(document.body.textContent).toContain(`at ${BASE.slice(0, 7)}`);
 });
 
 test('commits only on one side page against the pinned commits', async () => {
@@ -182,7 +184,7 @@ test('a mode switch keeps the commits it resolved after a branch moved, and Read
         comparison({ from, to, mode, toCommit: moved && to === 'refs/heads/right' ? MOVED : RIGHT, baseCommit: mode === 'tips' ? LEFT : BASE })
     );
     await act(async () => openComparison(CWD, 'refs/heads/left', 'refs/heads/right', 'merge-base'));
-    await until(() => document.body.textContent?.includes('counted from the common ancestor') === true);
+    await until(() => document.body.textContent?.includes('since it split from') === true);
     moved = true;
     await choose('Comparison', 'Difference between the two tips');
     await until(() => machine.requests('git.compare').length === 2);
@@ -252,11 +254,9 @@ test('the branch menu opens the dialog on its current branch, and a branch row s
     }));
     machine.answer('git.log', () => ({ commits: [], cursor: null }));
     await act(async () => useUi.getState().setPanel({ open: true, kind: 'git' }));
-    const chip = (): HTMLElement | null =>
-        [...document.body.querySelectorAll<HTMLElement>('button[aria-haspopup="menu"]')].find((candidate) => candidate.textContent?.startsWith('main')) ?? null;
 
-    await until(() => chip() !== null);
-    await clickOn(chip());
+    await until(() => chip('main') !== null);
+    await clickOn(chip('main'));
     await until(() => menuItem('Compare branches…') !== null);
     await clickOn(menuItem('Compare branches…'));
     await until(() => buttonWithText('Compare')?.disabled === false);
@@ -264,14 +264,12 @@ test('the branch menu opens the dialog on its current branch, and a branch row s
     await clickOn(buttonWithText('Cancel'));
     await until(() => buttonWithText('Compare') === null);
 
-    await clickOn(chip());
+    await clickOn(chip('main'));
     await openSubmenu('Switch branch');
     await until(() => menuItem('left', 'menuitemradio') !== null);
     const hinted = [...document.querySelectorAll('[role="menuitemradio"]')].filter((row) => row.textContent?.includes('in another worktree'));
     expect(hinted.map((row) => row.textContent)).toEqual([expect.stringContaining('right')]);
-    await act(async () => {
-        menuItem('left', 'menuitemradio')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-    });
+    await openContextMenu(menuItem('left', 'menuitemradio')!);
     await until(() => menuItem('Compare this branch…') !== null);
     await clickOn(menuItem('Compare this branch…'));
     await until(() => buttonWithText('Compare')?.disabled === false);

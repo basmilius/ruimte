@@ -3,7 +3,7 @@ import type { ProjectCanvasView, ProjectNode } from '@ruimte/contracts';
 import { act } from 'react';
 import { useUi } from '@/state/ui';
 import { openCanvasPage, type CanvasPage } from '../../testing/canvas-page';
-import { until } from '../../testing/dom';
+import { resizeWindow, until } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 
 const WIDTH_KEY = 'ruimte.sidebar.width';
@@ -36,16 +36,14 @@ function sidebar(): HTMLElement {
     return column;
 }
 
-/* The width the list itself is drawn at, without the gap beside it. */
+/* The width the list itself is drawn at. */
 function shownWidth(): number {
     return Number.parseInt(sidebar().querySelector<HTMLElement>(':scope > div')?.style.width ?? '', 10);
 }
 
-async function resizeWindow(width: number, height = 800): Promise<void> {
-    await act(async () => {
-        (window as unknown as { happyDOM: { setViewport(viewport: { width: number; height: number }): void } }).happyDOM.setViewport({ width, height });
-        window.dispatchEvent(new Event('resize'));
-    });
+/* The least the title bar over the sidebar is wide, which puts the line before the project on the sidebar's edge. */
+function titleBarWidth(): number {
+    return Number.parseInt(canvas.page.host.querySelector<HTMLElement>('.title-bar-lead')?.style.minWidth ?? '', 10);
 }
 
 /* Drags the sidebar's right edge `distance` pixels to the right. The page lays nothing out, so the column measures its own style. */
@@ -109,6 +107,14 @@ describe('the width of the sidebar', () => {
 
         expect(shownWidth()).toBe(340);
         expect(localStorage.getItem(WIDTH_KEY)).toBe('340');
+    });
+
+    test('is the width of the title bar over it, which closes with it', async () => {
+        await dragEdgeBy(72);
+        expect(titleBarWidth()).toBe(320);
+
+        await act(async () => useUi.getState().toggleSidebar());
+        expect(titleBarWidth()).toBe(0);
     });
 
     test('shows a stored width that does not fit within its bounds', async () => {

@@ -1,6 +1,6 @@
 import { forkRefusal, lastSettledTurn } from '@adecore/agents-react/chat';
 import { useChats, providersOf } from '@adecore/agents-react/state';
-import { canShareView, chatIsWorking, isCanvasView, isChatHostView, isEmptyChatView, type ProjectView } from '@ruimte/contracts';
+import { canShareView, chatIsWorking, isCanvasView, isEmptyChatView, type ProjectView } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { databaseViewShareRefusal } from '@/database/view-sharing';
 import type { SessionHandoff } from '@/project/views';
@@ -12,7 +12,7 @@ import { isScratchProject, useProject } from '@/state/project';
 import { useSessions } from '@/state/sessions';
 import { pool } from '@/transport';
 import { machineAnswers } from '@/transport/features';
-import { sessionHandoffs, viewOffers, type ViewOffers } from '@/views/view-offers';
+import { sessionHandoffs, viewOffers, workingFolderOf, type ViewOffers } from '@/views/view-offers';
 
 interface ActiveViewFacts {
     view: ProjectView;
@@ -47,7 +47,7 @@ export function activeViewFacts(): ActiveViewFacts | null {
     const shared = documentState.shared.includes(view.id);
     const { asChat, asTerminal } = sessionHandoffs(view.kind, view, chatRow?.info, session, providersOf(endpointId).providers);
     const scratch = isScratchProject(current);
-    const workingFolder = !scratch && (isChatHostView(view) || view.kind === 'terminal') ? (view.node.cwd ?? chatRow?.info.cwd ?? folder) : null;
+    const workingFolder = workingFolderOf(view, chatRow?.info.cwd, folder, scratch);
     const settled = chatRow ? lastSettledTurn(chatRow.structure, chatRow.order) : null;
     const forkTurn = settled !== null && forkRefusal(chatRow?.info ?? null, chatRow?.structure[settled], providersOf(endpointId)) === null ? settled : null;
     const offers = viewOffers({
@@ -60,10 +60,8 @@ export function activeViewFacts(): ActiveViewFacts | null {
         asChat,
         asTerminal,
         workingFolder,
-        // A file view's own actions stay in its view menu; the application menu has none of them.
-        filePath: null,
         scratch,
-        written: !(isChatHostView(view) && isEmptyChatView(view)),
+        written: !isEmptyChatView(view),
         moves: machineAnswers(pool.statusOf(endpointId), 'chat.move')
     });
     const working = chatIsWorking(

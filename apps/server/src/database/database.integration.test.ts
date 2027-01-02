@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { CodedError } from '@adecore/agents';
 import type { Cell, DatabaseResponse } from '@adecore/database/protocol';
 import type { DatabaseConnection } from '@ruimte/contracts';
@@ -77,6 +77,34 @@ describe.skipIf(databaseHelperPath() === null)('the database helper on SQLite', 
         await rm(root, { recursive: true, force: true });
     });
 
+    test('says what real SQL wrote, and a view can tell a write from outside by the version of the file', async () => {
+        const path = join(root, 'changes.sqlite');
+        const written: (string | undefined)[] = [];
+        service.followWrites(async (writes) => {
+            written.push(...writes.map((write) => `${write.structure ? 'structure' : 'rows'} ${write.table}`));
+        });
+        const connection = { engine: 'sqlite', path, create: true };
+        const { session: view } = await ok<{ session: string }>(call(service, 'view', 'open', { connection }));
+        const { session: other } = await ok<{ session: string }>(call(service, 'other', 'open', { connection }));
+        const run = (sql: string) => ok(call(service, 'other', 'execute', { session: other, sql }));
+        // The statement of `apps/client/src/database/sqlite-file.ts`.
+        const version = async () => {
+            const sql = 'SELECT data_version FROM pragma_data_version';
+            return (await ok<{ rows: Cell[][] }>(call(service, 'view', 'page', { session: view, sql, offset: 0, limit: 1 }))).rows[0]![0];
+        };
+
+        await run('CREATE TABLE proof (id INTEGER)');
+        const before = await version();
+        await run('SELECT * FROM proof; BEGIN; INSERT INTO proof VALUES (1)');
+        expect(written).toEqual(['structure proof']);
+        expect(await version()).toBe(before!);
+
+        await run('PRAGMA foreign_keys = ON; COMMIT; SELECT 1');
+        expect(written).toEqual(['structure proof', 'rows proof']);
+        expect(await version()).not.toBe(before!);
+        service.followWrites(() => Promise.resolve());
+    });
+
     test('SQL cannot bypass the file grant or write inside the machine state', async () => {
         const source = join(root, 'sql-files.sqlite');
         const { session: seed } = await ok<{ session: string }>(
@@ -147,6 +175,32 @@ describe.skipIf(databaseHelperPath() === null)('the database helper on SQLite', 
                 await service.release(owner);
             }
         }
+    });
+
+    test("an agent opens the file in its own worktree, which lies in the machine's own folder", async () => {
+        const project = join(root, 'worktree-project');
+        const worktree = join(home, 'worktrees', 'repo', 'fix');
+        const file = join(project, 'app.sqlite');
+        const own = join(worktree, 'app.sqlite');
+
+        for (const [path, value] of [
+            [file, 'project'],
+            [own, 'worktree']
+        ] as const) {
+            await mkdir(dirname(path), { recursive: true });
+            const { session } = await ok<{ session: string }>(
+                call(service, 'seed-worktree', 'open', { connection: { engine: 'sqlite', path, create: true } }, true)
+            );
+            await ok(call(service, 'seed-worktree', 'execute', { session, sql: `CREATE TABLE place (name TEXT); INSERT INTO place VALUES ('${value}');` }));
+            await ok(call(service, 'seed-worktree', 'close', { session }));
+        }
+
+        const { agents } = await agentDatabases(service, home, [{ id: 'app', name: 'App', shared: false, config: { engine: 'sqlite', path: file } }]);
+        const place: DatabasePlace = { projectId: 'p1', folder: project, worktree: { path: worktree, mirrors: [{ from: project, to: worktree }] } };
+        const query = await agents.query(place, 'chat-1', 'app', 'SELECT name FROM place', { schema: null, limit: 10 });
+
+        expect(query.result.rows).toEqual([['worktree']]);
+        expect(query.file).toEqual({ path: own, place: 'worktree' });
     });
 
     test('an agent reads through a read-only session and writes only where a person allowed it', async () => {

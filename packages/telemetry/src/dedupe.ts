@@ -7,8 +7,6 @@ export interface DedupeStore {
 export interface DailyDedupeOptions {
     readonly now?: () => number;
     readonly store?: DedupeStore;
-    /* How many keys are remembered at most; the oldest go first. */
-    readonly limit?: number;
 }
 
 export interface DailyDedupe {
@@ -17,7 +15,8 @@ export interface DailyDedupe {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const DEFAULT_LIMIT = 200;
+// The oldest go first.
+const MAX_KEYS = 200;
 const TOP_FRAMES = 3;
 
 export function memoryDedupeStore(): DedupeStore {
@@ -34,7 +33,6 @@ export function memoryDedupeStore(): DedupeStore {
 export function createDailyDedupe(options: DailyDedupeOptions = {}): DailyDedupe {
     const now = options.now ?? Date.now;
     const store = options.store ?? memoryDedupeStore();
-    const limit = options.limit ?? DEFAULT_LIMIT;
     return {
         admit(event) {
             const at = now();
@@ -52,7 +50,7 @@ export function createDailyDedupe(options: DailyDedupeOptions = {}): DailyDedupe
             fresh.push([key, at]);
             fresh.sort((first, second) => first[1] - second[1]);
             try {
-                store.write(Object.fromEntries(fresh.slice(-limit)));
+                store.write(Object.fromEntries(fresh.slice(-MAX_KEYS)));
             } catch {
                 // A store that cannot be written only costs a duplicate later.
             }

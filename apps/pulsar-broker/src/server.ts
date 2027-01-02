@@ -12,7 +12,6 @@ interface SocketData {
 
 export interface RunningBroker {
     port: number;
-    broker: Broker;
     stop(): Promise<void>;
 }
 
@@ -104,7 +103,6 @@ export function startBroker(config: BrokerConfig, meter: BrokerMeter = NO_METER)
 
     return {
         port: server.port ?? config.port,
-        broker,
         stop: async () => {
             clearInterval(sweep);
             clearInterval(online);

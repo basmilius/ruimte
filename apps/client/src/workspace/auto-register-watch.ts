@@ -7,8 +7,8 @@ import { serverInfoOf, useServers } from '@/state/server';
 import { pool, transportFor } from '@/transport/index';
 import { usePulsarAccount, withAccessToken } from '../pulsar/account';
 import { accountRefusalText } from '../pulsar/account-refusal';
-import { AutoRegistrar, announcedRecordOf } from '../pulsar/auto-register';
-import { refreshAccountMachines } from './account-machines';
+import { AutoRegistrar, announcedRecordOf, registerRetryDelay } from '../pulsar/auto-register';
+import { refreshAccountMachines, signRegistration } from './account-machines';
 
 /* Why a machine's last registration or record update failed, per machine id, while it waits for its retry. */
 export const useRegistrationFailures = create<{ byMachine: Record<string, string> }>(() => ({ byMachine: {} }));
@@ -17,7 +17,7 @@ export const useRegistrationFailures = create<{ byMachine: Record<string, string
  * Wires `AutoRegistrar` to the account this client is signed in to, the list the address book last
  * answered and the machines whose connection is open. The daemon signs, this client posts with its own
  * session. A sweep runs when any of those or what a machine says about itself change, and once more
- * when the earliest machine that failed may be asked again.
+ * when the earliest machine that failed, or the list itself, may be asked again.
  */
 export function startAutoRegistration(): () => void {
     const registrar = new AutoRegistrar({
@@ -26,12 +26,7 @@ export function startAutoRegistration(): () => void {
             if (!link) {
                 throw new Error(i18next.t('machines:link.notInList'));
             }
-            const { registration } = await link.request('endpoint.signRegistration', { accountId });
-            // Signing put the machine on the account; only the app on it was told it was on none.
-            if (serverInfoOf(endpointId).accountId !== undefined) {
-                useServers.getState().setAccount(endpointId, accountId);
-            }
-            return registration;
+            return signRegistration(link, endpointId, accountId);
         },
         register: async (payload) => {
             await withAccessToken((client, token) => client.registerMachine(token, payload));
@@ -41,6 +36,7 @@ export function startAutoRegistration(): () => void {
     let queued = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let listAsked: string | null = null;
+    let listFailures = 0;
     const statusOffs = new Map<string, () => void>();
 
     const publishFailures = (): void => {
@@ -53,24 +49,48 @@ export function startAutoRegistration(): () => void {
         }
     };
 
+    const clearRetry = (): void => {
+        if (retryTimer) {
+            clearTimeout(retryTimer);
+            retryTimer = null;
+        }
+    };
+
+    /* Signing in, or a restart that restored a session: the list is what says what is missing. A restart may well come before the network. */
+    const askList = async (accountId: string): Promise<void> => {
+        listAsked = accountId;
+        await refreshAccountMachines();
+
+        if (listAsked !== accountId || usePulsarMachines.getState().machines !== null) {
+            return;
+        }
+
+        listFailures += 1;
+        clearRetry();
+        retryTimer = setTimeout(() => {
+            listAsked = null;
+            queue();
+        }, registerRetryDelay(listFailures));
+    };
+
     const sweep = async (): Promise<void> => {
         const { status, account } = usePulsarAccount.getState();
         const accountId = status === 'signed-in' ? (account?.id ?? null) : null;
         registrar.setAccount(accountId);
         if (accountId === null) {
             listAsked = null;
+            listFailures = 0;
             publishFailures();
             return;
         }
         const { machines, removedMachineIds } = usePulsarMachines.getState();
         if (machines === null) {
-            // Signing in, or a restart that restored a session: the list is what says what is missing.
             if (listAsked !== accountId) {
-                listAsked = accountId;
-                void refreshAccountMachines();
+                await askList(accountId);
             }
             return;
         }
+        listFailures = 0;
         const list = { records: new Map(machines.map((machine) => [machine.id, machine])), removed: new Set(removedMachineIds) };
         const { endpoints } = useEndpoints.getState();
         const open = endpoints.filter((endpoint) => endpoint.daemonId !== null && pool.statusOf(endpoint.id).status === 'open');
@@ -90,10 +110,7 @@ export function startAutoRegistration(): () => void {
             await refreshAccountMachines();
         }
         const retryAt = registrar.nextRetryAt();
-        if (retryTimer) {
-            clearTimeout(retryTimer);
-            retryTimer = null;
-        }
+        clearRetry();
         if (retryAt !== null) {
             retryTimer = setTimeout(queue, Math.max(0, retryAt - Date.now()));
         }
@@ -148,8 +165,6 @@ export function startAutoRegistration(): () => void {
             off();
         }
         statusOffs.clear();
-        if (retryTimer) {
-            clearTimeout(retryTimer);
-        }
+        clearRetry();
     };
 }

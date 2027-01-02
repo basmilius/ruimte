@@ -1,8 +1,28 @@
-export interface NodeTitleDeps {
-    titleFor(id: string): string | null;
+export interface ShownAboveDeps {
     shows(id: string): boolean;
     /* The chat or routine that opened a hidden agent; undefined for every other id. */
     openedBy(id: string): string | undefined;
+}
+
+export interface NodeTitleDeps extends ShownAboveDeps {
+    titleFor(id: string): string | null;
+}
+
+/* The first chat above a hidden agent that a person finds in the project, null when there is none. */
+export function shownAbove({ shows, openedBy }: ShownAboveDeps, nodeId: string): string | null {
+    const seen = new Set([nodeId]);
+    let opener = openedBy(nodeId);
+
+    while (opener !== undefined && !seen.has(opener)) {
+        if (shows(opener)) {
+            return opener;
+        }
+
+        seen.add(opener);
+        opener = openedBy(opener);
+    }
+
+    return null;
 }
 
 /*
@@ -16,19 +36,8 @@ export function pushNodeTitle(deps: NodeTitleDeps, nodeId: string): string | nul
         return title;
     }
 
-    const seen = new Set([nodeId]);
-    let opener = deps.openedBy(nodeId);
+    const opener = shownAbove(deps, nodeId);
+    const openerTitle = opener === null ? null : deps.titleFor(opener);
 
-    while (opener !== undefined && !seen.has(opener)) {
-        if (deps.shows(opener)) {
-            const openerTitle = deps.titleFor(opener);
-
-            return openerTitle === null ? title : `${title} in ${openerTitle}`;
-        }
-
-        seen.add(opener);
-        opener = deps.openedBy(opener);
-    }
-
-    return title;
+    return openerTitle === null ? title : `${title} in ${openerTitle}`;
 }

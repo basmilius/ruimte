@@ -1,10 +1,11 @@
 import { TerminalView, type TerminalViewProps, type TerminalLinkBounds, type TerminalViewHandle } from '@adecore/terminal';
 import { Tooltip, isApplePlatform } from '@adecore/ui';
-import { keepTerminalRows } from '@ruimte/contracts';
+import { keepTerminalRows, trackTerminalCwd } from '@ruimte/contracts';
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { machinePageRouteAvailable } from '@/clients/browser/owner-route';
 import { isDesktop } from '@/desktop/bridge';
-import { useEndpoints } from '@/state/endpoints';
+import { useEndpointLabel } from '@/state/endpoints';
 import { useServers } from '@/state/server';
 import { useSettings } from '@/state/settings';
 import { useToasts } from '@/state/toasts';
@@ -12,14 +13,15 @@ import { openFileLink } from '@/surface/panels/file-links';
 import { useWindow, workspaceOf } from '@/workspace/window';
 import { isTerminalLinkClick, openTerminalLink, terminalLinkTarget } from '../clients/terminal/links';
 import { bindTerminalFileLinks, type TerminalFileLink } from './file-links';
-import { openTerminalLinkInRuimte } from './open-in-ruimte';
-import { trackOutputCwd } from './output-cwd';
+import { openTerminalLinkInRuimte, openTerminalLinkOnMachine } from './open-in-ruimte';
 import { matchDaemonWidths } from './unicode';
 
 type MachineTerminalProps = Omit<TerminalViewProps, 'onOpenLink' | 'onLinkHover'> & {
     endpointId: string;
     sourceId?: string;
     onFileLinkHover?: (link: TerminalFileLink | null) => void;
+    /* The address under the pointer, for a menu that opens on it. */
+    onUrlHover?: (url: string | null) => void;
 };
 
 type HoveredLink = { endpointId: string; sourceId?: string; bounds: TerminalLinkBounds } & ({ kind: 'url'; uri: string } | { kind: 'file'; text: string });
@@ -37,7 +39,7 @@ function sameFileHover(current: HoveredLink, next: HoveredLink & { kind: 'file' 
     );
 }
 
-export function MachineTerminal({ endpointId, sourceId, onFileLinkHover, className, ref, ...props }: MachineTerminalProps) {
+export function MachineTerminal({ endpointId, sourceId, onFileLinkHover, onUrlHover, className, ref, ...props }: MachineTerminalProps) {
     const { t } = useTranslation('canvas');
     const viewRef = useRef<TerminalViewHandle>(null);
     const [hovered, setHovered] = useState<HoveredLink | null>(null);
@@ -62,7 +64,7 @@ export function MachineTerminal({ endpointId, sourceId, onFileLinkHover, classNa
         }
         matchDaemonWidths(term);
         const rows = keepTerminalRows(term);
-        const cwd = trackOutputCwd(term, platform);
+        const cwd = trackTerminalCwd(term, platform);
         const unbind = bindTerminalFileLinks(term, cwd.at, endpointId, {
             open: (link, event) => {
                 if (isTerminalLinkClick(event, isApplePlatform())) {
@@ -109,13 +111,15 @@ export function MachineTerminal({ endpointId, sourceId, onFileLinkHover, classNa
         };
     }, [endpointId, sourceId, platform]);
     const link = hovered?.endpointId === endpointId && hovered.sourceId === sourceId ? hovered : null;
-    const machine = useEndpoints((state) => state.endpoints.find((entry) => entry.id === endpointId)?.label);
+    const machine = useEndpointLabel(endpointId);
     const destination = useSettings((state) => state.terminalLinkDestination);
     const workspaceEndpointId = useWindow((state) => workspaceOf(state.content)?.connection.endpointId);
-    const inRuimte = destination === 'ruimte' && workspaceEndpointId === endpointId;
+    const hasProject = workspaceEndpointId === endpointId;
+    const inRuimte = destination === 'ruimte' && hasProject;
     const apple = isApplePlatform();
     const remoteMessage = t('terminal.links.remoteLoopback', { machine: machine ?? t('terminal.links.thisMachine') });
-    const blocked = link?.kind === 'url' && terminalLinkTarget(link.uri, endpointId, isDesktop()) === 'remote-loopback';
+    const loopbackThere = link?.kind === 'url' && terminalLinkTarget(link.uri, endpointId, isDesktop()) === 'remote-loopback';
+    const onMachine = loopbackThere && hasProject && machinePageRouteAvailable(endpointId, link.uri);
 
     return (
         <div className={className}>
@@ -124,6 +128,8 @@ export function MachineTerminal({ endpointId, sourceId, onFileLinkHover, classNa
                 ref={viewRef}
                 className="absolute inset-0"
                 onLinkHover={(uri, bounds) => {
+                    onUrlHover?.(uri);
+
                     if (uri === null || bounds === null) {
                         if (mayShow.current) {
                             setHovered((current) => (current?.kind === 'url' ? null : current));
@@ -139,6 +145,7 @@ export function MachineTerminal({ endpointId, sourceId, onFileLinkHover, classNa
                     if (isTerminalLinkClick(event, apple)) {
                         openTerminalLink(uri, endpointId, {
                             openInRuimte: inRuimte ? (url) => openTerminalLinkInRuimte(url, endpointId, sourceId) : undefined,
+                            openOnMachine: (url) => openTerminalLinkOnMachine(url, endpointId, sourceId),
                             unavailable: () =>
                                 useToasts.getState().show({
                                     kind: 'error',
@@ -159,11 +166,18 @@ export function MachineTerminal({ endpointId, sourceId, onFileLinkHover, classNa
                 anchor={link ? { getBoundingClientRect: () => DOMRect.fromRect(link.bounds) } : null}
                 label={
                     <>
-                        {blocked
+                        {loopbackThere && !onMachine
                             ? remoteMessage
-                            : t(link?.kind === 'file' ? 'terminal.links.openFile' : inRuimte ? 'terminal.links.openInRuimte' : 'terminal.links.open', {
-                                  modifier: apple ? '⌘' : 'Ctrl'
-                              })}
+                            : t(
+                                  link?.kind === 'file'
+                                      ? 'terminal.links.openFile'
+                                      : inRuimte || onMachine
+                                        ? 'terminal.links.openInRuimte'
+                                        : 'terminal.links.open',
+                                  {
+                                      modifier: apple ? '⌘' : 'Ctrl'
+                                  }
+                              )}
                         <br />
                         <span className="text-text-muted">{link?.kind === 'file' ? link.text : link?.uri}</span>
                     </>

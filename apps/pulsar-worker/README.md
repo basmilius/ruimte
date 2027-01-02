@@ -35,7 +35,6 @@ The Cloudflare Worker behind `https://pulsar.ruimte.app`. It knows which machine
 | `DELETE /v1/machines/<id>` | Take a machine off the list and remember that it was removed |
 | `POST /v1/statements` | A signed statement for one machine and one client key, two minutes |
 | `POST /v1/peer-statements` | A signed statement that one machine of the account may work in another under a peer key, ten minutes |
-| `POST /v1/maps/ticket` | A map ticket for the account, one hour, for a bearer session; `not-configured` without `MAP_TICKET_SECRET` |
 | `POST /v1/device/start`, `poll`, `complete`, `cancel` | The machine's side of a device link (`ruimte login`) |
 | `POST /v1/device/lookup`, `approve`, `deny` | The person's side, from the link page (`DEVICE_LINK_PAGE_URL`) |
 | `POST /v1/push/devices` | Register a device's APNs token for this session |
@@ -139,7 +138,6 @@ A login may only return to redirects `isAppRedirectUri` in `packages/pulsar` all
 | `APPLE_PRIVATE_KEY` | The whole `.p8` file of that key, armor lines included |
 | `APPLE_CLIENT_ID` | The Services ID, `app.ruimte.pulsar` |
 | `ARTIFICIAL_ANALYSIS_API_KEY` | The key of the free Data API of Artificial Analysis |
-| `MAP_TICKET_SECRET` | At least 32 random bytes in base64url (`openssl rand -base64 32 \| tr '+/' '-_' \| tr -d '='`) that sign map tickets; the maps service holds the same value. A shorter or malformed value answers `not-configured` |
 | `APPLE_DOMAIN_ASSOCIATION` | Optional, the domain verification file Apple hands out |
 | `DEVICE_LINK_PAGE_URL` | Optional, the device link page when it is not the station's |
 | `APNS_*` | The APNs keys per environment, see [`APNS.md`](APNS.md) |
@@ -153,14 +151,9 @@ bunx wrangler secret put APPLE_KEY_ID
 bunx wrangler secret put APPLE_CLIENT_ID
 bunx wrangler secret put APPLE_PRIVATE_KEY < ~/.private/AuthKey_XXXXXXXXXX.p8
 bunx wrangler secret put ARTIFICIAL_ANALYSIS_API_KEY
-bunx wrangler secret put MAP_TICKET_SECRET
 ```
 
 A provider without its secrets answers `503` with `not-configured`, reads `false` in `/health` and stays out of `/v1/providers`, so the Worker deploys safely first. The private statement key is also in `~/.private/ruimte.secrets.env` as `PULSAR_STATEMENT_PRIVATE_KEY`.
-
-## Map tickets
-
-`POST /v1/maps/ticket` answers `{ ticket, expiresAt }` (`MapsTicketSchema`), good for one hour, to a client's bearer session. Machines get none. The ticket is `<subject>.<expiresAt>.<mac>`. The subject is an HMAC of the account id under a key derived from `MAP_TICKET_SECRET` for that purpose alone, so the maps service tells tickets apart without learning whose they are. The mac is HMAC-SHA256 over `mapsTicketBytes`. The maps service checks it with `verifyMapsTicket` and never calls this database. Without the secret the route answers `503` `not-configured`. Limits are ten a minute per account and thirty per address.
 
 ## Model catalogs
 

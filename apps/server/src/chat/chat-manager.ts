@@ -1,8 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { join } from 'node:path';
-import { ChatCore, type ChatCoreOptions, type ChatSidecar, claudeProjectSlug, limitedTurn, type VisualStore } from '@adecore/agents/chat';
+import { ChatCore, type ChatCoreOptions, type ChatSidecar, findClaudeSession, limitedTurn, type VisualStore } from '@adecore/agents/chat';
 import type { ChatReferences, ChatSession, LostWork, PromptNotes, ResumeWords, ChatRecord } from '@adecore/agents/chat';
 import { storedAccount, narrowerMode, type AccountUnusable } from '@adecore/agents/providers';
 import type {
@@ -26,9 +25,11 @@ import {
     contextPrompt,
     designMovedNote,
     type ChatPromptOptions,
+    type HomeNoteRole,
     VISUAL_RESUME_NOTE
 } from '../context/context-note.ts';
 import { RUIMTE_UI_FENCE } from '../context/ui-fence.ts';
+import { isPathSegment } from '../disk/path-segment.ts';
 import { realOrNull } from '../disk/real-path.ts';
 import { errorText } from '../error-text.ts';
 import type { ChatRunner } from '../process-host/hosted-chats.ts';
@@ -40,12 +41,10 @@ import { namedSkills, skillNote, withSkillTitlesRead } from '../skills/skill-not
 import { TurnUsage } from '../stats/turn-usage.ts';
 import { countChatStarted } from '../stats/usage-stats.ts';
 import { AgentImages } from './agent-images.ts';
+import { fileTranscript } from './claude-move.ts';
 import { continueOnWake, continuedInForkNote } from './continue-on.ts';
 import { ChatError } from './errors.ts';
 import { InlineEditNotes } from './inline-edit.ts';
-import { fileTranscript } from './move-chat.ts';
-
-export type { InterruptedRun } from '@adecore/agents/chat';
 
 // What a resumed CLI is told: its transcript ends where the process did, and a tool call that was out is lost to it.
 export const RESUME_PROMPT =
@@ -72,6 +71,8 @@ export interface ChatFacts {
     visualReplies(): boolean;
     // Whether a chat a person drives shows the next prompt its CLI predicts, read when a chat's CLI starts.
     promptSuggestions(): boolean;
+    // The folder a Claude chat keeps its memory in, asked before every turn; undefined leaves it to the CLI.
+    memoryFolder(chatId: string): string | undefined;
     // Whether the chat's project has database connections, read when a chat's CLI starts.
     databases(chatId: string): boolean;
     // A client may open an agent before its outbox start; the planned configuration wins over client defaults.
@@ -92,6 +93,10 @@ export interface ChatFacts {
     endedAt(chatId: string): number | null;
     // Whether the chat is the hidden one an inline edit runs in, which hears how to answer and is no list's business.
     inlineChat(chatId: string): boolean;
+    // What the chat is to Home, whose tools and page it hears about: a hidden chat a device asks from, a routine run in Chats, or null.
+    homeRole(chatId: string): HomeNoteRole | null;
+    // The device a prompt of a chat of Home came from and what stands there, for its agent alone; null for any other chat.
+    homePrompt(chatId: string, text: string): string | null;
     // The folder a chat works on as a design and whether that design stands on a canvas, which it hears about when its CLI starts; null for any other chat.
     design(chatId: string): { folder: string; onCanvas: boolean } | null;
     // The same folder, also for a hidden design agent, whose design a person may keep and then share while its CLI runs on.
@@ -100,6 +105,8 @@ export interface ChatFacts {
     turnEnded(chatId: string, state: 'done' | 'aborted' | 'error'): void;
     // The tasks a chat gave, so a chat loaded from disk shows a row for each even when a crash lost the write of one.
     taskRows(chatId: string): Task[];
+    // A task by its id, whichever chat gave it: a fork copies the rows of its original, so only the task says whose it is and who works on it.
+    taskOf(taskId: string): Task | undefined;
     // A cleared chat is a conversation that gave no task, so what it gave before wakes it no more; the rows stay for a person.
     dropWakes(chatId: string): Promise<void>;
     endChildren(chatId: string): Promise<unknown>;
@@ -194,6 +201,13 @@ class ContextNotes implements PromptNotes {
     }
 }
 
+/* The queue goes on after the turn that takes a limited one up, as after a resume at the reset, unless a person paused it. */
+function letQueueGo(session: ChatSession): void {
+    if (session.info.queueStops !== true) {
+        session.stopQueue(false);
+    }
+}
+
 function noteDigest(note: string): string {
     return createHash('sha256').update(note).digest('hex').slice(0, 16);
 }
@@ -210,6 +224,7 @@ export class ChatManager {
     private readonly contextUrl: string | null;
     private readonly plans: ChatPlans | null;
     private readonly runner: ChatRunner | null;
+    private readonly attachments: ChatManagerOptions['attachments'];
     private readonly agentImages: AgentImages;
     private readonly visuals: VisualStore | null;
     private readonly tokens = new Map<string, string>();
@@ -225,6 +240,7 @@ export class ChatManager {
         this.contextUrl = contextUrl ?? null;
         this.plans = plans ?? null;
         this.runner = options.runner ?? null;
+        this.attachments = options.attachments;
         this.agentImages = new AgentImages(options.attachments);
         this.visuals = options.visuals ?? null;
         this.core = new ChatCore({
@@ -239,13 +255,19 @@ export class ChatManager {
                 resumeInstructionsFor: (chatId) => this.resumeInstructionsFor(chatId),
                 foldersFor: (chatId) => this.foldersFor(chatId),
                 projectConfigFor: (chatId) => !facts.peerChat(chatId),
+                // The Claude API runs in the same CLI, in a configuration folder that keeps what is the person's out.
+                memoryFolderFor: (chatId) => (this.core.get(chatId)?.info.provider === 'claude' ? facts.memoryFolder(chatId) : undefined),
                 // Only a person reads a suggestion, so a chat an agent or another machine drives spends nothing on one.
                 promptSuggestionsFor: (chatId) =>
                     facts.promptSuggestions() && facts.depthOf(chatId) === 0 && !facts.peerChat(chatId) && !facts.inlineChat(chatId),
                 // A chat an agent opened works for it, which a CLI may mark its session with.
                 subagentFor: (chatId) => facts.depthOf(chatId) > 0,
                 promptNotesFor: (chatId) => this.promptNotesFor(chatId),
-                promptHeardFor: (chatId, text) => this.skillNotesFor(chatId, text),
+                promptHeardFor: (chatId, text) => {
+                    const from = facts.homePrompt(chatId, text);
+
+                    return [...(from === null ? [] : [from]), ...this.skillNotesFor(chatId, text)];
+                },
                 hostSkillsFor: () => facts.skills().map((placed) => placed.skill.name),
                 // A CLI names its session from the prompt, so a title it pushes itself reads a Ruimte skill as its title too.
                 cliTitleFor: (_chatId, title) =>
@@ -253,7 +275,7 @@ export class ChatManager {
                         title,
                         facts.skills().map((placed) => placed.skill)
                     ),
-                hiddenFor: (chatId) => facts.inlineChat(chatId),
+                hiddenFor: (chatId) => facts.inlineChat(chatId) || facts.homeRole(chatId) === 'chat',
                 referencesFor: (chatId) => this.referencesFor(chatId),
                 envFor: (chatId, base) => this.envFor(chatId, base),
                 admit: (chatId, cwd) => facts.checkCwd(chatId, cwd),
@@ -269,11 +291,13 @@ export class ChatManager {
                     return digest === undefined ? {} : { instructions: digest };
                 },
                 taskRows: (chatId) => facts.taskRows(chatId),
+                taskOf: (taskId) => facts.taskOf(taskId),
                 clearing: async (chatId) => {
                     await facts.endChildren(chatId);
                 },
                 cleared: (chatId) => facts.dropWakes(chatId),
                 forgotten: (chatId) => this.forgotten(chatId),
+                deleted: async (chatId) => this.forgotten(chatId),
                 removed: (_chatId, chat) => this.dropForkCopy(chat),
                 broadcasted: (chatId, event) => this.broadcasted(chatId, event),
                 endedAt: (chatId) => facts.endedAt(chatId),
@@ -297,6 +321,11 @@ export class ChatManager {
         return this.agentImages.save(chatId, upload);
     }
 
+    /* A copy of an attachment under another chat, whose files go with that chat. */
+    copyAttachment(chatId: string, attachment: ChatAttachment): Promise<ChatAttachment> {
+        return this.attachments.copy(chatId, attachment);
+    }
+
     /* Opens the turn a fork writes its summary in, loading the fork when nobody has; null while a turn is in the way. */
     async openSummaryTurn(chatId: string, wake: { text: string; label: string; note: string; summaryFor: string }): Promise<string | null> {
         if (!(await this.loadStored(chatId))) {
@@ -305,7 +334,8 @@ export class ChatManager {
         return this.core.require(chatId).wake({ ...wake, taskIds: [] });
     }
 
-    private async loadStored(chatId: string): Promise<boolean> {
+    /* Whether the machine has this chat, which is loaded then. */
+    async loadStored(chatId: string): Promise<boolean> {
         await this.core.loaded(chatId);
         if (this.core.get(chatId)) {
             return true;
@@ -365,7 +395,7 @@ export class ChatManager {
         this.facts.projectAccount(chatId, kind, account);
         this.core.requireAccount(kind, account);
         if (session.info.activeTurnId !== null) {
-            throw new ChatError('chat-busy', 'The chat is working on a turn; go on under another account once it ends');
+            throw new ChatError('chat-busy', 'The chat is working. Switch accounts when this turn ends');
         }
         const turn = limitedTurn(session.thread.list());
         if (turn === null) {
@@ -393,7 +423,7 @@ export class ChatManager {
         }
         // Another account needs another CLI, and the one there is still runs work or waits on a request.
         if (session.replacementWouldWait) {
-            throw new ChatError('chat-busy', 'This chat still runs work in the background or waits on a request; go on under another account once that ends');
+            throw new ChatError('chat-busy', 'This chat still has background work or a question open. Switch accounts when that is done');
         }
         this.core.switchAccount(session, account);
         const { provider: kind, account: to } = session.info;
@@ -402,12 +432,41 @@ export class ChatManager {
             taskIds: turn.taskIds ?? [],
             ...(turn.messageFrom === undefined ? {} : { messageFrom: turn.messageFrom })
         });
+        letQueueGo(session);
     }
 
-    /* Opens the fork's first turn, which answers the tasks the original handed over to it. */
-    async continueInFork(forkId: string, limit: ChatTurnLimit['kind'], taskIds: readonly string[]): Promise<void> {
+    /*
+     * Opens the fork's first turn, which answers the tasks the original handed over to it and hears what a restart
+     * took from the original (`lostWork`, notes in its thread). What waits in the queue the fork was made with goes out after it.
+     */
+    async continueInFork(
+        originalId: string,
+        forkId: string,
+        work: { limit: ChatTurnLimit['kind']; taskIds: readonly string[]; results: string | null; lostWork: readonly string[] }
+    ): Promise<void> {
+        const original = (await this.loadStored(originalId)) ? this.core.require(originalId) : null;
         const info = await this.core.create({ chatId: forkId });
-        this.core.require(forkId).wake({ ...continueOnWake(limit, this.core.accountLabel(info.provider, info.account), true), taskIds: [...taskIds] });
+        const fork = this.core.require(forkId);
+
+        for (const noteId of work.lostWork) {
+            const note = original?.thread.get(noteId);
+
+            if (note?.kind === 'note') {
+                fork.deliverNote({ noteId, note: note.text, preamble: note.text });
+            }
+        }
+
+        if (original !== null) {
+            // A message the original no longer holds went out there or was taken back while the fork was made.
+            for (const { id } of info.queue ?? []) {
+                if (original.unqueue(id) === null) {
+                    fork.unqueue(id);
+                }
+            }
+        }
+
+        fork.wake({ ...continueOnWake(work.limit, this.core.accountLabel(info.provider, info.account), true, work.results), taskIds: [...work.taskIds] });
+        letQueueGo(fork);
     }
 
     /* The limited turn of the chat went on in a fork under `account`, so the chat itself never takes it up. */
@@ -426,7 +485,8 @@ export class ChatManager {
             databases: !this.facts.inlineChat(chatId) && this.facts.databases(chatId),
             reach: !this.facts.inlineChat(chatId) && this.facts.reachOpenProjects(),
             uiFence: this.core.uiFence,
-            design: this.facts.design(chatId)
+            design: this.facts.design(chatId),
+            home: this.facts.homeRole(chatId)
         };
     }
 
@@ -534,11 +594,15 @@ export class ChatManager {
         await this.core.takeUpCarried();
     }
 
-    /* A token per load of the chat, which the CLI presents to the daemon's MCP server as its bearer; one that already runs keeps its own. */
+    /*
+     * A token per load of the chat, which the CLI presents to the daemon's MCP server as its bearer; one that already
+     * runs keeps its own. The one of an earlier load ends here.
+     */
     private envFor(chatId: string, base: Record<string, string>): Record<string, string> {
         if (this.contextUrl === null) {
             return base;
         }
+        this.dropTokens(chatId);
         const token = this.runner?.leftToken(chatId) ?? randomBytes(24).toString('base64url');
         this.tokens.set(token, chatId);
         return { ...base, RUIMTE_CONTEXT_URL: this.contextUrl, [MCP_URL_VARIABLE]: mcpUrlOf(this.contextUrl), [CHAT_TOKEN_VARIABLE]: token };
@@ -552,14 +616,13 @@ export class ChatManager {
     /* The project's account for a new chat, remembering a default it passed over so the chat can say so once it opens. */
     private openingAccountOf(chatId: string, kind: AgentKind, named: string | undefined): string | undefined {
         const chosen = this.facts.projectAccount(chatId, kind, named);
-        if (chosen === null) {
-            return undefined;
-        }
+        // A start that was refused never told its note, so what it passed over goes with the next choice.
+        this.passedOver.delete(chatId);
         // A chat that is already open asks for another start of its own, such as a fork, which gets no note.
-        if (chosen.passedOver && !this.core.get(chatId)) {
+        if (chosen?.passedOver && !this.core.get(chatId)) {
             this.passedOver.set(chatId, chosen.passedOver);
         }
-        return chosen.account;
+        return chosen?.account;
     }
 
     private openingNotes(session: ChatSession, stored: ChatRecord | null): void {
@@ -624,17 +687,20 @@ export class ChatManager {
         }
     }
 
-    private forgotten(chatId: string): void {
+    private dropTokens(chatId: string): void {
         for (const [token, id] of this.tokens) {
             if (id === chatId) {
                 this.tokens.delete(token);
             }
         }
+    }
+
+    private forgotten(chatId: string): void {
+        this.dropTokens(chatId);
         this.instructed.delete(chatId);
         this.turnUsage.forget(chatId);
     }
 
-    /* A client following a task's node hears whenever an item of that node's thread lands; a delta alone does not. */
     private broadcasted(chatId: string, event: ChatEvent): void {
         const info = this.core.get(chatId)?.info;
         if (event.type === 'delta') {
@@ -651,12 +717,18 @@ export class ChatManager {
         }
     }
 
-    /* A resumed agent that keeps a plan hears where to find it, since the restart may have cut it off in the middle of one. */
-    private async resumeWords(chatId: string): Promise<ResumeWords> {
-        const open = await (this.plans?.hasOpenSteps(chatId) ?? Promise.resolve(false)).catch((e: unknown) => {
+    /* False as well when its plans cannot be read, since neither a resume nor a fork stops on that. */
+    async keepsOpenPlan(chatId: string): Promise<boolean> {
+        return (this.plans?.hasOpenSteps(chatId) ?? Promise.resolve(false)).catch((e: unknown) => {
             console.error(`Reading the plans of chat ${chatId} failed:`, errorText(e));
             return false;
         });
+    }
+
+    /* A resumed agent that keeps a plan hears where to find it, since the restart may have cut it off in the middle of one. */
+    private async resumeWords(chatId: string): Promise<ResumeWords> {
+        const open = await this.keepsOpenPlan(chatId);
+
         return { prompt: RESUME_PROMPT, note: 'Resumed after the machine restarted', preamble: open ? PLAN_RESUME_PREAMBLE : null };
     }
 
@@ -668,10 +740,13 @@ export class ChatManager {
         if (info.agentSessionId === null || projectsDir === '' || !unspokenFork(chat.items, info)) {
             return;
         }
-        if (/[/\\]|\.\./.test(info.agentSessionId)) {
+        if (!isPathSegment(info.agentSessionId)) {
             return;
         }
-        await rm(join(projectsDir, claudeProjectSlug(info.cwd), `${info.agentSessionId}.jsonl`), { force: true });
+        const copy = await findClaudeSession(projectsDir, info.agentSessionId, info.cwd);
+        if (copy !== null) {
+            await rm(copy, { force: true });
+        }
     }
 }
 

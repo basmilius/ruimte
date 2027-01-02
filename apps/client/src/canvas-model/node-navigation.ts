@@ -1,6 +1,9 @@
 import { centerOf } from '@adecore/utils/geometry';
 import type { Camera, Point, Rect } from '@/canvas-model/math';
 
+/* Screen pixels kept free around a revealed node. */
+const REVEAL_MARGIN = 24;
+
 export type NodeDirection = 'left' | 'right' | 'up' | 'down';
 interface NavigationNode extends Rect {
     id: string;
@@ -68,13 +71,13 @@ export function neighboringNode(nodes: readonly NavigationNode[], from: string |
     return nearest?.id ?? null;
 }
 
-export function cameraToReveal(rect: Rect, camera: Camera, viewport: { w: number; h: number }, margin = 24): Camera {
+export function cameraToReveal(rect: Rect, camera: Camera, viewport: { w: number; h: number }): Camera {
     const next = { ...camera };
     for (const axis of ['x', 'y'] as const) {
         const size = axis === 'x' ? 'w' : 'h';
         const extent = rect[size] * camera.zoom;
         const start = rect[axis] * camera.zoom + camera[axis];
-        const padding = Math.min(margin, viewport[size] / 4);
+        const padding = Math.min(REVEAL_MARGIN, viewport[size] / 4);
         if (extent + padding * 2 > viewport[size]) {
             next[axis] = (viewport[size] - extent) / 2 - rect[axis] * camera.zoom;
         } else if (start < padding) {

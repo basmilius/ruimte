@@ -6,12 +6,10 @@ import type { MenuNode as ShellMenuNode, MenuSpec as ShellMenuSpec } from '@adec
  * and the client runs it.
  */
 
-export { MENU_ROLES, type MenuRole } from '@adecore/shell/bridge';
+export type { MenuRole } from '@adecore/shell/bridge';
 
 /* What only the shell can carry out, named by the client and run by the shell itself. */
-export const MENU_SHELL_ACTIONS = ['stop-machine-and-quit', 'devtools'] as const;
-
-export type MenuShellAction = (typeof MENU_SHELL_ACTIONS)[number];
+export type MenuShellAction = 'stop-machine-and-quit' | 'devtools';
 
 export type MenuNode = ShellMenuNode<MenuShellAction>;
 

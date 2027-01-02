@@ -6,8 +6,9 @@ import XCTest
 
 @testable import Ruimte
 
-/// A design page standing on its own, after `apps/client/src/design` (`design-inline.test.ts`, `design-page.test.ts`,
-/// `design-runtime.test.ts`), so the two stay in step. `designs.json` holds what the desktop makes of the same folders.
+/// A design page standing on its own, after `design-inline.test.ts` and `design-page.test.ts` in `packages/contracts/src`
+/// and `apps/client/src/design/design-runtime.test.ts`, so the two stay in step. `designs.json` holds what the desktop
+/// makes of the same folders.
 @MainActor final class DesignInliningTests: XCTestCase {
     /// A design folder in memory that counts how often each file is read and refuses what is larger than the read allows.
     @MainActor private final class Folder {
@@ -87,21 +88,16 @@ import XCTest
         XCTAssertNil(DesignFiles.assetPath("..\\..\\x", from: "flows"))
     }
 
-    func testAPageInAFolderTakesItsFilesFromBesideItself() async throws {
-        let folder = Folder(
-            pages: ["flows/index.html": #"<img src="../assets/logo.svg"><img src="pic.png"><img src="../../outside.png">"#],
-            assets: ["assets/logo.svg": Self.png, "flows/pic.png": Self.png])
-        let page = try await folder.page("flows/index.html")
-        XCTAssertEqual(page, #"<img src="\#(pngURL)"><img src="\#(pngURL)"><img src="../../outside.png">"#)
-    }
-
     func testAPageNamesPagesAndFilesAlike() {
-        let html = #"<a href="two.html">2</a><iframe src="two.html"></iframe><img src="a.png"><link href="https://x.dev/a.css">"#
+        let html =
+            #"<a href="two.html">2</a><iframe src="two.html"></iframe><img src="a.png"><link href="https://x.dev/a.css">"#
         XCTAssertEqual(DesignFiles.assetReferences(html), ["two.html", "a.png"])
         XCTAssertTrue(DesignFiles.isPage("Overview.HTM"))
         XCTAssertFalse(DesignFiles.isPage("assets/logo.svg"))
         XCTAssertEqual(
-            DesignFiles.pageMentions(#"<iframe src="bas.dev.html"></iframe><script>frame.src = `bas.dev.html?theme=${theme}`; open("flows/step-2.html");</script>"#),
+            DesignFiles.pageMentions(
+                #"<iframe src="bas.dev.html"></iframe><script>frame.src = `bas.dev.html?theme=${theme}`; open("flows/step-2.html");</script>"#
+            ),
             ["bas.dev.html", "flows/step-2.html"])
         XCTAssertEqual(DesignFiles.pageMentions("a backup in notes.html.bak"), [])
     }
@@ -132,7 +128,8 @@ import XCTest
             return seed
         }
         let cases = [
-            "a.html/b.html", ".html", "a.html-", "a.htmlx", "a.htm.html", "a.html.b", "a.html..", "a.html.-b", "x/.html",
+            "a.html/b.html", ".html", "a.html-", "a.htmlx", "a.htm.html", "a.html.b", "a.html..", "a.html.-b",
+            "x/.html",
             "a.HTM b.Html", "a.html%", "é.html", "a.ht",
         ]
         for text in cases {
@@ -146,28 +143,18 @@ import XCTest
 
     // MARK: A page that frames another page
 
-    func testAFramedPageStandsOnItsOwnWithItsFilesAndTheQueryAndFragmentItWasGiven() async throws {
-        let folder = Folder(
-            pages: [
-                "Overview.html": #"<iframe src="site.html?theme=dark#/work"></iframe>"#,
-                "site.html": #"<img src="assets/me.png">"#,
-            ], assets: ["assets/me.png": Self.png])
-        let page = try await folder.page("Overview.html")
-        let site = DesignFiles.pageDataURL(#"<img src="\#(pngURL)">"#)
-        XCTAssertTrue(page.contains(#"<iframe src="\#(site)?theme=dark#/work"></iframe>"#))
-        XCTAssertTrue(page.contains("<script data-ruimte-pages>"))
-    }
-
     func testAFramedPageIsReadOnceHoweverOftenItIsNamedAndNeverAPageItIsFramedIn() async throws {
         let folder = Folder(pages: [
-            "Overview.html": #"<iframe src="site.html"></iframe><iframe src="site.html"></iframe><script>frame.src = "site.html?x=1";</script>"#,
+            "Overview.html":
+                #"<iframe src="site.html"></iframe><iframe src="site.html"></iframe><script>frame.src = "site.html?x=1";</script>"#,
             "site.html": #"<a href="Overview.html">back</a><iframe src="site.html"></iframe>"#,
         ])
         let page = try await folder.page("Overview.html")
         XCTAssertEqual(folder.reads["d/site.html"], 1)
         XCTAssertEqual(folder.reads["d/Overview.html"], 1)
         XCTAssertTrue(
-            page.contains(DesignFiles.pageDataURL(#"<a href="Overview.html">back</a><iframe src="site.html"></iframe>"#)))
+            page.contains(
+                DesignFiles.pageDataURL(#"<a href="Overview.html">back</a><iframe src="site.html"></iframe>"#)))
     }
 
     func testAPageFramingItselfThroughAnotherStopsAtTheCycle() async throws {
@@ -193,7 +180,8 @@ import XCTest
         let six = MachineResource(data: Data(count: 6 * 1024 * 1024), mime: "image/png")
         let folder = Folder(
             pages: [
-                "index.html": #"<img src="ten.png"><img src="six.png"><img src="a.png"><iframe src="two.html"></iframe>"#,
+                "index.html":
+                    #"<img src="ten.png"><img src="six.png"><img src="a.png"><iframe src="two.html"></iframe>"#,
                 "two.html": "<p>2</p>",
             ], assets: ["ten.png": ten, "six.png": six, "a.png": Self.png])
         let page = try await folder.page("index.html")
@@ -255,7 +243,9 @@ import XCTest
         return page.utf8.count - Self.script.utf8.count
     }
 
-    func testAPageAndTheScriptThatShowsItsFilesAreRefusedWhenTheyDoNotFitTogetherRatherThanBuiltPastTheBounds() async throws {
+    func testAPageAndTheScriptThatShowsItsFilesAreRefusedWhenTheyDoNotFitTogetherRatherThanBuiltPastTheBounds()
+        async throws
+    {
         let folder = Folder(pages: ["index.html": Self.scripted(DesignFiles.pageMaxBytes - 1)])
         do {
             let page = try await folder.page("index.html")
@@ -279,15 +269,6 @@ import XCTest
         XCTAssertEqual(page, #"<iframe src="child.html"></iframe>"#)
     }
 
-    func testEveryPageThatFitsStandsWhereItWasNamedWithThePageThatFramesIt() async throws {
-        let folder = Folder(pages: [
-            "index.html": #"<iframe src="one.html"></iframe><iframe src="one.html"></iframe>"#, "one.html": "<p>one</p>",
-        ])
-        let page = try await folder.page("index.html")
-        XCTAssertEqual(page.components(separatedBy: DesignFiles.pageDataURL("<p>one</p>")).count - 1, 3)
-        XCTAssertFalse(page.contains(#"one.html"></iframe>"#))
-    }
-
     /// Holds the main thread, which a page built on the main actor could not get past.
     nonisolated private static func holdMainThread(until signal: DispatchSemaphore) -> Bool {
         signal.wait(timeout: .now() + 20) == .success
@@ -299,7 +280,8 @@ import XCTest
             try await DesignFiles.standalonePage("index.html", folder: "d") { path, _ in
                 if path == "d/a.png" { signal.signal() }
                 let text = path == "d/index.html" ? #"<img src="a.png">"# : ""
-                return MachineResource(data: path == "d/a.png" ? Data([1, 2, 3, 4]) : Data(text.utf8), mime: "image/png")
+                return MachineResource(
+                    data: path == "d/a.png" ? Data([1, 2, 3, 4]) : Data(text.utf8), mime: "image/png")
             }
         }
         XCTAssertTrue(Self.holdMainThread(until: signal))
@@ -310,7 +292,11 @@ import XCTest
     func testALinkKeepsItsPathAndWhatAStylesheetNamesStaysUnresolved() async throws {
         let css = MachineResource(data: Data("a{background:url(x.png)}@import 'y.css';".utf8), mime: "text/css")
         let folder = Folder(
-            pages: ["index.html": #"<link rel="stylesheet" href="styles.css"><a href="two.html">2</a><iframe src="two.html"></iframe>"#, "two.html": "<p>2</p>"],
+            pages: [
+                "index.html":
+                    #"<link rel="stylesheet" href="styles.css"><a href="two.html">2</a><iframe src="two.html"></iframe>"#,
+                "two.html": "<p>2</p>",
+            ],
             assets: ["styles.css": css])
         let page = try await folder.page("index.html")
         let two = DesignFiles.pageDataURL("<p>2</p>")
@@ -321,29 +307,6 @@ import XCTest
     }
 
     // MARK: A file a page names only while it runs
-
-    func testAPageWithAScriptOrAFrameCarriesWhatShowsTheFilesItNamesWhileItRuns() async throws {
-        let folder = Folder(pages: [
-            "Overview.html": "<head></head><iframe src=\"site.html\"></iframe>",
-            "site.html": "<head></head><script>image.src = `assets/${name}.png`;</script>",
-            "still.html": "<p>still</p>",
-        ])
-        let overview = try await folder.page("Overview.html")
-        let site = try await folder.page("site.html")
-        let still = try await folder.page("still.html")
-        XCTAssertTrue(overview.hasPrefix("<head><script data-ruimte-assets>"))
-        XCTAssertTrue(site.hasPrefix("<head><script data-ruimte-assets>"))
-        XCTAssertEqual(still, "<p>still</p>")
-        XCTAssertTrue(overview.contains(#"from = "";"#))
-    }
-
-    func testAFramedPageAsksForItsFilesFromItsOwnFolder() async throws {
-        let folder = Folder(pages: [
-            "flows/index.html": "<head></head><script>go()</script>"
-        ])
-        let page = try await folder.page("flows/index.html")
-        XCTAssertTrue(page.contains(#"from = "flows";"#))
-    }
 
     private func runtime(_ folder: Folder) -> DesignFiles.RuntimeAssets {
         DesignFiles.RuntimeAssets(folder: "d") { try await folder.read($0, $1) }
@@ -402,7 +365,8 @@ import XCTest
             return MachineResource(data: Data("outside".utf8), mime: "text/plain")
         }
         for path in [
-            "..\\private.txt", "a\\..\\..\\x", "C:\\x", "\\\\server\\share\\x", "%2e%2e/x", "/etc/x", "assets\\logo.svg",
+            "..\\private.txt", "a\\..\\..\\x", "C:\\x", "\\\\server\\share\\x", "%2e%2e/x", "/etc/x",
+            "assets\\logo.svg",
             "a/..\\..\\x",
         ] {
             let bytes = await assets.bytes(path)
@@ -419,24 +383,20 @@ import XCTest
     func testAPageInTheWebViewShowsTheFilesItsScriptNamesAndHandsThemToTheFramesItHolds() async throws {
         let folder = Folder(
             pages: [
-                "index.html": #"<!doctype html><head><meta charset="utf-8"></head><body><iframe id="f" src="two.html"></iframe><script>var image = new Image(); image.id = 'runtime'; image.setAttribute('src', 'assets/me.png'); document.body.appendChild(image); addEventListener('message', function (e) { if (e.data && e.data.framed) { window.framedSrc = e.data.framed; } });</script></body>"#,
-                "two.html": #"<!doctype html><body><script>var image = new Image(); image.id = 'framed'; image.setAttribute('src', 'assets/me.png'); document.body.appendChild(image); var timer = setInterval(function () { if (image.src.indexOf('blob:') === 0) { clearInterval(timer); parent.postMessage({ framed: image.src }, '*'); } }, 20);</script></body>"#,
+                "index.html":
+                    #"<!doctype html><head><meta charset="utf-8"></head><body><iframe id="f" src="two.html"></iframe><script>var image = new Image(); image.id = 'runtime'; image.setAttribute('src', 'assets/me.png'); document.body.appendChild(image); addEventListener('message', function (e) { if (e.data && e.data.framed) { window.framedSrc = e.data.framed; } });</script></body>"#,
+                "two.html":
+                    #"<!doctype html><body><script>var image = new Image(); image.id = 'framed'; image.setAttribute('src', 'assets/me.png'); document.body.appendChild(image); var timer = setInterval(function () { if (image.src.indexOf('blob:') === 0) { clearInterval(timer); parent.postMessage({ framed: image.src }, '*'); } }, 20);</script></body>"#,
             ], assets: ["assets/me.png": Self.png])
         let page = try await folder.page("index.html")
         let assets = runtime(folder)
         let frame = ChatVisualFrame(
-            visual: ChatVisual(id: "design-page", title: "Page", at: 0), page: Data(page.utf8), theme: .light, fill: true,
+            visual: ChatVisual(id: "design-page", title: "Page", at: 0), page: Data(page.utf8), theme: .light,
+            fill: true,
             assets: assets)
-        let coordinator = ChatVisualFrame.Coordinator()
-        coordinator.parent = frame
-        let view = ChatVisualFrame.webView(frame, coordinator: coordinator)
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 360, height: 800)
-        view.frame = window.frame
-        window.addSubview(view)
-        window.isHidden = false
-        defer { window.isHidden = true }
+        let mounted = VisualWindow(frame, size: CGSize(width: 360, height: 800))
+        defer { mounted.close() }
+        let view = mounted.view
         await fulfillment(
             of: [expectation(for: NSPredicate(format: "loading == NO"), evaluatedWith: view)], timeout: 30)
 

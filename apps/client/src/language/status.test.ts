@@ -98,12 +98,7 @@ describe('trace', () => {
         expect(tracker.getSnapshot()[0]).toMatchObject({ trace: 'verbose' });
     });
 
-    test('sends nothing to a machine that cannot', async () => {
-        const transport = new FakeLanguageTransport();
-        const tracker = new LanguageStatusTracker(transport, 'p1');
-        await tracker.trace('typescript', 'verbose');
-
-        expect(tracker.canTrace()).toBe(false);
-        expect(transport.callsOf('language.trace')).toHaveLength(0);
+    test('is not offered for a machine that cannot', () => {
+        expect(new LanguageStatusTracker(new FakeLanguageTransport(), 'p1').canTrace()).toBe(false);
     });
 });

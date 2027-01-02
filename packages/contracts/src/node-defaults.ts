@@ -3,9 +3,13 @@ import type { NodeKind } from './project.ts';
 export {
     NODE_ACCENT_COLORS,
     NODE_ACCENT_NAMES,
+    NODE_ACCENT_STRENGTHS,
     type NodeAccent,
+    type NodeAccentStrength,
     type NotePaper,
+    accentStrengthOf,
     isNodeAccent,
+    takesAccentStrength,
     notePaperOf,
     nodeColorOf,
     nodeColorPatch
@@ -189,7 +193,6 @@ export function withMemberIds<T extends object>(group: T, ids: readonly string[]
  */
 export function groupMemberIds(group: GroupFrame, items: readonly GroupItem[]): string[] {
     const members: string[] = [];
-    const length = items.length;
 
     if (spellsOutMembers(group)) {
         const ids = new Set(group.memberIds ?? []);
@@ -206,13 +209,7 @@ export function groupMemberIds(group: GroupFrame, items: readonly GroupItem[]): 
     const rect = groupRect(group);
     const area = rect.w * rect.h;
 
-    for (let index = 0; index < length; index++) {
-        if (!(index in items)) {
-            continue;
-        }
-
-        const item = items[index]!;
-
+    for (const item of items) {
         if (item.kind === 'group' && (item.w ?? 0) * (item.h ?? 0) >= area) {
             continue;
         }
@@ -363,8 +360,7 @@ export function gridSide(value: number, min: number): number | null {
 
 /* A coordinate an agent gave, on the grid a person's drag lands on. */
 export function gridPoint(value: number): number {
-    // Rounding a small negative gives -0, which a file and an answer would both carry.
-    return snap(value) || 0;
+    return snap(value);
 }
 
 /* What a node of each kind is called before anything names it. */

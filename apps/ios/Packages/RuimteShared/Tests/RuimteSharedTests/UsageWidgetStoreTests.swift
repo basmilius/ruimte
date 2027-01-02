@@ -60,6 +60,11 @@ private let severalAccounts = UsageWidgetSnapshot(
         ])
 }
 
+@Test func usageProviderNamesAreWrittenAsTheMachineWritesThem() {
+    #expect(
+        ["claude", "nanogpt", "anthropic-claude-api"].map(usageProviderName) == ["Claude", "NanoGPT", "Claude API"])
+}
+
 @Test func usageWidgetRowPastItsResetReadsAsUnused() {
     let snapshot = UsageWidgetSnapshot(
         providers: [

@@ -1,4 +1,3 @@
-import { CodedError } from '@adecore/agents';
 import { ToolRefusal } from '@adecore/agents/context';
 import { toSvg as diagramSvg } from '@adecore/diagram';
 import { DEFAULT_PALETTE, toSvg as drawingSvg } from '@adecore/drawing';
@@ -7,6 +6,7 @@ import type { ContextReading } from '../context/agent-host.ts';
 import { canvasSvg, renderCanvas } from '../context/context-canvas.ts';
 import { renderDatabaseView } from '../context/context-database.ts';
 import { ContextRefusal } from '../context/context-store.ts';
+import { errorText } from '../error-text.ts';
 import type { Reference } from '../projects/references.ts';
 import { SHOT_MAX_HEIGHT } from '../visuals/render-protocol.ts';
 import { PREVIEW_WIDTH } from '../visuals/renderer.ts';
@@ -16,7 +16,6 @@ import { callerChat } from './visual-actions.ts';
 type ReadForm = 'elements' | 'image';
 
 const PAPER = '#ffffff';
-const PREVIEW_REFUSALS: ReadonlySet<string> = new Set(['preview-unavailable', 'preview-timeout', 'preview-failed']);
 
 function formRefusal(form: ReadForm, kind: string): ToolRefusal {
     return form === 'elements'
@@ -43,7 +42,7 @@ function imagePage(svg: string, width: number): string {
 async function image(context: ServerActionContext, caller: string, title: string, svg: string): Promise<ContextReading> {
     const chatId = await callerChat(context, caller);
     const visuals = context.host.visuals;
-    if (!visuals?.preview) {
+    if (visuals === undefined) {
         throw new ToolRefusal('preview-unavailable', 'This machine renders no pictures; read the source without form image');
     }
     const width = imageWidth(svg);
@@ -51,23 +50,17 @@ async function image(context: ServerActionContext, caller: string, title: string
     if (Buffer.byteLength(html, 'utf8') > VISUAL_LIMITS.bytes) {
         throw new ToolRefusal('visual-too-large', `${title} is too large to render as one picture; read its text or its elements instead`);
     }
-    try {
-        const preview = await visuals.preview(chatId, { html, width, appearance: 'light' });
-        return {
-            image: preview.path,
-            text: [
-                `PNG of ${JSON.stringify(title)}, ${preview.width}x${preview.shotHeight}:`,
-                preview.path,
-                '',
-                'Open it with your own tool that reads images.'
-            ].join('\n')
-        };
-    } catch (e) {
-        if (e instanceof CodedError && PREVIEW_REFUSALS.has(e.code)) {
-            throw new ToolRefusal(e.code, e.message);
-        }
-        throw e;
-    }
+    const preview = await visuals.preview(chatId, { html, width, appearance: 'light' });
+
+    return {
+        image: preview.path,
+        text: [
+            `PNG of ${JSON.stringify(title)}, ${preview.width}x${preview.shotHeight}:`,
+            preview.path,
+            '',
+            'Open it with your own tool that reads images.'
+        ].join('\n')
+    };
 }
 
 /* An element as an agent edits it: where it stands, its colors and its words, and nothing of how it wobbles. */
@@ -91,9 +84,13 @@ export async function readReference(context: ServerActionContext, caller: string
         if (form !== null) {
             throw formRefusal(form, 'database view');
         }
-        const connections = await host.databases?.list({ projectId: place.projectId, folder: place.folder }).catch(() => []);
-        const connection = connections?.find((candidate) => candidate.id === reference.database!.connectionId) ?? null;
-        return { text: renderDatabaseView(reference.name, reference.database, connection) };
+        const { name, database } = reference;
+        const connection = await host.databases?.list({ projectId: place.projectId, folder: place.folder }).then(
+            (connections) => connections.find((candidate) => candidate.id === database.connectionId),
+            (e: unknown) => ({ unreadable: errorText(e) })
+        );
+
+        return { text: renderDatabaseView(name, database, connection ?? null) };
     }
     const canvas = (await host.projects.read(place.projectId)).views.find((view) => view.id === reference.id);
     if (canvas === undefined || !isCanvasView(canvas)) {
@@ -118,7 +115,7 @@ export async function readInForm(context: ServerActionContext, caller: string, s
         return { text: JSON.stringify({ viewId: source.id, revision: document.rev, elements: document.elements.map(elementSummary) }, null, 2) };
     }
     if (source.kind === 'diagram' && form === 'image') {
-        const document = (await host.diagrams.read?.(place.projectId, source.id)) ?? null;
+        const document = await host.diagrams.read(place.projectId, source.id);
         if (document === null) {
             throw new ContextRefusal('unreadable', `${source.id} is there, but its diagram cannot be read right now`);
         }

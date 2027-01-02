@@ -1,6 +1,7 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import { modeField } from '@adecore/agents/providers';
-import { MAX_CHAT_PROMPT_LENGTH, MAX_OPENED_PER_CALLER, MAX_PROMPT_LENGTH } from '@ruimte/actions';
+import { MAX_CHAT_PROMPT_LENGTH, MAX_OPENED_PER_CALLER, MAX_PROMPT_LENGTH, START_REQUEST_ID_PATTERN } from '@ruimte/actions';
+import type { UncopiedFile } from '@ruimte/contracts';
 import { z } from 'zod';
 import { AGENT_KINDS, agentKindField, chatKinds } from '../agent-calls/agents.ts';
 import { MAX_TITLE_LENGTH, field, lengthOf, titleField, type AgentHost } from '../agent-calls/host.ts';
@@ -17,6 +18,11 @@ export const MAX_ROLES = MAX_OPENED_PER_CALLER;
 export const ROLES_SHAPE = '[{"title": "Lexer", "prompt": "Fix the tokenizer", "provider": "claude"}]';
 
 const ANSWERS_SHAPE = `{"<question id>":"<answer>",...}`;
+
+/* One line per ignored file of the project that did not arrive in the worktree of a start, with whose worktree in a team. */
+function uncopiedLines(files: readonly UncopiedFile[] | undefined, agent?: string): string[] {
+    return (files ?? []).map((file) => ['not-copied', field(file.path), field(file.message), ...(agent === undefined ? [] : [field(agent)])].join('\t'));
+}
 
 const MODE_INPUT = modeField.describe('Only when the person asks for another mode');
 
@@ -200,7 +206,7 @@ const agentStart = defineActionTool('agent', {
         branch: z.string({ error: 'branch needs the name of a branch' }).min(1, 'branch needs the name of a branch').optional(),
         request_id: z
             .string({ error: 'request_id takes 1 to 128 characters of letters, digits and . _ : -' })
-            .regex(/^[A-Za-z0-9._:-]{1,128}$/, 'request_id takes 1 to 128 characters of letters, digits and . _ : -')
+            .regex(START_REQUEST_ID_PATTERN, 'request_id takes 1 to 128 characters of letters, digits and . _ : -')
             .optional()
             .describe('Your id, so a retry lands once'),
         base: z
@@ -274,6 +280,7 @@ const agentStart = defineActionTool('agent', {
             ].join('\t'),
             ...started.reads.map((line) => ['reads', line.edgeId ?? '-', line.from, line.to].join('\t')),
             ...design,
+            ...uncopiedLines(started.uncopied),
             ...(input.task === undefined ? [] : [nextLine(false)])
         ];
     }
@@ -349,6 +356,7 @@ const agentTeam = defineActionTool('agent', {
             ...started.reads.map((line) =>
                 (dryRun ? ['dry-run', 'reads', `${line.from} -> ${line.to}`] : ['reads', line.edgeId ?? '-', line.from, line.to]).join('\t')
             ),
+            ...started.agents.flatMap((agent) => uncopiedLines(agent.uncopied, agent.title)),
             ...(tasked && !dryRun ? [nextLine(true)] : [])
         ];
     }

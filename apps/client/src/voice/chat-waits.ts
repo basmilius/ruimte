@@ -7,6 +7,7 @@ import { useDocument } from '@/state/document';
 import { splitKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { snoozeOf, useSnoozes } from '@/state/snooze';
+import { nodesOfRow } from '@/state/view-nodes';
 
 /* A chat by the names the sidebar gives it, in any project this window knows; null for a helper no list shows and for one a person snoozed. */
 function placeOf(key: string): VoiceChatPlace | null {
@@ -23,7 +24,7 @@ function placeOf(key: string): VoiceChatPlace | null {
         if (summary.closedAt != null) {
             continue;
         }
-        const nodes = [...(views ?? []), ...(drawn ?? [])].flatMap((row) => [...row.nodes, ...(row.self === null ? [] : [row.self])]);
+        const nodes = [...(views ?? []), ...(drawn ?? [])].flatMap(nodesOfRow);
         const node = nodes.find((candidate) => candidate.kind === 'chat' && (candidate.id === id || candidate.chats?.includes(id) === true));
         if (node !== undefined) {
             return { chat: node.title, project: summary.name };

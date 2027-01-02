@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { foreignSheet } from '../testing/foreign-sheet';
 import { embedSvgFonts, type SvgFontDeps } from './svg-fonts';
 
 const LATIN = 'U+0000-00FF,U+0131,U+2000-206F';
@@ -15,13 +16,6 @@ function rule(family: string, file: string, more: Record<string, string> = {}): 
 function sheetOf(...rules: string[]): CSSStyleSheet {
     return { href: 'app://ruimte/assets/fonts.css', cssRules: rules.map((cssText) => ({ cssText })) } as unknown as CSSStyleSheet;
 }
-
-const foreignSheet = {
-    href: 'https://cdn.example/x.css',
-    get cssRules(): never {
-        throw new DOMException('cross-origin', 'SecurityError');
-    }
-} as unknown as CSSStyleSheet;
 
 const FONTS = sheetOf(
     '.text { color: red; }',

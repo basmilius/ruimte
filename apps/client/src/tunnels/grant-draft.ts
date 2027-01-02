@@ -3,7 +3,8 @@ import { knownWord } from '@/transport-api/known-word';
 
 const DAY_MS = 24 * 3_600_000;
 
-export type Expiry = 'never' | '30' | '90' | '365';
+export const EXPIRIES = ['never', '30', '90', '365'] as const;
+export type Expiry = (typeof EXPIRIES)[number];
 
 export interface GrantDraft {
     tier: ExternalTier;

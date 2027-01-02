@@ -59,7 +59,7 @@
     },
     "empty": {
         "all": "No steps yet",
-        "allHint": "A plan holds the steps of the work, for you and your agents. Ask a chat to plan it.",
+        "allHint": "A plan lists the steps of the work. Ask a chat to make one.",
         "open": "Nothing open.",
         "issues": "No issues."
     },

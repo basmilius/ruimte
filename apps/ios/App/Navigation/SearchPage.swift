@@ -5,7 +5,7 @@ import RuimteShared
 import RuimteTransport
 import SwiftUI
 
-/// Search, as the iPhone's Search tab and the iPad's palette. Its field is the tab bar's or the palette's, so this page
+/// Search, as the iPhone's Search tab and in the iPad's sidebar. Its field is the tab bar's or the sidebar's, so this page
 /// only lists. Without text it offers what waits and works, a few actions and what was opened from here before; with
 /// text it finds views, files, actions and messages over every machine.
 struct SearchPage: View {
@@ -14,8 +14,10 @@ struct SearchPage: View {
     let runtime: AppRuntime
     let navigator: any PaletteNavigator
     @Binding var query: String
-    /// The iPad's palette, which names the keys of what has one, marks a row with the arrow keys and opens it on Return.
-    var palette = false
+    /// The view beside the results, whose row is marked.
+    var shownID: String?
+    /// Goes up with every Return in the iPad's field, which opens the first result for a person at a keyboard.
+    var returns = 0
     let showSettings: () -> Void
     let addMachine: () -> Void
     @State private var files = PaletteFiles()
@@ -23,34 +25,14 @@ struct SearchPage: View {
     @State private var recents = SearchRecents.load()
     @State private var newChat: NewChatTarget?
     @State private var usage: NewChatTarget?
-    /// The row the arrow keys moved to; nil leaves the first one marked.
-    @State private var picked: String?
     @AppStorage(Settings.appearance) private var appearance
     @Environment(\.openMobileWorkspace) private var openWorkspace
+    @Environment(\.movedOn) private var movedOn
 
     private var typed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        let groups = groups
-        if palette {
-            let items = groups.flatMap(\.items)
-            let ids = items.map(\.id)
-            let current = PaletteSelection.current(picked, in: ids)
-            ScrollViewReader { scroll in
-                VStack(spacing: 0) {
-                    PaletteField(query: $query) { offset in
-                        picked = PaletteSelection.step(picked, by: offset, in: ids)
-                        if let picked { scroll.scrollTo(picked) }
-                    } submit: {
-                        submit(items.first { $0.id == current })
-                    }
-                    list(groups, current: current)
-                }
-            }
-            .onChange(of: typed) { picked = nil }
-        } else {
-            list(groups, current: nil).navigationTitle("Search")
-        }
+        list(groups).navigationTitle("Search")
     }
 
     private var groups: [PaletteItemGroup] {
@@ -58,16 +40,23 @@ struct SearchPage: View {
         return (typed.isEmpty ? suggestions(commands) : results(commands)).filter { !$0.items.isEmpty }
     }
 
-    private func list(_ groups: [PaletteItemGroup], current: String?) -> some View {
+    private func list(_ groups: [PaletteItemGroup]) -> some View {
         let typed = typed
         return PageList {
             ForEach(groups) { group in
                 PageGroup(group.title) {
-                    ForEach(group.items) { item in row(item, picked: item.id == current).id(item.id) }
+                    ForEach(group.items) { item in row(item).id(item.id) }
                 }
             }
             if searching {
                 MobileLoadingRow(String(localized: "Searching…")).pageListLoose()
+            } else if !failures.isEmpty {
+                PageNote(
+                    text: String(
+                        localized: "Could not search all of \(failures.formatted(.list(type: .and))).",
+                        comment: "One or more project names")
+                )
+                .foregroundStyle(MobileStyle.statusError)
             } else if groups.isEmpty && !typed.isEmpty {
                 ContentUnavailableView.search(for: typed).pageListLoose()
             }
@@ -84,6 +73,9 @@ struct SearchPage: View {
         }
         .onSubmit(of: .search) {
             recents = SearchRecents.add(.query(typed), to: recents)
+        }
+        .onChange(of: returns) { _, _ in
+            if !typed.isEmpty, let first = groups.first?.items.first { open(first) }
         }
         .mobileSheet(item: $newChat) { target in
             if let session = runtime.session(machineID: target.machineID) {
@@ -102,11 +94,13 @@ struct SearchPage: View {
 
     private func suggestions(_ commands: [PaletteCommand]) -> [PaletteItemGroup] {
         let board = now.board
-        let waiting = board.needsYou.prefix(3).map { entry in
-            PaletteItem.view(entry, detail: String(localized: "\(entry.place) · needs you"), tone: .waiting)
+        let waiting = board.needsYou.filter { !$0.target.isLaunch }.prefix(3).map { entry in
+            PaletteItem.view(entry, detail: String(localized: "\(entry.projectName) · needs you"), tone: .waiting)
         }
-        let working = board.working.prefix(3).map { entry in
-            PaletteItem.view(entry, detail: String(localized: "\(entry.place) · working"), tone: .working)
+        let working = board.atWork.prefix(3).map { entry in
+            PaletteItem.view(
+                entry, detail: String(localized: "\(entry.projectName) · working"),
+                tone: ProjectOverview.tone(entry))
         }
         return [
             PaletteItemGroup(title: String(localized: "Suggestions"), items: waiting + working),
@@ -118,20 +112,20 @@ struct SearchPage: View {
 
     private func results(_ commands: [PaletteCommand]) -> [PaletteItemGroup] {
         let typed = typed
-        let views = PaletteRanking.rank(now.entries, query: typed, text: \.title, extra: \.projectName)
-            .prefix(8).map { entry in
-                PaletteItem.view(
-                    entry, detail: "\(entry.place) · \(ProjectKinds.label(entry.kind))",
-                    tone: palette ? ProjectOverview.tone(entry) : nil)
-            }
+        let views = PaletteRanking.rank(
+            now.entries.filter { $0.designID == nil }, query: typed, text: \.title, extra: \.projectName
+        )
+        .prefix(8).map { entry in
+            PaletteItem.view(
+                entry, detail: "\(entry.projectName) · \(ProjectKinds.label(entry.kind))", tone: nil)
+        }
         let found = PaletteRanking.rank(
             projects.open + projects.recent, query: typed, text: { $0.summary.name }, extra: { $0.machine.name }
         ).prefix(4).map(PaletteItem.project)
         let matching = PaletteRanking.rank(commands, query: typed, text: \.title).prefix(6)
         return [
             PaletteItemGroup(
-                title: palette ? String(localized: "Chats and views") : String(localized: "Views"),
-                items: views + found),
+                title: String(localized: "Views"), items: views + found),
             PaletteItemGroup(
                 title: String(localized: "Files"),
                 items: files.query == typed ? files.results.map(PaletteItem.file) : []),
@@ -148,82 +142,73 @@ struct SearchPage: View {
             && (files.query != typed || files.searching || messages.query != typed || messages.searching)
     }
 
-    /// Return in the palette: the marked row, or else the query kept for Recent.
-    private func submit(_ item: PaletteItem?) {
-        if let item { open(item) } else { recents = SearchRecents.add(.query(typed), to: recents) }
+    /// The projects whose files or messages were not all searched, each named once.
+    private var failures: [String] {
+        files.failures + messages.failures.filter { !files.failures.contains($0) }
     }
 
-    private func row(_ item: PaletteItem, picked: Bool) -> some View {
+    private func row(_ item: PaletteItem) -> some View {
         Button {
             open(item)
         } label: {
-            face(item, picked: picked)
+            face(item)
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(picked ? .isSelected : [])
     }
 
-    @ViewBuilder private func face(_ item: PaletteItem, picked: Bool) -> some View {
+    @ViewBuilder private func face(_ item: PaletteItem) -> some View {
         switch item {
         case .view(let entry, let detail, let tone):
-            PageRow(title: entry.title, subtitle: detail, picked: picked) {
-                ViewGlyph(
-                    kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider, artwork: entry.artwork)
+            PageRow(title: entry.title, subtitle: detail, picked: entry.target.itemID == shownID) {
+                ViewGlyph(entry: entry)
             } trailing: {
-                HStack(spacing: MobileSpacing.small) {
-                    if let tone { MobileStateMark(tone: tone) }
-                    PaletteReturnMark(shown: picked)
-                }
+                if let tone { MobileStateMark(tone: tone) }
             }
         case .project(let project):
             PageRow(
                 title: project.summary.name, subtitle: "\(project.machine.name) · \(String(localized: "Project"))",
-                muted: !project.connected, picked: picked
+                muted: !project.connected
             ) {
                 ProjectBadge(summary: project.summary, session: runtime.session(for: project.machine), size: 24)
             } trailing: {
-                PaletteReturnMark(shown: picked)
+                EmptyView()
             }
         case .file(let file):
-            PageRow(title: file.name, subtitle: "\(file.projectName) · \(file.place)", picked: picked) {
+            PageRow(title: file.name, subtitle: "\(file.projectName) · \(file.place)") {
                 FileIcon(path: file.path, size: 18).frame(width: PageMetrics.glyph)
             } trailing: {
-                PaletteReturnMark(shown: picked)
+                EmptyView()
             }
         case .command(let command):
-            PageRow(title: command.title, picked: picked) {
+            PageRow(title: command.title) {
                 PageGlyph(icon: command.icon)
             } trailing: {
-                HStack(spacing: MobileSpacing.small) {
-                    if palette, let keys = PadKeys.shortcut(for: command.action) {
-                        Text(verbatim: keys).monospacedDigit().accessibilityLabel("Shortcut \(keys)")
-                    }
-                    PaletteReturnMark(shown: picked)
-                }
+                EmptyView()
             }
         case .message(let hit):
             PageRow(
                 title: "\u{201C}\(hit.snippet)\u{201D}",
-                subtitle: "\(hit.chatTitle) · \(Format.moment(hit.createdAt))", picked: picked
+                subtitle: "\(hit.chatTitle) · \(Format.moment(hit.createdAt))"
             ) {
                 PageGlyph(icon: "message-square")
             } trailing: {
-                PaletteReturnMark(shown: picked)
+                EmptyView()
             }
         case .recent(let recent):
-            PageRow(title: recent.title, subtitle: recent.detail, picked: picked) {
+            PageRow(title: recent.title, subtitle: recent.detail) {
                 PageGlyph(icon: "rotate-ccw-clock")
             } trailing: {
-                PaletteReturnMark(shown: picked)
+                EmptyView()
             }
         }
     }
 
     private func open(_ item: PaletteItem) {
+        movedOn()
         switch item {
         case .view(let entry, _, _):
             recents = SearchRecents.add(
-                .view(entry.target, title: entry.title, detail: entry.place, icon: entry.iconName), to: recents)
+                .view(entry.target, title: entry.title, detail: entry.projectName), to: recents)
             navigator.show(view: entry.target)
         case .project(let project): openWorkspace(project.workspace(runtime))
         case .file(let file):
@@ -270,68 +255,32 @@ struct SearchPage: View {
     }
 }
 
-private struct PaletteReturnMark: View {
-    let shown: Bool
-
-    var body: some View {
-        if shown { LucideIcon(name: "corner-down-left", size: 15).accessibilityLabel("Return") }
-    }
-}
-
-/// The palette's own field at its top, focused as the palette opens so typing starts at once. The arrows leave the
-/// focus here and move the marked row.
-private struct PaletteField: View {
-    @Binding var query: String
-    let step: (Int) -> Void
-    let submit: () -> Void
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(lucide: "search", size: 16).foregroundStyle(MobileStyle.muted)
-            TextField("Projects, views, files, actions", text: $query)
-                .font(.title3)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.go)
-                .focused($focused)
-                .onSubmit(submit)
-                .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
-                    step(press.key == .upArrow ? -1 : 1)
-                    return .handled
-                }
-                .accessibilityIdentifier("palette.field")
-        }
-        .padding(.horizontal, MobileSpacing.large)
-        .frame(height: 48)
-        .background(MobileStyle.fill, in: .capsule)
-        .padding([.horizontal, .top], 14)
-        .padding(.bottom, 6)
-        .onAppear { focused = true }
-    }
-}
-
 /// What Search found inside chats, a few per project, with `chat.search` on every machine that answers it.
 @MainActor @Observable
 final class SearchMessages {
     struct Hit: Identifiable {
         let target: ProjectViewTarget
+        /// The message in the chat, since two of them may read the same.
+        let messageID: String
         let chatTitle: String
         let snippet: String
         let createdAt: Date
-        var id: String { "\(target.id):\(snippet)" }
+        var id: String { "\(target.id):\(messageID)" }
     }
 
     static let shortest = 3
     static let perProject = 3
     private(set) var query = ""
     private(set) var hits: [Hit] = []
+    /// The names of the projects a machine could not search, or not every chat of.
+    private(set) var failures: [String] = []
     private(set) var searching = false
 
     func invalidate(_ query: String) {
         guard query != self.query else { return }
         self.query = query
         hits = []
+        failures = []
         searching = query.count >= Self.shortest
     }
 
@@ -342,16 +291,23 @@ final class SearchMessages {
         }
         let asked = projects.filter { $0.connected && !$0.summary.isChats }.prefix(8)
         var found: [Hit] = []
+        var failed: [String] = []
         for row in asked {
             let machine = client(row.machine)
-            guard (machine as? MachineFeatures)?.answers(.chatSearch) == true else { continue }
+            guard machine.machineAnswers(.chatSearch) else { continue }
             let payload: JSONValue = .object([
                 "projectId": .string(row.summary.projectId), "query": .string(query),
                 "searchId": .string(UUID().uuidString), "limit": .number(Double(Self.perProject)),
             ])
-            guard let result = try? await machine.request(.chatSearch, payload: payload), self.query == query else {
+            let result: JSONValue
+            do {
+                result = try await machine.request(.chatSearch, payload: payload)
+            } catch {
+                failed.append(row.summary.name)
                 continue
             }
+            guard self.query == query else { return }
+            if !result.list("failed").isEmpty { failed.append(row.summary.name) }
             let titles = Dictionary(
                 result.list("chats").compactMap { chat in
                     chat["chatId"]?.stringValue.map { ($0, chat.text("title")) }
@@ -363,12 +319,14 @@ final class SearchMessages {
                         target: ProjectViewTarget(
                             machineID: row.machine.id, projectID: row.summary.projectId, viewID: chatID,
                             itemID: chatID),
-                        chatTitle: titles[chatID] ?? "", snippet: hit.text("snippet"),
+                        messageID: hit.text("itemId"), chatTitle: titles[chatID] ?? "", snippet: hit.text("snippet"),
                         createdAt: Date(timeIntervalSince1970: hit.number("createdAt") / 1000)))
             }
         }
-        guard self.query == query else { return }
+        // A page left halfway cancels every request, which says nothing about the machines.
+        guard self.query == query, !Task.isCancelled else { return }
         hits = Array(found.sorted { $0.createdAt > $1.createdAt }.prefix(8))
+        failures = failed
         searching = false
     }
 }
@@ -400,7 +358,7 @@ struct SearchRecent: Codable, Identifiable, Equatable {
 
     static func query(_ text: String) -> Self { Self(kind: .query, title: text) }
 
-    static func view(_ target: ProjectViewTarget, title: String, detail: String, icon: String) -> Self {
+    static func view(_ target: ProjectViewTarget, title: String, detail: String) -> Self {
         Self(
             kind: .view, title: title, detail: detail, machineID: target.machineID, projectID: target.projectID,
             viewID: target.viewID, itemID: target.itemID)

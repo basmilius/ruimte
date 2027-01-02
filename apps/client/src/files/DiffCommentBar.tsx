@@ -1,18 +1,16 @@
 import { Button } from '@adecore/ui';
-import { storedPathOf } from '@ruimte/contracts';
+import { isPathBelow, storedPathOf } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { useTranslation } from 'react-i18next';
+import { chatOfWorktree, chooserChats, useAgentChats, type AgentChat, type ChooserChat } from '@/chat-offer/chat-chooser';
+import { offerSelection, sendOffer, type SelectionOffer } from '@/chat-offer/selection-to-chat';
 import { useWorktreeOf, useWorktreeSets } from '@/controllers/worktrees';
 import { commentsMessage, NO_COMMENTS, sendable, useDiffReviews, type DiffComment } from '@/files/diff-comments';
-import { chooserChats, type ChooserChat } from '@/language/chat-chooser';
-import { offerSelection, sendOffer, type SelectionOffer } from '@/language/selection-to-chat';
-import { isUnderFolder } from '@/paths/file-path';
 import { useProjectSource } from '@/project/project-source';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useProject } from '@/state/project';
 import { useToasts } from '@/state/toasts';
 import { useOptionalConnection } from '@/workspace/context';
-import { worktreeOfPath } from '@/worktree-rules/worktree-rows';
 import { setOfPath } from '@/worktree-rules/worktree-sets';
 
 interface DiffCommentBarProps {
@@ -41,21 +39,12 @@ export function DiffCommentBar({ review, cwd, commit }: DiffCommentBarProps) {
     return comments.length === 0 ? null : <WaitingComments review={review} cwd={cwd} commit={commit} comments={comments} />;
 }
 
-/*
- * The chat of a worktree: the one it was made for, else the only one that works in it. The machine names no chat
- * for a worktree a person made, such as the one of New chat in worktree.
- */
-function useWorktreeChat(cwd: string): ChooserChat | null {
+function useWorktreeChat(cwd: string): ChooserChat | AgentChat | null {
     const worktree = useWorktreeOf(cwd);
     const source = useProjectSource();
+    const agents = useAgentChats().filter((agent) => agent.goesTo !== null);
 
-    if (worktree === null) {
-        return null;
-    }
-
-    const inside = chooserChats(source.views, source.nodesOf).filter((chat) => chat.id === worktree.nodeId || worktreeOfPath([worktree], chat.cwd) !== null);
-
-    return inside.find((chat) => chat.id === worktree.nodeId) ?? (inside.length === 1 ? inside[0]! : null);
+    return worktree === null ? null : chatOfWorktree([...chooserChats(source.views, source.nodesOf), ...agents], worktree);
 }
 
 /*
@@ -64,7 +53,7 @@ function useWorktreeChat(cwd: string): ChooserChat | null {
  */
 function useNewChatFolder(cwd: string, folder: string | null): string {
     const connection = useOptionalConnection();
-    const inProject = folder === null || cwd === folder || isUnderFolder(cwd, folder);
+    const inProject = folder === null || cwd === folder || isPathBelow(folder, cwd);
     const worktree = useWorktreeOf(cwd);
     const sets = useWorktreeSets(inProject ? null : (connection?.transport ?? null), useEndpointId(), folder);
 
@@ -79,6 +68,7 @@ function WaitingComments({ review, cwd, commit, comments }: DiffCommentBarProps 
     const { t } = useTranslation('panels');
     const folder = useProject((state) => state.current?.folder ?? null);
     const chat = useWorktreeChat(cwd);
+    const opener = chat !== null && 'goesTo' in chat && chat.goesTo !== null && chat.goesTo.id !== chat.id ? chat.goesTo : null;
     const newChatFolder = useNewChatFolder(cwd, folder);
     const files = new Set(comments.map((comment) => comment.path)).size;
 
@@ -106,7 +96,13 @@ function WaitingComments({ review, cwd, commit, comments }: DiffCommentBarProps 
             <span className="min-w-0 truncate">
                 {files === 1 ? t('diff.comment.waiting', { count: comments.length }) : t('diff.comment.waitingFiles', { count: comments.length, files })}
             </span>
-            {chat !== null && <span className="min-w-0 truncate text-xs text-text-muted">{t('diff.comment.goesTo', { chat: chat.title })}</span>}
+            {chat !== null && (
+                <span className="min-w-0 truncate text-xs text-text-muted">
+                    {opener === null
+                        ? t('diff.comment.goesTo', { chat: chat.title })
+                        : t('diff.comment.goesToOpener', { chat: opener.title, agent: chat.title })}
+                </span>
+            )}
             <span className="grow" />
             <Button size="xs" onClick={() => removeAll(review, comments)}>
                 {t('diff.comment.removeAll')}

@@ -69,6 +69,11 @@ describe('feedWheel', () => {
         expect(settleSwipe(state, BOTH, at + SWIPE_GESTURE_GAP_MS).outcome).toEqual({ kind: 'none' });
     });
 
+    test('a diagonal swipe counts only while it goes more than three times as far sideways as down', () => {
+        expect(run([sample(-31, 10)]).outcomes).toEqual([{ kind: 'progress', side: 'back', progress: 31 / 150 }]);
+        expect(run([sample(-30, 10)]).outcomes).toEqual([{ kind: 'none' }]);
+    });
+
     test('a carousel that can still scroll keeps the whole gesture', () => {
         const { outcomes, state, at } = run([sample(-20, 0, { pageTakes: true }), ...Array.from({ length: 12 }, () => sample(-20))]);
         expect(outcomes.every((outcome) => outcome.kind === 'none')).toBe(true);

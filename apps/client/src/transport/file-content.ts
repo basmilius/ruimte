@@ -1,31 +1,27 @@
 import type { FsReadContent, RequestMap } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { TransportError, type Transport } from '../transport-api/transport';
+import { Turns } from '../transport-api/turns';
 
 /*
  * Four answers of the largest `fs.read` (2 MB of text, escaped) stay under the 16 MB a machine queues
  * for one client before it closes the link, also while the page is too busy to read them.
  */
-export const FILE_READS_AT_ONCE = 4;
+const FILE_READS_AT_ONCE = 4;
 
 type FileRequester = Pick<Transport, 'request'>;
 
-interface ReadSlots {
-    running: number;
-    waiting: (() => void)[];
-}
+const turnsByTransport = new WeakMap<FileRequester, Turns>();
 
-const slotsByTransport = new WeakMap<FileRequester, ReadSlots>();
-
-function slotsOf(transport: FileRequester): ReadSlots {
-    const existing = slotsByTransport.get(transport);
+function turnsOf(transport: FileRequester): Turns {
+    const existing = turnsByTransport.get(transport);
 
     if (existing !== undefined) {
         return existing;
     }
 
-    const created: ReadSlots = { running: 0, waiting: [] };
-    slotsByTransport.set(transport, created);
+    const created = new Turns(FILE_READS_AT_ONCE);
+    turnsByTransport.set(transport, created);
 
     return created;
 }
@@ -36,42 +32,7 @@ function slotsOf(transport: FileRequester): ReadSlots {
  * since that answer is on its way to the client either way.
  */
 export function readFile(transport: FileRequester, payload: RequestMap['fs.read']['payload'], signal?: AbortSignal): Promise<RequestMap['fs.read']['result']> {
-    const slots = slotsOf(transport);
-
-    return new Promise((resolve, reject) => {
-        const start = () => {
-            signal?.removeEventListener('abort', leave);
-            slots.running += 1;
-
-            void transport
-                .request('fs.read', payload)
-                .then(resolve, reject)
-                .finally(() => {
-                    slots.running -= 1;
-                    slots.waiting.shift()?.();
-                });
-        };
-
-        const leave = () => {
-            slots.waiting.splice(slots.waiting.indexOf(start), 1);
-            reject(signal?.reason);
-        };
-
-        if (signal?.aborted) {
-            reject(signal.reason);
-
-            return;
-        }
-
-        if (slots.running < FILE_READS_AT_ONCE) {
-            start();
-
-            return;
-        }
-
-        slots.waiting.push(start);
-        signal?.addEventListener('abort', leave, { once: true });
-    });
+    return turnsOf(transport).run(() => transport.request('fs.read', payload), signal);
 }
 
 /* A file read that names no version it knows. A machine answers `unchanged` only to a version, so that reply here is one this client cannot read. */

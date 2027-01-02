@@ -10,6 +10,9 @@ import Testing
     var payloads: [JSONValue] = []
     var named: Set<WireRequest> = []
     var refused: Set<WireRequest> = []
+    /// Requests whose answer waits until `release`.
+    var holds: Set<WireRequest> = []
+    private var held: [CheckedContinuation<Void, Never>] = []
     private(set) var isConnected: Bool
     private var observers: [UUID: @MainActor @Sendable (Bool) -> Void] = [:]
     private var subscribers: [WireEvent: [UUID: @MainActor @Sendable (JSONValue) -> Void]] = [:]
@@ -22,6 +25,7 @@ import Testing
     func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
         requests.append(type)
         payloads.append(payload)
+        if holds.contains(type) { await withCheckedContinuation { held.append($0) } }
         if refused.contains(type) { throw MachineClientError.server(code: "unknown-request", message: "No") }
         return .object([:])
     }
@@ -47,6 +51,13 @@ import Testing
         return { [weak self] in self?.observers[id] = nil }
     }
 
+    func release() {
+        holds = []
+        let waiting = held
+        held = []
+        for continuation in waiting { continuation.resume() }
+    }
+
     func link(_ up: Bool) {
         isConnected = up
         for observer in Array(observers.values) { observer(up) }
@@ -69,9 +80,13 @@ import Testing
     private(set) var cancelled = 0
     var log: [String] = []
     var holds = false
+    /// What the machine was asked by the time of the first read.
+    var asked: (@MainActor () -> [WireRequest])?
+    private(set) var askedBefore: [WireRequest] = []
     private var held: [CheckedContinuation<Void, Never>] = []
 
     func read() async {
+        if count == 0 { askedBefore = asked?() ?? [] }
         count += 1
         log.append("read")
         guard holds else { return }
@@ -110,6 +125,36 @@ private struct Changed: Decodable, Equatable {
         #expect(machine.requests == [.deviceWatch])
         #expect(reads.count == 1)
         #expect(live.isWatching)
+    }
+
+    @Test func aReadLeavesRightBehindAWatchTheMachineHoldsAtOnce() async {
+        let machine = LiveMachine()
+        machine.holds = [.deviceWatch]
+        let reads = Reads()
+        reads.asked = { machine.requests }
+        let live = resource(machine, reads, watch: .area(.deviceWatch))
+        live.start()
+        while reads.count == 0 { await Task.yield() }
+        #expect(reads.askedBefore == [.deviceWatch])
+        #expect(!live.isWatching)
+        machine.release()
+        await live.refresh()
+        #expect(live.isWatching)
+    }
+
+    /// Its read could miss what happens before the machine holds the watch.
+    @Test func aReadWaitsForAWatchTheMachineSetsUpFirst() async {
+        let machine = LiveMachine()
+        machine.holds = [.gitWatch]
+        let reads = Reads()
+        let live = resource(machine, reads, watch: .area(.gitWatch))
+        live.start()
+        while machine.requests.isEmpty { await Task.yield() }
+        for _ in 0..<10 { await Task.yield() }
+        #expect(reads.count == 0)
+        machine.release()
+        await live.refresh()
+        #expect(reads.count == 1)
     }
 
     @Test func everyNewLinkRenewsTheWatchAndReadsAgain() async {
@@ -388,38 +433,35 @@ private struct Changed: Decodable, Equatable {
         #expect(LiveWatch.area(.projectWatch, gated: true).needs == .projectWatch)
     }
 
-    @Test func holdsStartOnTheFirstAndEndOnlyAfterTheGraceOfTheLast() {
+    @Test func holdsEndOnlyAfterTheGraceOfTheLast() {
         let scheduler = FakeScheduler()
-        var log: [String] = []
-        let holds = LiveHolds(
-            graceMilliseconds: 2_000, scheduler: scheduler, began: { log.append("began") },
-            ended: { log.append("ended") })
+        var ends = 0
+        let holds = LiveHolds(graceMilliseconds: 2_000, scheduler: scheduler, ended: { ends += 1 })
         holds.retain()
         holds.retain()
         holds.release()
-        #expect(log == ["began"])
+        #expect(holds.isHeld)
+        #expect(scheduler.delays.isEmpty)
         holds.release()
         #expect(scheduler.delays == [2_000])
-        #expect(log == ["began"])
+        #expect(ends == 0)
         scheduler.advance()
-        #expect(log == ["began", "ended"])
+        #expect(ends == 1)
         #expect(!holds.isHeld)
     }
 
     @Test func aHoldThatComesBackWithinTheGraceKeepsEverythingRunning() {
         let scheduler = FakeScheduler()
-        var log: [String] = []
-        let holds = LiveHolds(
-            graceMilliseconds: 2_000, scheduler: scheduler, began: { log.append("began") },
-            ended: { log.append("ended") })
+        var ends = 0
+        let holds = LiveHolds(graceMilliseconds: 2_000, scheduler: scheduler, ended: { ends += 1 })
         holds.retain()
         holds.release()
         holds.retain()
-        scheduler.advance()
-        #expect(log == ["began"])
+        #expect(scheduler.pending.isEmpty)
+        #expect(ends == 0)
         #expect(holds.isHeld)
         holds.release()
         scheduler.advance()
-        #expect(log == ["began", "ended"])
+        #expect(ends == 1)
     }
 }

@@ -13,7 +13,7 @@ import {
 import type { ActionOutput } from '@ruimte/actions';
 import { PLAN_LIMITS, PlanChecksSchema, PlanKindSchema, PlanStepStateSchema, type PlanItem } from '@ruimte/contracts';
 import { z } from 'zod';
-import { field } from '../agent-calls/host.ts';
+import { field, requiredField } from '../agent-calls/host.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
 import { fieldLines } from './schema-lines.ts';
 import { defineTool, defineToolkit, type GuideTopic } from './tool.ts';
@@ -94,25 +94,15 @@ const PLAN_GUIDE: GuideTopic = {
     ]
 };
 
-const PLAN_INPUT = z
-    .string({ error: 'plan needs the id of a plan; plan_read with all lists them' })
-    .min(1, 'plan needs the id of a plan; plan_read with all lists them');
+const PLAN_INPUT = requiredField('plan needs the id of a plan; plan_read with all lists them');
 
 const CHECKS_INPUT = z.enum(PlanChecksSchema.options, { error: `checks takes one of ${PlanChecksSchema.options.join(', ')}` }).optional();
 
-const UNDER_INPUT = z
-    .string({ error: 'under needs the id of a section or step' })
-    .min(1, 'under needs the id of a section or step')
-    .optional()
-    .describe('The section or step it goes in, last');
+const UNDER_INPUT = requiredField('under needs the id of a section or step').optional().describe('The section or step it goes in, last');
 
-const AFTER_INPUT = z
-    .string({ error: 'after needs the id of an item' })
-    .min(1, 'after needs the id of an item')
-    .optional()
-    .describe('The item it goes right after');
+const AFTER_INPUT = requiredField('after needs the id of an item').optional().describe('The item it goes right after');
 
-const ITEM_INPUT = z.string({ error: 'item_id needs the id of an item' }).min(1, 'item_id needs the id of an item');
+const ITEM_INPUT = requiredField('item_id needs the id of an item');
 
 /* What every change prints: the plan and its rev, the steps now active, and states a new sub-step took away. */
 function changedLines({ plan, dropped }: ActionOutput<'plan.addNote'>): string[] {
@@ -141,11 +131,7 @@ const planNew = defineActionTool('plan', {
     input: z.object({
         document: z.string({ error: 'document is the plan as JSON text' }).optional().describe('Format: guide topic plan'),
         markdown: z.string({ error: 'markdown is the plan as a GFM task list' }).optional().describe('A GFM task list instead. Format: guide topic plan'),
-        title: z
-            .string({ error: 'title needs the title of the plan' })
-            .min(1, 'title needs the title of the plan')
-            .max(PLAN_LIMITS.title, `title fits at most ${PLAN_LIMITS.title} characters`)
-            .optional(),
+        title: requiredField('title needs the title of the plan').max(PLAN_LIMITS.title, `title fits at most ${PLAN_LIMITS.title} characters`).optional(),
         kind: z.enum(PlanKindSchema.options, { error: `kind takes one of ${PlanKindSchema.options.join(', ')}` }).optional(),
         checks: CHECKS_INPUT.describe('Who sets the steps that name none'),
         dry_run: z.boolean({ error: 'dry_run is true or false' }).optional()
@@ -216,11 +202,7 @@ const planSet = defineActionTool('plan', {
             .enum(PlanStepStateSchema.options, { error: `state takes one of ${PlanStepStateSchema.options.join(', ')}` })
             .describe('warning and info take a note that says what'),
         note: z.string({ error: 'note is text' }).optional(),
-        next: z
-            .string({ error: 'next needs the id of a step' })
-            .min(1, 'next needs the id of a step')
-            .optional()
-            .describe('A step that becomes active in the same rev'),
+        next: requiredField('next needs the id of a step').optional().describe('A step that becomes active in the same rev'),
         plan: PLAN_INPUT.optional()
     }),
     async run(input, call) {
@@ -242,7 +224,7 @@ const planNote = defineActionTool('plan', {
     description: 'Writes the note of a step, also one a person set.',
     audience: 'chat',
     input: z.object({
-        step_id: z.string({ error: 'plan_note needs step_id, the id of a step' }).min(1, 'plan_note needs step_id, the id of a step'),
+        step_id: requiredField('plan_note needs step_id, the id of a step'),
         text: z.string({ error: 'plan_note needs text with the note, or an empty one to clear it' }),
         plan: PLAN_INPUT.optional()
     }),
@@ -258,12 +240,12 @@ const planAdd = defineActionTool('plan', {
     audience: 'chat',
     input: z.object({
         type: z.enum(['step', 'text', 'section'], { error: 'type takes step, text or section' }),
-        title: z.string({ error: 'plan_add needs title' }).min(1, 'plan_add needs title'),
+        title: requiredField('plan_add needs title'),
         description: z.string({ error: 'description is text' }).optional(),
         under: UNDER_INPUT,
         after: AFTER_INPUT,
         checks: CHECKS_INPUT,
-        id: z.string({ error: 'id needs an id' }).min(1, 'id needs an id').optional().describe('An id of your own'),
+        id: requiredField('id needs an id').optional().describe('An id of your own'),
         plan: PLAN_INPUT.optional()
     }),
     async run(input, call) {
@@ -289,7 +271,7 @@ const planEdit = defineTool('plan', {
     input: z.object({
         action: z.enum(['edit', 'move'], { error: 'plan_edit needs action, one of edit, move' }),
         item_id: ITEM_INPUT,
-        title: z.string({ error: 'title may not be empty' }).min(1, 'title may not be empty').optional(),
+        title: requiredField('title may not be empty').optional(),
         description: z.string({ error: 'description is text' }).optional(),
         checks: CHECKS_INPUT,
         plan: PLAN_INPUT.optional(),
@@ -361,7 +343,7 @@ const planDelete = defineActionTool('plan', {
     description: 'Removes a whole plan of this chat.',
     annotations: { destructive: true },
     audience: 'chat',
-    input: z.object({ plan: z.string({ error: 'plan_delete needs plan, the id of the plan' }).min(1, 'plan_delete needs plan, the id of the plan') }),
+    input: z.object({ plan: requiredField('plan_delete needs plan, the id of the plan') }),
     async run(input, call) {
         const deleted = await runAction(call, 'plan.delete', { planId: input.plan });
 

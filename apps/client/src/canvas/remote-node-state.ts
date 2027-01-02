@@ -1,5 +1,5 @@
 import { useRemoteRefusals } from '@/clients/project/remote-refusals';
-import { useEndpoints } from '@/state/endpoints';
+import { endpointIdIn, useEndpoints } from '@/state/endpoints';
 import type { ConnectionState } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
 import { useEndpointConnection } from '@/transport/status';
@@ -36,7 +36,7 @@ function remoteNodeStateOf(input: {
 /* The state of a node's machine; `ready` for a node that runs on the workspace's own. */
 export function useRemoteNodeState(machine: string | undefined, workspaceId: string | undefined): RemoteNodeState {
     const rows = useEndpoints((state) => state.endpoints);
-    const endpointId = machine === undefined ? null : (rows.find((row) => row.id === machine || row.daemonId === machine)?.id ?? machine);
+    const endpointId = machine === undefined ? null : endpointIdIn(rows, machine);
     const remote = endpointId !== null && endpointId !== workspaceId ? endpointId : null;
     const connection = useEndpointConnection(remote ?? '');
     // The mirror refuses a machine by the id the node names it with.

@@ -27,10 +27,13 @@ enum TransportWords {
     static var setupFailed: String {
         String(localized: "Could not set up the direct connection. Try again.", bundle: .module)
     }
+    static var stoppedAnswering: String {
+        String(localized: "The machine stopped answering over the direct connection.", bundle: .module)
+    }
     /// A machine refused as older, at the protocol check and at the direct handshake.
     static var olderMachine: String {
         String(
-            localized: "This machine runs an older Ruimte. Update Ruimte there, or restart it to pick up the update.",
+            localized: "Update Ruimte on this machine. If you just did, restart it.",
             bundle: .module)
     }
 }
@@ -107,7 +110,7 @@ public enum DirectIdentity {
             DeviceKey.verify(signature: try string(daemon, "signature"), message: message, publicKey: machineKey)
         else {
             throw TransportFailure.invalid(
-                String(localized: "The machine did not prove its identity over this connection.", bundle: .module))
+                String(localized: "The machine could not prove its identity.", bundle: .module))
         }
         let signature = try signer.sign(
             clientChannelMessage(machineID: machineID, challenge: nonce, publicKey: signer.publicKey, binding: binding))
@@ -115,8 +118,8 @@ public enum DirectIdentity {
             "type": .string("direct.key"), "protocol": .number(Double(WireConstants.protocolVersion)),
             "challenge": .string(nonce), "publicKey": .string(signer.publicKey), "signature": .string(signature),
         ]
-        if challenge["compression"]?.arrayValue?.contains(.string(WireConstants.directCompression)) == true {
-            fields["compression"] = .string(WireConstants.directCompression)
+        if let compression = DirectCompression.chosen(from: challenge["compression"]) {
+            fields["compression"] = .string(compression.name)
         }
         return try WireSchema.validate("DirectProofFrameSchema", .object(fields))
     }
@@ -161,6 +164,7 @@ public enum DirectIdentity {
 
     /// What a machine signs at its door on the local network: `lanDoorMessage` in `packages/pulsar/src/signing.ts`.
     public static func lanDoorMessage(nonce: String, machineID: String, publicKey: String) throws -> String {
-        SigningPurposes.lanDoor + "\n" + (try wireText(.array([.string(nonce), .string(machineID), .string(publicKey)])))
+        SigningPurposes.lanDoor + "\n"
+            + (try wireText(.array([.string(nonce), .string(machineID), .string(publicKey)])))
     }
 }

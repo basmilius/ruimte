@@ -1,34 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { rm } from 'node:fs/promises';
 import { MAX_MESSAGE_TURNS } from '@adecore/agents/coordination';
 import { ManualClock } from '@adecore/agents/testing';
-import type { ProjectContent } from '@ruimte/contracts';
 import type { ProjectStore } from '../projects/project-store.ts';
-import { bootTestDaemon, itemsOf, releasedProject, turnsOf, invokeTool, type TestDaemon } from '../testing/test-daemon.ts';
+import { canvasContent } from '../testing/canvas-content.ts';
+import { bootTestDaemon, itemsOf, releasedProject, turnsOf, invokeTool, stopAll, type TestDaemon } from '../testing/test-daemon.ts';
 import { NO_REPLY_NOTICE } from './notices.ts';
 
 /* Two chats a person opened beside each other, plus a note nothing links to: a message travels only along a line. */
-function content(): ProjectContent {
-    return {
-        name: 'repo',
-        color: '#123456',
-        views: [
-            {
-                kind: 'canvas',
-                id: 'main',
-                name: 'Canvas',
-                nodes: [
-                    { id: 'chat-lead', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' },
-                    { id: 'chat-other', kind: 'chat', title: 'Builder', x: 600, y: 0, w: 560, h: 640, provider: 'claude' },
-                    { id: 'note-1', kind: 'note', title: 'A note', x: 600, y: 700, w: 320, h: 200 }
-                ],
-                texts: [],
-                edges: [],
-                layouts: []
-            }
-        ]
-    };
-}
+const CONTENT = canvasContent([
+    { id: 'chat-lead', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' },
+    { id: 'chat-other', kind: 'chat', title: 'Builder', x: 600, y: 0, w: 560, h: 640, provider: 'claude' },
+    { id: 'note-1', kind: 'note', title: 'A note', x: 600, y: 700, w: 320, h: 200 }
+]);
 
 let root: string;
 let home: string;
@@ -39,18 +22,12 @@ let projectId: string;
 let running: TestDaemon[];
 
 beforeEach(async () => {
-    ({ root, home, folder, store, projectId } = await releasedProject('ruimte-message-', content()));
+    ({ root, home, folder, store, projectId } = await releasedProject('ruimte-message-', CONTENT));
     clock = new ManualClock();
     running = [];
 });
 
-afterEach(async () => {
-    for (const daemon of running) {
-        await daemon.stop();
-    }
-    store.closeAll();
-    await rm(root, { recursive: true, force: true });
-});
+afterEach(() => stopAll(running, store, root));
 
 async function boot(): Promise<TestDaemon> {
     const daemon = await bootTestDaemon({ home, store, clock });

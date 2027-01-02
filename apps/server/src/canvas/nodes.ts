@@ -1,5 +1,5 @@
 import { ToolRefusal } from '@adecore/agents/context';
-import { isAgentKind, type ProjectCanvasView, type ProjectContent, type ProjectEdge, type ProjectNode } from '@ruimte/contracts';
+import { isAgentKind, withMemberIds, type ProjectCanvasView, type ProjectContent, type ProjectEdge, type ProjectNode } from '@ruimte/contracts';
 import { field, orNote } from '../agent-calls/host.ts';
 import { newId } from '../projects/ids.ts';
 import { refuseMissingNodes } from '../views/own-view.ts';
@@ -23,8 +23,8 @@ export function canvasFull(canvas: ProjectCanvasView, adding: number): ToolRefus
     );
 }
 
-// What a caller may pick instead of a beside that is nowhere; a full canvas would bury the refusal, so it says where to look.
-const BESIDE_LINES_MAX = 20;
+// The nodes or lines a refusal lists as alternatives; a full canvas would bury the refusal, so past this it says where to look.
+export const REFUSAL_LINES_MAX = 20;
 
 /*
  * What a refusal about a node id may offer instead. `takes` is what the tool that refused would
@@ -33,7 +33,7 @@ const BESIDE_LINES_MAX = 20;
  */
 export function nodeLines(canvas: ProjectCanvasView, options: { takes?: (node: ProjectNode) => boolean; empty?: string } = {}): string[] {
     const nodes = options.takes === undefined ? canvas.nodes : canvas.nodes.filter(options.takes);
-    if (nodes.length > BESIDE_LINES_MAX) {
+    if (nodes.length > REFUSAL_LINES_MAX) {
         return [`detail\tnode_list\tthe ${canvas.nodes.length} nodes of ${canvas.id}`];
     }
     return orNote(
@@ -73,9 +73,25 @@ export function nodesNamed(
     return ids.map((id) => canvas.nodes.find((node) => node.id === id)!);
 }
 
+/* The canvas without these nodes, the lines that touch them and their places in a group that spells out its members. */
+export function withoutNodes(canvas: ProjectCanvasView, gone: ReadonlySet<string>): ProjectCanvasView {
+    const nodes = canvas.nodes
+        .filter((node) => !gone.has(node.id))
+        .map((node) =>
+            node.memberIds?.some((member) => gone.has(member))
+                ? withMemberIds(
+                      node,
+                      node.memberIds.filter((member) => !gone.has(member))
+                  )
+                : node
+        );
+
+    return { ...canvas, nodes, edges: canvas.edges.filter((edge) => !gone.has(edge.from) && !gone.has(edge.to)) };
+}
+
 /*
  * The line `node_new` draws from whoever called it into what it made. A terminal or a chat reads
- * what a line brings it, so it gets the context line `agent` draws, label and all; nothing else
+ * what a line brings it, so it gets the context line `agent_start` draws, label and all; nothing else
  * reads, so its line carries the role that says who put the node there and nothing more.
  */
 export function openingEdge(from: string, node: ProjectNode, content: ProjectContent): ProjectEdge {

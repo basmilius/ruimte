@@ -4,18 +4,18 @@
         "body": "{{node}} in {{project}} wants to see and operate {{app}} on this machine.",
         "bodyNoProject": "{{node}} wants to see and operate {{app}} on this machine.",
         "unnamed": "An agent",
-        "scope": "\"Allow this time\" lasts until the agent's turn ends. \"Always allow\" lets every agent on this machine use {{app}}.",
+        "scope": "\"Allow this time\" ends with the agent's turn. \"Always allow\" lets every agent on this machine use {{app}}.",
         "ruimte": "In Ruimte an agent can do anything you can, at your own risk.",
         "once": "Allow this time",
         "always": "Always allow",
         "deny": "Deny"
     },
     "secret": {
-        "privacyLaunch": "Saved on this machine as {{variable}}. Only {{launch}} gets it, never the agent",
-        "privacyFile": "Kept out of chat, in a private file this agent's commands can read for 24 hours",
-        "privacyFiles": "Kept out of chat, in private files this agent's commands can read for 24 hours",
-        "privacyFileKept": "Kept out of chat, in a private file this agent's commands can read",
-        "privacyFilesKept": "Kept out of chat, in private files this agent's commands can read",
+        "privacyLaunch": "Saved on this machine as {{variable}}. Only {{launch}} gets it, the agent never does",
+        "privacyFile": "Never shown in the chat. This agent's commands can read it for 24 hours",
+        "privacyFiles": "Never shown in the chat. This agent's commands can read them for 24 hours",
+        "privacyFileKept": "Never shown in the chat. This agent's commands can read it",
+        "privacyFilesKept": "Never shown in the chat. This agent's commands can read them",
         "lifetime": {
             "label": "Keep for",
             "day": "Keep for 1 day",
@@ -45,10 +45,18 @@
         "edit": "Point {{hostname}} → port {{port}}",
         "remove": "Remove {{hostname}}",
         "hostHeader": "Host header {{header}}",
-        "stale": "{{hostname}} changed since the agent asked. Decline this and ask again.",
+        "stale": "{{hostname}} changed after the agent asked. Decline this and let it ask again.",
         "confirm": "Confirm",
         "confirming": "Confirming…",
         "decline": "Decline"
+    },
+    "browserRun": {
+        "heading": "Let an agent open {{host}}?",
+        "body": "{{node}} in {{project}} wants to reach public addresses with a browser of its own.",
+        "bodyNoProject": "{{node}} wants to reach public addresses with a browser of its own.",
+        "scope": "The browser starts empty, without your sign-ins. Your answer holds for every public address until this browser closes.",
+        "allow": "Allow",
+        "deny": "Don't allow"
     },
     "mergeProposal": {
         "merge": "Merge {{branch}} into {{into}}",
@@ -57,11 +65,13 @@
         "hooks_one": "This merge runs a hook from the repository:",
         "hooks_other": "This merge runs {{count}} hooks from the repository:",
         "configured": "Set in git config, runs on {{events}}",
-        "warning": "Hooks run as you, with access to everything you can reach on this machine.",
-        "stale": "A hook changed since the agent asked. Decline this and ask again.",
-        "confirm": "Confirm",
+        "warning": "Hooks can do anything on this machine that you can.",
+        "stale": "A hook changed after the agent asked. Decline this and let it ask again.",
+        "confirm": "Merge",
         "confirming": "Confirming…",
-        "decline": "Decline"
+        "decline": "Decline",
+        "anyway": "Merge anyway",
+        "viewChanges": "View changes"
     },
     "waiting": {
         "heading": "Waiting for you in its terminal",
@@ -77,11 +87,13 @@
     },
     "launchApproval": {
         "heading": "Run {{name}} on this machine?",
+        "headingInWorktree": "Run {{name}} in the worktree {{worktree}}?",
         "headingUnnamed": "Run this launch on this machine?",
         "body": "It runs only once you approve it:",
         "group": "{{name}} starts these once you approve them:",
-        "again": "A change to a command, folder or variable asks again.",
-        "changed": "{{name}} changed since this card asked. Start it again to see what it runs now.",
+        "again": "You approve it again after a change to a command, folder or variable.",
+        "everyWorktree": "Agents may then start it in every worktree of this project. You approve it again after a change to a command, folder or variable.",
+        "changed": "{{name}} changed after this card appeared. Start it again to see what it runs now.",
         "gone": "This card is gone or was answered elsewhere.",
         "confirm": "Approve and start",
         "confirmRestart": "Approve and restart",

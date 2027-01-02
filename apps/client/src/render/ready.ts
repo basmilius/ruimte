@@ -1,21 +1,15 @@
-import { isExtensionErrorCode, type ExtensionErrorCode } from '@ruimte/contracts';
+import { isExtensionErrorCode } from '@ruimte/contracts';
 import { RenderError, type RenderClock } from '@/render-port/render-port';
+import type { Failure } from './sources';
 
 /*
  * When what the stage draws has settled: its fonts are there, nothing in it says it is still busy, every image is decoded,
  * and then two frames pass without a change. The loop is pure over a clock and a page it is handed, so a test drives both.
  */
 
-export type ReadyClock = RenderClock;
-
-export interface ReadyFailure {
-    code: ExtensionErrorCode;
-    message: string;
-}
-
 /* What the page holds now: why it failed, or what it still waits on, and what to decode once nothing does. */
 export interface ReadyInspection {
-    failure: ReadyFailure | null;
+    failure: Failure | null;
     pending: string[];
     decode: (() => Promise<void>)[];
 }
@@ -36,23 +30,20 @@ const QUIET_FRAMES = 2;
 
 class Expired extends Error {}
 
-export async function waitUntilReady(page: ReadyPage, clock: ReadyClock, deadlineMs: number = RENDER_DEADLINE_MS): Promise<void> {
+export async function waitUntilReady(page: ReadyPage, clock: RenderClock, deadlineMs: number = RENDER_DEADLINE_MS): Promise<void> {
     let changes = 0;
     let wake: (() => void) | null = null;
-    let expire: (reason: Expired) => void = () => undefined;
-    const expired = new Promise<never>((_resolve, reject) => {
-        expire = reject;
-    });
+    const expired = Promise.withResolvers<never>();
     // Nobody may wait on it when the deadline passes between two awaits.
-    expired.catch(() => undefined);
+    expired.promise.catch(() => undefined);
 
-    const deadline = clock.setTimeout(() => expire(new Expired()), deadlineMs);
+    const deadline = clock.setTimeout(() => expired.reject(new Expired()), deadlineMs);
     const stop = page.watch(() => {
         changes += 1;
         wake?.();
     });
-    const within = <Value>(work: Promise<Value>): Promise<Value> => Promise.race([work, expired]);
-    const after = (ms: number, wakes: boolean): Promise<void> =>
+    const within = <Value>(work: Promise<Value>): Promise<Value> => Promise.race([work, expired.promise]);
+    const after = (ms: number): Promise<void> =>
         new Promise<void>((resolve) => {
             const timer = clock.setTimeout(done, ms);
 
@@ -62,9 +53,7 @@ export async function waitUntilReady(page: ReadyPage, clock: ReadyClock, deadlin
                 resolve();
             }
 
-            if (wakes) {
-                wake = done;
-            }
+            wake = done;
         });
     const frame = (): Promise<void> =>
         new Promise<void>((resolve) => {
@@ -93,7 +82,7 @@ export async function waitUntilReady(page: ReadyPage, clock: ReadyClock, deadlin
             }
 
             if (inspection.pending.length > 0) {
-                await within(after(POLL_MS, true));
+                await within(after(POLL_MS));
                 continue;
             }
 
@@ -104,8 +93,8 @@ export async function waitUntilReady(page: ReadyPage, clock: ReadyClock, deadlin
             const before = changes;
 
             await within(
-                Promise.all(inspection.decode.map((decode) => decode())).catch((e: unknown) => {
-                    throw new RenderError('failed', e instanceof RenderError ? e.message : 'An image could not be shown');
+                Promise.all(inspection.decode.map((decode) => decode())).catch(() => {
+                    throw new RenderError('failed', 'An image could not be shown');
                 })
             );
 
@@ -140,7 +129,7 @@ export async function waitUntilReady(page: ReadyPage, clock: ReadyClock, deadlin
 }
 
 /* The clock of the page itself. */
-export function pageClock(): ReadyClock {
+export function pageClock(): RenderClock {
     return {
         setTimeout: (run, ms) => window.setTimeout(run, ms),
         clearTimeout: (handle) => window.clearTimeout(handle as number),
@@ -162,7 +151,31 @@ export const RENDER_ERROR_CODE = 'data-render-error-code';
  * `ready` once its picture loaded and `failed` when it could not be laid out, or its picture did not load, and shows its
  * source instead.
  */
-export const DIAGRAM_STATE = 'data-diagram-state';
+const DIAGRAM_STATE = 'data-diagram-state';
+
+/* Marks what a member of a scene draws, and the event that tells its boundary to draw the frame instead (`member.tsx`). */
+export const RENDER_MEMBER = 'data-render-member';
+export const MEMBER_FAILED = 'render-member-failed';
+
+/*
+ * Hands a failure found in the page to the member of a scene it stands in, and whether there is one. The member counts as
+ * pending until its boundary took it down, so the stage never settles on what failed.
+ */
+function failMember(element: Element): boolean {
+    const member = element.closest(`[${RENDER_MEMBER}]`);
+
+    if (member === null) {
+        return false;
+    }
+
+    // Only once: writing the mark is a change of the page, which has it looked at again before React draws the frame.
+    if (!member.hasAttribute(RENDER_PENDING)) {
+        member.setAttribute(RENDER_PENDING, 'the frame of a node');
+        member.dispatchEvent(new CustomEvent(MEMBER_FAILED));
+    }
+
+    return true;
+}
 
 function describe(element: Element): string {
     const pending = element.getAttribute(RENDER_PENDING);
@@ -174,7 +187,7 @@ function describe(element: Element): string {
     return element.closest(`[${DIAGRAM_STATE}]`) !== null ? 'a diagram' : `a busy ${element.tagName.toLowerCase()}`;
 }
 
-function failureOf(element: Element): ReadyFailure {
+function failureOf(element: Element): Failure {
     const code = element.getAttribute(RENDER_ERROR_CODE);
 
     return {
@@ -184,19 +197,21 @@ function failureOf(element: Element): ReadyFailure {
 }
 
 /* What the container holds now, as the loop reads it. */
-export function inspectContainer(container: HTMLElement): ReadyInspection {
+function inspectContainer(container: HTMLElement): ReadyInspection {
     const failed = container.querySelector(`[${RENDER_ERROR}]`);
 
     if (failed !== null) {
         return { failure: failureOf(failed), pending: [], decode: [] };
     }
 
-    if (container.querySelector(`[${DIAGRAM_STATE}="failed"]`) !== null) {
+    const diagrams = [...container.querySelectorAll(`[${DIAGRAM_STATE}="failed"]`)];
+
+    if (diagrams.some((diagram) => !failMember(diagram))) {
         return { failure: { code: 'failed', message: 'A diagram could not be drawn' }, pending: [], decode: [] };
     }
 
     const images = [...container.querySelectorAll('img')];
-    const sourceless = images.find((image) => !image.hasAttribute(RENDER_PENDING) && image.getAttribute('src') === null);
+    const sourceless = images.find((image) => !image.hasAttribute(RENDER_PENDING) && image.getAttribute('src') === null && !failMember(image));
 
     if (sourceless !== undefined) {
         return { failure: { code: 'failed', message: `An image has no source${sourceless.alt ? `: ${sourceless.alt}` : ''}` }, pending: [], decode: [] };
@@ -212,7 +227,15 @@ export function inspectContainer(container: HTMLElement): ReadyInspection {
     return {
         failure: null,
         pending: [...new Set(pending)],
-        decode: images.map((image) => () => image.decode())
+        decode: images.map((image) => async () => {
+            try {
+                await image.decode();
+            } catch (e) {
+                if (!failMember(image)) {
+                    throw e;
+                }
+            }
+        })
     };
 }
 
@@ -233,6 +256,6 @@ export function containerPage(container: HTMLElement): ReadyPage {
                 container.removeEventListener('error', changed, true);
             };
         },
-        fonts: () => container.ownerDocument.fonts?.ready ?? Promise.resolve()
+        fonts: () => container.ownerDocument.fonts.ready
     };
 }

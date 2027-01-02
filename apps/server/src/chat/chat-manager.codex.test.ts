@@ -8,10 +8,9 @@ import { generatedImageAttachment, type ChatInfo } from '@ruimte/contracts';
 import type { ContextSource } from '@ruimte/contracts';
 import { CONTEXT_LEAD, chatPrompt, contextPrompt, toolsNote } from '../context/context-note.ts';
 import { ProviderRegistry } from '../providers/registry.ts';
-import { OPEN_BOUNDS } from '../sessions/open-bounds-test-helpers.ts';
 import { RUIMTE_SKILLS } from '../skills/catalog.ts';
 import { testChatManager, type TestChatOptions } from './chat-manager-test-helpers.ts';
-import { retire } from './chat-manager.fixture.test.ts';
+import { LINKED, retire } from './chat-manager.fixture.test.ts';
 import { ChatManager } from './chat-manager.ts';
 import { ChatRecorder } from './chat-test-helpers.ts';
 
@@ -32,13 +31,10 @@ function turnInputs() {
     return requests.filter((request) => request.method === 'turn/start').map((request) => request.params.input as Array<Record<string, unknown>>);
 }
 
-// The device of the session this line was written for; the Claude test asserts against the same call.
-const LINKED: ContextSource[] = [{ id: 'dev-1', kind: 'device', title: 'iPhone 18 Pro Max' }];
-
 const providers = new ProviderRegistry({ detect: async () => ({ installed: true, version: '0.0.0' }) });
 
 function makeManager(extra: Partial<TestChatOptions> = {}) {
-    return testChatManager({ ...OPEN_BOUNDS, providers, store, attachments, spawn: codex.spawn, env: { PATH: process.env.PATH, HOME: home }, ...extra });
+    return testChatManager({ providers, store, attachments, spawn: codex.spawn, env: { PATH: process.env.PATH, HOME: home }, ...extra });
 }
 
 beforeEach(async () => {
@@ -509,18 +505,12 @@ describe('Codex generated image attachments', () => {
 });
 
 test.each(['clear', 'kill'])('%s waits for an in-flight generated image before deleting its files', async (action) => {
-    let started!: () => void;
-    let release!: () => void;
-    const saving = new Promise<void>((resolve) => {
-        started = resolve;
-    });
-    const resumed = new Promise<void>((resolve) => {
-        release = resolve;
-    });
+    const saving = Promise.withResolvers<void>();
+    const resumed = Promise.withResolvers<void>();
     class HeldImages extends AttachmentStore {
         override async saveGenerated(chatId: string, ref: string, upload: Parameters<AttachmentStore['saveGenerated']>[2]) {
-            started();
-            await resumed;
+            saving.resolve();
+            await resumed.promise;
             return super.saveGenerated(chatId, ref, upload);
         }
     }
@@ -529,9 +519,9 @@ test.each(['clear', 'kill'])('%s waits for an in-flight generated image before d
     manager.core.subscribe('c1', recorder.sink());
     await open('held-image');
     await manager.core.send('held-image', 'image:success');
-    await saving;
+    await saving.promise;
     const deleted = action === 'clear' ? manager.core.clear('held-image', true) : manager.core.kill('held-image');
-    release();
+    resumed.resolve();
     await deleted;
     expect(await Bun.file(attachments.folderOf('held-image')).exists()).toBe(false);
     if (action === 'clear') {

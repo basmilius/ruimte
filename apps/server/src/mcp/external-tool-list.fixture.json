@@ -149,8 +149,10 @@
                     "type": "string",
                     "items": null,
                     "enum": [
+                        "browser_steps",
                         "diagram",
                         "drawing",
+                        "home",
                         "layout",
                         "models",
                         "nodes",
@@ -907,8 +909,10 @@
                     "type": "string",
                     "items": null,
                     "enum": [
+                        "browser_steps",
                         "diagram",
                         "drawing",
+                        "home",
                         "layout",
                         "models",
                         "nodes",
@@ -4210,8 +4214,10 @@
                     "type": "string",
                     "items": null,
                     "enum": [
+                        "browser_steps",
                         "diagram",
                         "drawing",
+                        "home",
                         "layout",
                         "models",
                         "nodes",

@@ -1,35 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { readFile, rm } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ManualClock } from '@adecore/agents/testing';
 import { fileExists } from '@adecore/utils/fs';
-import type { ChatItem, Plan, ProjectContent } from '@ruimte/contracts';
+import type { Plan } from '@ruimte/contracts';
 import { PLAN_RESUME_PREAMBLE, RESUME_PROMPT } from '../chat/chat-manager.ts';
+import { leadAndShellProject, sayAndSettle } from '../chat/lead-chat-test-helpers.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
-import { bootTestDaemon, invokeTool, releasedProject, type TestDaemon } from '../testing/test-daemon.ts';
+import { bootTestDaemon, invokeTool, releasedProject, stopAll, turnsOf, type TestDaemon } from '../testing/test-daemon.ts';
+import { planToolkit } from '../tools/plan-tools.ts';
+import { refusalCode } from '../tools/tool-test-helpers.ts';
 import type { SessionEvent } from '../wire.ts';
 import { planFileName } from './plan-store.ts';
-
-function content(): ProjectContent {
-    return {
-        name: 'repo',
-        color: '#123456',
-        views: [
-            {
-                kind: 'canvas',
-                id: 'main',
-                name: 'Canvas',
-                nodes: [
-                    { id: 'chat-lead', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' },
-                    { id: 'term-lead', kind: 'terminal', title: 'Shell', x: 0, y: 700, w: 560, h: 360 }
-                ],
-                texts: [],
-                edges: [],
-                layouts: []
-            }
-        ]
-    };
-}
 
 const DOCUMENT = JSON.stringify({
     meta: { title: 'Ship the feature' },
@@ -49,18 +31,12 @@ let clock: ManualClock;
 let running: TestDaemon[];
 
 beforeEach(async () => {
-    ({ root, home, folder, store } = await releasedProject('ruimte-plans-', content()));
+    ({ root, home, folder, store } = await releasedProject('ruimte-plans-', leadAndShellProject()));
     clock = new ManualClock();
     running = [];
 });
 
-afterEach(async () => {
-    for (const daemon of running) {
-        await daemon.stop();
-    }
-    store.closeAll();
-    await rm(root, { recursive: true, force: true });
-});
+afterEach(() => stopAll(running, store, root));
 
 async function boot(installed: ('claude' | 'codex')[] = ['claude']): Promise<TestDaemon> {
     const daemon = await bootTestDaemon({ home, store, clock, installed });
@@ -79,10 +55,6 @@ async function newPlan(daemon: TestDaemon, document = DOCUMENT): Promise<string>
     const [kind, planId] = lines[0]!.split('\t');
     expect(kind).toBe('plan');
     return planId!;
-}
-
-function refusalCode(lines: string[]): string | undefined {
-    return lines[0]!.startsWith('refused\t') ? lines[0]!.split('\t')[1] : undefined;
 }
 
 async function planOf(daemon: TestDaemon, planId: string): Promise<Plan> {
@@ -137,6 +109,14 @@ describe('plan tools', () => {
         expect(markdown[0]).toMatch(/^plan\tplan-[a-z0-9]+\trev 0\tsteps\tFrom a list$/);
         const read = await invokeTool(daemon, 'chat-lead', 'plan_read', {});
         expect(read[0]).toMatch(/^Plan "From a list" \(plan-[a-z0-9]+, steps, rev 0\): 1 of 2 done$/);
+    });
+
+    test('the example of the plan guide is a document plan_new takes', async () => {
+        const daemon = await boot();
+        const guide = planToolkit.guides[0]!.lines as readonly string[];
+        const document = guide.find((line) => line.startsWith('example\t'))!.slice('example\t'.length);
+        const dry = await invokeTool(daemon, 'chat-lead', 'plan_new', { dry_run: true, document });
+        expect(dry[0]).toMatch(/^dry-run\tplan-[a-z0-9]+\trev 0\ttest\tTest the split placement$/);
     });
 
     test('the agent is refused person-only, set-by-person and unlocked-by-person where due', async () => {
@@ -238,17 +218,6 @@ describe('plan tools', () => {
 });
 
 describe('plans and the chat they belong to', () => {
-    const turnsOf = (items: readonly ChatItem[]) => items.filter((item) => item.kind === 'turn');
-
-    const say = async (daemon: TestDaemon, chatId: string, text: string): Promise<void> => {
-        const before = turnsOf(daemon.chats.get(chatId)?.thread.list() ?? []).length;
-        await daemon.chats.send(chatId, text);
-        await daemon.until(() => {
-            const chat = daemon.chats.get(chatId);
-            return chat !== undefined && chat.info.activeTurnId === null && turnsOf(chat.thread.list()).length === before + 1;
-        });
-    };
-
     test('a restarted daemon reads the plan, and a resumed turn is told about it', async () => {
         const first = await boot();
         const planId = await newPlan(first);
@@ -284,12 +253,12 @@ describe('plans and the chat they belong to', () => {
     test('a fork gets a copy of the plans, and a change in the fork leaves the original alone', async () => {
         const daemon = await boot(['claude', 'codex']);
         await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder });
-        await say(daemon, 'chat-lead', 'one');
+        await sayAndSettle(daemon, 'chat-lead', 'one');
         const planId = await newPlan(daemon);
         await invokeTool(daemon, 'chat-lead', 'plan_set', { step_id: ['build'], state: 'done' });
         const events = listen(daemon);
 
-        const turn = turnsOf(daemon.chats.get('chat-lead')!.thread.list())[0]!;
+        const turn = turnsOf(daemon, 'chat-lead')[0]!;
         const answer = await daemon.request('chat.fork', { chatId: 'chat-lead', turnId: turn.id, provider: 'codex' });
         expect(answer).toMatchObject({ ok: true });
         const { nodeId } = (answer as { result: { nodeId: string } }).result;

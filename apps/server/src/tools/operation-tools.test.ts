@@ -1,30 +1,14 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { rm } from 'node:fs/promises';
 import { ManualClock } from '@adecore/agents/testing';
-import type { ChatTurnItem, ProjectContent } from '@ruimte/contracts';
 import type { ProjectStore } from '../projects/project-store.ts';
+import { canvasContent } from '../testing/canvas-content.ts';
 import { bootTestDaemon, releasedProject, invokeTool, type TestDaemon } from '../testing/test-daemon.ts';
 
-function content(): ProjectContent {
-    return {
-        name: 'repo',
-        color: '#123456',
-        views: [
-            {
-                kind: 'canvas',
-                id: 'main',
-                name: 'Canvas',
-                nodes: [
-                    { id: 'chat-lead', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' },
-                    { id: 'term-other', kind: 'terminal', title: 'Other', x: 0, y: 700, w: 560, h: 360 }
-                ],
-                texts: [],
-                edges: [],
-                layouts: []
-            }
-        ]
-    };
-}
+const CONTENT = canvasContent([
+    { id: 'chat-lead', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' },
+    { id: 'term-other', kind: 'terminal', title: 'Other', x: 0, y: 700, w: 560, h: 360 }
+]);
 
 let root: string;
 let store: ProjectStore;
@@ -32,7 +16,7 @@ let daemon: TestDaemon;
 
 beforeEach(async () => {
     let home: string;
-    ({ root, home, store } = await releasedProject('ruimte-operations-', content()));
+    ({ root, home, store } = await releasedProject('ruimte-operations-', CONTENT));
     daemon = await bootTestDaemon({ home, store, clock: new ManualClock() });
 });
 
@@ -55,7 +39,7 @@ function firstTurnDone(chatId: string): boolean {
         daemon.chats
             .get(chatId)
             ?.thread.list()
-            .some((item): item is ChatTurnItem => item.kind === 'turn' && item.state === 'done') === true
+            .some((item) => item.kind === 'turn' && item.state === 'done') === true
     );
 }
 
@@ -146,6 +130,20 @@ test('a node that is no agent the caller started names no operation, even one th
     }
     expect((await operation('term-other', `agent.start:${agent}`))[0]).toStartWith('refused\tnot-yours\t');
     expect((await operation('chat-lead', `agent.start:${agent}`))[0]).toBe(`operation\tagent.start:${agent}\tagent.start\tqueued`);
+});
+
+test('a cancel that names a node of somebody else stops none of them', async () => {
+    const [line] = await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude', prompt: 'slow' });
+    const child = line!.split('\t')[0]!;
+
+    await daemon.worker.settled();
+    await daemon.until(() => daemon.chats.get(child)?.info.status === 'running');
+
+    expect((await cancel('chat-lead', `team.start:${child},term-other`))[0]).toStartWith('refused\tunknown-operation\t');
+    expect(await operation('chat-lead', child)).toEqual([
+        `operation\tagent.start:${child}\tagent.start\trunning`,
+        `agent\t${child}\trunning\t-\tit is working`
+    ]);
 });
 
 test('the parent that stops a child cancels its task, so nothing wakes it', async () => {

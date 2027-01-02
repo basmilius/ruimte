@@ -1,26 +1,218 @@
 {
-  "sourceLanguage" : "en",
-  "strings" : {
-    "Converted to euros at the ECB rate of %@." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Omgerekend naar euro's tegen de ECB-koers van %@."
+  "sourceLanguage": "en",
+  "strings": {
+    "%@, and %lld more": {
+      "comment": "What an agent asks, and how many more things it waits on",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, en nog %2$lld"
           }
         }
       }
     },
-    "Showing US dollars until a euro exchange rate is available." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bedragen staan in Amerikaanse dollars tot er een wisselkoers voor de euro is."
+    "Asks a question": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stelt een vraag"
+          }
+        }
+      }
+    },
+    "Asks for a secret": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vraagt om een secret"
+          }
+        }
+      }
+    },
+    "At most 10 MiB in total per message.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoogstens 10 MiB in totaal per bericht."
+          }
+        }
+      }
+    },
+    "Choose up to 8 files per message.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kies maximaal 8 bestanden per bericht."
+          }
+        }
+      }
+    },
+    "Messages can contain at most 120,000 characters.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berichten mogen hoogstens 120.000 tekens bevatten."
+          }
+        }
+      }
+    },
+    "Showing US dollars until a euro exchange rate is available.": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bedragen staan in Amerikaanse dollars tot er een wisselkoers voor de euro is."
+          }
+        }
+      }
+    },
+    "Suggests a project": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stelt een project voor"
+          }
+        }
+      }
+    },
+    "Waiting for your answer": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wacht op je antwoord"
+          }
+        }
+      }
+    },
+    "Waiting in the terminal": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wacht in de terminal"
+          }
+        }
+      }
+    },
+    "Wants to change a tunnel": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wil een tunnel wijzigen"
+          }
+        }
+      }
+    },
+    "Wants to edit a file": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wil een bestand bewerken"
+          }
+        }
+      }
+    },
+    "Wants to merge a branch": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wil een branch mergen"
+          }
+        }
+      }
+    },
+    "Wants to merge, runs %lld hooks": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Wants to merge, runs 1 hook"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Wants to merge, runs %lld hooks"
+                }
+              }
+            }
+          }
+        },
+        "nl": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Wil mergen, draait 1 hook"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Wil mergen, draait %lld hooks"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Wants to open a public address": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wil een openbaar adres openen"
+          }
+        }
+      }
+    },
+    "Wants to run a command": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wil een commando uitvoeren"
+          }
+        }
+      }
+    },
+    "Wants to start a launch": {
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wil een launch starten"
+          }
+        }
+      }
+    },
+    "Wants to use %@": {
+      "comment": "%@ is a tool of an agent",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wil %@ gebruiken"
           }
         }
       }
     }
   },
-  "version" : "1.0"
+  "version": "1.0"
 }

@@ -157,7 +157,7 @@ export const RUIMTE_EDITOR_KEYMAP = resolveKeymap(RUIMTE_KEYMAP_OVERRIDES);
 
 /*
  * The key of an editor or language command on a platform, from the one table the editor binds its keys
- * with (`@adecore/editor/keymap`), before a person rebinds it (`shell/shortcut-overrides.ts`). Undefined where
+ * with (`@adecore/editor/keymap`), before a person rebinds it (`surface/shortcut-overrides.ts`). Undefined where
  * the platform has no key for it.
  */
 export function shortcutFor(id: KeymapId, apple: boolean): Shortcut | undefined {

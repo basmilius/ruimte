@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
-import { readFile, writeFile } from 'node:fs/promises';
+import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tempHomes } from '../temp-home-test-helpers.ts';
 import { crossOriginHeaders, decideAccess, handleLocalTicketRequest, isOwner, originAllowed, preflightHeaders, reachabilityOf, withHeaders } from './access.ts';
@@ -75,7 +75,7 @@ describe('AuthStore', () => {
         expect(await store.revoke(sessionId)).toBe(true);
         expect(await store.revoke(sessionId)).toBe(false);
         expect(await store.noteSeen(sessionId)).toBeNull();
-        expect(await store.hasSession(sessionId)).toBe(false);
+        expect(await store.standing(sessionId)).toBeNull();
     });
 
     test('a revoked key gets nothing for its next statement, however good', async () => {
@@ -116,6 +116,65 @@ describe('AuthStore', () => {
         expect(await reopened.sessionForPublicKey(revokedKey)).toBeNull();
         expect(await reopened.sessionForPublicKey(otherKey)).toEqual(expect.any(String));
         expect(await reopened.admitStatement({ ...statement(revokedKey), nonce: 'm'.repeat(22) })).toEqual({ refused: 'revoked' });
+    });
+
+    test('leaving takes every client on a machine that never wrote down which account it is on', async () => {
+        const { publicKey } = generateKeyPair();
+        const admitted = await store.admitStatement(statement(publicKey));
+        expect(await store.accountBinding()).toBeUndefined();
+
+        expect(await store.leaveAccount()).toEqual(['sessionId' in admitted ? admitted.sessionId : '']);
+        expect(await store.sessionForPublicKey(publicKey)).toBeNull();
+    });
+
+    test('a push subscription that does not read costs only itself', async () => {
+        const { publicKey } = generateKeyPair();
+        const revoked = generateKeyPair().publicKey;
+        await writeFile(
+            join(home, 'auth.json'),
+            JSON.stringify({
+                sessions: [{ id: 'phone', label: 'Phone', publicKey, origin: 'statement', account: 'owner', createdAt: 1, lastSeenAt: 1, push: { handle: 7 } }],
+                revokedKeys: [revoked],
+                account: { id: 'owner', since: 1 }
+            })
+        );
+
+        expect(await store.sessionForPublicKey(publicKey)).toBe('phone');
+        expect(await store.pushSubscriptions()).toEqual([]);
+        expect(await store.accountBinding()).toEqual({ id: 'owner', since: 1 });
+        expect(await store.admitStatement(statement(revoked))).toEqual({ refused: 'revoked' });
+    });
+
+    test('a file that cannot be read for a moment is read again, and nothing is written over it', async () => {
+        const path = join(home, 'auth.json');
+        const sessionId = await admitClient(store, generateKeyPair().publicKey);
+        const kept = await readFile(path, 'utf8');
+        await rm(path);
+        // A folder in its place is a file that is there and gives a read error.
+        await mkdir(path);
+        const reopened = new AuthStore(home, () => clock);
+        await expect(reopened.admitStatement(statement(generateKeyPair().publicKey))).rejects.toMatchObject({ code: 'EISDIR' });
+
+        await rm(path, { recursive: true });
+        await writeFile(path, kept);
+        expect(await reopened.standing(sessionId)).toEqual({ peer: null });
+    });
+
+    test('a file that does not fit lets nobody in, says so and is kept beside the one written after it', async () => {
+        const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+
+        try {
+            const path = join(home, 'auth.json');
+            const unreadable = JSON.stringify({ sessions: [{ id: 7 }], revokedKeys: ['revoked'], account: { id: 'owner', since: 1 } });
+            await writeFile(path, unreadable);
+
+            expect(await store.admitStatement(statement(generateKeyPair().publicKey))).toEqual({ refused: 'no-account' });
+            expect(warn).toHaveBeenCalledTimes(1);
+            expect(await readFile(path, 'utf8')).not.toBe(unreadable);
+            expect(await readFile(`${path}.corrupt`, 'utf8')).toBe(unreadable);
+        } finally {
+            warn.mockRestore();
+        }
     });
 });
 

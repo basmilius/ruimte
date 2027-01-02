@@ -106,7 +106,7 @@ export function mergeHooks(config: unknown, kind: AgentKind): SettingsMerge {
     if (!shapeKept) {
         return { config: {}, changed: false, refused: true };
     }
-    const root: Record<string, unknown> = { ...(config as Record<string, unknown>) };
+    const root: Record<string, unknown> = { ...config };
     const hooks: Record<string, unknown> = isRecord(root.hooks) ? { ...root.hooks } : {};
     const wantedEvents = new Set(HOOK_EVENTS[kind] ?? []);
     let changed = false;
@@ -284,13 +284,8 @@ export async function textOrNull(path: string): Promise<string | null> {
 }
 
 /* Idempotent: the second run on the same file is a no-op. A file that is not JSON, or not an object, is left alone (throws). */
-export function installHooks(link: string, kind: AgentKind): Promise<HooksInstall> {
+export async function installHooks(link: string, kind: AgentKind): Promise<HooksInstall> {
     const key = shapeOf(kind) === 'named' ? NAMED_HOOK : 'hooks';
-    return mergeIntoSettings(link, key, (config) => mergeHooks(config, kind), 'is not a settings object with hooks in the shape the CLI reads');
-}
-
-/* Merges into a JSON settings file of a CLI, written only when the merge changed something; `key` is the one top-level key Ruimte writes under. */
-async function mergeIntoSettings(link: string, key: string, merge: (config: unknown) => SettingsMerge, refusal: string): Promise<HooksInstall> {
     const path = await realOrSelf(link);
     return await editingHookFile(path, async () => {
         for (let attempt = 0; attempt < HOOK_FILE_RETRIES; attempt++) {
@@ -304,9 +299,9 @@ async function mergeIntoSettings(link: string, key: string, merge: (config: unkn
                     throw new Error(`Cannot read ${path}: ${errorText(e)}`);
                 }
             }
-            const { config, changed, refused } = merge(existing);
+            const { config, changed, refused } = mergeHooks(existing, kind);
             if (refused) {
-                throw new HookFileRefused(`${path} ${refusal}, so Ruimte leaves it alone`);
+                throw new HookFileRefused(`${path} is not a settings object with hooks in the shape the CLI reads, so Ruimte leaves it alone`);
             }
             const created = { createdFile: text === null, createdHooksKey: !isRecord(existing) || existing[key] === undefined };
             if (!changed) {
@@ -342,7 +337,7 @@ export function hookPathIn(kind: AgentKind, folder: string): string | null {
 }
 
 /* The folder a CLI reads its own settings from when nothing points it elsewhere; null for a CLI the daemon cannot wire. */
-export function defaultConfigFolder(kind: AgentKind, env: Record<string, string | undefined> = process.env): string | null {
+export function defaultConfigFolder(kind: AgentKind, env: Record<string, string | undefined>): string | null {
     if (kind === 'claude') {
         return env.CLAUDE_CONFIG_DIR ?? join(env.HOME ?? homedir(), '.claude');
     }
@@ -369,7 +364,7 @@ const FORMER_CODEX_RULES: CodexRules = { app: 'Ruimte', commands: ['ruimte-conte
 
 export const CODEX_RULES = codexRulesText(FORMER_CODEX_RULES);
 
-export function codexRulesPathIn(folder: string): string {
+function codexRulesPathIn(folder: string): string {
     return codexRulesPathInFolder(folder, FORMER_CODEX_RULES);
 }
 
@@ -379,7 +374,7 @@ export function codexRulesPathIn(folder: string): string {
  */
 export const ANTIGRAVITY_RULES: readonly string[] = ['command(ruimte-context)', 'unsandboxed(ruimte-context)'];
 
-export function antigravitySettingsPathIn(folder: string): string {
+function antigravitySettingsPathIn(folder: string): string {
     return join(folder, 'antigravity-cli', 'settings.json');
 }
 
@@ -395,15 +390,14 @@ function antigravityAllow(config: unknown): { permissions: Record<string, unknow
 }
 
 /* Takes exactly Ruimte's rules out; a `permissions` key Ruimte created goes with them once nothing else is in it. */
-export function removeAntigravityRules(config: unknown, createdKey: boolean): SettingsMerge & { removed: number } {
+export function removeAntigravityRules(config: unknown, createdKey: boolean): SettingsMerge {
     const found = antigravityAllow(config);
     if (found === null) {
-        return { config: {}, changed: false, refused: true, removed: 0 };
+        return { config: {}, changed: false, refused: true };
     }
     const allow = found.allow.filter((rule) => typeof rule !== 'string' || !ANTIGRAVITY_RULES.includes(rule));
-    const removed = found.allow.length - allow.length;
-    if (removed === 0) {
-        return { config: config as Record<string, unknown>, changed: false, refused: false, removed };
+    if (allow.length === found.allow.length) {
+        return { config: config as Record<string, unknown>, changed: false, refused: false };
     }
     const root: Record<string, unknown> = { ...(config as Record<string, unknown>) };
     const permissions: Record<string, unknown> = { ...found.permissions, allow };
@@ -412,7 +406,7 @@ export function removeAntigravityRules(config: unknown, createdKey: boolean): Se
     } else {
         root.permissions = permissions;
     }
-    return { config: root, changed: true, refused: false, removed };
+    return { config: root, changed: true, refused: false };
 }
 
 export function hasAntigravityRules(config: unknown): boolean {
@@ -422,7 +416,6 @@ export function hasAntigravityRules(config: unknown): boolean {
 
 export interface FolderInstall extends HooksInstall {
     path: string;
-    kind: 'hooks';
 }
 
 /* The rules file of an earlier release in one config folder of a CLI, which an install takes out again; null for a CLI that had none. */
@@ -434,13 +427,9 @@ export function formerRulesPathIn(kind: AgentKind, folder: string): string | nul
     return kind === 'antigravity' ? antigravitySettingsPathIn(folder) : null;
 }
 
-/* The status hooks the daemon puts in one config folder of a CLI, answering what was written where so the caller can say so. */
-export async function installInFolder(kind: AgentKind, folder: string): Promise<FolderInstall[]> {
-    const hookPath = hookPathIn(kind, folder);
+/* The status hooks the daemon puts in one config folder of a CLI, and where; null for a CLI whose hooks the daemon cannot read. */
+export async function installInFolder(kind: AgentKind, folder: string): Promise<FolderInstall | null> {
+    const path = hookPathIn(kind, folder);
 
-    if (hookPath === null) {
-        return [];
-    }
-
-    return [{ path: hookPath, kind: 'hooks', ...(await installHooks(hookPath, kind)) }];
+    return path === null ? null : { path, ...(await installHooks(path, kind)) };
 }

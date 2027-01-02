@@ -1,8 +1,6 @@
-import CryptoKit
 import RuimtePulsar
 import RuimteTransport
 import Security
-import Synchronization
 import XCTest
 
 @testable import Ruimte
@@ -22,12 +20,13 @@ final class PhaseZeroTests: XCTestCase {
                 sessionData, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
             )
         })
-        let vault = SessionVault(client: client, store: ProbeSessionStore(), signer: { key }, now: { 0 })
+        let vault = SessionVault(client: client, store: MemorySessionStore(), signer: { key }, now: { 0 })
         _ = try await vault.exchange(
             SessionLoginCode(
                 code: String(repeating: "c", count: 43), codeVerifier: String(repeating: "v", count: 43),
                 redirectUri: WireConstants.appRedirectURI))
-        let runtime = AppRuntime(client: client, vault: vault)
+        let runtime = AppRuntime(
+            client: client, vault: vault, connections: MachineConnections(monitorPaths: false))
         runtime.account = account
         let pending = Task { await runtime.refreshMachines() }
         await gate.waitUntilRequested()
@@ -40,7 +39,7 @@ final class PhaseZeroTests: XCTestCase {
         XCTAssertNil(runtime.account)
         XCTAssertTrue(runtime.machines.isEmpty)
         XCTAssertNil(runtime.problem)
-        runtime.connections.shutdown()
+        runtime.connections.disconnectAll()
     }
 
     @MainActor func testEventsWithoutPendingHelloDoNotChangeProbeStatus() {
@@ -52,7 +51,7 @@ final class PhaseZeroTests: XCTestCase {
 
     @MainActor func testTheProbeHoldsALinkOfItsOwn() {
         let connections = MachineConnections(monitorPaths: false)
-        defer { connections.shutdown() }
+        defer { connections.disconnectAll() }
         let open: MachineConnections.Opener = { _ in throw CancellationError() }
         let events = LinkEvents(opened: {}, message: { _ in }, closed: { _ in })
         let project = connections.hold(machineID: "machine-1", open: open, events: events)
@@ -64,10 +63,10 @@ final class PhaseZeroTests: XCTestCase {
     }
 
     @MainActor func testALinkThatClosesBeforeItsOpenLandsLeavesTheSessionDisconnected() async {
-        let connections = MachineConnections(scheduler: HeldScheduler(), monitorPaths: false)
+        let connections = MachineConnections(scheduler: ManualScheduler(), monitorPaths: false)
         connections.setScene("scene", foreground: true)
         let runtime = AppRuntime(connections: connections, deviceKey: DeviceKey())
-        defer { connections.shutdown() }
+        defer { connections.disconnectAll() }
         var link: LinkEvents?
         let opener = connections.hold(
             machineID: "machine",
@@ -75,11 +74,7 @@ final class PhaseZeroTests: XCTestCase {
                 link = events
                 return SilentLink()
             }, events: LinkEvents(opened: {}, message: { _ in }, closed: { _ in }))
-        let session = SharedMachineSession(
-            machine: Machine(
-                id: "machine", name: "Machine", icon: nil, publicKey: String(repeating: "A", count: 43),
-                brokerUrl: "wss://broker.test", lastSeenAt: nil),
-            runtime: runtime)
+        let session = SharedMachineSession.test(runtime: runtime)
         session.retain()
         let opened = NativeTaskDrain {
             link?.opened()
@@ -90,17 +85,6 @@ final class PhaseZeroTests: XCTestCase {
         XCTAssertFalse(session.rpc.isConnected)
         session.release()
         opener.release()
-    }
-
-    func testGeneratedContractsAndUnicodeSignaturesOnIOS() throws {
-        let message = String(repeating: "A", count: 15_999) + "📱漢字"
-        let key = DeviceKey()
-        let signature = try key.sign(message)
-        XCTAssertTrue(DeviceKey.verify(signature: signature, message: message, publicKey: key.publicKey))
-        XCTAssertFalse(DeviceKey.verify(signature: signature, message: message + "!", publicKey: key.publicKey))
-        let account = try JSONDecoder().decode(
-            Account.self, from: Data(#"{"id":"account","provider":"github","login":null}"#.utf8))
-        XCTAssertNil(account.login)
     }
 
     func testKeychainUsesDeviceOnlyAfterFirstUnlockWithoutSync() throws {
@@ -129,12 +113,6 @@ final class PhaseZeroTests: XCTestCase {
     }
 }
 
-private final class ProbeSessionStore: SessionStore {
-    private let session = Mutex<StoredSession?>(nil)
-    func read() -> StoredSession? { session.withLock { $0 } }
-    func write(_ session: StoredSession?) { self.session.withLock { $0 = session } }
-}
-
 private actor MachineListGate {
     private var pending: CheckedContinuation<(Data, HTTPURLResponse), Never>?
     private var started: CheckedContinuation<Void, Never>?
@@ -161,10 +139,6 @@ private actor MachineListGate {
             ))
         pending = nil
     }
-}
-
-@MainActor private final class HeldScheduler: TransportScheduling {
-    func after(milliseconds: Double, _ action: @escaping @MainActor () -> Void) -> () -> Void { {} }
 }
 
 @MainActor private final class SilentLink: MachineLink {

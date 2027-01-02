@@ -11,8 +11,10 @@ import { foldableIds, resultsText, revealOptions, type PlanFilter } from '@/plan
 import { revealNode, showView } from '@/project/views';
 import { liveCanvas } from '@/state/canvas';
 import { useDocument } from '@/state/document';
+import { hiddenAgents } from '@/state/hidden-agents';
 import { endpointKey } from '@/state/keys';
 import { useToasts } from '@/state/toasts';
+import { agentChatDialog } from '@/surface/agent-chat-dialog';
 
 interface PlanViewPrefs {
     filter: PlanFilter;
@@ -95,7 +97,20 @@ export function collapsedOf(collapsed: PlanViewPrefs['collapsed'], planKey: stri
     return collapsed[planKey] ?? NO_IDS;
 }
 
+/* Brings a chat into view. A hidden agent opens over the window, and one in a terminal has nothing to open, so that brings the chat that opened it. */
 export function focusChat(chatId: string): void {
+    const agent = hiddenAgents().find((candidate) => candidate.id === chatId);
+
+    if (agent !== undefined) {
+        if (agent.kind === 'chat') {
+            agentChatDialog.set(agent.id);
+        } else {
+            revealNode(agent.openedBy);
+        }
+
+        return;
+    }
+
     const { views, layout, setActiveView } = useDocument.getState();
     if (views.some((view) => isChatHostView(view) && view.id === chatId)) {
         showView(chatId);

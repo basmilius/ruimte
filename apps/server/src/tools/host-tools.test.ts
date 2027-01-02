@@ -68,6 +68,11 @@ describe('issue_list', () => {
         ]);
     });
 
+    test('refuses a cursor of a host the project is not on', async () => {
+        expect((await call('issue_list', { cursor: 'gh:2' }))[0]).toStartWith('refused\tbad-cursor\t');
+        expect(fake.calls).toEqual([]);
+    });
+
     test('says plainly that the CLI is not signed in', async () => {
         fake.failure = new HostError('gh-unauthenticated', 'gh is not signed in on this machine. Run `gh auth login` there.');
 

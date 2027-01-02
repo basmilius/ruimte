@@ -18,7 +18,7 @@ afterEach(async () => {
     restore();
 });
 
-test('workspace.load runs from opening a project to the first frame of its workspace, with no attribute', async () => {
+test('workspace.load runs from opening a project to the first frame of its workspace, and its steps say how much of it was the machine', async () => {
     let time = 10_000;
     const frames: (() => void)[] = [];
     const metrics: PageMetric[] = [];
@@ -33,5 +33,9 @@ test('workspace.load runs from opening a project to the first frame of its works
     time += 50;
     frames[0]!();
 
-    expect(metrics).toEqual([{ kind: 'distribution', name: 'workspace.load', value: 350, attributes: {} }]);
+    expect(metrics).toEqual([
+        { kind: 'distribution', name: 'workspace.step', value: 300, attributes: { step: 'answer' } },
+        { kind: 'distribution', name: 'workspace.step', value: 50, attributes: { step: 'draw' } },
+        { kind: 'distribution', name: 'workspace.load', value: 350, attributes: {} }
+    ]);
 });

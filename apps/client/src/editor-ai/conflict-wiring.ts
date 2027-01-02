@@ -4,7 +4,7 @@ import { type TextDrafts, textDrafts, useTextDrafts } from '@/state/text-drafts'
 import type { Transport } from '@/transport-api/transport';
 import { ConflictResolution } from './conflict-resolution';
 
-export interface ConflictFile {
+export interface EditorFile {
     endpointId: string;
     projectId: string;
     /* Absolute on the machine. */
@@ -32,7 +32,7 @@ export function reviewConflict(endpointId: string, path: string): boolean {
 export function mountConflictResolution(
     editor: Editor,
     transport: Pick<Transport, 'request' | 'on'>,
-    file: ConflictFile,
+    file: EditorFile,
     options: { drafts?: TextDrafts } = {}
 ): { conflict: ConflictResolution; unmount(): void } {
     const drafts = options.drafts ?? textDrafts;

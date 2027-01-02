@@ -9,9 +9,8 @@ export type Metric = Exclude<keyof ChartPoint, 'effort' | 'releaseDate' | 'codin
 export const SPEED_METRICS = ['outputSpeed', 'timeToFirstToken', 'timeToFirstAnswer', 'responseTime'] as const;
 export type SpeedMetric = (typeof SPEED_METRICS)[number];
 export type ScatterMetric = 'costPerTask' | SpeedMetric;
-export const VIEW_METRICS: Record<ModelView, Metric> = {
+export const VIEW_METRICS: Record<Exclude<ModelView, 'speed'>, Metric> = {
     comparison: 'costPerTask',
-    speed: 'outputSpeed',
     score: 'intelligence',
     engineering: 'engineering',
     cost: 'costPerTask',

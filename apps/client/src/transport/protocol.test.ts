@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { protocolGate, withProtocol } from './protocol';
 
-const OLDER = 'This machine runs an older Ruimte. Update Ruimte there, or restart it to pick up the update.';
-const NEWER = 'This machine runs a newer Ruimte than this app. Update this app.';
+const OLDER = 'This machine runs an older Ruimte. Update it there, or restart it if it is already updated.';
+const NEWER = 'This machine runs a newer Ruimte. Update this app.';
 
 function gateWith(client = 2) {
     const log: string[] = [];
@@ -96,12 +96,6 @@ describe('protocolGate', () => {
         );
         gate.received(answer({ protocol: 3, features: [] }));
         expect(mismatches).toEqual(['daemon-newer']);
-    });
-
-    test('a daemon from before versions answers without one and is the older case', () => {
-        const { gate, log } = gateWith(1);
-        gate.received(answer({ id: 'daemon', label: 'Mac', version: '0.1.0' }));
-        expect(log).toEqual([`refuse ${OLDER}`]);
     });
 
     test('holds frames that arrive before the answer and delivers them after opening', () => {

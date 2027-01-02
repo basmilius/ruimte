@@ -1,21 +1,26 @@
-/* Attaching a webview starts a renderer synchronously. A zoom can expose a whole row at
-   once, so give each attachment its own frame while the camera keeps moving. */
-export function createPreviewStarts(nextFrame: (frame: () => void) => void) {
+/* Attaching a webview takes a few milliseconds of the frame, and on a full canvas the layers of that frame cost ten times
+   as much, however many attach in it. A few at a time keep a zoom moving and do not pay for a frame per page. */
+const STARTS_PER_FRAME = 4;
+
+export function createPreviewStarts(nextFrame: (frame: () => void) => void, perFrame = STARTS_PER_FRAME) {
     const waiting = new Set<() => void>();
     let busy = false;
 
     const run = (): void => {
-        const start = waiting.values().next().value;
+        const next = [...waiting].slice(0, perFrame);
 
-        if (start === undefined) {
+        if (next.length === 0) {
             busy = false;
             return;
         }
 
         busy = true;
-        waiting.delete(start);
         nextFrame(run);
-        start();
+
+        for (const start of next) {
+            waiting.delete(start);
+            start();
+        }
     };
 
     return (start: () => void): (() => void) => {

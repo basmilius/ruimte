@@ -1,23 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import type { GitFile, GitStatus } from '@ruimte/contracts';
+import { gitStatus } from '../../testing/project-fixtures';
 import { amendTarget, commitTargets, manySummary, popStashStep, pushable, pushAllButton, pushButton, pushEntries, splitMessage } from './git-actions';
 
 function status(patch: Partial<GitStatus> = {}): GitStatus {
-    return {
-        repo: true,
-        root: '/repo',
-        branch: 'main',
-        detached: false,
-        upstream: 'origin/main',
-        ahead: 0,
-        behind: 0,
-        base: 'origin/main',
-        mergeBase: null,
-        files: [],
-        truncated: false,
-        live: true,
-        ...patch
-    };
+    return gitStatus({ root: '/repo', base: 'origin/main', ...patch });
 }
 
 function checkout(label: string, patch: Partial<GitStatus> | null): { path: string; label: string; status: GitStatus | null } {

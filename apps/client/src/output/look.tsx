@@ -3,13 +3,13 @@ import { kindIcon } from '@/output/kinds';
 import { ProjectGlyph } from '@/project/ProjectGlyph';
 import { useProjectList } from '@/state/project-list';
 
-export function KindTile({ kind, size = 'md' }: { kind: string; size?: 'sm' | 'md' }) {
+export function KindTile({ kind }: { kind: string }) {
     return (
         <span
             aria-hidden="true"
-            className={`grid shrink-0 place-items-center rounded-md bg-surface-sunken text-text-muted dark:bg-field dark:inset-ring dark:inset-ring-field-border ${size === 'md' ? 'size-8' : 'size-5'}`}
+            className="grid size-8 shrink-0 place-items-center rounded-md bg-surface-sunken text-text-muted dark:bg-field dark:inset-ring dark:inset-ring-field-border"
         >
-            <Icon icon={kindIcon(kind)} size={size === 'md' ? 16 : 12} />
+            <Icon icon={kindIcon(kind)} size={16} />
         </span>
     );
 }

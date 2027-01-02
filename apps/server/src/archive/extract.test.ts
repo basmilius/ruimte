@@ -3,9 +3,9 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { buildTar, buildZip } from '../disk/test-archives.ts';
 import type { WriteBoundary } from '../fs/write.ts';
 import { planExtract, type ExtractRequest } from './extract.ts';
-import { buildTar, buildZip } from './test-archives.ts';
 
 let root: string;
 let project: string;

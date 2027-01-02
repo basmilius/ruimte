@@ -1,6 +1,6 @@
 import { designNodeChats, type ProjectFileTabView, type Worktree, type WorktreeRemoveResult, type WorktreeWork } from '@ruimte/contracts';
 import i18next from 'i18next';
-import { isUnderFolder } from '@/paths/file-path';
+import { isInFolder } from '@/paths/file-path';
 
 /* The branch the commits are counted against, in words; a worktree the register does not know was measured against the base. */
 function targetOf(worktree: Worktree): string {
@@ -31,6 +31,22 @@ export function workSentence(worktree: Worktree, work: WorktreeWork): string {
 
 export function hasWork(work: WorktreeWork | undefined): boolean {
     return work !== undefined && (work.changed + work.untracked + work.ahead > 0 || work.operation !== undefined);
+}
+
+/* "12 files in 5 commits, 2 not committed", for a worktree the machine measured; empty for any other. */
+export function sizeSentence({ size, work }: Worktree): string {
+    if (size === undefined) {
+        return '';
+    }
+
+    const files = i18next.t('panels:worktree.size.files', { count: size.files });
+    const loose = work === undefined ? 0 : work.changed + work.untracked;
+    const done =
+        work === undefined || work.ahead === 0
+            ? files
+            : i18next.t('panels:worktree.size.inCommits', { files, commits: i18next.t('panels:worktree.merge.commits', { count: work.ahead }) });
+
+    return loose === 0 ? done : `${done}, ${i18next.t('panels:worktree.size.loose', { count: loose })}`;
 }
 
 interface RemoveQuestion {
@@ -150,8 +166,8 @@ export function worktreeOfPath(worktrees: readonly Worktree[], path: string | un
     if (!path) {
         return null;
     }
-    const trimmed = path.replace(/[/\\]+$/, '');
-    return worktrees.find((worktree) => !worktree.missing && (trimmed === worktree.path || isUnderFolder(trimmed, worktree.path))) ?? null;
+
+    return worktrees.find((worktree) => !worktree.missing && isInFolder(path, worktree.path)) ?? null;
 }
 
 interface NodeLike {
@@ -212,8 +228,12 @@ export function worktreeBase(worktree: Worktree): string | undefined {
 
 /* The tab that shows everything a worktree holds over where it was made from, committed or not. */
 export function worktreeDiffTab(worktree: Worktree): { path: string; view: ProjectFileTabView } {
-    const base = worktreeBase(worktree);
-    return { path: worktree.path, view: { kind: 'diff', cwd: worktree.path, scope: 'base', staged: false, ...(base === undefined ? {} : { base }) } };
+    return diffTabSince(worktree.path, worktreeBase(worktree));
+}
+
+/* The same tab for a worktree known only by its folder and the branch or commit it was made from. */
+export function diffTabSince(path: string, base: string | undefined): { path: string; view: ProjectFileTabView } {
+    return { path, view: { kind: 'diff', cwd: path, scope: 'base', staged: false, ...(base === undefined ? {} : { base }) } };
 }
 
 /*

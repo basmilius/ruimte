@@ -31,13 +31,13 @@ enum GitPrompt: Identifiable {
         switch self {
         case .stash:
             String(
-                localized: "Sets aside everything that changed, and the working tree goes back to the latest commit.")
+                localized: "Puts your changes in a stash and goes back to the last commit.")
         case .createBranch: String(localized: "Branches off what is checked out now and switches to it.")
         case .renameBranch: String(localized: "Renames the branch that is checked out here.")
         case .createWorktree:
             String(
                 localized:
-                    "Makes a second checkout of this branch beside the project. A branch that does not exist yet starts from what is checked out here."
+                    "Puts this branch in a folder of its own. A new branch starts from the current one."
             )
         }
     }

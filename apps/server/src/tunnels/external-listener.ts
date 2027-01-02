@@ -4,15 +4,12 @@ import type { ClientMetadata } from './client-metadata.ts';
 import type { ConsentBook } from './consent-book.ts';
 import type { CredentialStore } from './credential-store.ts';
 import { doorOf, FailureLimiter, gateRequest } from './external-gate.ts';
-import { handleOAuthRequest, OAUTH_PROTECTED_RESOURCE_PATH } from './oauth.ts';
-
-/* The one route, beside the fixed OAuth paths. Nothing else answers on the listener. */
-const EXTERNAL_MCP_PATH = '/mcp';
+import { EXTERNAL_MCP_PATH, handleOAuthRequest, OAUTH_PROTECTED_RESOURCE_PATH } from './oauth.ts';
+import { PUBLIC_HOSTNAME } from './tunnel-config.ts';
 
 // Tools answer within 100 seconds; the connection outlives that by a little.
 const REQUEST_TIMEOUT_S = 115;
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
-const HOSTNAME = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 
 interface ExternalListenerDeps {
     credentials: CredentialStore;
@@ -21,7 +18,6 @@ interface ExternalListenerDeps {
     /* The MCP route for a credential the gate let in; the listener knows nothing of the tools behind it. `client` is the name a person reads it by. */
     serve(request: Request, credential: Credential, client: string): Promise<Response>;
     fetchMetadata(clientId: string): Promise<ClientMetadata>;
-    now(): number;
     port(): number | null;
 }
 
@@ -35,7 +31,7 @@ export function externalHandler(deps: ExternalListenerDeps): (request: Request) 
         const port = deps.port();
         const host = request.headers.get('host')?.toLowerCase().split(':')[0] ?? '';
 
-        return doorOf(request, port) === 'hostname' && HOSTNAME.test(host) ? `https://${host}` : `http://127.0.0.1:${port}`;
+        return doorOf(request, port) === 'hostname' && PUBLIC_HOSTNAME.test(host) ? `https://${host}` : `http://127.0.0.1:${port}`;
     };
 
     return async (request) => {
@@ -56,7 +52,6 @@ export function externalHandler(deps: ExternalListenerDeps): (request: Request) 
             consent: deps.consent,
             limiter: deps.limiter,
             fetchMetadata: deps.fetchMetadata,
-            now: deps.now,
             baseOf
         });
 

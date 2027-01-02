@@ -214,6 +214,17 @@ describe('the links to other machines', () => {
         expect(status.get('machine-b')).toBeNull();
     });
 
+    test('a machine that was only waited for is told closed when this machine leaves its account', () => {
+        owed = 1;
+        connections.waiting('machine-b', 9000);
+        connections.closeAll();
+        known = null;
+        owed = 0;
+        connections.refresh('machine-b');
+        expect(heard).toEqual(['waiting:1', 'closed:0']);
+        expect(status.get('machine-b')).toBeNull();
+    });
+
     test('a handshake that finishes after its machine was unlinked is closed, and the next attempt dials anew', async () => {
         const late = Promise.withResolvers<PeerLink>();
         next = () => late.promise;

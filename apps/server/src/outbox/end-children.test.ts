@@ -1,35 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { rm } from 'node:fs/promises';
 import { AgentLineageStore, TaskStore } from '@adecore/agents/coordination';
 import { ManualClock } from '@adecore/agents/testing';
 import type { ChatItem, ProjectContent } from '@ruimte/contracts';
 import { voiceActionCall } from '../actions/context.ts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
+import { leadAndShellProject, leadWorking } from '../chat/lead-chat-test-helpers.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
-import { bootTestDaemon, invokeTool, releasedProject, turnsOf, type TestDaemon } from '../testing/test-daemon.ts';
+import { bootTestDaemon, invokeTool, releasedProject, stopAll, turnsOf, wakeTurns, type TestDaemon } from '../testing/test-daemon.ts';
+import { voiceCaller } from '../voice/voice-fakes.ts';
 import { ENDED_REASON, wireEndChildren } from './end-children.ts';
 import { OutboxStore } from './outbox.ts';
-
-function content(): ProjectContent {
-    return {
-        name: 'repo',
-        color: '#123456',
-        views: [
-            {
-                kind: 'canvas',
-                id: 'main',
-                name: 'Canvas',
-                nodes: [
-                    { id: 'chat-lead', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' },
-                    { id: 'term-lead', kind: 'terminal', title: 'Shell', x: 0, y: 700, w: 560, h: 360 }
-                ],
-                texts: [],
-                edges: [],
-                layouts: []
-            }
-        ]
-    };
-}
 
 let root: string;
 let home: string;
@@ -40,29 +20,17 @@ let clock: ManualClock;
 let running: TestDaemon[];
 
 beforeEach(async () => {
-    ({ root, home, folder, store, projectId } = await releasedProject('ruimte-end-children-', content()));
+    ({ root, home, folder, store, projectId } = await releasedProject('ruimte-end-children-', leadAndShellProject()));
     clock = new ManualClock();
     running = [];
 });
 
-afterEach(async () => {
-    for (const daemon of running) {
-        await daemon.stop();
-    }
-    store.closeAll();
-    await rm(root, { recursive: true, force: true });
-});
+afterEach(() => stopAll(running, store, root));
 
 async function boot(): Promise<TestDaemon> {
     const daemon = await bootTestDaemon({ home, store, clock });
     running.push(daemon);
     return daemon;
-}
-
-async function leadWorking(daemon: TestDaemon): Promise<void> {
-    await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder });
-    await daemon.chats.send('chat-lead', 'slow');
-    await daemon.until(() => daemon.chats.get('chat-lead')?.info.agentSessionId !== null);
 }
 
 async function twoRunningChildren(daemon: TestDaemon): Promise<{ chat: string; terminal: string }> {
@@ -103,7 +71,7 @@ function withoutNode(id: string) {
 describe('stopping or deleting a parent ends the agents it opened', () => {
     test('deleting a lead with two running children ends all three processes, cancels their tasks and wakes nobody', async () => {
         const daemon = await boot();
-        await leadWorking(daemon);
+        await leadWorking(daemon, folder);
         const { chat, terminal } = await twoRunningChildren(daemon);
 
         // What the confirmation counts before anything happens.
@@ -131,7 +99,7 @@ describe('stopping or deleting a parent ends the agents it opened', () => {
 
     test("stopping a lead that stays cancels the children's tasks and never wakes it about them", async () => {
         const daemon = await boot();
-        await leadWorking(daemon);
+        await leadWorking(daemon, folder);
         const { chat, terminal } = await twoRunningChildren(daemon);
 
         const owed = await daemon.endChildren.owe('chat-lead');
@@ -149,14 +117,14 @@ describe('stopping or deleting a parent ends the agents it opened', () => {
             ['cancelled', 'none', ENDED_REASON]
         ]);
         await stopLeadTurn(daemon);
-        expect(turnsOf(daemon, 'chat-lead').filter((turn) => turn.taskIds !== undefined)).toEqual([]);
+        expect(wakeTurns(daemon)).toEqual([]);
         expect(daemon.alerts).toEqual([]);
         expect(daemon.chats.get(chat)?.running).toBe(false);
     });
 
     test('a restart between the confirmation and the children ending still ends them, and the chat child is not resumed', async () => {
         const before = await boot();
-        await leadWorking(before);
+        await leadWorking(before, folder);
         const { chat, terminal } = await twoRunningChildren(before);
         before.worker.stop();
 
@@ -204,7 +172,7 @@ describe('stopping or deleting a parent ends the agents it opened', () => {
 
     test('a lead that leaves the document without any kill, as an agent rewriting the file would, still ends its agents', async () => {
         const daemon = await boot();
-        await leadWorking(daemon);
+        await leadWorking(daemon, folder);
         const { chat } = await twoRunningChildren(daemon);
         await store.mutate(projectId, withoutNode('chat-lead'));
         await daemon.until(() => daemon.outbox.list().some((entry) => entry.kind === 'end-children') || daemon.lineage.endedAt(chat) !== null);
@@ -290,7 +258,7 @@ function nativeRunning(daemon: TestDaemon, toolUseId: string): void {
 describe("stopping a chat's turn together with its sub-agents", () => {
     test('ends every agent it opened without waking it, marks its own subagents stopped and keeps the chat', async () => {
         const daemon = await boot();
-        await leadWorking(daemon);
+        await leadWorking(daemon, folder);
         const { chat, terminal } = await twoRunningChildren(daemon);
         nativeRunning(daemon, 'toolu_bg');
 
@@ -308,13 +276,13 @@ describe("stopping a chat's turn together with its sub-agents", () => {
         const lead = daemon.chats.get('chat-lead')!;
         expect(lead.thread.get('1:toolu_bg')).toMatchObject({ status: 'failed', finishedAt: expect.any(Number) });
         expect(notesOf(daemon, 'chat-lead').some((text) => text.startsWith('"Review the branch" was marked as stopped.'))).toBe(true);
-        expect(turnsOf(daemon, 'chat-lead').filter((turn) => turn.taskIds !== undefined)).toEqual([]);
+        expect(wakeTurns(daemon)).toEqual([]);
         expect(daemon.outbox.list()).toEqual([]);
     });
 
     test('a plain stop leaves the agents it opened and its own subagents running', async () => {
         const daemon = await boot();
-        await leadWorking(daemon);
+        await leadWorking(daemon, folder);
         const { chat } = await twoRunningChildren(daemon);
         nativeRunning(daemon, 'toolu_bg');
 
@@ -331,7 +299,7 @@ describe("stopping a chat's turn together with its sub-agents", () => {
 describe('stopping one task from the list of the chat that gave it', () => {
     test('ends the child as a stop of its node would, cancels its task without waking the lead, and leaves the sibling running', async () => {
         const daemon = await boot();
-        await leadWorking(daemon);
+        await leadWorking(daemon, folder);
         const { chat, terminal } = await twoRunningChildren(daemon);
         const task = daemon.tasks.ofParent('chat-lead').find((candidate) => candidate.childId === chat)!;
 
@@ -350,7 +318,63 @@ describe('stopping one task from the list of the chat that gave it', () => {
         expect(daemon.sessions.get(terminal)?.exited).toBe(false);
 
         await stopLeadTurn(daemon);
-        expect(turnsOf(daemon, 'chat-lead').filter((turn) => turn.taskIds !== undefined)).toEqual([]);
+        expect(wakeTurns(daemon)).toEqual([]);
+    });
+
+    test('refuses the copy of the row in a fork and leaves the agent of the original running', async () => {
+        const daemon = await boot();
+        await leadWorking(daemon, folder);
+        const { chat } = await twoRunningChildren(daemon);
+        const task = daemon.tasks.ofParent('chat-lead').find((candidate) => candidate.childId === chat)!;
+        const row = daemon.chats.get('chat-lead')!.thread.get(`task-${task.id}`)!;
+        await daemon.request('chat.create', { chatId: 'chat-fork', provider: 'claude', cwd: folder, cols: 80, rows: 24 });
+        daemon.chats.get('chat-fork')!.thread.upsert(row);
+
+        expect(await daemon.request('chat.stopSubagent', { chatId: 'chat-fork', toolUseId: `task-${task.id}` })).toMatchObject({
+            ok: false,
+            error: { code: 'task-of-other-chat' }
+        });
+        await daemon.worker.settled();
+
+        expect(daemon.chats.get(chat)?.info.activeTurnId).not.toBeNull();
+        expect(daemon.tasks.get(task.id)?.status).toBe('open');
+    });
+
+    test('ends the agent that has the task now when the row still names the one before', async () => {
+        const daemon = await boot();
+        await leadWorking(daemon, folder);
+        const { chat, terminal } = await twoRunningChildren(daemon);
+        const task = daemon.tasks.ofParent('chat-lead').find((candidate) => candidate.childId === chat)!;
+        const row = daemon.chats.get('chat-lead')!.thread.get(`task-${task.id}`)!;
+        await daemon.tasks.handOver(task.id, terminal);
+        daemon.chats.get('chat-lead')!.thread.upsert(row);
+
+        expect(await daemon.request('chat.stopSubagent', { chatId: 'chat-lead', toolUseId: `task-${task.id}` })).toMatchObject({ ok: true });
+        await daemon.worker.settled();
+        await daemon.adapter.forSession(terminal).exited;
+
+        expect(daemon.sessions.get(terminal)?.exited).toBe(true);
+        expect(daemon.chats.get(chat)?.info.activeTurnId).not.toBeNull();
+    });
+
+    test('refuses a stop meant for the agent that had the task before, and ends nothing', async () => {
+        const daemon = await boot();
+        await leadWorking(daemon, folder);
+        const { chat, terminal } = await twoRunningChildren(daemon);
+        const task = daemon.tasks.ofParent('chat-lead').find((candidate) => candidate.childId === chat)!;
+        await daemon.tasks.handOver(task.id, terminal);
+        const stop = (childId: string) => daemon.request('chat.stopSubagent', { chatId: 'chat-lead', toolUseId: `task-${task.id}`, childId });
+
+        expect(await stop(chat)).toMatchObject({ ok: false, error: { code: 'task-handed-over' } });
+        await daemon.worker.settled();
+        expect(daemon.sessions.get(terminal)?.exited).toBe(false);
+        expect(daemon.chats.get(chat)?.info.activeTurnId).not.toBeNull();
+        expect(daemon.tasks.get(task.id)?.status).toBe('open');
+
+        expect(await stop(terminal)).toMatchObject({ ok: true });
+        await daemon.worker.settled();
+        await daemon.adapter.forSession(terminal).exited;
+        expect(daemon.sessions.get(terminal)?.exited).toBe(true);
     });
 });
 
@@ -367,7 +391,12 @@ async function orphanWiring(record: Partial<Parameters<AgentLineageStore['put']>
         sessions: { get: () => undefined, end: async () => undefined },
         enqueue: async (_projectId, target) => {
             owed.push(target);
-        }
+        },
+        now: () => clock.now(),
+        log: console.error,
+        ended: async () => undefined,
+        remoteStop: async () => undefined,
+        placedElsewhere: () => false
     });
     return { wiring, owed };
 }
@@ -396,12 +425,7 @@ test.each([
 test('indexing the project again after Voice started a chat owes no end-children and leaves the chat running', async () => {
     const daemon = await boot();
     const place = store.locate('chat-lead')!;
-    const voice = voiceActionCall(daemon.host, place, {
-        sessionId: 'session-1',
-        owner: { clientId: 'client-1', sceneId: 'scene-1' },
-        projectId,
-        timeZone: 'UTC'
-    });
+    const voice = voiceActionCall(daemon.host, place, voiceCaller({ projectId }));
     const start = { provider: 'claude', terminal: false, prompt: 'slow', viewId: null, beside: null, title: null, model: null, mode: null, requestId: null };
     const result = await serverActions.execute('agent.start', start, voice);
     if (result.status !== 'running') {

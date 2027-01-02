@@ -43,6 +43,23 @@ final class MachinePathTests: XCTestCase {
         XCTAssertEqual(windows.name("C:\\Users\\bas\\"), "bas")
     }
 
+    func testANameInAFolderAndTheNameARenameStartsFrom() {
+        XCTAssertEqual(posix.child("a.ts", in: "/"), "/a.ts")
+        XCTAssertEqual(posix.child("a.ts", in: "/Users/bas"), "/Users/bas/a.ts")
+        XCTAssertEqual(windows.child("a.ts", in: "C:\\"), "C:\\a.ts")
+        XCTAssertEqual(windows.child("a.ts", in: "C:\\Users\\bas"), "C:\\Users\\bas\\a.ts")
+        XCTAssertEqual(FilesNaming.rename("C:\\Users\\bas\\a.ts").initial, "a.ts")
+    }
+
+    func testAPathAProjectKeepsIsRelativeToItsFolderUnlessItNamesARoot() {
+        for absolute in ["/code/x", "~/x", "C:\\code\\x", "d:/code/x", "\\\\server\\share\\x"] {
+            XCTAssertEqual(MachinePath.resolve(absolute, in: "/project"), absolute)
+        }
+        XCTAssertEqual(MachinePath.resolve("src/a.ts", in: "/project"), "/project/src/a.ts")
+        XCTAssertEqual(MachinePath.resolve("c:notes", in: "/project"), "/project/c:notes")
+        XCTAssertEqual(MachinePath.resolve("", in: "/project"), "/project")
+    }
+
     func testAWindowsMachineAcceptsEitherSeparatorAndWritesBackslashes() {
         XCTAssertEqual(windows.name("C:/Users/bas"), "bas")
         XCTAssertEqual(windows.parent("C:/Users/bas"), "C:\\Users")
@@ -87,28 +104,28 @@ final class MachinePathTests: XCTestCase {
 @MainActor
 final class MachineStartFolderTests: XCTestCase {
     func testFilesStartAtTheStartFolderTheMachineStillHas() async throws {
-        let machine = StartMachine(startFolder: "D:\\Work", platform: "win32")
+        let machine = ScriptedMachine.starting(at: "D:\\Work", platform: "win32")
         let folder = try await MachinePath.startFolder(client: machine)
         XCTAssertEqual(folder, "D:\\Work")
         XCTAssertEqual(machine.browsed, ["D:\\Work\\"])
     }
 
     func testFilesStartAtTheHomeFolderTheMachineNamesWhenNoneIsSet() async throws {
-        let machine = StartMachine(startFolder: "", platform: "win32")
+        let machine = ScriptedMachine.starting(at: "", platform: "win32")
         let folder = try await MachinePath.startFolder(client: machine)
         XCTAssertEqual(folder, "C:\\Users\\bas")
         XCTAssertEqual(machine.browsed, ["~/"])
     }
 
     func testAStartFolderThatIsGoneFallsBackToHome() async throws {
-        let machine = StartMachine(startFolder: "~/gone", platform: "darwin", existing: false)
+        let machine = ScriptedMachine.starting(at: "~/gone", platform: "darwin", existing: false)
         let folder = try await MachinePath.startFolder(client: machine)
         XCTAssertEqual(folder, "/Users/bas")
         XCTAssertEqual(machine.browsed, ["~/gone/", "~/"])
     }
 
     func testAMachineWithoutTheSettingStartsAtHome() async throws {
-        let machine = StartMachine(startFolder: nil, platform: "darwin")
+        let machine = ScriptedMachine.starting(at: nil, platform: "darwin")
         let folder = try await MachinePath.startFolder(client: machine)
         XCTAssertEqual(folder, "/Users/bas")
     }
@@ -124,41 +141,31 @@ final class MachineStartFolderTests: XCTestCase {
     }
 }
 
-@MainActor private final class StartMachine: MachineRequesting {
-    let startFolder: String?
-    let platform: String
-    let existing: Bool
-    var browsed: [String] = []
-
-    init(startFolder: String?, platform: String, existing: Bool = true) {
-        self.startFolder = startFolder
-        self.platform = platform
-        self.existing = existing
-    }
-
-    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
-        switch type {
-        case .endpointInfo:
-            var info: [String: JSONValue] = ["platform": .string(platform)]
-            if let startFolder { info["startFolder"] = .string(startFolder) }
-            return EndpointWire.info(info)
-        case .fsBrowse:
-            let partial = payload["partialPath"]?.stringValue ?? ""
-            browsed.append(partial)
-            if partial.hasPrefix("~") {
-                let home = platform == "win32" ? "C:\\Users\\bas" : "/Users/bas"
+extension ScriptedMachine {
+    fileprivate static func starting(at startFolder: String?, platform: String, existing: Bool = true)
+        -> ScriptedMachine
+    {
+        ScriptedMachine([
+            .endpointInfo: { _ in
+                var info: [String: JSONValue] = ["platform": .string(platform)]
+                if let startFolder { info["startFolder"] = .string(startFolder) }
+                return EndpointWire.info(info)
+            },
+            .fsBrowse: { payload in
+                let partial = payload.text("partialPath")
+                if partial.hasPrefix("~") {
+                    let home = platform == "win32" ? "C:\\Users\\bas" : "/Users/bas"
+                    return .object([
+                        "parentPath": .string(existing || partial == "~/" ? home : home + "/gone"),
+                        "entries": .array([]), "exists": .bool(existing || partial == "~/"),
+                    ])
+                }
                 return .object([
-                    "parentPath": .string(existing || partial == "~/" ? home : home + "/gone"),
-                    "entries": .array([]), "exists": .bool(existing || partial == "~/"),
+                    "parentPath": .string(String(partial.dropLast())), "entries": .array([]), "exists": .bool(existing),
                 ])
-            }
-            return .object([
-                "parentPath": .string(String(partial.dropLast())), "entries": .array([]), "exists": .bool(existing),
-            ])
-        default:
-            return .object([:])
-        }
+            },
+        ])
     }
 
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void { {} }
+    fileprivate var browsed: [String] { sent.filter { $0.type == .fsBrowse }.map { $0.payload.text("partialPath") } }
 }

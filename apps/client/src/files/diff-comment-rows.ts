@@ -5,7 +5,7 @@ import { diffDisplay, diffSplit, type DiffDisplay, type DiffDocument, type DiffS
 export type Unfolded = ReadonlyMap<number, number>;
 
 /* What a pane of a diff draws: one side of a split diff, or both in one text without a side. */
-export interface PaneText {
+interface PaneText {
     readonly side?: DiffSourceSide;
     readonly lines: readonly string[];
 }

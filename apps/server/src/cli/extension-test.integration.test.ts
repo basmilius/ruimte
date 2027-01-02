@@ -48,6 +48,7 @@ describe('ruimte extension test', () => {
         ['poc/server', []],
         ['poc/agents', []],
         ['poc/workspace', []],
+        ['poc/export-pdf', []],
         ...CONTRACT_RUNS.map((files): [string, readonly string[]] => ['poc/contract', files])
     ])('runs the tests of extensions/%s %p against the test host', async (name, files) => {
         const { code, output } = await extensionTest(join(EXTENSIONS, name), files);

@@ -4,6 +4,7 @@ import { receiveWarnings } from '@/processes/volume-warnings';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
 import { useProcessWarnings } from '@/state/processes';
 import { useToasts } from '@/state/toasts';
+import { memoryStorage } from '../../testing/memory-storage';
 
 const GB = 1024 ** 3;
 
@@ -23,11 +24,7 @@ function toasts() {
 
 beforeEach(() => {
     storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-    const values = new Map<string, string>();
-    Object.defineProperty(globalThis, 'localStorage', {
-        configurable: true,
-        value: { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value) }
-    });
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: memoryStorage() });
 });
 
 afterEach(() => {
@@ -52,6 +49,15 @@ test('a disk that gets low is told once, however its room moves, and again when 
     receive();
     receive(volume(2));
     expect(toasts()).toHaveLength(1);
+});
+
+test('the toast that is up follows the room on the disk', () => {
+    receive(volume(1));
+    const [first] = toasts();
+    receive(volume(1, 3 * GB));
+
+    expect(toasts()).toHaveLength(1);
+    expect(toasts()[0]!.description).not.toBe(first!.description);
 });
 
 test('a page that loads again does not repeat what was told', () => {

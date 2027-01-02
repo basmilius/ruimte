@@ -6,7 +6,7 @@
  * given up for that.
  */
 
-export const METRIC_WINDOW_MS = 15 * 60_000;
+const METRIC_WINDOW_MS = 15 * 60_000;
 
 // What one group keeps of a distribution; past it only the maximum still moves, so memory stays bounded.
 const MAX_VALUES = 2_000;
@@ -45,7 +45,8 @@ function keyOf(item: MetricItem): string {
     return JSON.stringify([item.kind, item.name, item.unit ?? null, attributes]);
 }
 
-function median(values: readonly number[]): number {
+/* `NaN` for no values, so a caller that can have none checks first. */
+export function median(values: readonly number[]): number {
     const sorted = [...values].sort((left, right) => left - right);
     const middle = Math.floor(sorted.length / 2);
 
@@ -110,7 +111,7 @@ export class MetricWindow {
     }
 }
 
-export function sendMetrics(sink: MetricSink, items: readonly MetricItem[]): void {
+function sendMetrics(sink: MetricSink, items: readonly MetricItem[]): void {
     for (const item of items) {
         const options = {
             ...(item.unit === undefined ? {} : { unit: item.unit }),
@@ -135,13 +136,10 @@ export interface QuarterMeter {
 }
 
 /*
- * A window that sends itself every `everyMs`. The timer is unref'd where the runtime has that, so it never keeps
+ * A window that sends itself every `METRIC_WINDOW_MS`. The timer is unref'd where the runtime has that, so it never keeps
  * a stopping process alive; a test passes its own `schedule`.
  */
-export function startQuarterMeter(
-    sink: MetricSink,
-    options: { everyMs?: number; schedule?: (run: () => void, everyMs: number) => () => void } = {}
-): QuarterMeter {
+export function startQuarterMeter(sink: MetricSink, options: { schedule?: (run: () => void, everyMs: number) => () => void } = {}): QuarterMeter {
     const window = new MetricWindow();
     const flush = (): void => sendMetrics(sink, window.drain());
 
@@ -154,7 +152,7 @@ export function startQuarterMeter(
             return () => clearInterval(timer as unknown as ReturnType<typeof setInterval>);
         });
 
-    const cancel = schedule(flush, options.everyMs ?? METRIC_WINDOW_MS);
+    const cancel = schedule(flush, METRIC_WINDOW_MS);
 
     return {
         record: (item) => window.record(item),

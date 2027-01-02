@@ -55,8 +55,8 @@ A client on another computer reaches a daemon over a direct WebRTC channel, sign
 | `apps/client`, `apps/server`, `apps/desktop` | The UI, the daemon and the Electron shell |
 | `apps/ios` | The native iPhone and iPad client (Swift) |
 | `apps/station`, `apps/bench`, `apps/site` | The web client, the bench build and ruimte.app with its documentation |
-| `apps/pulsar-broker`, `apps/pulsar-worker`, `apps/maps-worker` | Signaling, the address book of accounts and machines, and the map tile proxy |
-| `apps/computer-use`, `apps/speech-bridge`, `apps/ios-device-bridge` | Native helpers in Swift and Rust |
+| `apps/pulsar-broker`, `apps/pulsar-worker` | Signaling and the address book of accounts and machines |
+| `apps/computer-use`, `apps/speech-bridge`, `apps/webkit-pages`, `apps/ios-device-bridge` | Native helpers in Swift and Rust |
 | `packages/` | Wire contracts, actions, voice and the `ruimte` npm launcher |
 | `extensions/` | Extensions developed in this repository |
 
@@ -92,6 +92,7 @@ bun dev
 | `bun run test:integration` | Integration tests with real shells, sockets and processes, including the compiled daemon and the npm launcher |
 | `bun run test:package` | The packaged daemon |
 | `bun run test:devices` | Tests that need a running simulator or device, on request only |
+| `bun run test:browsers` | Tests of `browser_run` in the real browsers on this machine, on request only |
 
 One test file runs with `bun test --conditions=source <file>`. A DOM test adds `--config=dom.bunfig.toml` and an integration test `--config=integration.bunfig.toml`, both before `test`.
 

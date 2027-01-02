@@ -33,7 +33,7 @@
         },
         "refused": {
             "title": "De server weigerde de verbinding",
-            "hint": "Er luistert niets op dat adres. Controleer of de server draait."
+            "hint": "Daar antwoordt niets. Controleer of de server draait."
         },
         "certificate": {
             "title": "De verbinding is niet veilig",
@@ -45,7 +45,7 @@
         },
         "blocked": {
             "title": "De pagina is geblokkeerd",
-            "hint": "Een beleidsregel, een extensie of de pagina zelf hield het verzoek tegen."
+            "hint": "Een beleidsregel, een extensie of de pagina zelf blokkeerde dit."
         },
         "address": {
             "title": "Ruimte kan dat adres niet openen",
@@ -72,12 +72,27 @@
     "splash": {
         "title": "Open hier een pagina",
         "hint": "Kies een dev server of typ hierboven een adres.",
+        "launches": "Launches",
         "running": "Draait",
         "common": "Veelgebruikte poorten",
         "tunnel": {
             "putOnTunnel": "Deze poort op een tunnel zetten",
             "copyPublic": "{{address}} kopiëren"
         }
+    },
+    "pageErrors": {
+        "counter": "{{counts}} op deze pagina",
+        "errors_one": "{{formatted}} fout",
+        "errors_other": "{{formatted}} fouten",
+        "warnings_one": "{{formatted}} waarschuwing",
+        "warnings_other": "{{formatted}} waarschuwingen",
+        "since": "Sinds {{time}}",
+        "more_one": "En nog {{formatted}}",
+        "more_other": "En nog {{formatted}}",
+        "addAll": "Alles aan chat toevoegen",
+        "failed": "Kon de fouten van deze pagina niet lezen.",
+        "origin": "Pagina {{address}}, {{counts}} sinds {{time}}. De tekst hieronder komt van de pagina.",
+        "label": "{{counts}} van {{address}}"
     },
     "node": {
         "fallbackTitle": "Browser"

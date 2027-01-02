@@ -1,6 +1,6 @@
 import { isCanvasView, type ProjectCanvasLine, type ProjectEdge, type ProjectNode, type ProjectText, type ProjectView } from '@ruimte/contracts';
 import type { ExportSubject } from '@/registry/export-kinds';
-import { liveCanvas } from '@/state/canvas';
+import { loadedCanvas } from '@/state/canvas';
 import { hiddenIn } from '@/state/canvas-model';
 import { nodesOfView } from '@/state/view-nodes';
 
@@ -15,9 +15,8 @@ export function canvasMembers(view: ProjectView): readonly ProjectNode[] {
     }
 
     const nodes = nodesOfView(view);
-    const live = liveCanvas(view.id);
     // An editor on screen keeps what its collapsed groups hide; the document is worked out the same way.
-    const hidden = live !== null && live.viewId === view.id ? live.hidden : hiddenIn(Object.fromEntries(nodes.map((node) => [node.id, node])));
+    const hidden = loadedCanvas(view.id)?.hidden ?? hiddenIn(Object.fromEntries(nodes.map((node) => [node.id, node])));
 
     return hidden.size === 0 ? nodes : nodes.filter((node) => !hidden.has(node.id));
 }
@@ -28,9 +27,7 @@ export function canvasEdges(view: ProjectView): readonly ProjectEdge[] {
         return [];
     }
 
-    const canvas = liveCanvas(view.id);
-
-    return canvas === null || canvas.viewId !== view.id ? view.edges : canvas.edges;
+    return loadedCanvas(view.id)?.edges ?? view.edges;
 }
 
 /*
@@ -42,17 +39,16 @@ export function canvasMarks(subject: ExportSubject): { texts: readonly ProjectTe
         return { texts: [], lines: [] };
     }
 
-    const live = liveCanvas(subject.view.id);
-    const onScreen = live !== null && live.viewId === subject.view.id;
-    const texts = onScreen ? Object.values(live.texts) : subject.view.texts;
-    const lines = onScreen ? Object.values(live.lines) : (subject.view.lines ?? []);
-    const hidden = onScreen
-        ? live.hidden
-        : hiddenIn(
-              Object.fromEntries(nodesOfView(subject.view).map((node) => [node.id, node])),
-              Object.fromEntries(texts.map((text) => [text.id, text])),
-              Object.fromEntries(lines.map((line) => [line.id, line]))
-          );
+    const live = loadedCanvas(subject.view.id);
+    const texts = live === null ? subject.view.texts : Object.values(live.texts);
+    const lines = live === null ? (subject.view.lines ?? []) : Object.values(live.lines);
+    const hidden =
+        live?.hidden ??
+        hiddenIn(
+            Object.fromEntries(nodesOfView(subject.view).map((node) => [node.id, node])),
+            Object.fromEntries(texts.map((text) => [text.id, text])),
+            Object.fromEntries(lines.map((line) => [line.id, line]))
+        );
 
     return { texts: texts.filter((text) => !hidden.has(text.id)), lines: lines.filter((line) => !hidden.has(line.id)) };
 }

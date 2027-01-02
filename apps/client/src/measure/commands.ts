@@ -1,7 +1,7 @@
 import { defineBehaviors, type CommandBehavior } from '@/commands/behavior';
 import type { MeasureVariant } from '@/measure/scene';
 
-/* Dev only. The module loads on first use, so the recorder never ships and only watches a page someone measures. */
+/* Dev only. The module loads on first use, so the recorder only watches a page someone measures; a production build contains it but offers nothing that loads it. */
 function measure() {
     return import('@/measure/run');
 }

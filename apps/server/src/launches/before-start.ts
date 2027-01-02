@@ -7,12 +7,13 @@ import { isWithin } from '@adecore/utils/path';
 import type { LaunchStatus, Worktree } from '@ruimte/contracts';
 import { z } from 'zod';
 import { bestEffort } from '../best-effort.ts';
+import { loadStoredChat } from '../chat/stored-chat.ts';
 import { errorText } from '../error-text.ts';
-import { JsonFileStore } from '../json-file-store.ts';
 import type { OutboxWork, RunBeforeStartEntry } from '../outbox/outbox.ts';
 import { endedText } from './after-settle.ts';
 import type { LaunchClock, LaunchRunner } from './runner.ts';
-import { LaunchError, type LaunchStore, type ResolvedLaunch, type WorktreeTaskChoices } from './store.ts';
+import { LaunchError, type LaunchStore, type ResolvedLaunch } from './store.ts';
+import { WorktreeChoicesSchema, WorktreeChoiceStore } from './worktree-choices.ts';
 
 const SETUP_LIMIT_MINUTES = 10;
 export const SETUP_LIMIT_MS = SETUP_LIMIT_MINUTES * 60_000;
@@ -23,29 +24,18 @@ const OUTPUT_CHARS = 3_000;
 
 const FileSchema = z.object({
     // The task each project runs in a new worktree, and when a person chose it.
-    choices: z.record(z.string(), z.object({ launchId: z.string().min(1), chosenAt: z.number() })),
+    choices: WorktreeChoicesSchema,
     // By path, the worktrees it ran in and when each was made, since a new worktree may take the path of one that is gone.
     prepared: z.record(z.string(), z.object({ projectId: z.string().min(1), madeAt: z.number() }))
 });
-type BeforeStartFile = z.infer<typeof FileSchema>;
 
 /*
  * What a person chose to run in a new worktree before its first chat starts, and where it ran. Under
  * `$RUIMTE_HOME` and never in a project file, for the reason `AfterSettleStore` gives.
  */
-export class BeforeStartStore implements WorktreeTaskChoices {
-    private readonly store: JsonFileStore<BeforeStartFile>;
-    private readonly now: () => number;
-    private readonly file: BeforeStartFile;
-
-    constructor(options: { path?: string; now?: () => number } = {}) {
-        this.store = new JsonFileStore(options.path, FileSchema, 'no launch prepares a new worktree until a person chooses one again');
-        this.now = options.now ?? Date.now;
-        this.file = this.store.read() ?? { choices: {}, prepared: {} };
-    }
-
-    choiceOf(projectId: string): { launchId: string; chosenAt: number } | null {
-        return this.file.choices[projectId] ?? null;
+export class BeforeStartStore extends WorktreeChoiceStore<z.infer<typeof FileSchema>> {
+    constructor(options: { path: string; now?: () => number }) {
+        super(options, FileSchema, { choices: {}, prepared: {} }, 'no launch prepares a new worktree until a person chooses one again');
     }
 
     /* The projects that chose a task. */
@@ -53,34 +43,28 @@ export class BeforeStartStore implements WorktreeTaskChoices {
         return Object.keys(this.file.choices);
     }
 
-    async choose(projectId: string, launchId: string | null): Promise<void> {
-        if (launchId === null) {
-            delete this.file.choices[projectId];
-        } else {
-            this.file.choices[projectId] = { launchId, chosenAt: this.now() };
-        }
-
-        this.save();
-    }
-
     isPrepared(worktree: string, madeAt: number): boolean {
         return this.file.prepared[worktree]?.madeAt === madeAt;
     }
 
-    /* `present` are the worktrees the project still has; what is kept of any other goes. */
-    markPrepared(projectId: string, worktree: string, madeAt: number, present: ReadonlySet<string>): void {
-        for (const [path, entry] of Object.entries(this.file.prepared)) {
-            if (entry.projectId === projectId && !present.has(path)) {
-                delete this.file.prepared[path];
-            }
-        }
-
+    markPrepared(projectId: string, worktree: string, madeAt: number): void {
         this.file.prepared[worktree] = { projectId, madeAt };
         this.save();
     }
 
-    private save(): void {
-        this.store.write(this.file);
+    /* `present` are the worktrees the project has at this moment; what is kept of any other goes. */
+    forgetGone(projectId: string, present: ReadonlySet<string>): void {
+        const gone = Object.entries(this.file.prepared).filter(([path, entry]) => entry.projectId === projectId && !present.has(path));
+
+        if (gone.length === 0) {
+            return;
+        }
+
+        for (const [path] of gone) {
+            delete this.file.prepared[path];
+        }
+
+        this.save();
     }
 }
 
@@ -93,7 +77,7 @@ export interface BeforeStartDeps {
     runner: Pick<LaunchRunner, 'startIn' | 'ended' | 'stop'>;
     clock: Pick<LaunchClock, 'set'>;
     /* The screen and scrollback of the task's last run; null when there is none. */
-    outputOf(projectId: string, launchId: string): Promise<string | null>;
+    outputOf(projectId: string, launchId: string, worktree: string): Promise<string | null>;
     /* Null as well for a chat a client opens before the project that places it is saved. */
     projectOf(chatId: string): string | null;
     /* Whether another machine gave this chat its task, which never starts a command of this machine's project on its own. */
@@ -218,15 +202,8 @@ export class BeforeStartLaunches {
         const { chats } = this.deps;
         const chatId = entry.target;
 
-        // After a restart nobody may have opened the chat yet, and its prompt waits in its stored queue.
-        await chats.loaded(chatId);
-
-        if (chats.get(chatId) === undefined) {
-            if (!(await chats.hasStored(chatId))) {
-                return;
-            }
-
-            await chats.create({ chatId });
+        if (!(await loadStoredChat(chats, chatId))) {
+            return;
         }
 
         const { promise: left, resolve: leave } = Promise.withResolvers<'left'>();
@@ -353,14 +330,26 @@ export class BeforeStartLaunches {
             return { outcome: null };
         }
 
+        const mark = (): void => store.markPrepared(projectId, worktree, madeAt);
         const folder = this.deps.folderOf(projectId);
-        const worktrees = folder === null ? [] : await this.deps.worktreesOf(folder);
+        let worktrees: Awaited<ReturnType<BeforeStartDeps['worktreesOf']>>;
+
+        try {
+            worktrees = folder === null ? [] : await this.deps.worktreesOf(folder);
+        } catch (e) {
+            // Thrown on, the chat would start and the outbox would then prepare the worktree under it.
+            mark();
+
+            return { outcome: said(`The task that prepares this worktree did not start: ${errorText(e)}`) };
+        }
 
         if (folder === null || !worktrees.some((candidate) => candidate.path === worktree && candidate.madeAt === madeAt)) {
             return { outcome: null };
         }
 
-        const mark = (): void => store.markPrepared(projectId, worktree, madeAt, new Set(worktrees.map(({ path }) => path)));
+        // Here and not when the run ends, since a worktree made and prepared meanwhile is not in this list.
+        store.forgetGone(projectId, new Set(worktrees.map(({ path }) => path)));
+
         let resolved: ResolvedLaunch;
 
         try {
@@ -372,12 +361,12 @@ export class BeforeStartLaunches {
                     await store.choose(projectId, null);
                 }
 
-                return { outcome: said('The launch chosen to prepare new worktrees is gone, so none runs from now on. Choose another in the launch menu.') };
+                return { outcome: said('The task that prepares new worktrees no longer exists. Choose another in the launch menu.') };
             }
 
             mark();
 
-            return { outcome: said(`The launch chosen to prepare this worktree did not start: ${errorText(e)}`) };
+            return { outcome: said(`The task that prepares this worktree did not start: ${errorText(e)}`) };
         }
 
         if (!resolved.approved) {
@@ -468,7 +457,7 @@ export class BeforeStartLaunches {
 
                 if (first === 'left') {
                     if (run.outcome === 'started') {
-                        await bestEffort('Stopping the launch that prepares a worktree', runner.stop(projectId, launch.id));
+                        await bestEffort('Stopping the launch that prepares a worktree', runner.stop(projectId, launch.id, { worktree }));
                     }
 
                     return null;
@@ -479,7 +468,7 @@ export class BeforeStartLaunches {
                     void ended.finally(() => this.overdue.delete(key));
 
                     return run.outcome === 'started'
-                        ? stillRuns(launch.name, await this.outputEnd(resolved))
+                        ? stillRuns(launch.name, await this.outputEnd(resolved, worktree))
                         : failed(
                               `${launch.name} did not run in this worktree, because it was still running somewhere else after ${SETUP_LIMIT_MINUTES} minutes.`,
                               null
@@ -497,7 +486,7 @@ export class BeforeStartLaunches {
                     return { note: text, preamble: `${text} It ran in your worktree before you started.` };
                 }
 
-                return failed(text, await this.outputEnd(resolved));
+                return failed(text, await this.outputEnd(resolved, worktree));
             }
         } catch (e) {
             return failed(`${launch.name} did not start in this worktree: ${errorText(e)}`, null);
@@ -506,8 +495,8 @@ export class BeforeStartLaunches {
         }
     }
 
-    private async outputEnd({ projectId, launch }: ResolvedLaunch): Promise<string | null> {
-        return endOf(await this.deps.outputOf(projectId, launch.id).catch(() => null));
+    private async outputEnd({ projectId, launch }: ResolvedLaunch, worktree: string): Promise<string | null> {
+        return endOf(await this.deps.outputOf(projectId, launch.id, worktree).catch(() => null));
     }
 
     private leave(chatId: string): void {

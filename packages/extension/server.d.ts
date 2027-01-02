@@ -1,59 +1,20 @@
-import type { AgentMode, MachineActionName, MachineInput, MachineOutput } from './client';
+import type { AgentMode, AgentStatus, ChatSummary, Json, MachineActionName, MachineInput, MachineOutput, NodeRef, ProjectRef, Result, ViewRef } from './client';
 
-export type { AgentMode, MachineActionName, MachineActions, MachineInput, MachineOutput } from './client';
-
-/**
- * Why a call came back without its answer. `permission-denied`: the manifest does not ask for the permission. `no-project`: no
- * project with a folder is open. `no-canvas`: no canvas is in front. `not-found`: what it names is not there. `outside-project`: a
- * path leaves the project folder. `refused`: the machine or the person said no. `limit`: too many calls in a while. `timeout`: no
- * answer in time. `unavailable`: the machine, or `server/`, cannot answer now. `failed`: anything else, with its message.
- */
-export type ExtensionErrorCode =
-    | 'permission-denied'
-    | 'no-project'
-    | 'no-canvas'
-    | 'not-found'
-    | 'outside-project'
-    | 'exists'
-    | 'conflict'
-    | 'refused'
-    | 'limit'
-    | 'timeout'
-    | 'unavailable'
-    | 'failed';
-
-/**
- * What a call that can fail answers: its value, or why not. Only a wrong argument throws. A call with nothing to answer,
- * a `Result<void>`, answers `{ ok: true, value: undefined }` with the key `value` there.
- */
-export type Result<Value, Code extends string = ExtensionErrorCode> = { ok: true; value: Value } | { ok: false; error: { code: Code; message: string } };
-
-/** A value as it crosses to the machine and back. */
-export type Json = string | number | boolean | null | Json[] | { [key: string]: Json | undefined };
-
-export interface NodeRef {
-    id: string;
-}
-
-export interface ViewRef {
-    id: string;
-}
-
-export interface ProjectRef {
-    id: string;
-}
-
-/** Where an agent is, the same word everywhere it shows. */
-export type AgentStatus = 'idle' | 'running' | 'needsYou' | 'stopped';
-
-/** A chat on the machine, as `chats.list` answers it. Its id is the id of its node. */
-export interface ChatSummary {
-    id: string;
-    provider: string;
-    status: AgentStatus;
-    model: string | null;
-    cwd: string;
-}
+export type {
+    AgentMode,
+    AgentStatus,
+    ChatSummary,
+    ExtensionErrorCode,
+    Json,
+    MachineActionName,
+    MachineActions,
+    MachineInput,
+    MachineOutput,
+    NodeRef,
+    ProjectRef,
+    Result,
+    ViewRef
+} from './client';
 
 /** What the client can call. The default export of `server/index.ts`. A method that throws reaches the client as `failed`, with its message. */
 export function defineServer<Api extends Record<string, (...args: never[]) => Promise<unknown>>>(api: Api): Api;

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { link, lstat, open, rename, rm, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
+import { hasErrorCode } from '@adecore/utils/errors';
 import { isCaptureName } from '@ruimte/desktop-bridge';
 
 /* Four times the largest piece of a `bytes.read`, so a page cannot hand the main process a whole file at once. */
@@ -9,7 +10,7 @@ export const SAVE_STREAM_PIECE_MAX = 1024 * 1024;
 type SaveFile = Pick<FileHandle, 'close' | 'writeFile'>;
 
 /* `replace`: the target a person picked in a dialog, which they agreed to replace. `new-name`: a file the shell names itself, which never replaces one. */
-export type SavePublish = 'replace' | 'new-name';
+type SavePublish = 'replace' | 'new-name';
 
 interface OpenSave {
     owner: number;
@@ -48,11 +49,7 @@ function reportDiscardFailure(error: unknown): void {
 }
 
 /* Gives `to` the bytes of `from`, failing with `EEXIST` when `to` exists, so two writers never share a name. */
-export type PlaceExclusive = (from: string, to: string) => Promise<void>;
-
-function errorCode(error: unknown): unknown {
-    return typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
-}
+type PlaceExclusive = (from: string, to: string) => Promise<void>;
 
 /*
  * A hard link is atomic and exclusive. A disk without links (FAT, some network shares) gets the name
@@ -64,7 +61,7 @@ export async function placeExclusive(from: string, to: string, hardLink: PlaceEx
 
         return;
     } catch (error) {
-        if (errorCode(error) === 'EEXIST') {
+        if (hasErrorCode(error, 'EEXIST')) {
             throw error;
         }
     }
@@ -113,7 +110,7 @@ async function publishUnderNewName(partial: string, target: string, place: Place
 
             return candidate;
         } catch (error) {
-            if (errorCode(error) !== 'EEXIST') {
+            if (!hasErrorCode(error, 'EEXIST')) {
                 throw error;
             }
         }

@@ -38,10 +38,6 @@ export class QuickLook {
         this.shell = shell;
     }
 
-    get open(): boolean {
-        return this.showing !== null;
-    }
-
     toggle(path: string): void {
         if (this.showing === null) {
             this.show(path);

@@ -68,7 +68,7 @@ import XCTest
 
     func testAShareWithoutRoomWaitsUntilTheDraftHasIt() async throws {
         let open = draft()
-        for index in 0..<ChatDraftLimits.files {
+        for index in 0..<MessageLimits.files {
             let id = try XCTUnwrap(open.reserve("file \(index)"))
             await open.finishImport(id, data: Data("A".utf8), name: "file \(index)", mime: "text/plain")
         }
@@ -82,7 +82,7 @@ import XCTest
         open.remove(open.uploads[0])
         await landing.land(in: open, machineID: "mac", chatID: "chat")
         XCTAssertTrue(open.text.contains("Look"))
-        XCTAssertEqual(open.uploads.count, ChatDraftLimits.files)
+        XCTAssertEqual(open.uploads.count, MessageLimits.files)
         XCTAssertEqual(store.waiting(), [])
     }
 

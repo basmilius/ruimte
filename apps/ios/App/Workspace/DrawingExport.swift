@@ -59,8 +59,7 @@ struct DrawingShareSheet: UIViewControllerRepresentable {
         -> Data
     {
         let scene = try await LocalDocumentRenderer.shared.render(
-            kind: "drawing",
-            document: .object(["version": .number(1), "rev": .number(0), "elements": .array(elements)]))
+            .object(["version": .number(1), "rev": .number(0), "elements": .array(elements)]))
         let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
         if format == .svg { return Data(svg(scene: scene, background: background, traits: traits).utf8) }
         let size = Self.size(of: scene)

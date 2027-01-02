@@ -38,6 +38,11 @@ let workspace: FakeWorkspace;
 let page: Mounted;
 let restoreLayout: () => void;
 
+/* The first line of the message, which opens it. */
+function messageHead(): HTMLElement | null {
+    return [...document.querySelectorAll<HTMLElement>('button[aria-expanded="false"]')].find((button) => button.textContent?.includes('Hosted bot')) ?? null;
+}
+
 function senderChip(): HTMLElement | null {
     return [...document.querySelectorAll<HTMLElement>('[data-chip]')].find((chip) => chip.textContent === 'MCP · Hosted bot') ?? null;
 }
@@ -63,6 +68,8 @@ afterEach(async () => {
 });
 
 test('a message from an external MCP client names it under a plug and opens its MCP tab in the settings', async () => {
+    await until(() => messageHead() !== null);
+    await clickOn(messageHead());
     await until(() => senderChip() !== null);
     const chip = senderChip()!;
 

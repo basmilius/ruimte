@@ -2,6 +2,7 @@
 
 import { SectionLabel } from '@adecore/ui';
 import { ChevronDown, GitBranch, GitCompare, MoreHorizontal, Sparkles } from 'lucide-react';
+import { ClaudeMark } from '../../app/canvas.tsx';
 import { Button, IconButton } from '../../app/primitives.tsx';
 import { Stage } from '../../film/Stage.tsx';
 import { GuideWindow, SidePanel, TreeRow } from './parts.tsx';
@@ -24,13 +25,30 @@ const DIFF: readonly { readonly kind: ' ' | '+' | '-'; readonly text: string }[]
 
 const TONE = { ' ': '', '+': 'bg-status-idle/12', '-': 'bg-status-error/12' } as const;
 
+/* Two chats in the colors the client gives them, close enough to both themes to hold one value. */
+const CHAT_COLOR = { carts: '#d97757', tests: '#8f6df0' } as const;
+
+/* The end of a changed file's row: the mark of the chat that wrote in it, if one did, and what git says of it. */
+function Changed({ by, state }: { readonly by?: keyof typeof CHAT_COLOR; readonly state: 'A' | 'M' }) {
+    return (
+        <span className="flex shrink-0 items-center gap-1.5">
+            {by !== undefined && (
+                <span className="flex" style={{ color: CHAT_COLOR[by] }}>
+                    <ClaudeMark size={14} />
+                </span>
+            )}
+            <span className="font-mono text-text-faint">{state}</span>
+        </span>
+    );
+}
+
 /* The Git panel with the branch chip in its header, the changes by kind and the commit box, beside the diff of one file. */
 export function GitChanges() {
     return (
         <Stage
             width={1040}
             height={540}
-            label="The Git panel at the right: the branch saved-carts in its header, the changed files grouped as code and tests, and the commit box with its message field and Commit button. Beside it, the diff of cart.ts shows added and removed lines."
+            label="The Git panel at the right: the branch saved-carts in its header, the changed files grouped as code and tests with the mark of the chat that changed each, and the commit box with its message field and Commit button. Beside it, the diff of cart.ts shows added and removed lines."
         >
             <GuideWindow
                 view={{ icon: GitCompare, name: 'cart.ts' }}
@@ -49,10 +67,10 @@ export function GitChanges() {
                     >
                         <div className="flex min-h-0 grow flex-col gap-px overflow-hidden p-2 pt-1">
                             <SectionLabel className="px-2 pt-2 pb-1">Code</SectionLabel>
-                            <TreeRow name="cart.ts" selected trailing={<span className="font-mono text-text-faint">M</span>} />
-                            <TreeRow name="session.ts" trailing={<span className="font-mono text-text-faint">M</span>} />
+                            <TreeRow name="cart.ts" selected trailing={<Changed by="carts" state="M" />} />
+                            <TreeRow name="session.ts" trailing={<Changed state="M" />} />
                             <SectionLabel className="px-2 pt-3 pb-1">Tests</SectionLabel>
-                            <TreeRow name="cart.test.ts" trailing={<span className="font-mono text-text-faint">A</span>} />
+                            <TreeRow name="cart.test.ts" trailing={<Changed by="tests" state="A" />} />
                         </div>
                         <div className="flex shrink-0 flex-col gap-2 p-2">
                             <div className="flex flex-col rounded-lg border border-field-border bg-field bg-clip-padding">

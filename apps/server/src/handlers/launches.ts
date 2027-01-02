@@ -8,7 +8,7 @@ import type { LaunchStore } from '../launches/store.ts';
 interface LaunchesDeps {
     store: LaunchStore;
     runner: LaunchRunner;
-    approvals: Pick<LaunchApprovalRequests, 'listFor' | 'approve' | 'decline' | 'subscribe'>;
+    approvals: Pick<LaunchApprovalRequests, 'list' | 'approve' | 'decline' | 'subscribe'>;
     beforeStart: Pick<BeforeStartLaunches, 'close' | 'choiceChanged'>;
 }
 
@@ -61,13 +61,22 @@ function registerRequests(dispatcher: Dispatcher, { store, runner, approvals, be
     );
 
     dispatcher.register('launch.stop', async (payload) => {
-        await runner.stop(payload.projectId, payload.launchId, { force: payload.force });
+        await runner.stop(payload.projectId, payload.launchId, { force: payload.force, worktree: payload.worktree });
         return {};
     });
 
-    dispatcher.register('launch.list', () => ({ launches: runner.list() }));
+    dispatcher.register('launch.list', () => ({
+        launches: runner.listPerLaunch(),
+        worktrees: runner.list().filter((status) => status.worktree !== undefined)
+    }));
 
-    dispatcher.register('launch.approvals', (_payload, client) => ({ approvals: approvals.listFor(client.id) }));
+    dispatcher.register('launch.approveWorktrees', async (payload) => {
+        await store.approveWorktrees(payload.projectId, payload.launchId);
+
+        return {};
+    });
+
+    dispatcher.register('launch.approvals', () => ({ approvals: approvals.list() }));
 
     dispatcher.register('launch.approve', ({ requestId }) => approvals.approve(requestId));
 

@@ -117,17 +117,13 @@ export const overridesSnapshot = overrides.snapshot;
 export const subscribeOverrides = overrides.subscribe;
 export const reloadOverrides = overrides.reload;
 
-export function setOverride(id: RowId, key: Shortcut): void {
-    overrides.set(id, key);
-}
-
 export function removeOverride(id: RowId): void {
     overrides.remove(id);
 }
 
 /* Gives a row a key; its own default is no override at all, so the row reads as unchanged. */
 export function rebind(id: RowId, key: Shortcut): void {
-    const own = defaultKeyOf(id as DefaultKeyId);
+    const own = defaultKeyOf(id);
 
     if (own !== undefined && shortcutText(own) === shortcutText(key)) {
         overrides.remove(id);
@@ -156,7 +152,7 @@ export function defaultKeyOf(id: RowId): Shortcut | undefined {
 export function keyIn(snapshot: OverrideSnapshot, id: DefaultKeyId): Shortcut;
 export function keyIn(snapshot: OverrideSnapshot, id: KeymapId | UnboundKeyId): Shortcut | undefined;
 export function keyIn(snapshot: OverrideSnapshot, id: RowId): Shortcut | undefined {
-    return snapshot.keys.get(id) ?? defaultKeyOf(id as DefaultKeyId);
+    return snapshot.keys.get(id) ?? defaultKeyOf(id);
 }
 
 export function keyOf(id: DefaultKeyId): Shortcut;
@@ -177,7 +173,7 @@ export function keymapKeyOf(id: KeymapId | undefined): Shortcut | undefined {
 }
 
 export function useKeyOf(id: DefaultKeyId): Shortcut;
-export function useKeyOf(id: KeymapId): Shortcut | undefined;
+export function useKeyOf(id: RowId): Shortcut | undefined;
 export function useKeyOf(id: RowId): Shortcut | undefined {
     return keyIn(useOverrides(), id as DefaultKeyId);
 }

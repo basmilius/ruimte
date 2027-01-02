@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the Inbox and the work of every machine look like to the watch, as the iPhone last read it.
+/// What Home and the work of every machine look like to the watch, as the iPhone last read it.
 public struct WatchSnapshot: Codable, Equatable, Sendable {
     public enum Account: String, WatchWord {
         case signedIn = "signed-in"
@@ -103,7 +103,7 @@ public struct WatchMachine: Codable, Equatable, Identifiable, Sendable {
 }
 
 /// An agent that works or finished.
-public struct WatchAgent: Codable, Equatable, Identifiable, Sendable {
+public struct WatchAgent: Codable, Hashable, Identifiable, Sendable {
     public let machineID: String
     public let nodeID: String
     public let title: String
@@ -116,6 +116,10 @@ public struct WatchAgent: Codable, Equatable, Identifiable, Sendable {
     public var since: Date?
     public var unseen: Bool?
     public var failed: Bool?
+    /// Stands still on a limit.
+    public var paused: Bool?
+    /// When a paused agent goes on by itself.
+    public var resumesAt: Date?
     public var id: String { "\(machineID):\(nodeID)" }
 
     public init(

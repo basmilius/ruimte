@@ -40,6 +40,8 @@ struct UiMeterView: View {
         let bound = limit.map { UiFormat.withUnit(UiFormat.number($0), unit) }
         let mark = node.number("mark")
         let tone = node.tone.flatMap { $0 == .neutral ? nil : $0 }
+        // The unit once is enough where both numbers have it.
+        let short = bound.map { String(localized: "\(UiFormat.number(value)) of \($0)") } ?? figure
         let label = node.label
         let said = [
             bound.map { String(localized: "\(figure) of \($0)") } ?? figure,
@@ -47,31 +49,37 @@ struct UiMeterView: View {
             UiToneStyle.word(tone),
         ]
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                UiNodesView(nodes: node.children, parent: node.type, context: context)
-                    .font(.subheadline).foregroundStyle(MobileStyle.muted)
-                Spacer(minLength: 0)
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    if let tone { UiToneIcon(tone: tone) }
-                    Text(figure).fontWeight(.semibold)
-                        .foregroundStyle(tone.map(UiToneStyle.color) ?? MobileStyle.text)
-                    if let bound {
-                        Text("of \(bound)", comment: "After a meter's value: of its maximum")
-                            .foregroundStyle(MobileStyle.muted)
-                    }
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    words.fixedSize()
+                    Spacer(minLength: 0)
+                    reading(short, tone: tone).fixedSize()
                 }
-                .font(.subheadline).monospacedDigit().lineLimit(1)
-                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    words
+                    reading(short, tone: tone)
+                }
             }
             UiMeterBar(fraction: Self.share(value, of: limit), mark: mark.map { Self.share($0, of: limit) })
                 .accessibilityElement()
                 .accessibilityLabel(label.isEmpty ? String(localized: "Meter") : label)
                 .accessibilityValue(said.filter { !$0.isEmpty }.joined(separator: ", "))
-            if let detail = node.string("detail"), !detail.isEmpty {
-                Text(detail).font(.caption).foregroundStyle(MobileStyle.muted)
-            }
         }
-        .uiTile(flat: true)
+    }
+
+    private var words: some View {
+        UiNodesView(nodes: node.children, parent: node.type, context: context).foregroundStyle(MobileStyle.text)
+    }
+
+    private func reading(_ figure: String, tone: UiTone?) -> some View {
+        let detail = node.string("detail") ?? ""
+        return HStack(alignment: .firstTextBaseline, spacing: 4) {
+            if let tone { UiToneIcon(tone: tone).uiOnFirstLine() }
+            Text(detail.isEmpty ? figure : figure + ",").monospacedDigit()
+                .foregroundStyle(tone.map(UiToneStyle.color) ?? MobileStyle.muted)
+                .accessibilityHidden(true)
+            if !detail.isEmpty { Text(detail).foregroundStyle(MobileStyle.muted) }
+        }
     }
 
     private static func share(_ value: Double, of limit: Double?) -> Double {
@@ -88,6 +96,7 @@ struct UiPartsView: View {
     private struct Slice: Identifiable {
         let id: String
         let name: String
+        let figure: String
         let share: String
         let value: Double
         let color: Color
@@ -104,10 +113,11 @@ struct UiPartsView: View {
             let value = max(0, part.number("value") ?? 0)
             let share = Format.percent(total > 0 ? value / total * 100 : 0)
             let name = part.label
+            let figure = UiFormat.withUnit(UiFormat.number(value), unit)
             return Slice(
-                id: part.id, name: name, share: share, value: value,
+                id: part.id, name: name, figure: figure, share: share, value: value,
                 color: part.tone.map(UiToneStyle.color) ?? UiChartPalette.colors[index],
-                said: "\(name): \(UiFormat.withUnit(UiFormat.number(value), unit)), \(share)")
+                said: "\(name): \(figure), \(share)")
         }
         VStack(alignment: .leading, spacing: 10) {
             bar(slices.filter { $0.value > 0 }, total: total)
@@ -115,15 +125,14 @@ struct UiPartsView: View {
                 ForEach(slices) { slice in
                     HStack(spacing: 6) {
                         RoundedRectangle(cornerRadius: 2).fill(slice.color).frame(width: 8, height: 8)
-                        Text(slice.name).foregroundStyle(MobileStyle.muted).lineLimit(1)
-                        Text(slice.share).fontWeight(.semibold).foregroundStyle(MobileStyle.text).monospacedDigit()
+                        Text(slice.name).foregroundStyle(MobileStyle.text).lineLimit(1)
+                        Text(verbatim: "\(slice.figure), \(slice.share)").foregroundStyle(MobileStyle.muted)
+                            .monospacedDigit()
                     }
-                    .font(.caption)
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .uiTile(flat: true)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(String(localized: "Parts of the whole"))
         .accessibilityValue(slices.map(\.said).joined(separator: ". "))

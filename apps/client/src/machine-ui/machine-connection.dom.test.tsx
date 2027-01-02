@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { act } from 'react';
 import { projectSwitch } from '@/project/open';
 import type { SwitchRun, SwitchTarget } from '@/project/project-switch';
+import { windowWorkspace } from '@/workspace/window';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { buttonWithText } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
@@ -61,6 +62,24 @@ describe('a machine that does not answer', () => {
         expect(document.body.querySelector('main')!.hasAttribute('inert')).toBe(false);
     });
 
+    test('lets the person leave a project whose last edits can be saved nowhere, once they agree to drop them', async () => {
+        await act(async () => machine.lose());
+        await until(() => screen() !== null);
+        const { projects } = windowWorkspace()!.connection;
+        const leaving = spyOn(projects, 'leave').mockRejectedValue(new Error('Could not save the project'));
+
+        try {
+            await clickOn(buttonWithText('Open another project'));
+            await until(() => document.body.textContent?.includes('Leave without saving?') === true);
+            expect(windowWorkspace()).not.toBeNull();
+
+            await clickOn(buttonWithText('Leave without saving'));
+            await until(() => windowWorkspace() === null);
+        } finally {
+            leaving.mockRestore();
+        }
+    });
+
     test('leaves the workspace alone while a link that just dropped is on its first try back', async () => {
         await act(async () => machine.blink());
         expect(screen()).toBeNull();
@@ -71,7 +90,7 @@ describe('a machine that does not answer', () => {
     });
 
     test('a switch whose machine never answered shows the machine, and Go back returns', async () => {
-        const target: SwitchTarget = { endpointId: MACHINE, summary: null, folder: '/work/website', name: null };
+        const target: SwitchTarget = { endpointId: MACHINE, summary: null, folder: '/work/website' };
         await act(async () => {
             await projectSwitch.start(target, () => failingRun('No network path to the machine', false));
         });
@@ -87,7 +106,7 @@ describe('a machine that does not answer', () => {
     });
 
     test('a switch whose project would not open while its machine answered keeps the project card', async () => {
-        const target: SwitchTarget = { endpointId: MACHINE, summary: null, folder: '/work/website', name: null };
+        const target: SwitchTarget = { endpointId: MACHINE, summary: null, folder: '/work/website' };
         await act(async () => {
             await projectSwitch.start(target, () => failingRun('The project folder is no longer there.', true));
         });

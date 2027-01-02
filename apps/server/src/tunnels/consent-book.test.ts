@@ -62,6 +62,21 @@ describe('the requests that wait for a person', () => {
         expect(consent.request(request('https://later.example/meta.json', '203.0.113.7'))).not.toBeNull();
     });
 
+    test('are at most twenty in all, and an answered one no longer counts', () => {
+        const { book: consent } = book();
+        const ask = (index: number) => consent.request(request(`https://client-${index}.example/meta.json`, `203.0.113.${index}`));
+        const held = Array.from({ length: 20 }, (_, i) => ask(i)!);
+
+        expect(ask(20)).toBeNull();
+
+        consent.answer(held[0]!.id, false, undefined, null);
+        consent.answer(held[1]!.id, true, undefined, null);
+
+        expect(ask(20)).not.toBeNull();
+        expect(ask(21)).not.toBeNull();
+        expect(ask(22)).toBeNull();
+    });
+
     test('never show the source address to a client', () => {
         const { book: consent } = book();
 

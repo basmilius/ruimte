@@ -56,7 +56,16 @@ describe('NanoGPT subscription', () => {
         ]);
     });
 
-    // How a key is kept, removed and refreshed, and the run settings, are KeyedApiService's, held by anthropic-claude-api-service.test.ts.
+    test('continuing on gives a chat the runs a person set, continuing off a single one', async () => {
+        const service = new NanoGptService(api().request);
+        await service.load(await home());
+        expect(service.runLimits()).toEqual({ roundsPerRun: 40, runs: 5 });
+
+        await service.setSettings({ autoContinue: false });
+        expect(service.runLimits()).toEqual({ roundsPerRun: 40, runs: 1 });
+    });
+
+    // How a key is kept, removed and refreshed, and how settings are kept, is KeyedApiService's, held by anthropic-claude-api-service.test.ts.
     test('a rejected key is not saved and says why without the response body', async () => {
         const folder = await home();
         const service = new NanoGptService(api(401).request);

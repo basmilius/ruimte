@@ -87,19 +87,24 @@ function clockOf(time: string): { hour: number; minute: number } {
     return { hour: hour ?? 0, minute: minute ?? 0 };
 }
 
-function minutesOf(time: string): number {
+/* A clock time as minutes past midnight. */
+export function minutesOf(time: string): number {
     const { hour, minute } = clockOf(time);
     return hour * 60 + minute;
+}
+
+/* The weekday of a calendar date, 1 for Monday. */
+export function isoWeekdayOf(year: number, month: number, day: number): number {
+    return ((new Date(Date.UTC(year, month - 1, day)).getUTCDay() + 6) % 7) + 1;
 }
 
 type RepeatSchedule = Exclude<RoutineSchedule, { kind: 'once' }>;
 
 /* The wall times of an interval on one day, as minutes past midnight, `to` included. */
 function intervalClocks(schedule: Extract<RoutineSchedule, { kind: 'interval' }>): number[] {
-    const from = clockOf(schedule.from);
-    const to = clockOf(schedule.to);
+    const to = minutesOf(schedule.to);
     const clocks: number[] = [];
-    for (let minutes = from.hour * 60 + from.minute; minutes <= to.hour * 60 + to.minute; minutes += Math.max(schedule.every, 1)) {
+    for (let minutes = minutesOf(schedule.from); minutes <= to; minutes += Math.max(schedule.every, 1)) {
         clocks.push(minutes);
     }
     return clocks;
@@ -130,10 +135,7 @@ function repeatOf(schedule: RepeatSchedule): Repeat | null {
     const clocks = schedule.kind === 'weekly' ? [minutesOf(schedule.time)] : intervalClocks(schedule);
     return {
         horizon: WEEK_HORIZON,
-        clocksOn: (year, month, day) => {
-            const weekday = ((new Date(Date.UTC(year, month - 1, day)).getUTCDay() + 6) % 7) + 1;
-            return schedule.days.includes(weekday) ? clocks : [];
-        }
+        clocksOn: (year, month, day) => (schedule.days.includes(isoWeekdayOf(year, month, day)) ? clocks : [])
     };
 }
 
@@ -166,7 +168,9 @@ function dayTimes(repeat: Repeat, year: number, month: number, day: number, time
     return [...times].sort((left, right) => left - right);
 }
 
-function dayAfter(start: WallTime, offset: number): { year: number; month: number; day: number } {
+type CalendarDay = Pick<WallTime, 'year' | 'month' | 'day'>;
+
+export function dayAfter(start: CalendarDay, offset: number): CalendarDay {
     const date = new Date(Date.UTC(start.year, start.month - 1, start.day + offset));
     return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() };
 }

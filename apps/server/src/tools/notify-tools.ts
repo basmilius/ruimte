@@ -1,19 +1,16 @@
 import { z } from 'zod';
+import { requiredField } from '../agent-calls/host.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
 import { defineToolkit, PROJECT_INPUT } from './tool.ts';
-
-const NEEDS_ID = 'notify needs id, the terminal or chat node to message';
-
-const NEEDS_TEXT = 'notify needs text, the message to leave';
 
 const notify = defineActionTool('notify', {
     name: 'notify',
     action: 'agent.notify',
     description: 'Messages a terminal or chat, or corrects a task its agent is working on.',
     input: z.object({
-        id: z.string({ error: NEEDS_ID }).min(1, NEEDS_ID).describe('A terminal or chat node'),
+        id: requiredField('notify needs id, the terminal or chat node to message').describe('A terminal or chat node'),
         project: PROJECT_INPUT,
-        text: z.string({ error: NEEDS_TEXT }).min(1, NEEDS_TEXT)
+        text: requiredField('notify needs text, the message to leave')
     }),
     async run(input, call) {
         const delivery = await runAction(call, 'agent.notify', { nodeId: input.id, text: input.text });

@@ -2,6 +2,7 @@ import { useProvidersStore } from '@adecore/agents-react/state';
 import i18next from 'i18next';
 import { useEffect } from 'react';
 import { subscribeRecording } from '@/capture/controls';
+import { useAgentTrees } from '@/chat/agents/open-trees';
 import { runMenuCommand } from '@/commands/run';
 import { desktop } from '@/desktop/bridge';
 import { subscribeFocusedLanguages } from '@/language/focused-language';
@@ -62,6 +63,7 @@ export function useNativeMenu(): void {
             useProposals.subscribe(schedule),
             useSettings.subscribe(schedule),
             useChatTextSizes.subscribe(schedule),
+            useAgentTrees.subscribe(schedule),
             useServers.subscribe(schedule),
             useWindow.subscribe(schedule),
             useLaunches.subscribe(schedule),

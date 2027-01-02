@@ -1,18 +1,13 @@
 import { electron } from '../electron';
 import { certificateQuestion, GuestCertificates } from '../guest-certificates';
 import { GuestSignIns, parseSignInAnswer } from '../guest-sign-in';
-import { isBrowserGuest } from './guests';
+import { guestOf, isBrowserGuest, type GuestDialogOptions } from './guests';
 import type { DesktopIpc } from './ipc';
 
-const { app, dialog, webContents } = electron;
-
-interface PageAccessOptions {
-    language(): string | undefined;
-    windowOf(contents: Electron.WebContents): Electron.BrowserWindow | null;
-}
+const { app, dialog } = electron;
 
 /* What lets a browser page load once a person said so: a name and password, and a certificate this computer does not trust. */
-export function installPageAccess(ipc: DesktopIpc, options: PageAccessOptions): void {
+export function installPageAccess(ipc: DesktopIpc, options: GuestDialogOptions): void {
     const signIns = new GuestSignIns<Electron.WebContents>((guest, request) => {
         const host = guest.isDestroyed() ? null : guest.hostWebContents;
 
@@ -32,17 +27,6 @@ export function installPageAccess(ipc: DesktopIpc, options: PageAccessOptions): 
 
         return response === 0;
     });
-
-    /* The guest an asking window hosts, or null for a guest of another window or no guest at all. */
-    const guestOf = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent, id: unknown): Electron.WebContents | null => {
-        const guest = typeof id === 'number' ? webContents.fromId(id) : undefined;
-
-        if (!guest || guest.isDestroyed() || !isBrowserGuest(guest)) {
-            return null;
-        }
-
-        return event.senderFrame === event.sender.mainFrame && guest.hostWebContents === event.sender ? guest : null;
-    };
 
     app.on('web-contents-created', (_event, contents) => {
         if (!isBrowserGuest(contents)) {

@@ -1,7 +1,7 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import { Server, WebStandardStreamableHTTPServerTransport, type CallToolResult } from '@modelcontextprotocol/server';
 import type { ServerActions } from '../actions/server-actions.ts';
-import type { AgentHost } from '../agent-calls/host.ts';
+import { locatedPlace, type AgentHost } from '../agent-calls/host.ts';
 import { callerKind } from '../agent-calls/tasks.ts';
 import { AgentFiles } from '../agent-files/files.ts';
 import type { ArtifactUploads } from '../agent-files/uploads.ts';
@@ -12,8 +12,6 @@ import { VERSION } from '../version.ts';
 import { callerOf } from './caller.ts';
 import type { Tool, ToolContext } from './catalog.ts';
 import { MCP_INSTRUCTIONS } from './instructions.ts';
-
-export { MCP_PATH, MCP_REQUEST_TIMEOUT_S } from '../ruimte-mcp.ts';
 
 interface McpDeps {
     targetForToken(token: string): string | null;
@@ -29,8 +27,8 @@ interface McpDeps {
 }
 
 /*
- * The tools this caller sees: the chat tools only for an AI chat, computer use while it is on, databases where the
- * project has a connection, code hosts where a repository of the project is on one.
+ * The tools this caller sees: the chat tools only for an AI chat, agent browsers for one while they are on, computer use while it is on, databases where the
+ * project has a connection, code hosts where a repository of the project is on one, Home for its chat and the routines of Chats.
  */
 export async function visibleTools(caller: string, host: AgentHost, tools: readonly Tool[]): Promise<Tool[]> {
     const place = host.projects.locate(caller);
@@ -40,9 +38,11 @@ export async function visibleTools(caller: string, host: AgentHost, tools: reado
     const shown = {
         everyone: true,
         chat: kind === 'chat',
+        browser: kind === 'chat' && host.browserRuns?.enabled === true,
         computer: host.computer?.enabled === true,
         database: databases.length > 0,
-        host: onHost
+        host: onHost,
+        home: host.home !== undefined && host.home.roleOf(caller) !== null
     };
 
     return tools.filter((tool) => shown[tool.audience] && (tool.name !== 'computer_sequence' || host.computer?.supportsSequence?.() === true));
@@ -99,11 +99,7 @@ function toolContext(caller: string, deps: McpDeps): ToolContext {
     let files: Promise<AgentFiles> | null = null;
 
     const folders = async (): Promise<AgentFiles> => {
-        const place = deps.host.projects.locate(caller);
-
-        if (place === null) {
-            throw new ToolRefusal('not-in-project', 'This session is not a node or a view of any project on this machine');
-        }
+        const place = locatedPlace(deps.host.projects, caller);
 
         return AgentFiles.of(place.folder, await deps.host.checkouts.paths(place.folder), deps.callerFolders?.(caller) ?? [], deps.shotFolders);
     };
@@ -126,13 +122,12 @@ function toolContext(caller: string, deps: McpDeps): ToolContext {
  * bearer token on every request, never a session id.
  */
 export async function handleMcpRequest(request: Request, deps: McpDeps): Promise<Response> {
-    const identity = callerOf(request, deps.targetForToken);
+    const caller = callerOf(request, deps.targetForToken);
 
-    if (identity === null) {
+    if (caller === null) {
         return new Response('Unknown token', { status: 401 });
     }
 
-    const caller = identity.id;
     const server = new Server({ name: 'ruimte', version: VERSION }, { capabilities: { tools: {} }, instructions: MCP_INSTRUCTIONS });
 
     server.setRequestHandler('tools/list', async () => ({
@@ -140,7 +135,9 @@ export async function handleMcpRequest(request: Request, deps: McpDeps): Promise
             name: tool.name,
             description: tool.description,
             inputSchema: tool.inputSchema,
-            annotations: tool.annotations
+            annotations: tool.annotations,
+            // A person watches Home while its chat works, so Claude Code does not have to look these up first.
+            ...(tool.audience === 'home' ? { _meta: { 'anthropic/alwaysLoad': true } } : {})
         }))
     }));
 

@@ -7,7 +7,7 @@ import { testAccounts } from '@adecore/agents/testing';
 import type { AgentKind, ServerFrame } from '@ruimte/contracts';
 import { Dispatcher } from '../dispatcher.ts';
 import { sessionArea, type LoginCommands } from '../handlers/session.ts';
-import { sessionDepsWith } from '../handlers/test-helpers.ts';
+import { askOnce, sessionDepsWith } from '../handlers/test-helpers.ts';
 import { makeHarness, type Harness } from './test-helpers.ts';
 
 const LOGINS: LoginCommands = {
@@ -46,10 +46,8 @@ afterEach(async () => {
     await harness.cleanup();
 });
 
-async function request(clientId: string, type: string, payload: unknown): Promise<ServerFrame> {
-    const frames: ServerFrame[] = [];
-    await dispatcher.handle({ id: clientId, send: (frame) => frames.push(frame) }, JSON.stringify({ id: 'request', type, payload }));
-    return frames[0]!;
+function request(clientId: string, type: string, payload: unknown): Promise<ServerFrame> {
+    return askOnce(dispatcher, { id: clientId }, type, payload);
 }
 
 function login(clientId: string, sessionId: string, kind: AgentKind, account?: string): Promise<ServerFrame> {
@@ -78,7 +76,6 @@ describe('a login outside every project', () => {
         expect(harness.manager.list()).toEqual([]);
     });
 
-    // Needs the daemon of ADE CORE to refuse a named default account that is off (`envFor`).
     test('refuses the default account while it is turned off, the way it refuses any account that is off', async () => {
         const { accounts: map } = accounts.snapshot();
         await accounts.save({ ...map, claude: { ...map.claude, kind: 'claude', enabled: false } });

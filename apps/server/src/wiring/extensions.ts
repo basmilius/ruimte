@@ -52,18 +52,17 @@ export function wireExtensions(home: string, later: ExtensionsLater): Extensions
         'chats.list': async () => (await later.agents().chats.list()).map(extensionChatOf),
         'chats.read': readChat
     };
-    const startChat = (...args: Parameters<ReturnType<typeof extensionChatStarter>>) =>
-        extensionChatStarter({
-            host: later.agentHost(),
-            actions: later.actions(),
-            folderOf: (projectId) => index().folderOf(projectId),
-            projectOfFolder: (folder) => index().projectOfFolder(folder),
-            markDrawn: (projectId, viewId, extensionId) => markDrawnChat(later.projects().store, projectId, viewId, extensionId)
-        })(...args);
     const host = new ExtensionHost({
         store: new ExtensionStore(home),
         asks: () => asks,
-        startChat: async (...args) => startChat(...args),
+        startChat: (...args) =>
+            extensionChatStarter({
+                host: later.agentHost(),
+                actions: later.actions(),
+                folderOf: (projectId) => index().folderOf(projectId),
+                projectOfFolder: (folder) => index().projectOfFolder(folder),
+                markDrawn: (projectId, viewId, extensionId) => markDrawnChat(later.projects().store, projectId, viewId, extensionId)
+            })(...args),
         runAction: async (id, projectId, action, input) => {
             const folder = folderOfProject(projectId);
             const call = extensionActionCall(later.agentHost(), { projectId, folder, standing: 'outside', canvasId: null }, id);
@@ -110,7 +109,7 @@ export function wireExtensions(home: string, later: ExtensionsLater): Extensions
                     .agents.query({ projectId, folder }, 'extension', connection, sql, { schema: null, limit: EXTENSION_QUERY_ROWS });
 
                 return {
-                    columns: result.columns.map((column) => (typeof column === 'string' ? column : column.name)),
+                    columns: result.columns.map((column) => column.name),
                     rows: result.rows.map((row) => [...row]),
                     hasMore: result.hasMore
                 };

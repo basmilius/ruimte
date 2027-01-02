@@ -78,5 +78,9 @@ export async function moveFile(
         ...(projectId === null ? {} : { projectId, edits: options.edits }),
         ...(options.overwrite ? { overwrite: true } : {})
     });
+    if (options.overwrite) {
+        // The replaced file went to the trash, so what is open on it must not keep its text or write it back.
+        forgetDeleted(endpointId, to, drafts);
+    }
     followMove(endpointId, from, to, options.focus ?? false);
 }

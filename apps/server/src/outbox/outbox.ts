@@ -5,7 +5,6 @@ export type { OutboxWork } from './kinds/index.ts';
 export type OutboxEntry = OutboxEntryOf<OutboxWork>;
 type OutboxEntryOfKind<K extends OutboxWork['kind']> = Extract<OutboxEntry, { kind: K }>;
 export type StartAgentEntry = OutboxEntryOfKind<'start-agent'>;
-export type WakeParentEntry = OutboxEntryOfKind<'wake-parent'>;
 export type EndChildrenEntry = OutboxEntryOfKind<'end-children'>;
 export type DeliverSummaryEntry = OutboxEntryOfKind<'deliver-summary'>;
 export type DeliverAnswerEntry = OutboxEntryOfKind<'deliver-answer'>;
@@ -19,13 +18,7 @@ export type TakeRemoteResultEntry = OutboxEntryOfKind<'take-remote-result'>;
 export type DeliverRemoteResultEntry = OutboxEntryOfKind<'deliver-remote-result'>;
 export type RoutineRunEntry = OutboxEntryOfKind<'routine-run'>;
 
-/* The machine a piece of work for another machine is owed to, or null for any other entry. */
-export function machineOwed(entry: { kind: string; payload?: unknown }): string | null {
-    const machineId = traitsOf(entry.kind).owedTo?.(entry.payload);
-    return typeof machineId === 'string' ? machineId : null;
-}
-
-/* Work the daemon still owes, under `$RUIMTE_HOME/outbox`. The kinds, and which are due later, are in `kinds.ts` and this folder's CLAUDE.md. */
+/* Work the daemon still owes, under `$RUIMTE_HOME/outbox`. The kinds, and which are due later, are in `kinds/index.ts` and this folder's CLAUDE.md. */
 export class OutboxStore extends BaseOutboxStore<OutboxWork> {
     private readonly writing = new Set<Promise<unknown>>();
 
@@ -65,7 +58,7 @@ export class OutboxStore extends BaseOutboxStore<OutboxWork> {
         }
     }
 
-    /* What is owed of a kind to a target, oldest first; entry shapes stay in here and the feature that wrote them. */
+    /* What is owed of a kind, oldest first; entry shapes stay in here and the feature that wrote them. */
     ofKind<K extends OutboxWork['kind']>(kind: K): OutboxEntryOfKind<K>[] {
         return this.list().filter((entry): entry is OutboxEntryOfKind<K> => entry.kind === kind);
     }
@@ -88,7 +81,7 @@ export class OutboxStore extends BaseOutboxStore<OutboxWork> {
 
     /* The targets of the work owed to another machine: a task given to it, its result, a stop. */
     targetsOwedTo(machineId: string): string[] {
-        return this.list().flatMap((entry) => (machineOwed(entry) === machineId ? [entry.target] : []));
+        return this.list().flatMap((entry) => (traitsOf(entry.kind).owedTo?.(entry.payload) === machineId ? [entry.target] : []));
     }
 
     private held<T>(write: Promise<T>): Promise<T> {

@@ -1,32 +1,20 @@
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { act } from 'react';
 import { behaviorOf } from '@/commands/behavior';
-import type { DesktopBridge } from '@/desktop/bridge';
 import { workspaceDialogs } from '@/registry/dialogs';
 import { nodeKindRegistry } from '@/registry/node-kinds';
 import { panelRegistry } from '@/registry/panels';
 import { useWindow } from '@/workspace/window';
 import { mount, until, type Mounted } from '../../testing/dom';
-import { removeDesktop } from '../../testing/dom-helpers';
+import { installDesktop, removeDesktop } from '../../testing/dom-helpers';
 import { machineBridge } from '../../testing/machine-bridge';
-
-/* The shell of an app that runs no machine, so nothing opens a workspace on its own. */
-const bridge: DesktopBridge = {
-    platform: 'darwin',
-    pickFolder: async () => null,
-    openExternal: async () => undefined,
-    openGuestDevTools: () => undefined,
-    requestKeepAwake: () => undefined,
-    machine: machineBridge('none')
-};
-
-const scope = globalThis as unknown as { window: { ruimteDesktop?: DesktopBridge } };
 
 let page: Mounted;
 let prefetch: IdleRequestCallback;
 
 beforeEach(async () => {
-    scope.window.ruimteDesktop = bridge;
+    // The shell of an app that runs no machine, so nothing opens a workspace on its own.
+    installDesktop({ machine: machineBridge('none') });
     useWindow.getState().setBooting(false);
     page = mount();
     const idle = spyOn(globalThis, 'requestIdleCallback').mockImplementation((callback) => {

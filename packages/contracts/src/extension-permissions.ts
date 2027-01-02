@@ -93,5 +93,5 @@ export function extensionPermissionProblems(permissions: Readonly<Record<string,
 
 /* The permission an action needs, or null for one an extension cannot name. */
 export function extensionActionPermission(action: string): string | null {
-    return Object.hasOwn(EXTENSION_ACTIONS, action) ? (EXTENSION_ACTIONS[action as ExtensionActionName] ?? null) : null;
+    return Object.hasOwn(EXTENSION_ACTIONS, action) ? EXTENSION_ACTIONS[action as ExtensionActionName] : null;
 }

@@ -1,8 +1,7 @@
 import {
     acceptedFrame,
     challengeFrame,
-    DIRECT_COMPRESSION,
-    DIRECT_STREAM_COMPRESSION,
+    DIRECT_COMPRESSION_OFFERED,
     parseProofFrame,
     PROTOCOL_VERSION,
     refusedFrame,
@@ -42,7 +41,8 @@ interface ChannelAuthOptions {
  * The HTTP handshake, run as the first frames of a channel. The daemon speaks first with a challenge
  * it signed over the channel's binding; the client answers with a key signature or the local secret's
  * proof over the same binding; the daemon answers with its verdict. Nothing the client sends before
- * that verdict reaches the dispatcher, and a channel that is refused is closed.
+ * that verdict reaches the dispatcher, and a channel that is refused is closed. One frame behind the
+ * proof is kept unread (`DIRECT_EARLY_FRAME`), for whoever reads the channel once it is let in.
  *
  * Answers the access the channel gets, or null when it gets none.
  */
@@ -50,6 +50,7 @@ export function authenticateChannel(options: ChannelAuthOptions): Promise<Client
     return new Promise((resolve) => {
         const { channel, binding, handshake } = options;
         const issued = handshake.challenge(binding);
+        let early: string | null = null;
         let settled = false;
 
         const settle = (access: ClientAccess | null): void => {
@@ -122,18 +123,21 @@ export function authenticateChannel(options: ChannelAuthOptions): Promise<Client
             }
             channel.send(JSON.stringify(acceptedFrame(ticket)));
             // The verdict itself goes as text, so a client reads it whatever it chose.
-            if (compression === DIRECT_STREAM_COMPRESSION) {
-                channel.deflate(DIRECT_STREAM_COMPRESSION);
-            } else if (compression === DIRECT_COMPRESSION) {
-                channel.deflate(DIRECT_COMPRESSION);
+            const chosen = DIRECT_COMPRESSION_OFFERED.find((offered) => offered === compression);
+
+            if (chosen !== undefined) {
+                channel.deflate(chosen);
             }
-            channel.receiveWith(() => undefined, AUTHENTICATED_FRAME_CHARS);
+
+            channel.holdFrames(early === null ? [] : [early], AUTHENTICATED_FRAME_CHARS);
             settle(access);
         };
 
-        // One proof per channel: whatever follows it before the verdict is not read.
+        // One proof per channel: of whatever follows it before the verdict, one frame is kept and the rest is dropped.
         channel.receiveWith((raw) => {
-            channel.receiveWith(() => undefined, UNAUTHENTICATED_FRAME_CHARS);
+            channel.receiveWith((frame) => {
+                early ??= frame;
+            }, UNAUTHENTICATED_FRAME_CHARS);
             void verify(raw).catch((e) => {
                 console.error('Checking a direct channel proof failed:', errorText(e));
                 refuse('The machine could not check the proof');

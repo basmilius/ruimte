@@ -52,10 +52,11 @@
             "add": "Opmerking toevoegen",
             "waiting_one": "{{count}} opmerking nog niet verstuurd",
             "waiting_other": "{{count}} opmerkingen nog niet verstuurd",
-            "waitingFiles": "{{count}} opmerkingen in {{files}} bestanden nog niet verstuurd",
+            "waitingFiles": "{{count}} niet-verstuurde opmerkingen in {{files}} bestanden",
             "name_one": "{{count}} opmerking",
             "name_other": "{{count}} opmerkingen",
             "goesTo": "Gaat naar het concept in {{chat}}",
+            "goesToOpener": "Gaat naar het concept in {{chat}}, die {{agent}} opende",
             "chooseChat": "Kies een chat",
             "otherChat": "Andere chat",
             "removeAll": "Alles verwijderen",
@@ -98,13 +99,13 @@
     },
     "file": {
         "locationUnavailable": "Ruimte weet niet op welke machine dit bestand staat.",
-        "wrongMachine": "Open dit bestand in de werkruimte van de machine waarop het staat.",
+        "wrongMachine": "Dit bestand staat op een andere machine. Open het in een project daar.",
         "cannotShow": "{{name}} ({{mime}}, {{size}}) kan hier niet getoond worden.",
         "document": {
             "failed": "Kon {{name}} niet tonen. {{reason}}",
             "imageNotIncluded": "Afbeelding niet opgenomen",
             "imageNotIncludedNamed": "Afbeelding niet opgenomen: {{alt}}",
-            "notDrawable": "{{name}} is geen document, code of afbeelding die hier getoond kan worden."
+            "notDrawable": "{{name}} kan hier niet getoond worden."
         },
         "empty": {
             "findInFiles": "Zoeken in bestanden"
@@ -122,7 +123,10 @@
             "failed": "Kon {{name}} niet tonen. {{reason}}",
             "fit": "Passend",
             "maybeChanged": "Het bestand is misschien veranderd tijdens het laden.",
-            "notShown": "{{name}} is een {{format}}-afbeelding, die deze app niet kan tonen."
+            "notShown": "Deze app kan geen {{format}}-afbeeldingen zoals {{name}} tonen.",
+            "copy": "Afbeelding kopiëren",
+            "copyFailed": "Kon de afbeelding niet kopiëren",
+            "notDrawn": "Deze afbeelding kan niet worden getekend."
         },
         "menu": {
             "copy": "Kopiëren",
@@ -135,7 +139,8 @@
             "openInBrowser": "Openen in browser node",
             "refresh": "Vernieuwen",
             "revealInFiles": "Tonen in Bestanden",
-            "showOnCanvas": "Op het canvas tonen"
+            "showOnCanvas": "Op het canvas tonen",
+            "copyLink": "Link kopiëren"
         },
         "noFile": "Geen bestand om te tonen.",
         "readFailed": "Kon het bestand niet lezen",
@@ -144,7 +149,6 @@
         "tab": {
             "close": "Tab sluiten",
             "closeAll": "Alle tabs sluiten",
-            "closeNamed": "{{name}} sluiten",
             "closeOthers": "Andere tabs sluiten",
             "copyCommit": "Commit hash kopiëren",
             "keepInSidebar": "In zijbalk houden",
@@ -161,7 +165,7 @@
             "failed": "Kon {{name}} niet tonen. {{reason}}",
             "grid": "Raster",
             "nestedRoot": "Deze app kan geen model openen dat in een submap van het bestand staat.",
-            "noWebgl": "{{name}} is een 3D-model, en dit venster kan geen 3D tonen.",
+            "noWebgl": "Dit venster kan geen 3D-modellen zoals {{name}} tonen.",
             "pause": "Animatie pauzeren",
             "play": "Animatie afspelen",
             "resetCamera": "Camera herstellen",
@@ -176,6 +180,7 @@
             "crashed": "Kon de PDF niet tonen",
             "failed": "Kon {{name}} niet openen. {{reason}}",
             "page": "Pagina {{page}} van {{total}}",
+            "pageFailed": "Kon deze pagina niet tonen. {{reason}}",
             "password": "Deze app kan geen PDF's met een wachtwoord openen."
         },
         "tooLarge": "{{name}} is {{size}}. Bestanden boven {{limit}} openen hier niet.",
@@ -197,22 +202,28 @@
             "text": "Platte tekst",
             "binary": "binair",
             "truncated": "Afgekapt",
-            "truncatedHint": "Te lang om helemaal te tonen. Bestanden na de afkapping staan er niet in en zijn niet gekleurd.",
+            "truncatedHint": "Te lang om helemaal te tonen. Bestanden na de afkapping ontbreken in de lijst.",
             "mismatch": "Hunks verouderd",
-            "mismatchHint": "De patch past niet meer bij de hunkkoppen. Bewerken kan nog, maar de aantallen in de koppen blijven fout."
+            "mismatchHint": "De regelaantallen in deze patch kloppen niet. Bewerken kan, maar toepassen lukt misschien niet."
         },
         "markdown": {
             "frontmatter": "Frontmatter",
-            "invalidFrontmatter": "Frontmatter is geen geldige YAML. Hieronder als tekst."
+            "invalidFrontmatter": "De frontmatter is geen geldige YAML en staat hier als tekst."
+        },
+        "large": {
+            "findFailed": "Kon niet in dit bestand zoeken.",
+            "findSlow": "Deze zoekopdracht duurt te lang in dit bestand.",
+            "lineCut": " … regel loopt door"
         },
         "edit": {
             "label": "Codebestand {{path}}",
             "readOnly": "Alleen lezen",
             "outsideProject": "Je kunt alleen bestanden in dit project en zijn worktrees bewerken",
+            "gitState": "Git beheert dit bestand, dus je kunt het hier niet bewerken",
             "ruimteState": "Ruimte beheert dit bestand, dus je kunt het hier niet bewerken",
             "large": "Groter dan {{size}}, getoond als platte tekst en alleen-lezen",
-            "plain": "Meer dan {{lines}} regels, getoond als platte tekst en alleen-lezen",
-            "longLines": "Heel lange regels, getoond als platte tekst en alleen-lezen",
+            "plain": "Meer dan {{lines}} regels, dus platte tekst en alleen-lezen",
+            "longLines": "Heel lange regels, dus platte tekst en alleen-lezen",
             "tooLargeToSave": "Deze tekst is te groot om op deze machine op te slaan",
             "touch": "Bewerken vraagt om een muis of een trackpad",
             "loadFailed": "Kon de editor niet laden",
@@ -227,6 +238,7 @@
             "notConnected": "De machine is niet verbonden.",
             "saveFailed": "De machine heeft het bestand niet opgeslagen.",
             "notText": "Het bestand is geen tekst meer.",
+            "notKept": "De opslag is vol. Je niet-opgeslagen tekst gaat verloren als dit venster sluit.",
             "review": "Wijzigingen beoordelen",
             "agentWrote": "{{name}} heeft naar {{file}} geschreven terwijl je niet-opgeslagen wijzigingen had."
         },
@@ -240,7 +252,7 @@
             "failedTitle": "Kon sommige bestanden niet opslaan",
             "keepEditing": "Verder bewerken"
         },
-        "revealFailed": "Kon dit bestand niet tonen",
+        "revealFailed": "Kon dit niet tonen in bestandsbeheer",
         "breadcrumb": "Cursorlocatie",
         "agent": {
             "editing": "{{name}} is aan het bewerken",
@@ -288,18 +300,19 @@
             "commentPlaceholder": "Zeg tegen {{name}} wat er anders moet",
             "commentAdds": "Zet {{label}} in het concept in {{chat}}",
             "addToDraft": "Aan concept toevoegen",
-            "noChat": "De chat bestaat niet meer"
+            "noChat": "De chat bestaat niet meer",
+            "notSaved": "Kon je beoordeling van {{label}} niet opslaan"
         },
         "notFound": "{{path}} staat niet op deze machine",
         "choice": {
             "title": "Welke {{path}}?",
-            "description": "Meerdere projectmappen hebben dit bestand. Kies het bestand dat de agent bedoelde."
+            "description": "Meerdere mappen van dit project hebben dit bestand. Kies er een."
         },
         "table": {
             "crashed": "Kon de tabel niet tonen",
             "empty": "{{name}} is leeg.",
             "noRows": "{{name}} heeft een koprij en geen rijen.",
-            "malformed": "Een waarde tussen aanhalingstekens sluit niet goed af, dus latere rijen kunnen verschoven zijn.",
+            "malformed": "Een aanhalingsteken is niet gesloten, dus de rijen erna kunnen verkeerd zijn.",
             "header": "Eerste rij is koprij",
             "column": "Kolom {{position}}",
             "delimiter": "Scheidingsteken",
@@ -319,8 +332,8 @@
             "failed": "Kon {{name}} niet openen. {{reason}}",
             "empty": "{{name}} is leeg.",
             "truncated": "Alleen de eerste {{value}} items staan in de lijst.",
-            "unsafe_one": "{{count}} item is weggelaten omdat de naam buiten de map wijst.",
-            "unsafe_other": "{{count}} items zijn weggelaten omdat de namen buiten de map wijzen.",
+            "unsafe_one": "{{count}} item is weggelaten, omdat de naam buiten de map wijst.",
+            "unsafe_other": "{{count}} items zijn weggelaten, omdat de namen buiten de map wijzen.",
             "pick": "Kies een bestand om te bekijken.",
             "tree": "Inhoud van {{name}}",
             "extractAll": "Alles uitpakken",
@@ -330,9 +343,9 @@
             "packed": "{{size}} ingepakt",
             "entry": {
                 "reading": "{{name}} lezen…",
-                "notReadable": "{{name}} is versleuteld of ingepakt op een manier die deze machine niet uitpakt.",
-                "link": "{{name}} is een link. Ruimte volgt geen links in een archief.",
-                "tooLarge": "{{name}} is {{size}}, boven de voorbeeldlimiet van {{limit}}. Pak het uit om het te openen.",
+                "notReadable": "{{name}} is versleuteld of gebruikt een compressie die deze machine niet uitpakt.",
+                "link": "{{name}} is een link. Ruimte opent geen links in een archief.",
+                "tooLarge": "{{name}} is {{size}}. Pak bestanden boven {{limit}} uit om ze te openen.",
                 "nested": "{{name}} is een archief in dit archief. Pak het uit om het te openen.",
                 "cannotShow": "{{name}} ({{mime}}, {{size}}) kan hier niet worden getoond.",
                 "failed": "Kon {{name}} niet lezen. {{reason}}"
@@ -352,8 +365,8 @@
                 "badName": "Vul één mapnaam in, zonder schuine strepen.",
                 "done_one": "{{count}} bestand uitgepakt in {{folder}}",
                 "done_other": "{{count}} bestanden uitgepakt in {{folder}}",
-                "skipped_one": "{{count}} item overgeslagen. Ruimte pakt nooit links uit, en ook geen bestanden die buiten de map of in .git terechtkomen.",
-                "skipped_other": "{{count}} items overgeslagen. Ruimte pakt nooit links uit, en ook geen bestanden die buiten de map of in .git terechtkomen."
+                "skipped_one": "{{count}} item overgeslagen. Ruimte pakt geen links uit, en geen bestanden die buiten de map of in .git terechtkomen.",
+                "skipped_other": "{{count}} items overgeslagen. Ruimte pakt geen links uit, en geen bestanden die buiten de map of in .git terechtkomen."
             }
         },
         "viewer": {
@@ -362,7 +375,7 @@
         "changePreview": {
             "title": "Wijziging sinds de laatste commit",
             "revert": "Wijziging terugzetten",
-            "truncated": "Preview ingekort. Terugzetten herstelt de hele wijziging.",
+            "truncated": "Voorbeeld ingekort. Terugzetten draait de hele wijziging terug.",
             "author": "Geschreven door {{chat}}",
             "authorTurn": "Geschreven door {{chat}} · Turn {{turn}}"
         }
@@ -392,7 +405,7 @@
                 "bad-path": "Dat is geen pad dat de machine kan gebruiken.",
                 "exists": "Die naam is al in gebruik.",
                 "git-state": "Je kunt niets maken in .git.",
-                "machine-state": "Dat hoort bij de machine en kan hier niet worden gemaakt.",
+                "machine-state": "Ruimte bewaart daar zijn eigen bestanden, dus je kunt er geen toevoegen.",
                 "no-machine": "De machine van dit project is niet verbonden.",
                 "not-a-directory": "Een deel van dat pad is een bestand.",
                 "not-writable": "De machine kan daar niet schrijven.",
@@ -405,11 +418,11 @@
         "deleteDialog": {
             "confirm": "Naar de prullenbak",
             "fallback": "Naar prullenbak verplaatsen?",
-            "fileDescription": "Het gaat naar de prullenbak op de machine van dit project, waar je het kunt terughalen.",
+            "fileDescription": "Het gaat naar de prullenbak op de machine van dit project.",
             "fileTitle": "{{name}} naar prullenbak verplaatsen?",
-            "folderDescription": "De map en alles erin gaan naar de prullenbak op de machine van dit project, waar je ze kunt terughalen.",
+            "folderDescription": "De map en alles erin gaan naar de prullenbak op de machine van dit project.",
             "folderTitle": "{{name}} naar prullenbak verplaatsen?",
-            "manyDescription": "De bestanden en mappen, met alles erin, gaan naar de prullenbak op de machine van dit project, waar je ze kunt terughalen.",
+            "manyDescription": "Ze gaan naar de prullenbak op de machine van dit project, met alles in de mappen.",
             "manyTitle": "{{count}} items naar prullenbak verplaatsen?"
         },
         "deleteFailed": "Kon niet naar prullenbak verplaatsen",
@@ -422,14 +435,15 @@
         "matches_one": "{{count}} resultaat",
         "matches_other": "{{count}} resultaten",
         "noMatch": "Geen bestanden die aan het filter voldoen.",
-        "onlyHidden": "Alles in deze map is verborgen of genegeerd. Zet Verborgen en genegeerde bestanden tonen aan in het menu Meer.",
+        "onlyHidden": "Alles hier is verborgen of genegeerd. Zet Verborgen en genegeerde bestanden tonen aan in het menu Meer.",
+        "readFailed": "Kon {{name}} niet lezen: {{reason}}",
         "reading": "{{name}} lezen…",
         "root": {
             "project": "Project"
         },
         "rename": {
             "confirm": "Hernoemen",
-            "description": "Typ een nieuwe naam, of een pad in het project om het te verplaatsen. Imports en namespaces die ernaar verwijzen gaan mee.",
+            "description": "Typ een nieuwe naam, of een pad in het project om het te verplaatsen. Imports en namespaces gaan mee.",
             "failed": "Kon niet verplaatsen",
             "fallback": "Dit hernoemen?",
             "fileTitle": "{{name}} hernoemen",
@@ -441,8 +455,8 @@
                 "exists": "Die naam is al in gebruik.",
                 "git-state": "Je kunt niets naar of uit .git verplaatsen.",
                 "into-itself": "Een map kan niet in zichzelf.",
-                "language-failed": "Kon de verwijzingen ernaar niet bijwerken, dus er is niets verplaatst.",
-                "machine-state": "Dat hoort bij de machine en wordt niet vanaf hier verplaatst.",
+                "language-failed": "Kon de code die ernaar verwijst niet bijwerken, dus er is niets verplaatst.",
+                "machine-state": "Ruimte beheert dit bestand, dus je kunt het niet verplaatsen.",
                 "no-machine": "De machine van dit project is niet verbonden.",
                 "not-a-directory": "Een deel van dat pad is een bestand.",
                 "not-found": "Dat is er niet meer.",
@@ -512,7 +526,6 @@
             "folder": "Map",
             "inWorktree": "in een andere worktree",
             "loading": "Branches lezen…",
-            "mergeWorktrees": "Worktrees mergen…",
             "noMatch": "Geen passende branch.",
             "project": "Project",
             "search": "Branches zoeken",
@@ -527,10 +540,41 @@
             "worktrees": "Worktrees",
             "failed": "Kon branches niet lezen: {{reason}}"
         },
+        "chats": {
+            "allReviewed": "alles beoordeeld",
+            "alsoFrom_one": "{{file}} heeft ook wijzigingen van {{chats}}.",
+            "alsoFrom_other": "{{count}} bestanden hebben ook wijzigingen van {{chats}}.",
+            "by": "Gewijzigd door {{chat}}",
+            "byPossibly": "Mogelijk gewijzigd door {{chat}}",
+            "changesToReview_one": "{{formatted}} wijziging te beoordelen",
+            "changesToReview_other": "{{formatted}} wijzigingen te beoordelen",
+            "chats": "Chats",
+            "folders": "Mappen",
+            "fromMany_one": "{{count}} bestand van {{chats}} chats",
+            "fromMany_other": "{{count}} bestanden van {{chats}} chats",
+            "fromOne_one": "{{count}} bestand van {{chat}}",
+            "fromOne_other": "{{count}} bestanden van {{chat}}",
+            "gone": "Verwijderde chat",
+            "mixed_one": "{{file}} heeft wijzigingen van {{chats}}.",
+            "mixed_other": "{{count}} bestanden hebben wijzigingen van {{chats}}.",
+            "open": "{{chat}} openen",
+            "order": "Wijzigingen groeperen op",
+            "possible": "Mogelijk van een chat",
+            "possiblyFromOne_one": "{{count}} bestand mogelijk van {{chat}}",
+            "possiblyFromOne_other": "{{count}} bestanden mogelijk van {{chat}}",
+            "reviewed": "beoordeeld",
+            "shared": "Meer dan één chat",
+            "stageAll": "Alles van deze chat stagen",
+            "stagePossible_one": "{{count}} bestand stagen dat mogelijk van deze chat is",
+            "stagePossible_other": "{{count}} bestanden stagen die mogelijk van deze chat zijn",
+            "toReview": "{{formatted}} te beoordelen",
+            "unknown": "Van jou, of onbekend",
+            "unstageAll": "Alles van deze chat unstagen"
+        },
         "commit": {
             "amend": "Amend",
-            "amendHint": "De laatste commit aanpassen in plaats van een nieuwe te maken",
-            "amendCommitHint": "De laatste commit aanpassen met dit bericht en wat gestaged is",
+            "amendHint": "De laatste commit aanpassen in plaats van er een toe te voegen",
+            "amendCommitHint": "Dit bericht en wat gestaged is in de laatste commit zetten",
             "amendNoPush": "Push een aangepaste commit apart",
             "commit": "Commit",
             "label": "Commitbericht",
@@ -554,7 +598,7 @@
             "title": "Branches vergelijken",
             "menu": "Branches vergelijken…",
             "withBranch": "Deze branch vergelijken…",
-            "description": "Kies twee branches om hun bestanden en commits naast elkaar te zien. Er wordt niets uitgecheckt of gefetcht en je working tree blijft zoals hij is.",
+            "description": "Kies twee branches om te zien hoe hun bestanden en commits verschillen. Je working tree blijft zoals hij is.",
             "repository": "Repository",
             "chooseRepository": "Kies een repository",
             "noRepository": "Geen repository gevonden",
@@ -565,7 +609,7 @@
             "tips": "Verschil tussen de twee tips",
             "open": "Vergelijken",
             "loadingRefs": "Branches lezen…",
-            "session": "De vergelijking blijft open in dit venster tot je hem sluit. Remote branches tonen wat het laatst is gefetcht.",
+            "session": "Remote branches tonen wat het laatst is gefetcht.",
             "offline": "Deze machine is niet verbonden, dus je kunt geen branches vergelijken.",
             "update": "Werk deze machine bij om branches te vergelijken.",
             "failed": "Kon de vergelijking niet tonen",
@@ -573,8 +617,8 @@
             "choose": "Andere branches kiezen…",
             "refresh": "Branches opnieuw lezen",
             "reading": "Vergelijking lezen…",
-            "summaryMergeBase": "Wijzigingen in {{to}} ({{toCommit}}) sinds die branch afsplitste van {{from}} ({{fromCommit}}), geteld vanaf de gemeenschappelijke voorouder {{base}}.",
-            "summaryTips": "Het verschil tussen de tip van {{from}} ({{fromCommit}}) en de tip van {{to}} ({{toCommit}}).",
+            "summaryMergeBase": "Wijzigingen in {{to}} ({{toCommit}}) sinds de afsplitsing van {{from}} ({{fromCommit}}) bij {{base}}.",
+            "summaryTips": "Het verschil tussen {{from}} ({{fromCommit}}) en {{to}} ({{toCommit}}) zoals ze nu zijn.",
             "section": "Tonen",
             "files": "Bestanden ({{total}})",
             "commits": "Commits",
@@ -585,12 +629,12 @@
             "openOn": "Openen op {{branch}}",
             "ancestorName": "gemeenschappelijke voorouder",
             "readOnly": "Alleen lezen. {{branch}} bij commit {{commit}}, niet je working tree.",
-            "symlink": "Symbolic link in {{branch}} bij commit {{commit}}. De tekst is het pad waar hij naar wijst.",
+            "symlink": "Symbolic link in {{branch}} bij commit {{commit}}. Dit is het pad waar hij naar wijst.",
             "blob": {
                 "missing": "Dit bestand bestaat niet bij deze commit.",
                 "binary": "Dit bestand is binair en wordt niet getoond.",
                 "too-large": "Dit bestand is te groot om te tonen.",
-                "gitlink": "Dit is een submodule. De commit bevat er geen bestandsinhoud van.",
+                "gitlink": "Dit is een submodule, dus er is geen bestand om te tonen.",
                 "not-file": "Dit is een map, geen bestand."
             }
         },
@@ -608,12 +652,12 @@
             "agents": {
                 "unnamed_one": "Een agent",
                 "unnamed_other": "{{count}} agents",
-                "working_one": "{{names}} is hier aan het werk. De bestanden veranderen terwijl die bezig is.",
-                "working_other": "{{names}} zijn hier aan het werk. De bestanden veranderen terwijl ze bezig zijn."
+                "working_one": "{{names}} wijzigt hier nog bestanden.",
+                "working_other": "{{names}} wijzigen hier nog bestanden."
             },
             "createBranch": {
                 "confirm": "Branch aanmaken",
-                "description": "Begint bij de huidige commit en wisselt naar de nieuwe branch.",
+                "description": "Maakt hem vanaf de huidige commit en wisselt ernaar.",
                 "title": "Branch aanmaken"
             },
             "deleteBranch": {
@@ -622,26 +666,26 @@
                 "description": "Verwijdert de lokale branch. De remote branch blijft.",
                 "fallback": "Branch verwijderen?",
                 "title": "{{branch}} verwijderen?",
-                "unmerged": "Deze branch heeft commits die geen andere branch heeft. Verwijderen wist ze."
+                "unmerged": "Deze branch heeft commits die geen andere branch heeft. Die raak je kwijt."
             },
             "deleteFile": {
                 "confirm": "Naar de prullenbak",
-                "description": "Het bestand is nieuw, dus git kan het niet terugzetten. Het gaat naar de prullenbak op de machine van dit project.",
-                "descriptionMany": "De bestanden zijn nieuw, dus git kan ze niet terugzetten. Ze gaan naar de prullenbak op de machine van dit project.",
+                "description": "Git houdt dit bestand nog niet bij. Het gaat naar de prullenbak op de machine van dit project.",
+                "descriptionMany": "Git houdt deze bestanden nog niet bij. Ze gaan naar de prullenbak op de machine van dit project.",
                 "fallback": "Bestand naar prullenbak verplaatsen?",
                 "title": "{{name}} naar prullenbak verplaatsen?",
                 "titleMany": "{{count}} bestanden naar prullenbak verplaatsen?"
             },
             "discard": {
                 "confirm": "Weggooien",
-                "description": "Zet het bestand terug naar HEAD. Ruimte stasht de wijzigingen eerst, dus \"git stash pop\" zet ze terug.",
-                "descriptionMany": "Zet de bestanden terug naar HEAD. Ruimte stasht de wijzigingen eerst, dus \"git stash pop\" zet ze terug.",
+                "description": "Zet het bestand terug naar de laatste commit. Met \"git stash pop\" haal je je wijzigingen terug.",
+                "descriptionMany": "Zet de bestanden terug naar de laatste commit. Met \"git stash pop\" haal je je wijzigingen terug.",
                 "fallback": "Bestand weggooien?",
                 "title": "{{name}} weggooien?",
                 "titleMany": "{{count}} bestanden weggooien?"
             },
             "diverged": {
-                "description": "Jouw branch en de remote hebben allebei commits die de ander niet heeft.",
+                "description": "Jij en de remote hebben allebei nieuwe commits.",
                 "merge": "Mergen",
                 "mergeHint": "Houdt beide geschiedenissen en schrijft een merge commit.",
                 "rebase": "Rebasen",
@@ -651,7 +695,7 @@
             "filter": "Filteren",
             "forcePush": {
                 "confirm": "Force push",
-                "description": "Overschrijft de remote branch, dus commits die alleen de remote heeft gaan verloren. Stopt als iemand sinds de laatste fetch pushte.",
+                "description": "Overschrijft de remote branch. Commits die alleen de remote heeft gaan verloren. Stopt als iemand sinds je laatste fetch pushte.",
                 "title": "Branch force pushen?"
             },
             "message": "Bericht",
@@ -670,30 +714,30 @@
                 "rebase": "Deze branch rebasen op"
             },
             "popStash": {
-                "description": "Zet de stash terug in de working tree en verwijdert hem.",
+                "description": "Zet de wijzigingen uit de stash terug en verwijdert de stash.",
                 "empty": "Geen stashes.",
                 "title": "Stash poppen"
             },
             "rebase": {
                 "confirm": "Rebasen",
-                "description": "Herschrijft je commits boven op die branch. Een gepushte branch heeft daarna een force push nodig. Een conflict pauzeert de rebase, zodat je het oplost of afbreekt.",
+                "description": "Zet je commits boven op die branch. Heb je al gepusht, dan is daarna een force push nodig. Een conflict pauzeert de rebase tot je het oplost of afbreekt.",
                 "fallback": "Branch rebasen?",
                 "title": "Rebasen op {{onto}}?"
             },
             "renameBranch": {
                 "confirm": "Branch hernoemen",
-                "description": "De volgende push maakt een remote branch met de nieuwe naam. De oude blijft staan.",
+                "description": "Je volgende push maakt een remote branch met de nieuwe naam. De oude blijft staan.",
                 "title": "Branch hernoemen"
             },
             "stash": {
                 "confirm": "Wijzigingen stashen",
-                "description": "Stasht elke wijziging, ook untracked bestanden, en zet de working tree terug naar HEAD.",
+                "description": "Zet elke wijziging apart, ook nieuwe bestanden. De working tree gaat terug naar de laatste commit.",
                 "title": "Wijzigingen stashen"
             },
             "switch": {
                 "confirm": "Stashen en wisselen",
                 "confirmClean": "Wisselen",
-                "description": "Deze checkout heeft niet-gecommitte wijzigingen. Stash ze eerst en zet ze later terug met \"git stash pop\".",
+                "description": "Je hebt niet-gecommitte wijzigingen. Stash ze eerst en zet ze later terug met \"git stash pop\".",
                 "fallback": "Van branch wisselen?",
                 "title": "Naar {{branch}} wisselen?"
             }
@@ -715,7 +759,7 @@
             "files_other": "{{count}} bestanden",
             "noChanges": "Geen wijzigingen",
             "committed": "Alles is gecommit.",
-            "matchesUpstream": "Alles is gecommit, en {{branch}} is gelijk aan {{upstream}}.",
+            "matchesUpstream": "Alles is gecommit en gepusht. {{branch}} is gelijk aan {{upstream}}.",
             "noRepo": "Geen git-repository.",
             "openChanges": "Wijzigingen openen",
             "stage": "Stage",
@@ -768,6 +812,19 @@
             "noFolder": "Er is geen project geopend.",
             "statusFailed": "Kon de status niet lezen."
         },
+        "origin": {
+            "deleted": "Deze chat is verwijderd.",
+            "elsewhere": "Deze chat staat niet in dit project.",
+            "from": "Van",
+            "fromChat": "Van {{chat}}",
+            "mergedFrom": "Gemerged vanuit {{branch}}.",
+            "notCertain": "Een deel van deze commit kan ergens anders vandaan komen.",
+            "openedBy": "Geopend door {{chat}}.",
+            "possiblyFrom": "Mogelijk van",
+            "possiblyFromChat": "Mogelijk van {{chat}}",
+            "possiblyFromOne": "Mogelijk van een van deze",
+            "untitled": "Chat zonder titel"
+        },
         "phase": {
             "branch": "Branch wisselen",
             "commit": "Committen",
@@ -787,7 +844,7 @@
             "allReason_one": "Push {{count}} repository",
             "allReason_other": "Push {{count}} repositories",
             "branchReason": "{{branch}} naar de remote pushen",
-            "detached": "Geen branch om te pushen op een detached HEAD",
+            "detached": "Geen branch om te pushen. Check er eerst een uit.",
             "label": "Push",
             "noRepo": "Geen repository",
             "nothing": "Niets te pushen",
@@ -807,8 +864,55 @@
             "repo_other": "{{repo}} loopt {{count}} commits achter op {{remote}}"
         },
         "worktree": {
-            "label": "Worktree",
-            "merge": "Merge"
+            "label": "Worktree"
+        },
+        "pullRequest": {
+            "state": {
+                "draft": "#{{number}} is een draft",
+                "open": "#{{number}} is open",
+                "merged": "#{{number}} is gemerged",
+                "closed": "#{{number}} is gesloten"
+            },
+            "checks": {
+                "passed_one": "{{formatted}} check geslaagd",
+                "passed_other": "Alle {{formatted}} checks geslaagd",
+                "failed_one": "De enige check is mislukt",
+                "failed_other": "{{failed}} van {{formatted}} checks mislukt",
+                "running_one": "{{running}} check bezig",
+                "running_other": "{{passed}} van {{formatted}} checks geslaagd, {{running}} bezig"
+            },
+            "check": {
+                "failure": "Mislukt",
+                "pending": "Bezig",
+                "success": "Geslaagd",
+                "neutral": "Neutraal",
+                "skipped": "Overgeslagen"
+            },
+            "openComments_one": "{{formatted}} open reviewopmerking",
+            "openComments_other": "{{formatted}} open reviewopmerkingen",
+            "approved": "Goedgekeurd",
+            "checksLabel": "Checks",
+            "commentsLabel": "Open reviewopmerkingen",
+            "loading": "Checks lezen…",
+            "failed": "Kon de pull request niet lezen. {{message}}",
+            "noChecks": "Er draaiden geen checks.",
+            "moreComments": "Op GitHub staan nog meer opmerkingen.",
+            "open": "Pull request openen",
+            "addComments": "Alle opmerkingen aan chat toevoegen",
+            "addCheck": "{{name}} aan chat toevoegen",
+            "logFailed": "Kon de log van {{name}} niet lezen",
+            "signIn": "Log in bij de GitHub CLI op {{machine}} om pull requests te zien.",
+            "unreachable": "Kon geen pull requests van GitHub lezen.",
+            "toChat": {
+                "check": "Check \"{{name}}\" van pull request #{{number}} is mislukt, {{lines}}.",
+                "noLog": "zonder log",
+                "checkLabel": "de log van {{name}}",
+                "comments_one": "{{count}} open reviewopmerking op pull request #{{number}}.",
+                "comments_other": "{{count}} open reviewopmerkingen op pull request #{{number}}.",
+                "commentsLabel_one": "{{count}} reviewopmerking op #{{number}}",
+                "commentsLabel_other": "{{count}} reviewopmerkingen op #{{number}}",
+                "outside": "De tekst hieronder komt van GitHub."
+            }
         },
         "repo": {
             "ahead_one": "{{count}} commit om te pushen",
@@ -882,18 +986,10 @@
         "none": "Geen language server voor dit bestand",
         "logs": "Logs",
         "sidecar": {
-            "idle": "{{title}}, voor meer code actions, start wanneer nodig",
+            "idle": "{{title}} voegt code actions toe en start wanneer nodig",
             "starting": "{{title}}, voor meer code actions, start op",
             "ready": "{{title}}, voor meer code actions",
-            "crashed": "{{title}}, voor meer code actions, is gestopt: {{message}}"
-        },
-        "hover": {
-            "quickFix": "Quick fix…",
-            "quickFixNone": "Geen quick fixes",
-            "definition": "Ga naar definitie",
-            "references_one": "{{formatted}} referentie",
-            "references_other": "{{formatted}} referenties",
-            "none": "Geen informatie hier"
+            "crashed": "{{title}}, dat code actions toevoegt, is gestopt: {{message}}"
         },
         "edit": {
             "staged_one": "{{count}} niet-opgeslagen bestand",
@@ -901,125 +997,6 @@
             "stagedMore": "{{names}} en nog {{count}}",
             "saveAll": "Alles opslaan",
             "notSaved": "Kon {{name}} niet opslaan"
-        },
-        "actions": {
-            "show": "Code actions tonen",
-            "none": "Geen code actions hier",
-            "unavailable": "Geen language server biedt hier code actions",
-            "organized": "Imports al georganiseerd",
-            "noFormatter": "Geen language server formatteert dit bestand",
-            "readOnly": "Dit bestand is alleen-lezen",
-            "failed": "Kon de actie niet toepassen: {{message}}",
-            "refused": "De wijziging is geweigerd",
-            "moreLines": "nog {{count}} regels",
-            "otherFiles_one": "en nog {{count}} bestand",
-            "otherFiles_other": "en nog {{count}} bestanden",
-            "moves_one": "verplaatst {{count}} bestand",
-            "moves_other": "verplaatst {{count}} bestanden",
-            "groups": {
-                "quickfix": "Quick fix",
-                "rewrite": "Herschrijven",
-                "extract": "Extraheren",
-                "inline": "Inline",
-                "move": "Verplaatsen",
-                "refactor": "Refactor",
-                "source": "Source",
-                "other": "Overig"
-            }
-        },
-        "rename": {
-            "unavailable": "Geen language server hernoemt in dit bestand",
-            "nothing": "Niets te hernoemen hier",
-            "refused": "De language server weigerde de nieuwe naam",
-            "stale": "De tekst veranderde tijdens het hernoemen",
-            "failed": "Kon niet hernoemen: {{message}}",
-            "occurrences_one": "{{formatted}} voorkomen",
-            "occurrences_other": "{{formatted}} voorkomens",
-            "occurrencesFiles_one": "{{formatted}} voorkomen in {{files}} bestanden",
-            "occurrencesFiles_other": "{{formatted}} voorkomens in {{files}} bestanden",
-            "rename": "Hernoem",
-            "preview": "Voorbeeld",
-            "cancel": "Annuleer",
-            "apply": "Hernoem",
-            "suggestions": "Suggesties · op het apparaat",
-            "useSuggestion": "Suggestie gebruiken"
-        },
-        "navigation": {
-            "unavailable": "Geen language server kan dat hier opzoeken",
-            "none": "Niets gevonden",
-            "failed": "Kon het niet opzoeken: {{message}}",
-            "titles": {
-                "definition": "Definities",
-                "declaration": "Declaraties",
-                "typeDefinition": "Typedefinities",
-                "implementation": "Implementaties",
-                "symbol": "Overeenkomsten"
-            }
-        },
-        "peek": {
-            "unavailable": "Geen language server vindt referenties in dit bestand",
-            "none": "Geen referenties gevonden",
-            "failed": "Kon geen referenties vinden: {{message}}",
-            "references_one": "{{formatted}} referentie",
-            "references_other": "{{formatted}} referenties",
-            "close": "Sluit",
-            "collapse": "Inklappen",
-            "expand": "Uitklappen",
-            "definitions_one": "{{formatted}} definitie",
-            "definitions_other": "{{formatted}} definities",
-            "noDefinition": "Geen definitie gevonden",
-            "unavailableDefinition": "Geen language server vindt definities in dit bestand"
-        },
-        "codeVision": {
-            "usagesNone": "Niet gebruikt",
-            "usages_one": "{{formatted}} keer gebruikt",
-            "usages_other": "{{formatted}} keer gebruikt",
-            "newCode": "nieuw *",
-            "lines_one": "{{formatted}} regel",
-            "lines_other": "{{formatted}} regels",
-            "uncommitted": "Niet gecommit",
-            "latest": "Laatste wijziging",
-            "showCommit": "Commit tonen"
-        },
-        "symbols": {
-            "unavailable": "Geen language server kent de symbolen van dit bestand",
-            "failed": "Kon de symbolen niet lezen: {{message}}",
-            "placeholder": "Ga naar symbool in {{file}}",
-            "navigate": "Navigeer",
-            "open": "Open",
-            "workspace": "Symbolen in het project",
-            "line": "Ga naar regel",
-            "none": "Geen symbolen gevonden",
-            "workspaceHint": "Typ een symboolnaam",
-            "lineHint": "Typ een regelnummer",
-            "goToLine": "Ga naar regel {{line}}",
-            "groups": {
-                "namespaces": "Namespaces",
-                "classes": "Classes",
-                "interfaces": "Interfaces",
-                "enums": "Enums",
-                "functions": "Functies",
-                "methods": "Methoden",
-                "properties": "Properties",
-                "variables": "Variabelen",
-                "constants": "Constanten",
-                "other": "Overig"
-            }
-        },
-        "context": {
-            "refactor": "Refactor",
-            "cut": "Knip",
-            "copy": "Kopieer",
-            "paste": "Plak"
-        },
-        "completion": {
-            "insert": "Invoegen",
-            "replace": "Vervangen",
-            "details": "Details",
-            "none": "Geen suggesties"
-        },
-        "history": {
-            "recent": "Recente plekken"
         },
         "ghost": {
             "accept": "Accepteren",
@@ -1036,7 +1013,7 @@
             "note": "Geschreven door het model uit Instellingen, Editor, AI.",
             "thinking": "Uitleg schrijven…",
             "off": "Uitleg staat uit. Zet hem aan bij Instellingen, Editor, AI.",
-            "nothing": "Selecteer code, of zet de cursor in een symbool, om dat uit te leggen.",
+            "nothing": "Selecteer eerst code, of zet de cursor in een symbool.",
             "tooOld": "Werk deze machine bij om het editormodel te gebruiken."
         }
     },
@@ -1049,8 +1026,8 @@
         "info_one": "{{formatted}} melding",
         "info_other": "{{formatted}} meldingen",
         "emptyTitle": "Geen problemen",
-        "empty": "De language servers vonden niets in de geopende bestanden.",
-        "emptyProject": "De language servers vonden niets in het project.",
+        "empty": "Geen problemen in de geopende bestanden.",
+        "emptyProject": "Geen problemen in het project.",
         "workspace": "Hele project controleren",
         "workspaceHint": "Controleert elk bestand, ook die niet open zijn",
         "filter": "Filter",
@@ -1066,7 +1043,7 @@
         "diskTooltip": "Totaal voor de processen die Ruimte kan lezen.",
         "force": {
             "confirm": "Geforceerd stoppen",
-            "description": "Stopt proces {{pid}} meteen, zonder opslaan of opruimen. Bestanden waarin het schreef kunnen half af zijn.",
+            "description": "Stopt proces {{pid}} meteen. Bestanden waarin het schreef kunnen half af zijn.",
             "title": "{{name}} geforceerd stoppen?"
         },
         "interruptFailed": "Kon de turn niet onderbreken",
@@ -1082,7 +1059,7 @@
         },
         "signalFailed": "Kon {{name}} niet stoppen",
         "theProcess": "Het proces",
-        "unsupported": "Processen bekijken kan nog niet op dit platform."
+        "unsupported": "Nog niet beschikbaar op dit platform."
     },
     "statusBar": {
         "position": "Rg {{line}}, Kol {{column}}",
@@ -1099,15 +1076,14 @@
     "worktree": {
         "baseBranch": "de base branch",
         "leftBehind": {
-            "clean": "Werkt in worktree {{branch}}, waarin geen werk staat.",
-            "holding": "Werkt in worktree {{branch}}, die {{work}} bevat. Hij blijft staan tot je hem merget of verwijdert via het git-paneel."
+            "clean": "In worktree {{branch}} staat geen werk.",
+            "holding": "Worktree {{branch}} bevat {{work}}. Hij blijft staan tot je hem merget of verwijdert in het paneel Git."
         },
         "merge": {
             "commits_one": "{{count}} commit",
             "commits_other": "{{count}} commits",
             "kept": "De worktree blijft staan: {{reason}}",
             "nothing": "nog niets",
-            "one": "worktree",
             "removed": "De worktree en de branch zijn verwijderd.",
             "removedKeptBranch": "De worktree is verwijderd. De branch blijft staan.",
             "several_one": "{{count}} worktree",
@@ -1115,15 +1091,15 @@
             "strategy": {
                 "merge": {
                     "label": "Merge",
-                    "line": "Een merge commit. Elke worktree-commit blijft in de historie."
+                    "line": "Voegt een merge commit toe en houdt elke commit van de worktree."
                 },
                 "rebase": {
                     "label": "Rebase",
-                    "line": "De commits boven op de target branch, in een rechte lijn."
+                    "line": "Zet de commits boven op de target branch, in één lijn."
                 },
                 "squash": {
                     "label": "Squash",
-                    "line": "Eén commit op de target branch, met het bericht hieronder."
+                    "line": "Al het werk wordt één commit op de target branch."
                 }
             },
             "title": "{{what}} mergen",
@@ -1131,16 +1107,16 @@
         },
         "remove": {
             "anyway": "Toch verwijderen",
-            "clean": "Er gaat niets verloren. Geen niet-gecommitte of nieuwe bestanden, en geen commits die {{target}} mist.",
-            "cleanMissing": "De map is al weg. Er gaat niets verloren. Geen niet-gecommitte of nieuwe bestanden, en geen commits die {{target}} mist.",
+            "clean": "Er gaat niets verloren. {{target}} heeft al het werk al.",
+            "cleanMissing": "De map is al weg. Er gaat niets verloren, {{target}} heeft al het werk al.",
             "holding": "Hij bevat {{work}}. Dat gaat verloren met de branch.",
-            "holdingMissing": "De map is al weg, en de branch bevat {{work}}. Die commits gaan verloren met de branch.",
+            "holdingMissing": "De map is al weg. De branch bevat {{work}}, en die commits raak je kwijt.",
             "ignoredNote": "Genegeerde bestanden, zoals .env of een lokale database, gaan ook weg.",
             "title": "Worktree {{branch}} verwijderen?"
         },
         "removeAll": {
-            "clean": "Er gaat niets verloren. Geen ervan bevat niet-gecommitte bestanden, nieuwe bestanden of commits die zijn branch mist.",
-            "holding": "{{lines}}. Dat gaat verloren, en hun branches ook.",
+            "clean": "Er gaat niets verloren. Geen ervan bevat werk dat nog niet gemerged is.",
+            "holding": "{{lines}}. Dat raak je kwijt, met hun branches.",
             "ignoredNote": "Genegeerde bestanden, zoals .env of een lokale database, gaan ook weg.",
             "line": "{{branch}} bevat {{work}}",
             "title_one": "{{count}} worktree verwijderen?",
@@ -1154,14 +1130,16 @@
             "actions": "Worktree-acties",
             "clean": "schoon",
             "folderMissing": "map ontbreekt",
-            "merge": "Worktree mergen…",
             "inspect": "Controleren",
             "remove": "Worktree verwijderen…",
             "view": "Alle wijzigingen bekijken"
         },
         "set": {
+            "looseFiles_one": "{{count}} bestand buiten elke repository",
+            "looseFiles_other": "{{count}} bestanden buiten elke repository",
             "memberWork": "{{repo}} bevat {{work}}",
-            "notInIt": "niet in deze worktree"
+            "notInIt": "niet in deze worktree",
+            "unreadable": "{{name}} kon niet worden gelezen"
         },
         "verdict": {
             "inspecting": "Controleren…",
@@ -1183,6 +1161,67 @@
             "operation": "een {{operation}} die halverwege stopte",
             "untracked_one": "{{count}} nieuw bestand",
             "untracked_other": "{{count}} nieuwe bestanden"
+        },
+        "tests": {
+            "passed": "{{name}} geslaagd op {{commit}}",
+            "failed": "{{name}} mislukt op {{commit}}",
+            "passedCommitsAgo_one": "{{name}} {{count}} commit geleden geslaagd",
+            "passedCommitsAgo_other": "{{name}} {{count}} commits geleden geslaagd",
+            "failedCommitsAgo_one": "{{name}} {{count}} commit geleden mislukt",
+            "failedCommitsAgo_other": "{{name}} {{count}} commits geleden mislukt",
+            "changedSincePassed": "{{name}} geslaagd, daarna zijn bestanden gewijzigd",
+            "changedSinceFailed": "{{name}} mislukt, daarna zijn bestanden gewijzigd",
+            "running": "{{name}} draait nu",
+            "waiting": "{{name}} wacht op zijn beurt",
+            "approval": "{{name}} wacht op je goedkeuring",
+            "none": "Niet getest",
+            "noneDetail": "Hier draaide geen task na een chat.",
+            "ran": "Gedraaid: {{ago}}.",
+            "exitCode": "Exitcode {{code}}, {{ago}}.",
+            "unchanged": "Sindsdien is niets gewijzigd.",
+            "outdated": "Het nieuwste werk is niet getest.",
+            "before": "Daarvoor: {{result}}"
+        },
+        "size": {
+            "lines": "{{added}} regels toegevoegd, {{deleted}} verwijderd",
+            "files_one": "{{count}} bestand",
+            "files_other": "{{count}} bestanden",
+            "inCommits": "{{files}} in {{commits}}",
+            "loose_one": "{{count}} niet gecommit",
+            "loose_other": "{{count}} niet gecommit"
+        },
+        "list": {
+            "mode": {
+                "label": "Wat het paneel toont",
+                "changes": "Wijzigingen",
+                "worktrees": "Worktrees",
+                "counted": "Worktrees {{formatted}}"
+            },
+            "group": {
+                "needsYou": "Wacht op jou",
+                "failed": "Mislukt",
+                "finished": "Klaar",
+                "working": "Bezig",
+                "noAgent": "Geen agent"
+            },
+            "asks": {
+                "approval": "Vraagt goedkeuring",
+                "question": "Stelt een vraag",
+                "waiting": "Wacht op je"
+            },
+            "noAgentHere": "Hier werkt geen agent",
+            "view": "Bekijken",
+            "merge": "Mergen…",
+            "remove": "Verwijderen…",
+            "showAgent": "Agent tonen",
+            "port": "Poort {{port}}",
+            "openPort": "Openen",
+            "newChat": "Nieuwe chat in worktree…",
+            "mergeAll": "Worktrees mergen…",
+            "empty": {
+                "title": "Geen worktrees",
+                "text": "In een worktree werkt een chat in een eigen kopie van je bestanden."
+            }
         }
     }
 }

@@ -172,19 +172,11 @@ struct CanvasStartGrid: View {
             defer { saving = false }
             do {
                 let account = try await catalog.prepare(provider: provider, project: workspace.document)
-                var extra: [String: JSONValue] = ["provider": .string(provider), "providerFixed": .bool(true)]
-                if let account { extra["account"] = .string(account) }
-                let outcome = await workspace.updateView(viewID) { view in
-                    view.setting(
-                        "nodes",
-                        .array(
-                            view.list("nodes") + [
-                                newCanvasNode(
-                                    kind: "chat", title: AgentDirectory.shared.name(provider),
-                                    after: view.list("nodes"),
-                                    extra: extra)
-                            ]))
-                }
+                catalog.problem = nil
+                let outcome = await place(
+                    kind: "chat", title: AgentDirectory.shared.name(provider),
+                    extra: NewViewFactory.chatNode(provider: provider, account: account))
+                if outcome == .saved { AppUsage.count(.chatStarted) }
                 if outcome.isKept {
                     chatProvider = nil
                     added()
@@ -199,16 +191,17 @@ struct CanvasStartGrid: View {
     private func insert(kind: String, title: String, extra: [String: JSONValue] = [:]) {
         saving = true
         Task {
-            let outcome = await workspace.updateView(viewID) { view in
-                view.setting(
-                    "nodes",
-                    .array(
-                        view.list("nodes") + [
-                            newCanvasNode(kind: kind, title: title, after: view.list("nodes"), extra: extra)
-                        ]))
-            }
+            let outcome = await place(kind: kind, title: title, extra: extra)
             saving = false
             if outcome.isKept { added() }
+        }
+    }
+
+    private func place(kind: String, title: String, extra: [String: JSONValue]) async -> EditOutcome {
+        await workspace.updateView(viewID) { view in
+            let nodes = view.list("nodes")
+            return view.setting(
+                "nodes", .array(nodes + [newCanvasNode(kind: kind, title: title, after: nodes, extra: extra)]))
         }
     }
 }

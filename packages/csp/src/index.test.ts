@@ -14,6 +14,7 @@ import {
     VISUAL_HOST_HEADERS,
     VISUAL_HOST_PATH
 } from './index.ts';
+import { directiveOf } from './testing.ts';
 
 const INDEX_HTML = join(import.meta.dir, '..', '..', '..', 'apps', 'client', 'index.html');
 
@@ -37,26 +38,9 @@ describe('the client policy', () => {
     });
 });
 
-function directiveOf(policy: string, name: string): string[] | undefined {
-    return policy
-        .split(';')
-        .map((part) => part.trim().split(/\s+/))
-        .find((parts) => parts[0] === name)
-        ?.slice(1);
-}
-
-describe('the client policy and a chat map', () => {
-    /*
-     * MapLibre draws on a canvas, parses tiles in workers it starts from a blob that imports the bundled worker file, and
-     * fetches the style, tiles, glyphs and sprites of the map service over https: nothing else of the page is opened for it.
-     */
-    test('lets the map service be fetched, its worker run and its sprites draw, and needs no eval', () => {
-        const policy = cspString();
-        expect(directiveOf(policy, 'connect-src')).toContain('https:');
-        expect(directiveOf(policy, 'worker-src')).toEqual(expect.arrayContaining(["'self'", 'blob:']));
-        expect(directiveOf(policy, 'img-src')).toEqual(expect.arrayContaining(['blob:', 'data:', 'https:']));
-        expect(directiveOf(policy, 'script-src')).not.toContain("'unsafe-eval'");
-        expect(directiveOf(policy, 'style-src')).toContain("'unsafe-inline'");
+describe('the client policy and scripts', () => {
+    test('allows no eval', () => {
+        expect(directiveOf(cspString(), 'script-src')).not.toContain("'unsafe-eval'");
     });
 });
 

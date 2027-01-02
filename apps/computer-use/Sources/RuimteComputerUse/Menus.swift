@@ -136,21 +136,21 @@ enum Menus {
         var trail: [String] = []
         var found: AXUIElement?
         for (position, part) in wanted.enumerated() {
-            let titled: [(AXUIElement, ItemInfo)] = candidates.compactMap { element in
-                guard let info = ItemInfo.read(element), info.title != nil else {
+            let titled: [(element: AXUIElement, info: ItemInfo, title: String)] = candidates.compactMap { element in
+                guard let info = ItemInfo.read(element), let title = info.title else {
                     return nil
                 }
-                return (element, info)
+                return (element, info, title)
             }
-            guard let match = titled.first(where: { MenuPath.matches($0.1.title ?? "", part) }) else {
+            guard let match = titled.first(where: { MenuPath.matches($0.title, part) }) else {
                 let place = trail.isEmpty ? "in the menu bar" : "under \"\(trail.joined(separator: " > "))\""
-                let options = titled.compactMap { $0.1.title }.joined(separator: ", ")
+                let options = titled.map(\.title).joined(separator: ", ")
                 throw AgentError("no menu item \"\(part)\" \(place); there is: \(options)")
             }
-            found = match.0
-            trail.append(match.1.title ?? part)
+            found = match.element
+            trail.append(match.title)
             if position < wanted.count - 1 {
-                guard let submenu = match.1.submenu else {
+                guard let submenu = match.info.submenu else {
                     throw AgentError("\"\(trail.joined(separator: " > "))\" has no submenu")
                 }
                 candidates = AX.children(submenu)

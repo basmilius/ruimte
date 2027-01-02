@@ -88,7 +88,7 @@ function fontUses(svg: string): FontUse[] {
 
     for (const text of new DOMParser().parseFromString(svg, 'image/svg+xml').querySelectorAll('text')) {
         // Only the first of a stack: when that is a system font, the text is set in it and a later name is never reached.
-        const family = familyName(inherited(text, 'font-family').split(',')[0]!);
+        const family = familyName(inherited(text, 'font-family').split(',')[0]);
         const weight = Number(normalWeight(inherited(text, 'font-weight')));
         const italic = inherited(text, 'font-style') === 'italic';
         const key = `${family}|${weight}|${italic}`;
@@ -150,7 +150,7 @@ function faceOf(ruleText: string): PageFace | null {
     return {
         descriptors,
         family: familyName(valueOf('font-family')),
-        weights: [weights[0]!, weights.at(-1)!],
+        weights: [weights[0], weights.at(-1)!],
         italic: valueOf('font-style').startsWith('italic'),
         ranges: rangesOf(valueOf('unicode-range')),
         source
@@ -160,8 +160,8 @@ function faceOf(ruleText: string): PageFace | null {
 /* `U+0-FF, U+131, U+4??` as pairs of code points; a face without a range holds every character. */
 function rangesOf(unicodeRange: string): [number, number][] {
     const ranges = [...unicodeRange.matchAll(/u\+([0-9a-f?]+)(?:-([0-9a-f]+))?/gi)].map(([, first, last]): [number, number] => [
-        Number.parseInt(first!.replaceAll('?', '0'), 16),
-        Number.parseInt(last ?? first!.replaceAll('?', 'f'), 16)
+        Number.parseInt(first.replaceAll('?', '0'), 16),
+        Number.parseInt(last ?? first.replaceAll('?', 'f'), 16)
     ]);
 
     return ranges.length === 0 ? WHOLE_RANGE : ranges;

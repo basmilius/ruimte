@@ -10,27 +10,24 @@ struct ScenePlace: Codable, Hashable {
     let machineID: String
     var projectID: String?
     var viewID: String?
-    /// Whether the view stands without its project around it, as one opened from the Inbox does.
+    /// Whether the view stands without its project around it, as one opened from Home does.
     var alone = false
+    /// Set for a project opened from Home on an iPhone, so back goes there. A place stored before this has none.
+    var overHome: Bool?
 
-    init(machineID: String, projectID: String? = nil, viewID: String? = nil, alone: Bool = false) {
-        self.machineID = machineID
-        self.projectID = projectID
-        self.viewID = viewID
-        self.alone = alone
-    }
-
-    init(_ target: ProjectViewTarget) {
-        self.init(machineID: target.machineID, projectID: target.projectID, viewID: target.itemID, alone: true)
-    }
-
-    /// What a scene stores. The Inbox is empty data, since a scene that never stored anything has none.
+    /// What a scene stores. Home is empty data, since a scene that never stored anything has none.
     static func stored(_ place: Self?) -> Data {
         place.flatMap { try? JSONEncoder().encode($0) } ?? Data()
     }
 
     static func read(_ data: Data) -> Self? {
         try? JSONDecoder().decode(Self.self, from: data)
+    }
+}
+
+extension ScenePlace {
+    init(_ target: ProjectViewTarget) {
+        self.init(machineID: target.machineID, projectID: target.projectID, viewID: target.itemID, alone: true)
     }
 }
 
@@ -68,28 +65,37 @@ enum ScenePlaceCheck: Equatable {
 }
 
 extension PadRouter {
-    /// The place in the content; nil for the Inbox and every page that belongs to no machine.
+    /// The place in the content, or the project in the sidebar while the content belongs to none; nil for Home and
+    /// every page that belongs to no machine.
     var place: ScenePlace? {
         switch detail {
         case .project:
-            guard let project else { return nil }
-            return ScenePlace(
-                machineID: project.workspace.session.machine.id, projectID: project.workspace.projectID,
-                viewID: project.selectedViewID ?? project.pendingViewID, alone: !browsing)
-        case .machines: return machineID.map { ScenePlace(machineID: $0) }
-        default: return nil
+            project.map { place(of: $0, viewID: $0.selectedViewID ?? $0.pendingViewID, alone: listed !== $0) }
+        case .machine(let id): ScenePlace(machineID: id)
+        default: listed.map { place(of: $0) }
         }
+    }
+
+    private func place(of navigation: WorkspaceNavigation, viewID: String? = nil, alone: Bool = false) -> ScenePlace {
+        ScenePlace(
+            machineID: navigation.workspace.session.machine.id, projectID: navigation.workspace.projectID,
+            viewID: viewID, alone: alone)
     }
 
     func restore(_ place: ScenePlace, runtime: AppRuntime) {
         guard let session = runtime.session(machineID: place.machineID) else { return }
         guard let projectID = place.projectID else {
-            machineID = place.machineID
-            detail = .machines
+            path = [.machines]
+            detail = .machine(place.machineID)
             return
         }
-        openProject(MobileWorkspace(session: session, projectID: projectID), view: place.viewID)
-        browsing = !place.alone
+        let workspace = MobileWorkspace(session: session, projectID: projectID)
+        if let viewID = place.viewID { openProject(workspace, view: viewID) }
+        if !place.alone || place.viewID == nil {
+            openProject(workspace)
+            // The view is what the window showed on top.
+            if place.viewID != nil { column = .detail }
+        }
     }
 }
 
@@ -100,7 +106,7 @@ extension PhoneRouter {
         case .project(let navigation):
             ScenePlace(
                 machineID: navigation.workspace.session.machine.id, projectID: navigation.workspace.projectID,
-                viewID: navigation.openedViewID ?? navigation.pendingViewID)
+                viewID: navigation.openedViewID ?? navigation.pendingViewID, overHome: tab == .home ? true : nil)
         case .view(let target): ScenePlace(target)
         case .machine(let id): ScenePlace(machineID: id)
         default: nil
@@ -117,10 +123,63 @@ extension PhoneRouter {
         if place.alone, let viewID = place.viewID {
             show(
                 ProjectViewTarget(
-                    machineID: place.machineID, projectID: projectID, viewID: viewID, itemID: viewID), from: .inbox)
+                    machineID: place.machineID, projectID: projectID, viewID: viewID, itemID: viewID), from: .home)
         } else {
+            tab = place.overHome == true ? .home : .projects
             openProject(MobileWorkspace(session: session, projectID: projectID), view: place.viewID)
         }
+    }
+}
+
+/// Says that the person went on in a window, which ends a tap from outside the app that still waits there. It belongs at
+/// what a person presses, picks or types. What opens by itself, such as the view a notification led to or a chat that
+/// got made meanwhile, never calls it.
+struct MovedOnAction: Equatable, Sendable {
+    private let scene: String?
+    private let action: @MainActor () -> Void
+
+    init(scene: String? = nil, action: @escaping @MainActor () -> Void = {}) {
+        self.scene = scene
+        self.action = action
+    }
+
+    @MainActor func callAsFunction() { action() }
+
+    @MainActor func then(_ next: @escaping () -> Void) -> () -> Void {
+        {
+            action()
+            next()
+        }
+    }
+
+    @MainActor func then<Value>(_ next: @escaping (Value) -> Void) -> (Value) -> Void {
+        {
+            action()
+            next($0)
+        }
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.scene == rhs.scene }
+}
+
+extension EnvironmentValues {
+    @Entry var movedOn = MovedOnAction()
+}
+
+extension Binding where Value: Equatable {
+    /// For a control a person changes the value with. SwiftUI also writes what stands there already, which says nothing.
+    @MainActor func pressed(_ movedOn: MovedOnAction) -> Self {
+        // SwiftUI calls both closures on the main actor.
+        nonisolated(unsafe) let base = self
+        // Read here as well, so the body that makes this observes the value.
+        _ = wrappedValue
+
+        return Self(
+            get: { base.wrappedValue },
+            set: { value, transaction in
+                if value != base.wrappedValue { movedOn() }
+                base.transaction(transaction).wrappedValue = value
+            })
     }
 }
 
@@ -135,7 +194,7 @@ struct SceneRestoration: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // The account replaces the routers as it arrives, so a place restored before it would go with the old ones.
+            // Without the machines of the account, every place counts as gone.
             .task(id: runtime.account != nil && !runtime.machines.isEmpty) {
                 guard !settled, runtime.account != nil, !runtime.machines.isEmpty else { return }
                 await restore()
@@ -148,8 +207,11 @@ struct SceneRestoration: ViewModifier {
 
     private var place: ScenePlace? { MobileDevice.isPad ? padRouter.place : router.place }
 
+    /// A tap that led to Home leaves it where it was, so the landings tell.
     private var untouched: Bool {
-        MobileDevice.isPad ? padRouter.detail == .now : router.path.isEmpty && router.tab == .inbox
+        MobileDevice.isPad
+            ? padRouter.detail == .now && padRouter.path.isEmpty && padRouter.landings == 0
+            : router.path.isEmpty && router.tab == .home && router.landings == 0
     }
 
     private func restore() async {
@@ -166,6 +228,8 @@ struct SceneRestoration: ViewModifier {
             guard untouched else { return }
             if MobileDevice.isPad {
                 padRouter.restore(target, runtime: runtime)
+                // A window made for one view has no use for the list yet.
+                if stored == nil, target.alone { padRouter.sidebar = .detailOnly }
             } else {
                 router.restore(target, runtime: runtime)
             }

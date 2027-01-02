@@ -7,5 +7,146 @@
         "resume": "Hervatten",
         "stop": "Sessie stoppen",
         "failed": "Kon de sessie niet aanpassen"
+    },
+    "card": {
+        "label": "Computer Use",
+        "window": "Het venster van de agent",
+        "anApp": "Een app",
+        "thinking": "Denkt na",
+        "permission": "Heeft je toestemming nodig",
+        "waiting": "Wacht, een andere agent gebruikt {{app}}",
+        "heldBy": "heeft {{app}}. Deze chat gaat verder zodra de app vrij is.",
+        "heldByOther": "Een andere chat heeft {{app}}. Deze chat gaat verder zodra de app vrij is.",
+        "takenOver": "De agent gaat verder 5 seconden nadat je de app verlaat.",
+        "locked": "De Mac is vergrendeld, dus de agent kan de apps niet gebruiken.",
+        "lockedShort": "De Mac is vergrendeld",
+        "still": "Het beeld staat stil",
+        "older": "Werk Ruimte op {{machine}} bij om het venster hier te zien.",
+        "takeOver": "Overnemen",
+        "stop": "Stoppen",
+        "agentScreen": "Agentscherm",
+        "bringHere": "Haal hierheen",
+        "toAgentScreen": "Naar agentscherm",
+        "enlarge": "Groter tonen",
+        "earlier_one": "{{count}} eerdere actie",
+        "earlier_other": "{{count}} eerdere acties",
+        "switched": "Ging naar {{app}}",
+        "count_one": "{{count}} stap",
+        "count_other": "{{count}} stappen",
+        "others_one": "{{count}} andere tool-aanroep",
+        "others_other": "{{count}} andere tool-aanroepen",
+        "failed_one": "{{count}} mislukt",
+        "failed_other": "{{count}} mislukt",
+        "twoApps": "{{app}} en {{other}}",
+        "moreApps_one": "{{app}} en {{count}} andere app",
+        "moreApps_other": "{{app}} en {{count}} andere apps",
+        "actions": {
+            "look": {
+                "now": "Leest het venster",
+                "done": "Las het venster",
+                "failed": "Kon het venster niet lezen"
+            },
+            "apps": {
+                "now": "Bekijkt de apps",
+                "done": "Bekeek de apps",
+                "failed": "Kon de apps niet bekijken"
+            },
+            "open": {
+                "now": "Opent een app",
+                "done": "Opende een app",
+                "failed": "Kon de app niet openen",
+                "nowOn": "Opent {{object}}",
+                "doneOn": "Opende {{object}}",
+                "failedOn": "Kon {{object}} niet openen"
+            },
+            "click": {
+                "now": "Klikt",
+                "done": "Klikte",
+                "failed": "Kon niet klikken",
+                "nowOn": "Klikt op {{object}}",
+                "doneOn": "Klikte op {{object}}",
+                "failedOn": "Kon niet op {{object}} klikken"
+            },
+            "type": {
+                "now": "Typt",
+                "done": "Typte tekst",
+                "failed": "Kon niet typen",
+                "nowOn": "Typt in {{object}}",
+                "doneOn": "Typte in {{object}}",
+                "failedOn": "Kon niet in {{object}} typen"
+            },
+            "key": {
+                "now": "Drukt op toetsen",
+                "done": "Drukte op toetsen",
+                "failed": "Kon niet op toetsen drukken",
+                "nowOn": "Drukt op {{object}}",
+                "doneOn": "Drukte op {{object}}",
+                "failedOn": "Kon niet op {{object}} drukken"
+            },
+            "setValue": {
+                "now": "Vult een veld in",
+                "done": "Vulde een veld in",
+                "failed": "Kon een veld niet invullen",
+                "nowOn": "Vult {{object}} in",
+                "doneOn": "Vulde {{object}} in",
+                "failedOn": "Kon {{object}} niet invullen"
+            },
+            "scroll": {
+                "now": "Scrolt",
+                "done": "Scrolde",
+                "failed": "Kon niet scrollen"
+            },
+            "drag": {
+                "now": "Sleept",
+                "done": "Sleepte",
+                "failed": "Kon niet slepen",
+                "nowOn": "Sleept {{object}}",
+                "doneOn": "Sleepte {{object}}",
+                "failedOn": "Kon {{object}} niet slepen"
+            },
+            "menu": {
+                "now": "Leest de menu's",
+                "done": "Las de menu's",
+                "failed": "Kon de menu's niet gebruiken",
+                "nowOn": "Kiest {{object}}",
+                "doneOn": "Koos {{object}}",
+                "failedOn": "Kon {{object}} niet kiezen"
+            },
+            "read": {
+                "now": "Leest een onderdeel",
+                "done": "Las een onderdeel",
+                "failed": "Kon een onderdeel niet lezen",
+                "nowOn": "Leest {{object}}",
+                "doneOn": "Las {{object}}",
+                "failedOn": "Kon {{object}} niet lezen"
+            },
+            "wait": {
+                "now": "Wacht op de app",
+                "done": "Wachtte op de app",
+                "failed": "Wachtte op de app"
+            },
+            "fill": {
+                "now": "Vult een formulier in",
+                "done": "Vulde een formulier in",
+                "failed": "Kon het formulier niet invullen"
+            }
+        },
+        "reasons": {
+            "awaiting-approval": "Je toestemming was nodig",
+            "busy": "Een andere agent had de app",
+            "paused": "Je had de agent gepauzeerd",
+            "taken-over": "Jij had de controle",
+            "stopped": "Je stopte de agent",
+            "stale-state": "Het venster was veranderd",
+            "desktop-unavailable": "De Mac was vergrendeld",
+            "desktop-changed": "De Mac was tussendoor vergrendeld",
+            "timeout": "Het duurde te lang",
+            "declined": "Je liet deze app niet toe",
+            "needs-front": "Dit werkt alleen met de app op de voorgrond",
+            "terminal": "Een agent kan geen terminal-app gebruiken",
+            "unknown-app": "De app was niet open",
+            "app-refused": "De app nam het niet aan",
+            "other": "Het lukte niet"
+        }
     }
 }

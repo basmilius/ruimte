@@ -1,9 +1,11 @@
 import type { ChatCore, ComposerPreference } from '@adecore/agents/chat';
 import type { AgentLineageStore } from '@adecore/agents/coordination';
 import { narrowerMode, type ChatProvider } from '@adecore/agents/providers';
+import { hasErrorCode } from '@adecore/utils/errors';
 import type { AgentInfo, AgentKind, AgentLaunch, ChatCreatePayload, ChatInfo, RuntimeMode } from '@ruimte/contracts';
 import type { AccountEntry, AgentStart, AgentStartHost, NodeAccount } from '../agent-calls/host.ts';
 import type { PendingPromptStore } from '../agent-calls/pending-prompts.ts';
+import { bestEffort } from '../best-effort.ts';
 import { openerOf } from '../opener.ts';
 import { DEFAULT_RUNTIME_MODE, launchedMode } from '../providers/launch.ts';
 import type { SessionManager } from '../sessions/manager.ts';
@@ -57,7 +59,6 @@ function sessionOf(sessions: Pick<SessionManager, 'get'>) {
  * no node has no info either, so no chat lends a caller of another kind its mode or account.
  */
 export function chatInfoOf(deps: ChatInfoDeps) {
-    const session = sessionOf(deps.sessions);
     return (nodeId: string): ChatInfo | undefined => {
         if (!isNode(nodeId)) {
             return undefined;
@@ -66,7 +67,7 @@ export function chatInfoOf(deps: ChatInfoDeps) {
         if (loaded !== undefined) {
             return loaded.info;
         }
-        if (session(nodeId) !== undefined) {
+        if (deps.sessions.get(nodeId) !== undefined) {
             return undefined;
         }
         return deps.chats.list().find((info) => info.chatId === nodeId);
@@ -127,8 +128,8 @@ interface AgentStartHostDeps {
     lineage: Pick<AgentLineageStore, 'ceilingOf'>;
     /* The agent nodes a caller holds open, which caps one caller in a loop. */
     openedCount(callerId: string): number;
-    accountsOff?(projectId: string, kind: AgentKind): readonly string[];
-    accounts?(): readonly AccountEntry[];
+    accountsOff(projectId: string, kind: AgentKind): readonly string[];
+    accounts(): readonly AccountEntry[];
 }
 
 /* What the tools start an agent node through, the same for the daemon and the test daemon. */
@@ -152,8 +153,8 @@ export function agentStartHost(deps: AgentStartHostDeps): AgentStartHost {
         terminalModePreference: () => deps.chats.composerPreferences.terminalMode(),
         preferredSelection: (kind) => deps.chats.composerPreferences.for(kind).selection,
         openedCount: (callerId) => deps.openedCount(callerId),
-        accountsOff: (projectId, kind) => deps.accountsOff?.(projectId, kind) ?? [],
-        accounts: () => deps.accounts?.() ?? []
+        accountsOff: (projectId, kind) => deps.accountsOff(projectId, kind),
+        accounts: () => deps.accounts()
     };
 }
 
@@ -181,7 +182,7 @@ export interface StartAgentDeps {
     }): Promise<unknown>;
     killSession(sessionId: string): Promise<void>;
     /* Refuses a directory the node may not start in; asked right before the start, not when the tool ran. */
-    checkCwd?: (nodeId: string, cwd: string) => Promise<void>;
+    checkCwd(nodeId: string, cwd: string): Promise<void>;
 }
 
 function agentChatPayload(entry: StartAgentEntry, preference: ComposerPreference): ChatCreatePayload {
@@ -221,7 +222,7 @@ export function startAgentHandler(deps: StartAgentDeps) {
         }
         try {
             if (cwd !== null) {
-                await deps.checkCwd?.(nodeId, cwd);
+                await deps.checkCwd(nodeId, cwd);
             }
             if (node === 'chat') {
                 if (deps.hasChat(nodeId)) {
@@ -246,14 +247,14 @@ export function startAgentHandler(deps: StartAgentDeps) {
             }
         } catch (e) {
             // A client that mounted the node first made the session; that is the node started, not a failure.
-            if (typeof e === 'object' && e !== null && 'code' in e && e.code === 'session-exists') {
+            if (hasErrorCode(e, 'session-exists')) {
                 return;
             }
             throw e;
         }
         // Deleted while it was being started. Whoever deleted it found nothing to end yet.
         if (!deps.placed(nodeId)) {
-            await (node === 'chat' ? deps.killChat(nodeId) : deps.killSession(nodeId)).catch(() => undefined);
+            await bestEffort(`Ending the agent of the deleted node ${nodeId}`, node === 'chat' ? deps.killChat(nodeId) : deps.killSession(nodeId));
         }
     };
 }

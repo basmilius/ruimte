@@ -2,14 +2,15 @@ import { useChatHost } from '@adecore/agents-react';
 import { pageKey, answerPrompt, promptCreatedAt, useFocusAfterAnswer, usePromptSession, PROMPT_SURFACE, PromptView } from '@adecore/agents-react/prompts';
 import { useProviders } from '@adecore/agents-react/state';
 import { ButtonGroup, ErrorBoundary, Icon, IconButton, Menu, Pill, Tooltip, isApplePlatform } from '@adecore/ui';
-import { formatClock, formatMoment } from '@adecore/ui/format';
+import { formatClock, formatMoment, formatNumber } from '@adecore/ui/format';
 import clsx from 'clsx';
 import { AlarmClock, AlarmClockOff, ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { focusNodeAction, PERSON_PROMPT_CLIENTS } from '@/action-port/person-actions';
-import { stackFront, type CanvasPrompt } from '@/attention/canvas-prompts';
+import { idOfPrompt, stackFront, type CanvasPrompt } from '@/attention/canvas-prompts';
+import { ABOVE_DOCK_CLASS, CANVAS_FLOOR_ATTRIBUTE } from '@/canvas/overlay-attributes';
 import { useCanvasPrompts } from '@/canvas/use-canvas-prompts';
 import { showLaunchOutput } from '@/launches/actions';
 import { agentName } from '@/processes/format';
@@ -19,7 +20,7 @@ import { isRuimtePrompt } from '@/prompts/ruimte-prompts';
 import { useCanvas, useCanvasStore } from '@/state/canvas';
 import { useNodeStatus } from '@/state/chats';
 import { useEndpointId } from '@/state/current-endpoint';
-import { endpointOfNode } from '@/state/keys';
+import { endpointOfNode, useEndpointOfNode } from '@/state/keys';
 import { snoozeOf, useSnoozes } from '@/state/snooze';
 import {
     bringPromptToFront,
@@ -40,10 +41,6 @@ const FOLD_ATTRIBUTE = 'data-prompt-fold';
 
 /* Names the node of a row in the snoozed list, so a request for that node can put the keyboard on it. */
 const SNOOZED_OWNER_ATTRIBUTE = 'data-snoozed-owner';
-
-function idOf(prompt: CanvasPrompt): string {
-    return prompt.id;
-}
 
 /* Whether a prompt is the one a request to bring `nodeId` (a node, an owner without one, or the prompt itself) to the front means. */
 function asks(prompt: CanvasPrompt, nodeId: string): boolean {
@@ -68,7 +65,7 @@ function showProjectOwner(prompt: CanvasPrompt): void {
 function useOwnerMachine(ownerId: string): string {
     const endpointId = useEndpointId();
     const node = useCanvas((s) => s.nodes[ownerId]);
-    return node ? endpointOfNode(node, endpointId) : endpointId;
+    return useEndpointOfNode(node, endpointId);
 }
 
 /* Where the stack stands on its canvas: bottom center, above the dock while it shows. */
@@ -78,7 +75,7 @@ function StackPlace({ viewId, dockShown, children }: { viewId: string; dockShown
             {...{ [PROMPT_STACK_ATTRIBUTE]: viewId }}
             className={clsx(
                 'pointer-events-none absolute inset-x-0 flex justify-center px-4 transition-[bottom] duration-200',
-                dockShown ? 'bottom-16' : 'bottom-4'
+                dockShown ? ABOVE_DOCK_CLASS : 'bottom-4'
             )}
         >
             {children}
@@ -196,7 +193,7 @@ function SourceRow({
             {count > 1 && (
                 <ButtonGroup render={<span />} className="shrink-0">
                     <IconButton icon={ChevronLeft} size="xs" label={t('promptStack.previous')} disabled={index === 0} onClick={() => onStep(-1)} />
-                    <span className="px-1 tabular-nums">{t('promptStack.position', { index: index + 1, count })}</span>
+                    <span className="px-1 tabular-nums">{t('promptStack.position', { index: formatNumber(index + 1), count: formatNumber(count) })}</span>
                     <IconButton icon={ChevronRight} size="xs" label={t('promptStack.next')} disabled={index === count - 1} onClick={() => onStep(1)} />
                 </ButtonGroup>
             )}
@@ -254,11 +251,8 @@ export function PromptStack({ viewId, dockShown }: { viewId: string; dockShown: 
     const providers = useProviders((row) => row.providers);
     const session = usePromptSession({
         prompts,
-        idOf,
-        pick: (waiting, activeId, activeIndex) => {
-            const id = stackFront(waiting.map(idOf), activeId, activeIndex);
-            return waiting.find((prompt) => prompt.id === id) ?? null;
-        },
+        idOf: idOfPrompt,
+        pick: stackFront,
         disabled
     });
     const { active, waiting, index } = session;
@@ -320,7 +314,7 @@ export function PromptStack({ viewId, dockShown }: { viewId: string; dockShown: 
     if (active === null) {
         return snoozedMenu ? (
             <StackPlace viewId={viewId} dockShown={dockShown}>
-                <div data-canvas-floor="wall" className="pointer-events-auto">
+                <div {...{ [CANVAS_FLOOR_ATTRIBUTE]: 'wall' }} className="pointer-events-auto">
                     {snoozedMenu}
                 </div>
             </StackPlace>
@@ -339,15 +333,11 @@ export function PromptStack({ viewId, dockShown }: { viewId: string; dockShown: 
         focusNodeAction(viewId, designChatInFront(chatOrNodeId));
     };
     const reveal = (): void => {
-        if (isNodeless(active)) {
-            showProjectOwner(active);
+        goTo();
 
-            return;
+        if (!isNodeless(active)) {
+            canvasStore.getState().activateNode(designChatInFront(chatOrNodeId));
         }
-
-        const nodeId = designChatInFront(chatOrNodeId);
-        focusNodeAction(viewId, nodeId);
-        canvasStore.getState().activateNode(nodeId);
     };
     const denyReason = active.subject.kind === 'chat' && providers.find((provider) => provider.kind === active.provider)?.capabilities.denyReason === true;
     const edges = Math.min(waiting.length - 1, 2);
@@ -379,7 +369,7 @@ export function PromptStack({ viewId, dockShown }: { viewId: string; dockShown: 
             <div
                 ref={container}
                 // A card at the bottom of the canvas, which what an extension draws over the canvas walks up to (`overlay-attributes.ts`).
-                data-canvas-floor="wall"
+                {...{ [CANVAS_FLOOR_ATTRIBUTE]: 'wall' }}
                 className="pointer-events-auto relative w-full max-w-xl"
                 onPointerDownCapture={session.onPointerDownCapture}
                 onClickCapture={session.onClickCapture}

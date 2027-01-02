@@ -16,7 +16,7 @@
         "done": "Klaar · {{duration}}",
         "failed": "Mislukt",
         "noChange": "Geen wijziging voorgesteld",
-        "stale": "De selectie is gewijzigd, dus je kunt dit niet toepassen. Open als chat om verder te gaan.",
+        "stale": "De selectie is gewijzigd, dus dit past niet meer. Open het als chat om verder te gaan.",
         "readOnly": "Dit bestand is alleen-lezen.",
         "followUp": "Vraag om een andere wijziging…",
         "send": "Versturen",
@@ -24,8 +24,6 @@
         "discard": "Verwerpen",
         "apply": "Toepassen",
         "close": "Sluiten",
-        "removedLines_one": "{{count}} regel verwijderd",
-        "removedLines_other": "{{count}} regels verwijderd",
         "stop": "Stoppen",
         "stopped": "Gestopt",
         "stoppedEmpty": "Gestopt voordat er een voorstel was.",
@@ -45,6 +43,7 @@
         "noAnswer": "Deze wijziging heeft nog geen antwoord.",
         "failed": "De agent kon niet antwoorden.",
         "open": "Kon de chat niet openen.",
+        "apply": "Kon de wijziging niet toepassen.",
         "stop": "Kon de turn niet stoppen."
     },
     "marker": {

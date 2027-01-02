@@ -2,7 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CodedError } from '@adecore/agents';
 import { ChatChild, type SpawnChatProcess } from '@adecore/agents/chat';
-import { cliExecutable } from '@adecore/agents/providers';
+import { cliExecutable, type ProviderAccountsService } from '@adecore/agents/providers';
 import {
     ANSWER_TIMEOUT_MS,
     EDITOR_ASSIST_INSTRUCTIONS,
@@ -16,6 +16,7 @@ import { assistEnvironment, selectAssistAgent, type AssistProviders } from './se
 
 interface EditorAssistModelOptions extends AssistProviders {
     home: string;
+    accounts: AssistProviders['accounts'] & Pick<ProviderAccountsService, 'launched'>;
     spawn?: SpawnChatProcess;
     env?: Record<string, string | undefined>;
 }
@@ -60,7 +61,7 @@ export class EditorAssistModel {
         }
 
         if (this.running.size >= MAX_PENDING) {
-            throw new CodedError('busy', 'The editor model is busy with other requests.');
+            throw new CodedError('busy', 'Too many suggestions at once. Try again in a moment.');
         }
 
         const controller = new AbortController();
@@ -93,17 +94,15 @@ export class EditorAssistModel {
             const args = provider.leanOneShotArgs?.(run.args, model) ?? [...run.args, '--model', model];
 
             const env = { ...assistEnvironment(this.options.accounts, { provider, account }, this.options.env ?? process.env), ...run.env };
-            let exit!: (code: number | null) => void;
-            const exited = new Promise<number | null>((resolve) => {
-                exit = resolve;
-            });
+            const { promise: exited, resolve: exit } = Promise.withResolvers<number | null>();
             child = new ChatChild({
                 command: [cliExecutable(provider), ...args],
                 cwd,
                 env,
                 ...(this.options.spawn === undefined ? {} : { spawn: this.options.spawn }),
-                onExit: (code) => exit(code)
+                onExit: exit
             });
+            this.options.accounts.launched(provider.kind, account);
             const activeChild = child;
             const cancelled = new Promise<EditorAssistGenerateResult>((resolve) => {
                 controller.signal.addEventListener(
@@ -148,7 +147,7 @@ export class EditorAssistModel {
 
     private aborted(timedOut: boolean): EditorAssistGenerateResult {
         if (timedOut) {
-            throw new CodedError('failed', `The editor model did not answer within ${ANSWER_TIMEOUT_MS / 1000} seconds.`);
+            throw new CodedError('failed', `No suggestion within ${ANSWER_TIMEOUT_MS / 1000} seconds. Try again.`);
         }
 
         return { state: 'aborted', text: '' };

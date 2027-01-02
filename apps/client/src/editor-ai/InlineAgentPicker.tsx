@@ -8,15 +8,7 @@ import { ChevronDown } from 'lucide-react';
 import { useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { availableAgents } from '@/state/agent-availability';
-import { editorAgentOn, inlineEditAgentOn } from '@/state/ai-settings';
-
-interface InlineAgent {
-    readonly provider: AgentKind;
-    /* Null is the CLI's own default model for an inline edit, and the cheapest available one for the editor model. */
-    readonly model: string | null;
-    /* Absent is the CLI's default account. */
-    readonly account?: string;
-}
+import { editorAgentOn, inlineEditAgentOn, type InlineEditAgent } from '@/state/ai-settings';
 
 /* The accounts of the agent's CLI, only while the person has more than one of it. Picking the CLI's own account takes the pick away. */
 function AccountChip({
@@ -65,8 +57,8 @@ export function InlineAgentPicker({
     footer,
     capability = 'chat'
 }: {
-    agent: InlineAgent;
-    onChange(agent: InlineAgent): void;
+    agent: InlineEditAgent;
+    onChange(agent: InlineEditAgent): void;
     kinds?: readonly AgentKind[];
     capability?: 'chat' | 'terminal';
     footer?: string;
@@ -78,6 +70,8 @@ export function InlineAgentPicker({
     // An inline edit is no chat of its own yet; the project in view gives the rule.
     // The editor model names the kinds it offers; an inline edit offers every chat agent.
     const resolved = kinds === undefined ? inlineEditAgentOn(providers, agent) : editorAgentOn(providers, agent, capability);
+    // While the agent the setting names is not installed, an account picked here belongs to the one shown in its place.
+    const shown = resolved.provider === agent.provider ? agent : { provider: resolved.provider, model: null };
     const owner = providers.find((provider) => provider.kind === resolved.provider);
     const choice = useAccountChoice(resolved.provider, resolved.account, '');
     const offered = availableAgents(providers, capability).filter((provider) => kinds === undefined || kinds.includes(provider.kind));
@@ -103,8 +97,8 @@ export function InlineAgentPicker({
             {choice !== null && (
                 <AccountChip
                     choice={choice}
-                    provider={agent.provider}
-                    onPick={(account) => onChange({ provider: agent.provider, model: agent.model, ...(account === undefined ? {} : { account }) })}
+                    provider={shown.provider}
+                    onPick={(account) => onChange({ provider: shown.provider, model: shown.model, ...(account === undefined ? {} : { account }) })}
                     {...(finalFocus === undefined ? {} : { finalFocus })}
                 />
             )}

@@ -1,14 +1,19 @@
 import { expect, test } from 'bun:test';
 import { lineBounds } from '../canvas-model/line-geometry';
-import { alignmentGuides, gapGuides, stationaryGaps } from './alignment-guides';
+import type { Rect } from '../canvas-model/math';
+import { alignmentGuides, gapGuides, stationaryGaps, type GapGuide } from './alignment-guides';
 
 const rect = { x: 80, y: 160, w: 480, h: 320 };
 
+function gapsAround(moving: readonly Rect[], stationary: readonly Rect[]): GapGuide[] {
+    return gapGuides(moving, stationary, stationaryGaps(stationary));
+}
+
 test('zero-width and zero-height lines measure gaps to neighboring canvas items', () => {
     const vertical = lineBounds({ x: 600, y: 160, endX: 600, endY: 480 });
-    expect(gapGuides([vertical], [rect])).toEqual([{ axis: 'x', start: 560, end: 600, position: 320, equal: false }]);
+    expect(gapsAround([vertical], [rect])).toEqual([{ axis: 'x', start: 560, end: 600, position: 320, equal: false }]);
     const horizontal = lineBounds({ x: 600, y: 320, endX: 800, endY: 320 });
-    expect(gapGuides([horizontal], [rect])).toEqual([{ axis: 'x', start: 560, end: 600, position: 320, equal: false }]);
+    expect(gapsAround([horizontal], [rect])).toEqual([{ axis: 'x', start: 560, end: 600, position: 320, equal: false }]);
 });
 
 test('matching sides and centers share one line spanning the nodes', () => {
@@ -60,7 +65,7 @@ function node(x: number, y = 0) {
 
 test('gaps run to the nearest neighbor on every side', () => {
     const moving = node(1000, 1000);
-    expect(gapGuides([moving], [node(400, 1000), node(-400, 1000), node(1640, 1100), node(1000, 400), node(1100, 1500)])).toEqual([
+    expect(gapsAround([moving], [node(400, 1000), node(-400, 1000), node(1640, 1100), node(1000, 400), node(1100, 1500)])).toEqual([
         { axis: 'x', start: 880, end: 1000, position: 1160, equal: false },
         { axis: 'x', start: 1480, end: 1640, position: 1210, equal: false },
         { axis: 'y', start: 720, end: 1000, position: 1240, equal: false },
@@ -69,42 +74,42 @@ test('gaps run to the nearest neighbor on every side', () => {
 });
 
 test('a neighbor has to overlap on the cross axis', () => {
-    expect(gapGuides([node(1000)], [node(400, 320), node(400, -400)])).toEqual([]);
-    expect(gapGuides([node(1000)], [node(400, 319)])).toEqual([{ axis: 'x', start: 880, end: 1000, position: 319.5, equal: false }]);
+    expect(gapsAround([node(1000)], [node(400, 320), node(400, -400)])).toEqual([]);
+    expect(gapsAround([node(1000)], [node(400, 319)])).toEqual([{ axis: 'x', start: 880, end: 1000, position: 319.5, equal: false }]);
 });
 
 test('a touching neighbor blocks the view past it', () => {
-    expect(gapGuides([node(1000)], [node(520), node(0)])).toEqual([]);
+    expect(gapsAround([node(1000)], [node(520), node(0)])).toEqual([]);
 });
 
 test('a gap equal to one between two other nodes lights up both', () => {
-    expect(gapGuides([node(1056)], [node(0), node(528)])).toEqual([
+    expect(gapsAround([node(1056)], [node(0), node(528)])).toEqual([
         { axis: 'x', start: 1008, end: 1056, position: 160, equal: true },
         { axis: 'x', start: 480, end: 528, position: 160, equal: true }
     ]);
 });
 
 test('an equal gap on the other axis does not count', () => {
-    expect(gapGuides([node(1056)], [node(528), node(528, 368)])).toEqual([{ axis: 'x', start: 1008, end: 1056, position: 160, equal: false }]);
+    expect(gapsAround([node(1056)], [node(528), node(528, 368)])).toEqual([{ axis: 'x', start: 1008, end: 1056, position: 160, equal: false }]);
 });
 
 test('a block centered between two neighbors lights up both of its gaps', () => {
-    expect(gapGuides([node(600)], [node(0), node(1200)])).toEqual([
+    expect(gapsAround([node(600)], [node(0), node(1200)])).toEqual([
         { axis: 'x', start: 480, end: 600, position: 160, equal: true },
         { axis: 'x', start: 1080, end: 1200, position: 160, equal: true }
     ]);
 });
 
 test('several moving nodes are measured as one block', () => {
-    expect(gapGuides([node(600), node(600, 400)], [node(0, 400)])).toEqual([{ axis: 'x', start: 480, end: 600, position: 560, equal: false }]);
-    expect(gapGuides([], [node(0)])).toEqual([]);
+    expect(gapsAround([node(600), node(600, 400)], [node(0, 400)])).toEqual([{ axis: 'x', start: 480, end: 600, position: 560, equal: false }]);
+    expect(gapsAround([], [node(0)])).toEqual([]);
 });
 
-test('precomputed stationaryGaps matches uncached gapGuides across drag positions and axes', () => {
+test('stationary gaps measured once answer every drag position as freshly measured ones do', () => {
     const stationary = [node(0, 0), node(528, 0), node(0, 368), node(528, 368), node(1600, 0)];
-    const cached = stationaryGaps(stationary);
+    const reused = stationaryGaps(stationary);
 
     for (const moving of [[node(1056, 0)], [node(1056, 368)], [node(0, 736)], [node(1056, 736)], [node(1060, 0)], [node(1064, 0), node(1064, 368)]]) {
-        expect(gapGuides(moving, stationary, cached)).toEqual(gapGuides(moving, stationary));
+        expect(gapGuides(moving, stationary, reused)).toEqual(gapsAround(moving, stationary));
     }
 });

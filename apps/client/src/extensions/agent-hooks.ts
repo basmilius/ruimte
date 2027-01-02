@@ -1,6 +1,6 @@
 import { useChats } from '@adecore/agents-react/state';
 import { isChatNode } from '@ruimte/contracts';
-import { agentInfoOf, subagentsOf, type AgentInfo, type AgentTarget, type SubagentInfo } from '@/extensions/agent-info';
+import { agentInfoOf, sourcesOf, subagentsOf, type AgentInfo, type AgentTarget, type SubagentInfo } from '@/extensions/agent-info';
 import { groupOf } from '@/extensions/slots';
 import { useCanvas } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
@@ -38,14 +38,7 @@ export function useAgentOf(id: string): AgentInfo | null {
         return null;
     }
 
-    const sources = {
-        sessions: session === undefined ? {} : { [key]: session },
-        chats: chat === undefined ? {} : { [key]: chat },
-        snoozes: snooze === undefined ? {} : { [key]: snooze },
-        endpointId
-    };
-
-    return agentInfoOf(target, group, sources) ?? null;
+    return agentInfoOf(target, group, sourcesOf(key, { session, chat, snooze, endpointId })) ?? null;
 }
 
 export function useSubagentsOf(id: string): SubagentInfo[] {

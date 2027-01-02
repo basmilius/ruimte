@@ -3,6 +3,7 @@ import { DatabaseAccessStore } from '../database/agent-access.ts';
 import { AgentDatabases } from '../database/agent-databases.ts';
 import { DatabasePasswords } from '../database/agent-passwords.ts';
 import { DatabaseConnectionStore } from '../database/connection-store.ts';
+import { DatabaseChanges } from '../database/database-changes.ts';
 import { DatabaseService } from '../database/database-service.ts';
 import { SchemaSnapshots } from '../database/schema-snapshots.ts';
 import { SqlAnalysis } from '../database/sql-analysis.ts';
@@ -18,6 +19,7 @@ export interface DatabasesBundle {
     service: DatabaseService;
     connections: DatabaseConnectionStore;
     agents: AgentDatabases;
+    changes: DatabaseChanges;
     sqlAnalysis: SqlAnalysis;
     snapshots: SchemaSnapshots;
 }
@@ -51,6 +53,8 @@ export async function wireDatabases(
         passwords,
         scratchFolder: projects.scratchFolder
     });
+    const changes = new DatabaseChanges({ projects, connections });
+    service.followWrites((writes, owner) => changes.announce(writes, owner));
     const snapshots = new SchemaSnapshots({
         root: join(home, 'database-snapshots'),
         service,
@@ -72,5 +76,5 @@ export async function wireDatabases(
         },
         timers: realTimers
     });
-    return { service, connections, agents, sqlAnalysis, snapshots };
+    return { service, connections, agents, changes, sqlAnalysis, snapshots };
 }

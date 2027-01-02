@@ -62,7 +62,7 @@ export const WORKSPACE_ACTIONS = {
     'target.resolve': {
         title: 'Resolve names',
         description:
-            'Turns spoken or typed names of views, nodes on the active canvas, AI Chats, agents or projects (a project in use before one under Recent) into ids. A name that fits more than one comes back under ambiguous with every candidate, never as the first of them. Without names it returns the current ones: the active view, the nodes in scope (the selection unless a scope is given), the active or selected AI Chat, the selected agent or the active project. Scope and nodeKind narrow nodes, machine narrows projects.',
+            'Turns spoken or typed names of views, nodes on the active canvas, AI Chats, agents or projects (a project in use before one under Recent) into ids. A name that fits more than one comes back under ambiguous with every candidate, never as the first of them. Without names it returns the current ones: the active view, the nodes in scope (the selection unless a scope is given), the active or selected AI Chat, the selected agent or the active project. Scope and nodeKind narrow nodes, machine narrows projects. A name also finds an AI Chat outside any project, which comes back with a projectId.',
         effect: 'read',
         domain: 'workspace',
         actors: PERSON_AND_VOICE,

@@ -16,7 +16,6 @@ struct RuimteWatchApp: App {
         let phone = PhoneLink()
         _phone = State(initialValue: phone)
         #if DEBUG
-            let log: WatchTimingLog? = WatchTimingLog()
             if let sample = WatchSample.requested {
                 let navigation = WatchNavigation()
                 _model = State(initialValue: sample.model())
@@ -25,10 +24,8 @@ struct RuimteWatchApp: App {
                 phone.skip()
                 return
             }
-        #else
-            let log: WatchTimingLog? = nil
         #endif
-        let model = WatchModel(channel: phone, store: SnapshotFile(), log: log)
+        let model = WatchModel(channel: phone, store: SnapshotFile())
         _model = State(initialValue: model)
         phone.connect(model)
         Self.notifications.model = model
@@ -49,32 +46,25 @@ enum WatchRoute: Hashable {
     case request(String)
     /// What VoiceOver and AssistiveTouch get in place of the hold.
     case confirm(String)
-    case reply(WatchTarget)
+    case reply(WatchAgent)
     case compose(WatchTarget, String)
-    #if DEBUG
-        case timings
-    #endif
 }
 
 /// Where words go: the question of a request, or a chat.
 enum WatchTarget: Hashable {
     case question(id: String, title: String)
-    case chat(machineID: String, chatID: String, title: String, provider: String?)
+    case chat(WatchAgent)
 
     var title: String {
         switch self {
-        case .question(_, let title), .chat(_, _, let title, _): title
+        case .question(_, let title): title
+        case .chat(let agent): agent.title
         }
     }
 
-    init(_ agent: WatchAgent, chatID: String) {
-        self = .chat(machineID: agent.machineID, chatID: chatID, title: agent.title, provider: agent.provider)
-    }
-
     var agent: WatchAgent? {
-        guard case .chat(let machineID, let chatID, let title, let provider) = self else { return nil }
-        return WatchAgent(
-            machineID: machineID, nodeID: chatID, title: title, project: "", provider: provider, chatID: chatID)
+        guard case .chat(let agent) = self else { return nil }
+        return agent
     }
 }
 

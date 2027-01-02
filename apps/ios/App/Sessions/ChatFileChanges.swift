@@ -15,7 +15,10 @@ struct ChatFileChange: Equatable, Identifiable {
 }
 
 enum ChatFileChanges {
-    static func hasChanges(_ tool: ChatToolItem) -> Bool { !fromTool(tool).isEmpty }
+    /// Whether `fromTool` finds any, without counting a line: a rebuild asks this of every edit in the thread.
+    static func hasChanges(_ tool: ChatToolItem) -> Bool {
+        (tool.changes ?? []).contains { !$0.diff.isEmpty } || !replacements(name: tool.name, input: tool.input).isEmpty
+    }
 
     static func fromTool(_ tool: ChatToolItem) -> [ChatFileChange] {
         let patches = (tool.changes ?? []).filter { !$0.diff.isEmpty }
@@ -47,15 +50,20 @@ enum ChatFileChanges {
     /// `@adecore/agent-contracts` reads it: nothing for another tool and for a call that names no `file_path` or, for
     /// `MultiEdit`, no `edits` list.
     private static func fromInput(name: String, input: JSONValue) -> [ChatFileChange] {
-        guard input.objectValue != nil, let path = input["file_path"]?.stringValue else { return [] }
+        guard let path = input["file_path"]?.stringValue else { return [] }
+        return replacements(name: name, input: input).map {
+            replacement(path: path, before: $0.before, after: $0.after)
+        }
+    }
+
+    private static func replacements(name: String, input: JSONValue) -> [(before: String, after: String)] {
+        guard input.objectValue != nil, input["file_path"]?.stringValue != nil else { return [] }
         switch name {
-        case "Edit": return [replacement(path: path, before: input.text("old_string"), after: input.text("new_string"))]
-        case "Write": return [replacement(path: path, before: "", after: input.text("content"))]
+        case "Edit": return [(input.text("old_string"), input.text("new_string"))]
+        case "Write": return [("", input.text("content"))]
         case "MultiEdit":
             guard let edits = input["edits"]?.arrayValue else { return [] }
-            return edits.filter { $0.objectValue != nil }.map {
-                replacement(path: path, before: $0.text("old_string"), after: $0.text("new_string"))
-            }
+            return edits.filter { $0.objectValue != nil }.map { ($0.text("old_string"), $0.text("new_string")) }
         default: return []
         }
     }
@@ -70,10 +78,95 @@ enum ChatFileChanges {
 
     /// A change that says only its diff, counted from the diff's own lines.
     private static func counted(path: String, diff: String) -> ChatFileChange {
-        let lines = diff.components(separatedBy: "\n")
-        return ChatFileChange(
-            path: path, diff: diff, added: lines.count { $0.hasPrefix("+") && !$0.hasPrefix("+++") },
-            deleted: lines.count { $0.hasPrefix("-") && !$0.hasPrefix("---") })
+        let counts = patchCounts(diff)
+        return ChatFileChange(path: path, diff: diff, added: counts.added, deleted: counts.removed)
+    }
+
+    /// The lines a patch adds and removes. A hunk says how many lines it holds, so a changed line that reads as a file
+    /// header counts and a real header does not; a patch without any hunk is counted by its signs alone.
+    static func patchCounts(_ patch: String) -> (added: Int, removed: Int) {
+        let hunk = #/^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/#
+        let lines = patch.components(separatedBy: "\n")
+        guard lines.contains(where: { $0.hasPrefix("@@") && $0.firstMatch(of: hunk) != nil }) else {
+            return (
+                lines.count { $0.hasPrefix("+") && !$0.hasPrefix("+++") },
+                lines.count { $0.hasPrefix("-") && !$0.hasPrefix("---") }
+            )
+        }
+        var before = 0
+        var after = 0
+        var added = 0
+        var removed = 0
+        for line in lines {
+            if before <= 0 && after <= 0 {
+                if line.hasPrefix("@@"), let header = line.firstMatch(of: hunk) {
+                    before = header.1.flatMap { Int($0) } ?? 1
+                    after = header.2.flatMap { Int($0) } ?? 1
+                }
+            } else if line.hasPrefix("+") {
+                after -= 1
+                added += 1
+            } else if line.hasPrefix("-") {
+                before -= 1
+                removed += 1
+            } else if !line.hasPrefix("\\") {
+                before -= 1
+                after -= 1
+            }
+        }
+        return (added, removed)
+    }
+
+    // Past this many lines a side, counting is not worth the time it takes a row to draw.
+    private static let countedLines = 400
+
+    /// How many lines a call added and removed, for the end of its line: from the patches its CLI reported, else from the
+    /// text it replaced. Nil for a call that changes no file, and for a replacement too long to count.
+    static func changedLines(_ tool: ChatToolItem) -> (added: Int, removed: Int)? {
+        let patches = (tool.changes ?? []).filter { !$0.diff.isEmpty }
+        if !patches.isEmpty {
+            return patches.map { patchCounts($0.diff) }.reduce((0, 0)) { ($0.0 + $1.added, $0.1 + $1.removed) }
+        }
+        let counts = replacements(name: tool.name, input: tool.input).map {
+            lineCounts(textLines($0.before), textLines($0.after))
+        }
+        guard !counts.isEmpty, !counts.contains(where: { $0 == nil }) else { return nil }
+        return counts.compactMap { $0 }.reduce((0, 0)) { ($0.0 + $1.added, $0.1 + $1.removed) }
+    }
+
+    /// Nil for a replacement too long to count.
+    private static func lineCounts(_ old: [String], _ new: [String]) -> (added: Int, removed: Int)? {
+        guard old.isEmpty || max(old.count, new.count) <= countedLines else { return nil }
+        let common = commonLines(old, new)
+        return (new.count - common, old.count - common)
+    }
+
+    private static func textLines(_ text: String) -> [String] {
+        guard !text.isEmpty else { return [] }
+        return (endsLine(text) ? String(text.unicodeScalars.dropLast()) : text).components(separatedBy: "\n")
+    }
+
+    /// By the byte, since Swift reads the end of a Windows line as one character.
+    private static func endsLine(_ text: String) -> Bool { text.utf8.last == UInt8(ascii: "\n") }
+
+    /// By the bytes, since Swift calls two ways to store the same letter equal and an edit may change only that.
+    private static func sameLine(_ first: String, _ second: String) -> Bool {
+        first.utf8.count == second.utf8.count && first.utf8.elementsEqual(second.utf8)
+    }
+
+    /// How many lines the two texts have in common, in order.
+    private static func commonLines(_ before: [String], _ after: [String]) -> Int {
+        guard !before.isEmpty, !after.isEmpty else { return 0 }
+        var row = [Int](repeating: 0, count: after.count + 1)
+        for line in before {
+            var diagonal = 0
+            for index in after.indices {
+                let above = row[index + 1]
+                row[index + 1] = sameLine(line, after[index]) ? diagonal + 1 : max(above, row[index])
+                diagonal = above
+            }
+        }
+        return row[after.count]
     }
 
     static func grouped(_ changes: [ChatFileChange]) -> [ChatFileChange] {
@@ -94,13 +187,53 @@ enum ChatFileChanges {
     }
 
     private static func replacement(path: String, before: String, after: String) -> ChatFileChange {
-        let old = before.isEmpty ? [] : before.components(separatedBy: "\n")
-        let new = after.isEmpty ? [] : after.components(separatedBy: "\n")
+        let old = textLines(before)
+        let new = textLines(after)
+        let counts = lineCounts(old, new)
+        var lines = counts == nil ? old.map { "-" + $0 } + new.map { "+" + $0 } : diffLines(old, new)
+        // The end of the last line is no line of its own, and it may be all that changes. Nearly every new
+        // file ends with one, so there it goes without saying.
+        if !before.isEmpty, endsLine(before) != endsLine(after) {
+            let comment: StaticString = "Under a diff of a replaced fragment"
+            lines.append(
+                "\\ "
+                    + (endsLine(before)
+                        ? String(localized: "Final newline removed", comment: comment)
+                        : String(localized: "Final newline added", comment: comment)))
+        }
         // Provider edits describe a replacement fragment, not the complete file or its line numbers.
         let diff =
             String(localized: "Replacement", comment: "Header of a diff that shows a replaced fragment") + "\n"
-            + (old.map { "-" + $0 } + new.map { "+" + $0 }).joined(separator: "\n")
-        return ChatFileChange(path: path, diff: diff, added: new.count, deleted: old.count)
+            + lines.joined(separator: "\n")
+        return ChatFileChange(
+            path: path, diff: diff, added: counts?.added ?? new.count, deleted: counts?.removed ?? old.count)
+    }
+
+    /// The lines of a diff without hunks: what stays, and of each change what went before what came.
+    private static func diffLines(_ old: [String], _ new: [String]) -> [String] {
+        var removed = Set<Int>()
+        var added = Set<Int>()
+        for change in new.difference(from: old, by: sameLine) {
+            switch change {
+            case .remove(let offset, _, _): removed.insert(offset)
+            case .insert(let offset, _, _): added.insert(offset)
+            }
+        }
+        var lines: [String] = []
+        var position = 0
+        for (offset, line) in old.enumerated() {
+            guard !removed.contains(offset) else {
+                lines.append("-" + line)
+                continue
+            }
+            while added.contains(position) {
+                lines.append("+" + new[position])
+                position += 1
+            }
+            lines.append(" " + line)
+            position += 1
+        }
+        return lines + new[position...].map { "+" + $0 }
     }
 }
 
@@ -168,24 +301,24 @@ struct ChatFileChangeView: View {
             ChatExpansionButton(expanding: !expanded) {
                 expanded.toggle()
             } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: ChatLineMetrics.gap) {
                     Image(lucide: expanded ? "chevron-down" : "chevron-right", size: 12)
-                        .foregroundStyle(MobileStyle.faint)
+                        .foregroundStyle(MobileStyle.faint).frame(width: ChatLineMetrics.gutter)
                     Text(change.path).font(.system(.caption, design: .monospaced)).foregroundStyle(MobileStyle.text)
                         .lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                     Group {
                         if reported {
-                            Text("\(change.edits) edits").foregroundStyle(MobileStyle.faint)
+                            Text("\(change.edits) edits")
                         } else {
-                            Text("+\(change.added)").foregroundStyle(MobileStyle.positive)
-                            Text("-\(change.deleted)").foregroundStyle(MobileStyle.statusError)
+                            ChatLineCounts(added: change.added, deleted: change.deleted)
                         }
                     }
                     .fixedSize()
                 }
                 .font(.caption).monospacedDigit().foregroundStyle(MobileStyle.muted)
-                .padding(.horizontal, 12).frame(minHeight: 32).contentShape(Rectangle())
+                .padding(.horizontal, ChatLineMetrics.cardPadding).frame(minHeight: ChatLineMetrics.height)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
@@ -247,69 +380,65 @@ struct ChatChangedFilesRow: View {
         let moved = item.flatMap(ChatFileChanges.baseMoved)
         VStack(alignment: .leading, spacing: 0) {
             if !files.isEmpty || work.loading || work.problem != nil {
-                VStack(alignment: .leading, spacing: 0) {
-                    if !files.isEmpty {
-                        header(files, moved: reported ? nil : moved, totals: !reported)
-                        if !reported, let moved {
-                            Text(
-                                "The branch moved this turn, from \(moved.from) to \(moved.to). The changes that came in with it count too."
-                            )
-                            .font(.caption).foregroundStyle(MobileStyle.muted)
-                            .padding(.leading, 34).padding(.trailing, 12).padding(.bottom, 10)
-                        }
-                        if expanded {
-                            let whole = heldBack
-                            ForEach(files) { change in
-                                ChatFileChangeView(change: change, whole: whole, reported: reported)
-                            }
-                        }
-                    }
-                    if work.loading { ProgressView("Loading changes…").font(.caption).padding(12) }
-                    if let problem = work.problem {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(problem).font(.caption).foregroundStyle(MobileStyle.muted)
-                            Button("Retry") { Task { await load() } }.frame(minHeight: 44)
-                        }.padding(.horizontal, 12).padding(.top, 8)
-                    }
-                }
-                .background(MobileStyle.panel, in: RoundedRectangle(cornerRadius: 12))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(MobileStyle.border) }
+                card(files, reported: reported, moved: reported ? nil : moved)
             }
         }.task(id: turn.id) { await load() }
     }
 
-    private func header(_ files: [ChatFileChange], moved: (from: String, to: String)?, totals: Bool) -> some View {
-        ChatExpansionButton(expanding: !expanded) {
-            expanded.toggle()
-        } label: {
-            HStack(spacing: 8) {
-                Image(lucide: "file-diff", size: 14)
-                Text(
-                    moved == nil
-                        ? String(localized: "\(files.count) changed files")
-                        : String(localized: "\(files.count) folder changes this turn")
-                )
-                .font(.footnote.weight(.medium)).foregroundStyle(MobileStyle.text).lineLimit(1).layoutPriority(1)
-                if totals, (stored ?? fetched)?.truncated == true {
-                    Text("and more").foregroundStyle(MobileStyle.faint).lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                Group {
-                    if totals {
-                        Text("+\(files.reduce(0) { $0 + $1.added })").foregroundStyle(MobileStyle.positive)
-                        Text("-\(files.reduce(0) { $0 + $1.deleted })").foregroundStyle(MobileStyle.statusError)
+    private func card(_ files: [ChatFileChange], reported: Bool, moved: (from: String, to: String)?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !files.isEmpty {
+                let truncated = !reported && (stored ?? fetched)?.truncated == true
+                ChatLineCard(open: expanded, press: .folds { expanded.toggle() }, framed: false) {
+                    Image(lucide: "file-text", size: ChatLineMetrics.icon)
+                } words: {
+                    Text(
+                        truncated
+                            ? String(localized: "\(files.count)+ files changed", comment: "At least this many files")
+                            : String(localized: "\(files.count) files changed")
+                    )
+                    .chatLineName()
+                    if moved != nil {
+                        Text("the branch moved", comment: "On the card of the files a turn changed, lowercase")
+                            .foregroundStyle(MobileStyle.statusNeedsYou).chatLineAside()
+                    } else if !expanded {
+                        Text(verbatim: Self.names(files)).chatLineCode().chatLineAside()
                     }
-                    Image(lucide: expanded ? "chevron-down" : "chevron-right", size: 12)
-                        .foregroundStyle(MobileStyle.faint)
+                } side: {
+                    if !reported {
+                        ChatLineCounts(
+                            added: files.reduce(0) { $0 + $1.added }, deleted: files.reduce(0) { $0 + $1.deleted })
+                    }
+                } content: {
+                    if let moved {
+                        Text(
+                            "The branch moved from \(moved.from) to \(moved.to) this turn. Changes that came in with it count too."
+                        )
+                        .font(.footnote).foregroundStyle(MobileStyle.muted).chatCardBody()
+                    }
+                    let whole = heldBack
+                    ForEach(files) { change in
+                        ChatFileChangeView(change: change, ruled: false, whole: whole, reported: reported)
+                    }
+                    Spacer().frame(height: 8)
                 }
-                .fixedSize()
             }
-            .font(.footnote).monospacedDigit().foregroundStyle(MobileStyle.muted)
-            .padding(.horizontal, 12).frame(minHeight: 32).contentShape(Rectangle())
+            if work.loading { ProgressView("Loading changes…").font(.caption).padding(12) }
+            if let problem = work.problem {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(problem).font(.caption).foregroundStyle(MobileStyle.muted)
+                    Button("Retry") { Task { await load() } }.frame(minHeight: 44)
+                }.padding(.horizontal, 12).padding(.top, 8)
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+        .modifier(ChatCardFrame())
+    }
+
+    // The names a closed card still has room for on one line.
+    private static let namesShown = 3
+
+    private static func names(_ files: [ChatFileChange]) -> String {
+        files.prefix(namesShown).map { ($0.path as NSString).lastPathComponent }.joined(separator: ", ")
     }
 
     /// The whole diff behind a card whose later files the thread held back, until it is read.
@@ -326,12 +455,11 @@ struct ChatChangedFilesRow: View {
     private func load() async {
         guard stored == nil, !fetchedOnce, let item, item.checkpoint != nil, !work.loading else { return }
         await work.read { stillTheLatest in
-            let result = try await client.request(
-                .chatTurnDiff,
-                payload: .object(["chatId": .string(chatID), "turnId": .string(item.turnId ?? item.id)]))
+            let diff = try await ChatWholeReads.turnDiff(
+                client: client, chatID: chatID, turnID: item.turnId ?? item.id)
             try stillTheLatest()
+            fetched = diff
             // A turn whose diff is empty still counts as read: a second attempt would answer the same.
-            fetched = try? result["diff"]?.decoded(as: ChatTurnItemCheckpointDiff.self)
             fetchedOnce = true
         }
     }

@@ -9,7 +9,7 @@ import { SingleFlight } from '@adecore/utils/async';
 import type { AgentInfo, AgentKind, AgentLaunch, ContextSource, RuntimeMode, SessionInfo } from '@ruimte/contracts';
 import type { AgentStore } from '../agents/agent-store.ts';
 import { codexIndexIn } from '../agents/codex-title.ts';
-import { borrowedHook, modeOfHook, normalizeHook, requestOfHook, settleWaiting } from '../agents/hooks.ts';
+import { borrowedHook, endsTurn, modeOfHook, normalizeHook, requestOfHook, settleWaiting } from '../agents/hooks.ts';
 import { bestEffort } from '../best-effort.ts';
 import { ClientSinks } from '../client-sinks.ts';
 import { contextHint, toolsNote } from '../context/context-note.ts';
@@ -18,7 +18,6 @@ import {
     DEFAULT_RUNTIME_MODE,
     freshCommand,
     launchedMode,
-    quote,
     resumeCommand,
     resumeOrFreshCommand,
     terminalCommand,
@@ -26,6 +25,7 @@ import {
 } from '../providers/launch.ts';
 import { defaultShell, defaultShellArgs, gitBash, shellName, type PtyAdapter } from '../pty/pty.ts';
 import { TERMINAL_TOKEN_VARIABLE, ruimteCliMcp } from '../ruimte-mcp.ts';
+import { shellQuoteAlways } from '../shell-quote.ts';
 import { countUsage } from '../stats/usage-stats.ts';
 import type { SessionEvent, SessionSink } from '../wire.ts';
 import { readSessionNote, type SessionNote } from './session-note.ts';
@@ -80,7 +80,7 @@ function sizeOf(session: Session): { cols: number; rows: number } {
  * prompt and never `*`: the value is a list of prefixes, split on `;`, so only the first piece goes in.
  */
 function keepingFromPathConversion(prompt: string): string {
-    return `MSYS2_ARG_CONV_EXCL=${quote((prompt.split(/[;\n]/)[0] ?? prompt).slice(0, 64))}`;
+    return `MSYS2_ARG_CONV_EXCL=${shellQuoteAlways((prompt.split(/[;\n]/)[0] ?? prompt).slice(0, 64))}`;
 }
 
 /* Whether two agent records say the same thing; `updatedAt` moves on every hook and says nothing by itself. */
@@ -143,14 +143,14 @@ export interface SessionManagerOptions {
     computerUse?: () => boolean;
     /* Whether agents may reach the machine's other open projects, read when a terminal agent starts. */
     reachOpenProjects?: () => boolean;
+    /* The folder a Claude terminal keeps its memory in; undefined leaves it to the CLI. Read when it starts. */
+    memoryFolder?: (sessionId: string) => string | undefined;
     // Lets a test move the clock the resume guard reads.
     now?: () => number;
     // Where Claude Code's own name for a session is read from the transcript its hooks point at.
     claudeTitles?: { forTranscript(path: string): Promise<string | null> };
     // Where the Codex TUI's own name for a thread is read, by the thread id its hooks carry, in the index of the home it runs under.
     codexTitles?: { forThread(threadId: string, index?: string): Promise<string | null> };
-    // Lets a test shorten the wait before a session without a name looks again.
-    titleRetryMs?: number;
     // Which commands a person on this machine let a shell type; a test about something else passes `OPEN_BOUNDS` (`open-bounds-test-helpers.ts`).
     commands: CommandGate;
     // The widest mode the agent of this node may start in, whatever the node says; null for no limit.
@@ -204,6 +204,7 @@ export class SessionManager {
     private readonly screenWatchers = new Map<string, Set<(sessionId: string) => void>>();
     private readonly observers = new Set<SessionSink>();
     private readonly exitListeners = new Set<(sessionId: string, exitCode: number) => void>();
+    private readonly turnEndListeners = new Set<(sessionId: string) => void>();
     private readonly tokens = new Map<string, string>();
     // Ids whose kill is in flight: the exit that follows removes the session instead of parking it.
     private readonly killing = new Set<string>();
@@ -222,7 +223,6 @@ export class SessionManager {
     private readonly now: () => number;
     private readonly claudeTitles: SessionManagerOptions['claudeTitles'] | null;
     private readonly codexTitles: SessionManagerOptions['codexTitles'] | null;
-    private readonly titleRetryMs: number;
     private readonly titleRetries = new Map<string, { timer: ReturnType<typeof setTimeout> | null; count: number }>();
     // When each session last looked for its name, so the tool hooks of a busy turn do not all read.
     private readonly titleReadAt = new Map<string, number>();
@@ -235,6 +235,7 @@ export class SessionManager {
     private readonly standalone: (sessionId: string) => boolean;
     private readonly computerUse: () => boolean;
     private readonly reachOpenProjects: () => boolean;
+    private readonly memoryFolder: (sessionId: string) => string | undefined;
     private readonly commands: CommandGate;
     private readonly modeCeiling: (sessionId: string) => RuntimeMode | null;
     private readonly personMode: (sessionId: string) => RuntimeMode | null;
@@ -247,6 +248,8 @@ export class SessionManager {
     private readonly personShell: () => string;
     // Told when the process tree of a session is about to change or just did: the end of a turn, an exit, a kill.
     onProcessChange: ((sessionId: string, phase: ProcessChangePhase) => void) | null = null;
+    // Told at every accepted hook of a session, also one that changes nothing about its agent.
+    onAgentHeard: ((sessionId: string) => void) | null = null;
     // Whether the process monitor found the agent of a session gone while its status still says it runs.
     isAgentGone: (sessionId: string) => boolean = () => false;
     // Whether a shell holds its terminal's foreground; null when that cannot be told.
@@ -267,10 +270,10 @@ export class SessionManager {
         this.standalone = options.standalone ?? (() => false);
         this.computerUse = options.computerUse ?? (() => false);
         this.reachOpenProjects = options.reachOpenProjects ?? (() => false);
+        this.memoryFolder = options.memoryFolder ?? (() => undefined);
         this.now = options.now ?? Date.now;
         this.claudeTitles = options.claudeTitles ?? null;
         this.codexTitles = options.codexTitles ?? null;
-        this.titleRetryMs = options.titleRetryMs ?? TITLE_RETRY_MS;
         this.commands = options.commands;
         this.modeCeiling = options.modeCeiling;
         this.personMode = options.personMode ?? (() => null);
@@ -439,6 +442,7 @@ export class SessionManager {
             );
 
             session.reportedMode = note.reportedMode;
+            session.heardAt = note.heardAt;
             session.heldCommand = note.heldCommand;
             session.handedBack = note.handedBack;
             this.waiting.set(session.id, new Set(note.waiting));
@@ -525,6 +529,7 @@ export class SessionManager {
             launch: session.launch,
             agent: session.agent,
             reportedMode: session.reportedMode,
+            heardAt: session.heardAt,
             heldCommand: session.heldCommand,
             handedBack: session.handedBack,
             waiting: [...(this.waiting.get(session.id) ?? [])],
@@ -543,6 +548,10 @@ export class SessionManager {
         if (this.platform !== 'win32' || !types) {
             return options.shell ?? this.personShell();
         }
+        return this.requireGitBash();
+    }
+
+    private requireGitBash(): string {
         const bash = this.findGitBash();
         if (bash === null) {
             throw new SessionError('git-bash-missing', 'Git for Windows is required to start this. Install it from https://gitforwindows.org and try again.');
@@ -550,15 +559,15 @@ export class SessionManager {
         return bash;
     }
 
+    private offersTerminal(kind: AgentKind): boolean {
+        return this.providers.kinds().includes(kind) && this.providers.get(kind).capabilities.terminal;
+    }
+
     /*
      * The launch a node asked for, with the account it runs under settled. One that names none keeps the
      * account its CLI ran under here before, so a resume finds its transcript; only a first start takes
      * the person's pick for new agents of this CLI, and else the CLI's default account.
      */
-    private offersTerminal(kind: AgentKind): boolean {
-        return this.providers.kinds().includes(kind) && this.providers.get(kind).capabilities.terminal;
-    }
-
     private startingLaunch(sessionId: string, requested: AgentLaunch | undefined, ranBefore: boolean, ranUnder: string | undefined): AgentLaunch | undefined {
         const launch = this.withinCeiling(sessionId, requested);
         if (launch === undefined) {
@@ -646,7 +655,7 @@ export class SessionManager {
         }
         const shell = this.personShell();
         // In a group of its own line, so a closing `&` or comment stays the line's, and bash reads it whole before a program can read the rest from the tty.
-        return `{ ${line}\n}; exec ${[shell, ...defaultShellArgs(shell)].map(quote).join(' ')}`;
+        return `{ ${line}\n}; exec ${[shell, ...defaultShellArgs(shell)].map(shellQuoteAlways).join(' ')}`;
     }
 
     /*
@@ -662,10 +671,7 @@ export class SessionManager {
             session.handedBack = this.handsBack();
             return this.handingBack(line);
         }
-        const bash = this.findGitBash();
-        if (bash === null) {
-            throw new SessionError('git-bash-missing', 'Git for Windows is required to start this. Install it from https://gitforwindows.org and try again.');
-        }
+        const bash = this.requireGitBash();
         const script = join(tmpdir(), `ruimte-resume-${session.id}.sh`);
         await writeFile(script, line, { mode: 0o600 });
         const shell = native ? session.shell : this.personShell();
@@ -697,6 +703,8 @@ export class SessionManager {
         const settled = settleWaiting(this.waiting.get(session.id) ?? new Set(), outcome, session.agent?.status ?? null);
         this.waiting.set(session.id, settled.waiting);
         const updatedAt = Date.now();
+        session.heardAt = updatedAt;
+        this.onAgentHeard?.(session.id);
         const request = requestOfHook(body, updatedAt);
         const requests = (session.agent?.agentSessionId === outcome.agentSessionId ? (session.agent.requests ?? []) : []).filter(
             (entry) => settled.waiting.has(entry.source) && entry.source !== request?.source
@@ -731,6 +739,11 @@ export class SessionManager {
         }
         if (agent === null || agent.status === 'idle' || agent.status === 'error') {
             this.onProcessChange?.(session.id, 'changed');
+        }
+        if (endsTurn(outcome)) {
+            for (const listener of [...this.turnEndListeners]) {
+                listener(session.id);
+            }
         }
         return 'applied';
     }
@@ -792,6 +805,11 @@ export class SessionManager {
         return [...this.sessions.values()].map((session) => this.info(session));
     }
 
+    /* What the process monitor judges; `heardAt` stays on this machine and off the wire. */
+    processTargets(): { id: string; pid: number; exited: boolean; agent: AgentInfo | null; heardAt: number | null }[] {
+        return [...this.sessions.values()].map(({ id, pid, exited, agent, heardAt }) => ({ id, pid, exited, agent, heardAt }));
+    }
+
     async attach(sessionId: string, clientId: string, cols?: number, rows?: number): Promise<{ screen: string; cols: number; rows: number; exited: boolean }> {
         const session = this.require(sessionId);
         const before = sizeOf(session);
@@ -800,6 +818,19 @@ export class SessionManager {
         this.sized(session, before, clientId);
         const screen = await attached;
         return { screen, cols: session.cols, rows: session.rows, exited: session.exited };
+    }
+
+    /* Hands an attached client the screen anew; false when it is not attached and so follows no output. */
+    screenFor(clientId: string, sessionId: string, deliver: (screen: string) => void): boolean {
+        const session = this.sessions.get(sessionId);
+
+        if (!session?.isAttached(clientId)) {
+            return false;
+        }
+
+        session.snapshotFor(clientId, deliver);
+
+        return true;
     }
 
     detach(sessionId: string, clientId: string): void {
@@ -846,15 +877,11 @@ export class SessionManager {
         session.write(data);
     }
 
-    /* A client's own fit is a claim beside the others; without a client the grid is set outright. */
-    resize(sessionId: string, cols: number, rows: number, clientId?: string): void {
+    /* A client's own fit is a claim beside the others. */
+    resize(sessionId: string, cols: number, rows: number, clientId: string): void {
         const session = this.require(sessionId);
         const before = sizeOf(session);
-        if (clientId === undefined) {
-            session.resize(cols, rows);
-        } else {
-            session.claim(clientId, cols, rows);
-        }
+        session.claim(clientId, cols, rows);
         this.sized(session, before);
     }
 
@@ -911,6 +938,14 @@ export class SessionManager {
         };
     }
 
+    /* Hears every turn of an agent in a terminal that ended, as its hooks report it. */
+    observeTurnEnd(listener: (sessionId: string) => void): () => void {
+        this.turnEndListeners.add(listener);
+        return () => {
+            this.turnEndListeners.delete(listener);
+        };
+    }
+
     /*
      * Ends the shell and keeps the session, listed as exited with its last screen, for a child whose
      * parent was stopped: removing it is a person's call, as deleting the node is.
@@ -944,6 +979,15 @@ export class SessionManager {
             });
         }
         return result;
+    }
+
+    /* Lets go of the cells of every terminal at rest. One at a time, since a full one takes some 30 ms and the daemon answers others in between. */
+    async packAtRest(): Promise<void> {
+        for (const session of [...this.sessions.values()]) {
+            if (session.packAtRest()) {
+                await new Promise((resolve) => setImmediate(resolve));
+            }
+        }
     }
 
     // Ends every shell without touching the snapshots.
@@ -997,12 +1041,13 @@ export class SessionManager {
         await this.providers.get(launch.kind).terminal?.prepare?.();
         const note = this.noteFor(sessionId);
         const mcp = this.mcpEndpoint();
+        const memoryFolder = this.memoryFolder(sessionId);
         if (launch.resume) {
-            return resumeOrFreshCommand(this.providers, launch, launch.resume, note, mcp);
+            return resumeOrFreshCommand(this.providers, launch, launch.resume, note, mcp, memoryFolder);
         }
         // Taken only here: a prompt that is not put on a line is a prompt nobody would ever see.
         const prompt = (await this.firstPrompt(sessionId)) ?? undefined;
-        const line = terminalCommand(this.providers, launch, prompt, note, mcp);
+        const line = terminalCommand(this.providers, launch, prompt, note, mcp, memoryFolder);
 
         return this.platform === 'win32' && prompt?.startsWith('/') ? `${keepingFromPathConversion(prompt)} ${line}` : line;
     }
@@ -1016,13 +1061,14 @@ export class SessionManager {
         const launch: AgentLaunch = session.launch?.kind === agent.kind ? session.launch : { kind: agent.kind };
         const note = this.noteFor(session.id);
         const mcp = this.mcpEndpoint();
+        const memoryFolder = this.memoryFolder(session.id);
         if (agent.transcriptPath === null) {
-            return resumeOrFreshCommand(this.providers, launch, agent.agentSessionId, note, mcp);
+            return resumeOrFreshCommand(this.providers, launch, agent.agentSessionId, note, mcp, memoryFolder);
         }
         if (existsSync(agent.transcriptPath)) {
-            return resumeCommand(this.providers, launch, agent.agentSessionId, mcp);
+            return resumeCommand(this.providers, launch, agent.agentSessionId, mcp, memoryFolder);
         }
-        return freshCommand(this.providers, launch, note, mcp);
+        return freshCommand(this.providers, launch, note, mcp, memoryFolder);
     }
 
     /* Ruimte's MCP server for an agent this manager launches, which needs the hook token the session carries as its bearer. */
@@ -1137,6 +1183,10 @@ export class SessionManager {
         }
         session.agent = agent;
         this.broadcast({ event: 'session.status', payload: { sessionId: session.id, agent } });
+        // Its CLI still reports until the shell ends, and the record of a deleted node stays gone.
+        if (this.deleted.has(session)) {
+            return;
+        }
         try {
             if (agent) {
                 await this.agents?.write(session.id, agent, session.launch?.kind === agent.kind ? session.launch.account : undefined);
@@ -1229,7 +1279,7 @@ export class SessionManager {
             if (this.sessions.get(session.id) === session && agent !== null && agent.live && agent.suggestedTitle === undefined) {
                 this.refreshTitle(session, agent, true);
             }
-        }, this.titleRetryMs);
+        }, TITLE_RETRY_MS);
         pending.timer.unref?.();
     }
 

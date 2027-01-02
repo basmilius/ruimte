@@ -9,7 +9,7 @@ import { useCanvasStore } from '@/state/canvas';
 function landFromGhost(frame: HTMLElement, kind: string): void {
     const ghost = isGhostKind(kind) ? frame.closest('[data-canvas-surface]')?.querySelector(`[data-ghost="${kind}"]`) : null;
 
-    if (!ghost || typeof frame.animate !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (!ghost || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         return;
     }
 

@@ -67,7 +67,7 @@ async function started(
             };
         }
     };
-    const provider = createAnthropicClaudeApiProvider(service, createClaudeProvider(), { detect: installed });
+    const provider = createAnthropicClaudeApiProvider(service, { ...createClaudeProvider(), detect: installed });
     // The session applies the provider's launch additions where it makes a backend; a test that builds one itself does the same.
     const backend = provider.createBackend(provider.launch?.(launch) ?? launch, { onEvent: () => undefined });
     await backend.start();
@@ -80,7 +80,7 @@ test('saving, refreshing and removing a Claude API key update the provider offer
     let model = 'claude-sonnet-example';
     const service = new AnthropicClaudeApiService(async () => Response.json({ data: [{ id: model, display_name: model, line: 'sonnet' }] }));
     await service.load(await newHome());
-    const provider = createAnthropicClaudeApiProvider(service, createClaudeProvider(), { detect: installed });
+    const provider = createAnthropicClaudeApiProvider(service, { ...createClaudeProvider(), detect: installed });
     const registry = new ProviderRegistry({ providers: [provider] });
     service.onChange(() => registry.invalidate('anthropic-claude-api'));
     const changes: string[] = [];
@@ -101,7 +101,7 @@ test('saving, refreshing and removing a Claude API key update the provider offer
 
 test('with a key but no Claude Code installed, the provider is unavailable and says how to install it', async () => {
     const service = await keyedService(await newHome());
-    const provider = createAnthropicClaudeApiProvider(service, createClaudeProvider(), { detect: async () => ({ installed: false, version: null }) });
+    const provider = createAnthropicClaudeApiProvider(service, { ...createClaudeProvider(), detect: async () => ({ installed: false, version: null }) });
     const [info] = await new ProviderRegistry({ providers: [provider] }).list();
 
     expect(info).toMatchObject({ installed: false, version: null });
@@ -309,7 +309,7 @@ test("a Claude API model offers Claude Code's reasoning levels, and the one pick
     );
     await service.load(await newHome());
     await service.configure('sk-ant-test-only');
-    const provider = createAnthropicClaudeApiProvider(service, createClaudeProvider(), { detect: installed });
+    const provider = createAnthropicClaudeApiProvider(service, { ...createClaudeProvider(), detect: installed });
     const effort = provider.catalog.list()[0]!.options.find((option) => option.id === 'effort');
 
     expect(effort?.type === 'select' ? effort.choices.map((choice) => choice.id) : []).toEqual(expect.arrayContaining(['low', 'medium', 'high']));
@@ -355,7 +355,7 @@ test('a running chat takes a changed output limit, or a model with another one, 
             usage: { contextTokens: 0, contextWindow: 200_000, costUsd: 0, turns: 0 },
             createdAt: 1
         },
-        provider: createAnthropicClaudeApiProvider(service, createClaudeProvider(), { detect: installed }),
+        provider: createAnthropicClaudeApiProvider(service, { ...createClaudeProvider(), detect: installed }),
         env: () => ({}),
         emit: () => undefined,
         persist: () => undefined,

@@ -11,12 +11,10 @@ struct PhoneProjectList: View {
     let selectedID: String?
     let open: (String) -> Void
     let act: (ProjectRowAction, ProjectItem) -> Void
-    /// The rows above the views in the iPad's sidebar: the project's name.
+    /// The rows above the views: the pills of the project.
     var header: AnyView?
+    /// The view beside the list, whose row is marked.
     var highlightedID: String?
-    /// The iPhone's project page rather than the iPad's sidebar: page rows with the state glyph before the title and
-    /// the time or count after it.
-    var page = false
 
     var body: some View {
         let rows = WorkspaceViewSections.rows(views)
@@ -27,14 +25,14 @@ struct PhoneProjectList: View {
                 ForEach(rows) { row in
                     switch row {
                     case .divider(_, let title, let isFirst):
-                        ProjectListDivider(title: title, isFirst: isFirst, page: page)
+                        ProjectListDivider(title: title, isFirst: isFirst)
                             .listRowSeparator(.hidden)
                             .allowsHitTesting(false)
                             .accessibilityHidden(title == nil)
                     case .view(let item):
                         ProjectListCell(
                             workspace: workspace, item: item, state: state, sources: sources,
-                            highlightedID: highlightedID, page: page, open: open, act: act)
+                            highlightedID: highlightedID, open: open, act: act)
                     }
                 }
                 .onMove { indices, destination in move(rows.map(\.id), from: indices, to: destination) }
@@ -42,25 +40,34 @@ struct PhoneProjectList: View {
             .listSectionSeparator(.hidden)
             .listRowBackground(Color.clear)
         }
-        .modifier(ProjectListSurface(page: page))
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .environment(\.defaultMinListRowHeight, 0)
+        .modifier(MobilePageSurface())
         .environment(\.viewArtworkSource, workspace.artworkSource)
         .contentMargins(.top, header == nil ? 0 : nil, for: .scrollContent)
         .contentMargins(.bottom, 24, for: .scrollContent)
         .accessibilityIdentifier("workspace.views")
-        .task(id: ProjectListLogic.chatIDs(views)) {
+        .task(id: DraftMarks(chats: ProjectListLogic.chatIDs(views), elsewhere: workspace.session.drafts.holding)) {
             state.readDrafts(machineID: workspace.session.machine.id, chatIDs: ProjectListLogic.chatIDs(views))
         }
-        .onAppear { state.watchWarnings(workspace.client) }
-        .onDisappear { state.stopWatching() }
+    }
+
+    private struct DraftMarks: Equatable {
+        let chats: [String]
+        let elsewhere: Set<String>
     }
 
     private var markSources: ProjectMarkSources {
         let attention = workspace.session.attention
+        let delegated = workspace.session.tasks.delegated(attention)
         return ProjectMarkSources(
-            statuses: attention.statuses, unseen: attention.unseen,
-            delegating: attention.delegating.union(workspace.session.tasks.parentsWithOpenTasks),
+            statuses: attention.statuses, unseen: attention.unseen.subtracting(delegated.held),
+            delegating: attention.delegating.union(delegated.working), childAsks: delegated.asking,
             background: attention.activity.compactMapValues { $0.background.isEmpty ? nil : $0.background },
-            drafts: state.drafts, warnings: state.warnings,
+            drafts: state.drafts, warnings: workspace.session.alerts.nodes,
+            silentSince: workspace.session.alerts.silentSince,
+            stops: attention.stops.merging(delegated.stops) { own, _ in own },
             shared: Set(workspace.header?.shared ?? []),
             snoozes: workspace.session.snoozes.standing, waits: attention.waits, finishedAt: attention.finishedAt,
             runningShells: attention.runningShells, providers: attention.agents.mapValues(\.provider))
@@ -85,30 +92,16 @@ struct PhoneProjectList: View {
 private struct ProjectListDivider: View {
     let title: String?
     let isFirst: Bool
-    let page: Bool
 
     var body: some View {
-        if page {
-            VStack(spacing: 0) {
-                // Sections part across the full width; the views in one stand without lines.
-                if !isFirst {
-                    MobileStyle.separator.frame(height: 1).padding(.top, MobileSpacing.small)
-                }
-                PageSection(title: title ?? "", topSpace: isFirst ? 18 : 14) { EmptyView() }
+        VStack(spacing: 0) {
+            // Sections part across the full width; the views in one stand without lines.
+            if !isFirst {
+                MobileStyle.separator.frame(height: 1).padding(.top, MobileSpacing.small)
             }
-            .pageListRows()
-        } else {
-            VStack(alignment: .leading, spacing: 8) {
-                if !isFirst {
-                    MobileStyle.border.frame(height: 1).padding(.vertical, 8)
-                }
-                if let title {
-                    Text(title).font(.caption.weight(.semibold)).foregroundStyle(MobileStyle.muted)
-                        .textCase(nil).padding(.bottom, 2)
-                }
-            }
-            .listRowInsets(EdgeInsets(top: 0, leading: 28, bottom: 0, trailing: 28))
+            PageSection(title: title ?? "", topSpace: isFirst ? 18 : 14) { EmptyView() }
         }
+        .pageListRows()
     }
 }
 
@@ -120,7 +113,6 @@ private struct ProjectListCell: View {
     let state: ProjectListState
     let sources: ProjectMarkSources
     let highlightedID: String?
-    let page: Bool
     let open: (String) -> Void
     let act: (ProjectRowAction, ProjectItem) -> Void
 
@@ -133,20 +125,9 @@ private struct ProjectListCell: View {
                 Button {
                     open(item.id)
                 } label: {
-                    if page {
-                        pageLabel(item, marks: marks, indented: false)
-                    } else {
-                        HStack(spacing: 10) {
-                            ProjectRowIcon(item: item, provider: sources.providers[item.id], size: 15)
-                            Text(item.title).foregroundStyle(MobileStyle.text).lineLimit(1).truncationMode(.tail)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            ProjectRowMarksView(marks: marks, task: workspace.session.tasks.childTask(item.id))
-                        }
-                        .modifier(MobileSidebarLabel())
-                        .accessibilityElement(children: .combine)
-                    }
+                    pageLabel(item, marks: marks, indented: false)
                 }
-                .modifier(ProjectRowButton(page: page, selected: highlightedID == item.id))
+                .buttonStyle(.plain)
                 .accessibilityAddTraits(highlightedID == item.id ? .isSelected : [])
                 .accessibilityIdentifier("workspace.view.\(item.id)")
                 .contextMenu {
@@ -166,7 +147,7 @@ private struct ProjectListCell: View {
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .padding(.trailing, page ? MobileSpacing.small : 0)
+                    .padding(.trailing, MobileSpacing.small)
                     .accessibilityLabel(expanded ? "Fold \(item.title)" : "Unfold \(item.title)")
                 }
             }
@@ -176,7 +157,9 @@ private struct ProjectListCell: View {
                 }
             }
         }
-        .modifier(ProjectRowSurface(page: page))
+        // The lines between sections part the list; its views stand without one between them.
+        .pageListRows()
+        .listRowSeparator(.hidden)
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) {
                 act(.delete, item)
@@ -184,12 +167,14 @@ private struct ProjectListCell: View {
                 Label(String(localized: "Delete"), lucideIcon: "trash")
             }
             .tint(MobileStyle.swipeDestructive)
-            Button {
-                workspace.session.snoozes.snooze(item.id, until: SnoozeChoice.hour.until(from: .now))
-            } label: {
-                Label(String(localized: "Snooze"), lucideIcon: "alarm-clock")
+            if ProjectListLogic.canSnooze(item) {
+                Button {
+                    workspace.session.snoozes.snooze(item.id, until: SnoozeChoice.hour.until(from: .now))
+                } label: {
+                    Label(String(localized: "Snooze"), lucideIcon: "alarm-clock")
+                }
+                .tint(MobileStyle.swipeQuiet)
             }
-            .tint(MobileStyle.swipeQuiet)
         }
     }
 
@@ -198,21 +183,9 @@ private struct ProjectListCell: View {
         return Button {
             open(node.id)
         } label: {
-            if page {
-                pageLabel(node, marks: marks, indented: true)
-            } else {
-                HStack(spacing: 10) {
-                    ProjectRowIcon(item: node, provider: sources.providers[node.id], size: 14)
-                    Text(node.title).foregroundStyle(MobileStyle.muted).lineLimit(1).truncationMode(.tail)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    ProjectRowMarksView(marks: marks, task: workspace.session.tasks.childTask(node.id))
-                }
-                .padding(.leading, 25)
-                .modifier(MobileSidebarLabel())
-                .accessibilityElement(children: .combine)
-            }
+            pageLabel(node, marks: marks, indented: true)
         }
-        .modifier(ProjectRowButton(page: page, selected: highlightedID == node.id))
+        .buttonStyle(.plain)
         .accessibilityAddTraits(highlightedID == node.id ? .isSelected : [])
         .accessibilityIdentifier("workspace.node.\(node.id)")
         .contextMenu {
@@ -222,11 +195,11 @@ private struct ProjectListCell: View {
         }
     }
 
-    /// A row of the phone's project page: the view's own icon, and at the end how long its state holds and the marks
+    /// A row of the project page: the view's own icon, and at the end how long its state holds and the marks
     /// the desktop's sidebar draws there.
     private func pageLabel(_ row: ProjectItem, marks: ProjectRowMarks, indented: Bool) -> some View {
         let tone = ProjectListLogic.tone(marks, kind: row.kind)
-        return PageRow(title: row.title, indented: indented) {
+        return PageRow(title: row.title, indented: indented, picked: highlightedID == row.id) {
             ProjectRowIcon(item: row, provider: sources.providers[row.id], size: PageMetrics.glyph * 0.9)
                 .frame(width: PageMetrics.glyph)
         } trailing: {
@@ -243,6 +216,8 @@ private struct ProjectListCell: View {
     @ViewBuilder private func pageDetail(_ row: ProjectItem, marks: ProjectRowMarks, tone: MobileTone?) -> some View {
         if row.kind == "canvas" && !row.nodes.isEmpty {
             Text("\(row.nodes.count) nodes")
+        } else if let resumeAt = marks.stop?.resumeAt, tone == .paused {
+            Text(verbatim: ChatLimits.moment(resumeAt))
         } else if tone != nil {
             TimelineView(.periodic(from: .now, by: 60)) { timeline in
                 if let moment = ProjectListLogic.moment(
@@ -298,48 +273,6 @@ struct ProjectRowIcon: View {
     }
 }
 
-private struct ProjectListSurface: ViewModifier {
-    let page: Bool
-
-    func body(content: Content) -> some View {
-        if page {
-            content
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .environment(\.defaultMinListRowHeight, 0)
-                .modifier(MobilePageSurface())
-        } else {
-            content.modifier(MobileSidebarList(minimumRowHeight: 0))
-        }
-    }
-}
-
-private struct ProjectRowSurface: ViewModifier {
-    let page: Bool
-
-    func body(content: Content) -> some View {
-        if page {
-            // The lines between sections part the list; its views stand without one between them.
-            content.pageListRows().listRowSeparator(.hidden)
-        } else {
-            content.modifier(MobileSidebarRow())
-        }
-    }
-}
-
-private struct ProjectRowButton: ViewModifier {
-    let page: Bool
-    let selected: Bool
-
-    func body(content: Content) -> some View {
-        if page {
-            content.buttonStyle(.plain)
-        } else {
-            content.buttonStyle(MobileSidebarButtonStyle(selected: selected))
-        }
-    }
-}
-
 /// The marks on a row, the way the desktop's sidebar draws them: what another agent asked of it, a process warning,
 /// the shared mark and the draft dot, then the status.
 struct ProjectRowMarksView: View {
@@ -349,7 +282,9 @@ struct ProjectRowMarksView: View {
     var body: some View {
         HStack(spacing: 8) {
             if let task { TaskMark(task: task) }
-            if marks.warning {
+            if marks.silent {
+                MobileStateMark(tone: .silent)
+            } else if marks.warning {
                 Image(lucide: "triangle-alert", size: 12).foregroundStyle(MobileStyle.statusNeedsYou)
                     .accessibilityLabel("Process warning")
             }
@@ -359,6 +294,9 @@ struct ProjectRowMarksView: View {
             }
             if marks.draft {
                 Circle().fill(MobileStyle.faint).frame(width: 6, height: 6).accessibilityLabel("Draft")
+            }
+            if let stop = marks.stop {
+                MobileStateMark(tone: stop.hasFailed ? .failed : .paused, label: stop.label(now: .now))
             }
             if let until = marks.snoozedUntil {
                 Image(lucide: "alarm-clock", size: 12).foregroundStyle(MobileStyle.muted)
@@ -375,7 +313,10 @@ struct ProjectRowMarksView: View {
                 )
                 .foregroundStyle(MobileStyle.faint)
                 .accessibilityLabel(ProjectListLogic.backgroundLine(background))
-            } else if marks.unseen {
+            } else if marks.childAsks {
+                Circle().fill(MobileStyle.statusNeedsYou).frame(width: 6, height: 6)
+                    .accessibilityLabel("Sub-agent waiting")
+            } else if marks.unseen && marks.stop == nil {
                 Circle().fill(MobileStyle.accent).frame(width: 6, height: 6).accessibilityLabel("New activity")
             }
         }
@@ -393,7 +334,7 @@ private struct ProjectRowMenu: View {
         let actions = ProjectListLogic.actions(
             for: item, isView: isView, status: status,
             canFork: AgentDirectory.shared.canFork(ProjectListLogic.provider(of: item), on: workspace.client))
-        Section {
+        ControlGroup {
             if actions.contains(.rename) {
                 Button(String(localized: "Rename"), lucideIcon: "square-pen") { act(.rename, item) }
             }
@@ -402,17 +343,19 @@ private struct ProjectRowMenu: View {
                     act(.icon, item)
                 }
             }
+            if actions.contains(.fork) {
+                Button(String(localized: "Fork", comment: "Starts a new chat from this one"), lucideIcon: "git-fork") {
+                    act(.fork, item)
+                }
+            }
+        }
+        Section {
             if actions.contains(.snooze) {
                 let snoozes = workspace.session.snoozes
                 SnoozeMenu(until: snoozes.until(item.id)) {
                     snoozes.snooze(item.id, until: $0)
                 } wake: {
                     snoozes.clear(item.id)
-                }
-            }
-            if actions.contains(.fork) {
-                Button(String(localized: "Fork", comment: "Starts a new chat from this one"), lucideIcon: "git-fork") {
-                    act(.fork, item)
                 }
             }
             if actions.contains(.stopTurn) {

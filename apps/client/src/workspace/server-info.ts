@@ -2,19 +2,18 @@ import { knownNodeSizes, type EndpointInfo, type EndpointNameSource, type FromMa
 import { LOCAL_ENDPOINT_ID, localMachineLabel, useEndpoints } from '@/state/endpoints';
 import { serverInfoOf, useServers } from '@/state/server';
 import { fireAndForget } from '@/transport-api/transport';
-import { pool, transportFor } from '@/transport/index';
+import { machineTransport, transportFor } from '@/transport/index';
 import { setMachineProviders } from '@/transport/machine-providers';
+import { watchPool } from '@/transport/pool-watch';
 import { noteDaemonIdentity } from '@/workspace/identity';
 import { moveBrowseStartFolder } from '@/workspace/start-folder-migration';
 import { handOverSteering } from '@/workspace/steer-messages';
-import { watchOpenMachines, type OpenMachineReason } from '../transport/open-machines';
 
 /*
- * Who the daemon is comes first and the rest waits for it. A row that was keyed on an address moves
- * onto the daemon's own id here, and every store keyed on the endpoint would otherwise fill under
- * the id that row is about to leave.
+ * Who the daemon is comes first and the rest waits for it. A row that turns out to be this machine is
+ * dropped here, and every store keyed on the endpoint would otherwise fill under the id of that row.
  */
-function load(endpointId: string, reason: OpenMachineReason = 'open'): void {
+function load(endpointId: string, reason: 'open' | 'changed'): void {
     const link = transportFor(endpointId);
     if (!link) {
         return;
@@ -33,7 +32,9 @@ function load(endpointId: string, reason: OpenMachineReason = 'open'): void {
             void moveBrowseStartFolder(settled, info, async (folder) => adoptEndpointInfo(settled, await link.request('endpoint.setStartFolder', { folder })));
             void fireAndForget(
                 'provider.list',
-                link.request('provider.list', {}).then(({ providers }) => setMachineProviders(settled, providers))
+                machineTransport(endpointId)
+                    .request('provider.list', {})
+                    .then(({ providers }) => setMachineProviders(settled, providers))
             );
             const hello = await link.request('server.hello', {});
             useServers.getState().setInfo(settled, { platform: hello.platform, home: hello.home, version: hello.version, model: hello.model ?? null });
@@ -52,11 +53,13 @@ export function adoptEndpointInfo(endpointId: string, info: FromMachine<Endpoint
         nameSource: info.nameSource ?? 'default',
         icon: info.icon ?? null,
         agentsDeleteAnyView: info.agentsDeleteAnyView === true,
+        agentsUseBrowsers: info.agentsUseBrowsers,
         reachOpenProjects: info.reachOpenProjects === true,
         streamingAllowed: info.streamingAllowed ?? true,
         resumeAtReset: info.resumeAtReset === true,
         visualReplies: info.visualReplies ?? true,
         promptSuggestions: info.promptSuggestions === true,
+        shareClaudeMemory: info.shareClaudeMemory,
         textModel: info.textModel,
         keepAwake: info.keepAwake ?? 'off',
         keepAwakeOnBattery: info.keepAwakeOnBattery === true,
@@ -81,7 +84,8 @@ export function adoptEndpointInfo(endpointId: string, info: FromMachine<Endpoint
         usageStats: info.usageStats,
         devicesOpenLocalServers: info.devicesOpenLocalServers,
         startFolder: info.startFolder ?? '',
-        viewReferences: info.viewReferences === true
+        viewReferences: info.viewReferences === true,
+        outputReferences: info.outputReferences === true
     });
     adoptMachineName(endpointId, info.label, info.nameSource ?? 'default');
 }
@@ -90,7 +94,7 @@ export function adoptEndpointInfo(endpointId: string, info: FromMachine<Endpoint
  * A name a person gave a machine becomes the row's label. A default name is a hostname, which the
  * row's own label reads better than; clearing the name lands here too, so the local row is written back.
  */
-export function adoptMachineName(endpointId: string, label: string, nameSource: EndpointNameSource): void {
+function adoptMachineName(endpointId: string, label: string, nameSource: EndpointNameSource): void {
     if (nameSource === 'chosen') {
         useEndpoints.getState().setLabel(endpointId, label);
         return;
@@ -102,13 +106,8 @@ export function adoptMachineName(endpointId: string, label: string, nameSource: 
 
 /* Asks every machine who it is on every connection it opens and whenever it changed; the answer feeds labels, icons and the account record. */
 export function startServerInfo(): () => void {
-    return watchOpenMachines(
-        {
-            ids: () => pool.ids(),
-            statusOf: (endpointId) => pool.statusOf(endpointId),
-            subscribe: (handler) => pool.subscribe(handler),
-            onChanged: (endpointId, handler) => pool.peek(endpointId)?.on('endpoint.changed', handler) ?? null
-        },
-        load
-    );
+    return watchPool((link, endpointId) => ({
+        onOpen: () => load(endpointId, 'open'),
+        subscriptions: [link.on('endpoint.changed', () => load(endpointId, 'changed'))]
+    }));
 }

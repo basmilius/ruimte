@@ -1,4 +1,5 @@
 import { definitionRunsProgram, type ServiceManager } from '@adecore/service';
+import { asError } from '@adecore/utils/errors';
 import { endsOnRestart, isIdle, type BuildIdentity, type MachineWork } from '@ruimte/contracts';
 import type { DaemonCrash, DaemonOwner, PendingRestart, ServiceSupport, ShellServiceState } from '@ruimte/desktop-bridge';
 import type { MachineHealth } from '@ruimte/service/health';
@@ -55,8 +56,8 @@ export interface ServiceControllerDeps {
     after(ms: number, run: () => void): void;
     /* Every window hears what changed without being asked, such as the app's own daemon ending. */
     publish(state: ShellServiceState): void;
-    /* A crash report for what should not happen: the service failing this installation, or its own daemon given up on. */
-    report?(problem: ShellProblem): void;
+    /* A crash report for what should not happen: the service failing this installation, or its own daemon that does not come up or is given up on. */
+    report(problem: ShellProblem): void;
 }
 
 export interface ServiceController {
@@ -84,16 +85,12 @@ export interface ServiceController {
     unsettled(): boolean;
 }
 
-function messageOf(e: unknown): string {
-    return e instanceof Error ? e.message : String(e);
-}
-
 function foreignService(path: string): string {
-    return `The background service in ${path} was set up by another Ruimte or by hand, so Ruimte leaves it alone. Remove that file to let Ruimte keep this machine running when it quits.`;
+    return `Another Ruimte made the background service in ${path}, or you did. Remove that file to let this Ruimte run in the background.`;
 }
 
 const UNPROVEN =
-    'Something else answers where this machine should be, and it could not prove that it belongs to you, so Ruimte does not connect to it. If it is an earlier Ruimte started from a terminal, stop or update it and open Ruimte again.';
+    'Something else is using the port of this machine, so Ruimte does not connect to it. If you started an earlier Ruimte from a terminal, stop or update it and open Ruimte again.';
 
 const STILL_STARTING = 'This machine is still starting. Open Ruimte again in a moment.';
 
@@ -101,12 +98,12 @@ const STILL_STARTING = 'This machine is still starting. Open Ruimte again in a m
 export class HomeInUseError extends Error {
     constructor(holder: HomeHolder) {
         super(
-            `Another Ruimte machine already uses the data of this one. It runs on port ${holder.port}${holder.pid === null ? '' : ` (process ${holder.pid})`}. Stop it and open Ruimte again.`
+            `Another Ruimte already uses the data of this machine, on port ${holder.port}${holder.pid === null ? '' : ` (process ${holder.pid})`}. Stop it and open Ruimte again.`
         );
     }
 }
 
-/* A daemon that ends this often in a row, each time within a minute of its start, is not started again. */
+/* How often in a row a daemon that ends within a minute of its start is started again. */
 const RESPAWNS = 5;
 const STAYED_UP_MS = 60_000;
 const FIRST_PAUSE_MS = 1000;
@@ -150,11 +147,15 @@ function decideStart(port: ProbedPort, expected: BuildIdentity, service: Service
 export function createServiceController(deps: ServiceControllerDeps): ServiceController {
     let owner: DaemonOwner | null = null;
     let failure: string | null = null;
+    // Apart from `failure`, which may say why the service does not run: this one ends once the app's own daemon is up again.
+    let respawnFailure: string | null = null;
     let pendingRestart: PendingRestart | null = null;
     let refreshing: Promise<ShellServiceState> | null = null;
     // launchd and systemd read a definition only when they start the job, so a new PATH waits for a restart.
     let staleDefinition = false;
     let quitting: 'keep' | 'stop' | null = null;
+    // A start that first waits for an earlier stop to finish.
+    let startingService: Promise<void> | null = null;
     let restartingService: Promise<void> | null = null;
     let crash: DaemonCrash | null = null;
     let endsInARow = 0;
@@ -185,7 +186,7 @@ export function createServiceController(deps: ServiceControllerDeps): ServiceCon
             support: deps.support,
             keepRunning: keepRunning(),
             owner,
-            failure: failure ?? unknown,
+            failure: respawnFailure ?? failure ?? unknown,
             linger,
             pendingRestart,
             commandLineService: commandLine,
@@ -201,7 +202,7 @@ export function createServiceController(deps: ServiceControllerDeps): ServiceCon
             // A loaded service keeps running without its file, while the next login starts nothing.
             manager.uninstall();
         } catch (e) {
-            failure = messageOf(e);
+            failure = asError(e).message;
         }
     };
 
@@ -222,20 +223,44 @@ export function createServiceController(deps: ServiceControllerDeps): ServiceCon
         crash = { total: (crash?.total ?? 0) + 1, restarting };
         deps.publish(state());
         if (!restarting) {
-            deps.report?.({ kind: 'daemon-gave-up', ends: endsInARow });
+            deps.report({ kind: 'daemon-gave-up', ends: endsInARow });
         } else {
             deps.after(FIRST_PAUSE_MS * 2 ** (endsInARow - 1), () => {
                 if (!quitting) {
-                    spawn().catch(() => undefined);
+                    void respawn();
                 }
             });
         }
     };
 
+    const respawn = async (): Promise<void> => {
+        const before = crash;
+
+        try {
+            await spawn();
+        } catch (e) {
+            // A daemon that ended while it was waited for is a crash of its own by now, which starts the next one.
+            if (quitting || crash !== before) {
+                return;
+            }
+
+            respawnFailure = asError(e).message;
+            deps.report({ kind: 'daemon-start-failed', reason: respawnFailure });
+            deps.publish(state());
+
+            return;
+        }
+
+        if (respawnFailure !== null) {
+            respawnFailure = null;
+            deps.publish(state());
+        }
+    };
+
     /* The service did not come up: it is stopped so it cannot fight the app for the port, and the app runs its own daemon. */
     const fallBack = async (service: ServiceManager, step: 'start' | 'restart', e: unknown): Promise<void> => {
-        failure = messageOf(e);
-        deps.report?.({ kind: 'service-fallback', step, reason: failure });
+        failure = asError(e).message;
+        deps.report({ kind: 'service-fallback', step, reason: failure });
         try {
             service.stop();
         } catch {
@@ -285,7 +310,8 @@ export function createServiceController(deps: ServiceControllerDeps): ServiceCon
                 restartingService = restart(service);
                 await restartingService;
             } else {
-                await service.start();
+                startingService = service.start() ?? null;
+                await startingService;
             }
 
             if (!quitting) {
@@ -297,6 +323,7 @@ export function createServiceController(deps: ServiceControllerDeps): ServiceCon
                 await fallBack(service, what, e);
             }
         } finally {
+            startingService = null;
             restartingService = null;
             uninstallWhenOff();
         }
@@ -353,8 +380,8 @@ export function createServiceController(deps: ServiceControllerDeps): ServiceCon
             // Use the service even with background use off, so turning it on needs no daemon restart.
             return onDisk() !== definition && service.install(definition);
         } catch (e) {
-            failure = messageOf(e);
-            deps.report?.({ kind: 'service-fallback', step: 'install', reason: failure });
+            failure = asError(e).message;
+            deps.report({ kind: 'service-fallback', step: 'install', reason: failure });
             return false;
         }
     };
@@ -434,6 +461,7 @@ export function createServiceController(deps: ServiceControllerDeps): ServiceCon
             quitting = null;
             pendingRestart = null;
             failure = null;
+            respawnFailure = null;
             staleDefinition = false;
             const service = manager !== null && managed() ? manager : null;
             const definitionChanged = installDefinition(service);
@@ -489,7 +517,7 @@ export function createServiceController(deps: ServiceControllerDeps): ServiceCon
                     failure = null;
                 }
             } catch (e) {
-                failure = messageOf(e);
+                failure = asError(e).message;
             }
             return state();
         },
@@ -509,7 +537,7 @@ export function createServiceController(deps: ServiceControllerDeps): ServiceCon
                 // port still held for a moment, and then exits and is started again by its keep-alive.
                 if (manager && quitting === 'keep') {
                     try {
-                        manager.start();
+                        await manager.start();
                     } catch (e) {
                         console.error('The background service did not start', e);
                     }
@@ -519,6 +547,15 @@ export function createServiceController(deps: ServiceControllerDeps): ServiceCon
 
             if (owner !== 'service' || !manager || foreign()) {
                 return;
+            }
+
+            if (startingService) {
+                // Electron can exit before the service started, and a stop now would be undone by the start that still waits.
+                try {
+                    await startingService;
+                } catch (error) {
+                    console.error('The background service did not start', error);
+                }
             }
 
             if (stopMachine) {
@@ -544,9 +581,9 @@ export function createServiceController(deps: ServiceControllerDeps): ServiceCon
             if (manager?.linger) {
                 try {
                     manager.linger.enable();
-                    failure = null;
                 } catch (e) {
-                    failure = messageOf(e);
+                    // Only in this answer: `failure` says why the service does not run, which lingering does not change.
+                    return { ...state(), failure: asError(e).message };
                 }
             }
             return state();
@@ -570,8 +607,8 @@ export function createServiceController(deps: ServiceControllerDeps): ServiceCon
             // A service restart and its fallback can outlast the interval that asks again.
             refreshing ??= refresh()
                 .catch((e: unknown) => {
-                    failure = messageOf(e);
-                    deps.report?.({ kind: 'daemon-start-failed', reason: failure });
+                    failure = asError(e).message;
+                    deps.report({ kind: 'daemon-start-failed', reason: failure });
                     return state();
                 })
                 .finally(() => {

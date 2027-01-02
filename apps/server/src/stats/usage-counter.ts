@@ -10,7 +10,7 @@ import {
     USAGE_MAX_DAYS_PER_BATCH,
     USAGE_REPORT_COUNTERS,
     USAGE_REPORT_TIMINGS,
-    type UsageCounter as UsageCounterV1,
+    type UsageCounterV1,
     type UsageReportCounter,
     type UsageReportTiming
 } from '@ruimte/pulsar';
@@ -82,7 +82,7 @@ export interface UsageStateStore {
     write(text: string): Promise<void>;
 }
 
-/* Machine state: no client's file request reaches it (`fs/machine-home.ts`). */
+/* Machine state: no client's file request reaches it (`disk/machine-home.ts`). */
 export function usageStatePath(home: string): string {
     return join(home, 'usage', 'stats.json');
 }
@@ -166,9 +166,9 @@ export class UsageCounter {
         return this.state.firstDate;
     }
 
-    count(counter: UsageReportCounter, by = 1): void {
+    count(counter: UsageReportCounter): void {
         const day = this.today();
-        day.counts[counter] = (day.counts[counter] ?? 0) + by;
+        day.counts[counter] = (day.counts[counter] ?? 0) + 1;
         this.dirty();
     }
 

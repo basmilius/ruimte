@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { BinaryFrameAssembler, FrameAssembler, isBinaryPiece } from '@ruimte/contracts';
 import { RTCPeerConnection, type RTCDataChannel } from 'werift';
+import { iceGathered } from '../testing/ice-gathered.ts';
 import { directChannel, fromWerift, type DirectChannel } from './data-channel.ts';
 
 /*
@@ -16,21 +17,6 @@ afterEach(async () => {
     }
 });
 
-function gathered(peer: RTCPeerConnection): Promise<void> {
-    return new Promise((resolve) => {
-        if (peer.iceGatheringState === 'complete') {
-            resolve();
-            return;
-        }
-        const subscription = peer.iceGatheringStateChange.subscribe((state) => {
-            if (state === 'complete') {
-                subscription.unSubscribe();
-                resolve();
-            }
-        });
-    });
-}
-
 async function connected(): Promise<{ daemon: DirectChannel; client: RTCDataChannel }> {
     const clientPeer = new RTCPeerConnection({});
     const daemonPeer = new RTCPeerConnection({});
@@ -39,10 +25,10 @@ async function connected(): Promise<{ daemon: DirectChannel; client: RTCDataChan
     const daemonRaw = new Promise<RTCDataChannel>((resolve) => daemonPeer.onDataChannel.subscribe(resolve));
 
     await clientPeer.setLocalDescription(await clientPeer.createOffer());
-    await gathered(clientPeer);
+    await iceGathered(clientPeer);
     await daemonPeer.setRemoteDescription(clientPeer.localDescription!);
     await daemonPeer.setLocalDescription(await daemonPeer.createAnswer());
-    await gathered(daemonPeer);
+    await iceGathered(daemonPeer);
     await clientPeer.setRemoteDescription(daemonPeer.localDescription!);
 
     const raw = await daemonRaw;

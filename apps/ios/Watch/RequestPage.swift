@@ -54,7 +54,7 @@ struct RequestPage: View {
             } else {
                 MessagePage(
                     icon: "circle-check", tint: WatchStyle.done, title: exchange?.act == .allow ? "Allowed" : "Sent",
-                    text: exchange?.act == .allow ? "\(request.title) goes on." : "The agent has your answer.",
+                    text: exchange?.act == .allow ? "\(request.title) continues." : "The agent has your answer.",
                     glow: .done)
             }
         case .answeredElsewhere: gone
@@ -101,14 +101,14 @@ extension WatchExchange.Failure {
         case .phone: "Your iPhone did not answer. The agent still waits."
         case .machineOffline: "The machine is offline. The agent still waits."
         case .tooLate: "It took too long. The agent still waits."
-        case .refused: "The machine did not take it. The agent still waits."
+        case .refused: "The machine did not accept it. The agent still waits."
         case .signedOut: "Sign in on your iPhone first."
         case .oldPhone: "Update Ruimte on your iPhone first."
         }
     }
 }
 
-private struct FailureNote: View {
+struct FailureNote: View {
     let failure: WatchExchange.Failure
 
     var body: some View {
@@ -144,7 +144,7 @@ struct UnconfirmedPage: View {
 
     var body: some View {
         MessagePage(
-            icon: "circle-alert", tint: WatchStyle.needsYou, title: "Not sure it arrived",
+            icon: "circle-alert", tint: WatchStyle.needsYou, title: "May not have arrived",
             text: "Check before you answer again."
         ) {
             if model.exchange?.state == .settling || model.phone == .connecting {
@@ -164,7 +164,7 @@ private struct DeniedPage: View {
 
     var body: some View {
         MessagePage(
-            icon: "circle-x", tint: WatchStyle.error, title: "Denied", text: "The agent was told no."
+            icon: "circle-x", tint: WatchStyle.error, title: "Denied", text: "You denied this request."
         ) {
             if let chatID = request.chatID {
                 TextFieldLink(prompt: Text("Add a note")) {
@@ -174,8 +174,9 @@ private struct DeniedPage: View {
                     navigation.path = [
                         .compose(
                             .chat(
-                                machineID: request.machineID, chatID: chatID, title: request.title,
-                                provider: request.provider), text)
+                                WatchAgent(
+                                    machineID: request.machineID, nodeID: request.nodeID, title: request.title,
+                                    project: request.project, provider: request.provider, chatID: chatID)), text)
                     ]
                 }
                 .buttonStyle(.watch())
@@ -337,6 +338,10 @@ struct ConfirmPage: View {
         }
         .containerBackground(for: .navigation) { WatchGlow.needsYou.background }
         .navigationTitle("Allow?")
+        // The page of the request says that it was answered elsewhere.
+        .onChange(of: model.request(id) == nil, initial: true) { _, gone in
+            if gone { navigation.path = [.request(id)] }
+        }
     }
 }
 
@@ -417,14 +422,9 @@ struct ChoiceRow: View {
             }
             .padding(.horizontal, WatchStyle.margin).padding(.vertical, 8)
             .frame(minHeight: 46)
-            .background(
-                picked ? WatchStyle.hold : WatchStyle.row, in: RoundedRectangle(cornerRadius: 19, style: .continuous)
-            )
+            .background(picked ? WatchStyle.hold : WatchStyle.row, in: WatchStyle.rowShape)
             .overlay {
-                if picked {
-                    RoundedRectangle(cornerRadius: 19, style: .continuous).strokeBorder(
-                        WatchStyle.accent, lineWidth: 1.5)
-                }
+                if picked { WatchStyle.rowShape.strokeBorder(WatchStyle.accent, lineWidth: 1.5) }
             }
         }
         .buttonStyle(.plain)
@@ -450,7 +450,7 @@ struct SpeakRow: View {
             }
             .padding(.horizontal, WatchStyle.margin).padding(.vertical, 7)
             .frame(minHeight: 54)
-            .background(WatchStyle.row, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+            .background(WatchStyle.row, in: WatchStyle.rowShape)
         } onSubmit: {
             submit($0)
         }

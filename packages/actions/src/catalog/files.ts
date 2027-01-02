@@ -119,7 +119,8 @@ export const FILES_ACTIONS = {
             regex: z.boolean(),
             caseSensitive: z.boolean(),
             wholeWord: z.boolean(),
-            limit: forActors(PERSON, z.number().int().positive().max(FS_GREP_MAX_RESULTS)).describe('How many matches at most')
+            limit: forActors(PERSON, z.number().int().positive().max(FS_GREP_MAX_RESULTS)).describe('How many matches at most'),
+            searchId: forActors(PERSON, z.string().min(1).max(64)).describe('Names the search, so a newer one can cancel it')
         }),
         output: FsGrepResultSchema
     },
@@ -206,7 +207,7 @@ export const FILES_ACTIONS = {
             path: filePath.describe('The file or folder, relative to the project folder or absolute'),
             to: filePath.describe('Where it goes, relative to the project folder or absolute')
         }),
-        output: z.object({ path: z.string().describe('Where it is now'), to: z.string() })
+        output: z.object({ path: z.string().describe('Where it is now') })
     },
     'file.copyPath': {
         title: 'Copy a path',

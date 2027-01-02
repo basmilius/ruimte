@@ -25,7 +25,7 @@ export function chatReadUsage(info: ChatUsageInfo, now: number): ChatReadUsage {
 }
 
 /* Whole seconds up to a minute, then minutes and seconds, then hours and minutes: what an agent weighs a wait by. */
-export function spanText(ms: number): string {
+function spanText(ms: number): string {
     const seconds = Math.round(Math.abs(ms) / 1000);
     if (seconds < 60) {
         return `${seconds}s`;

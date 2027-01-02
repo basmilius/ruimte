@@ -1,10 +1,12 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileExists } from '@adecore/utils/fs';
 import { isWithin } from '@adecore/utils/path';
 import { isRecord } from '@adecore/utils/record';
 import { freeSlug, type LaunchConfig, type LaunchConfigEnv, type LaunchConfigKind, type LaunchSuggestion } from '@ruimte/contracts';
+import { toPosix } from '../disk/posix-path.ts';
+import { shellQuote } from '../shell-quote.ts';
 import { readVscodeLaunch } from './vscode.ts';
 
 /*
@@ -51,6 +53,7 @@ interface XmlElement {
 }
 
 const ENTITIES: Record<string, string> = { quot: '"', amp: '&', lt: '<', gt: '>', apos: "'" };
+const MAX_CODE_POINT = 0x10ffff;
 const TAG = /<(\/?)([A-Za-z_][\w.:-]*)((?:\s+[\w.:-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g;
 const ATTRIBUTE = /([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 
@@ -58,7 +61,7 @@ function decodeEntities(text: string): string {
     return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, entity: string) => {
         if (entity.startsWith('#')) {
             const code = entity[1] === 'x' || entity[1] === 'X' ? Number.parseInt(entity.slice(2), 16) : Number.parseInt(entity.slice(1), 10);
-            return Number.isNaN(code) ? whole : String.fromCodePoint(code);
+            return code <= MAX_CODE_POINT ? String.fromCodePoint(code) : whole;
         }
         return ENTITIES[entity.toLowerCase()] ?? whole;
     });
@@ -108,10 +111,6 @@ function optionOf(element: XmlElement, name: string): string | undefined {
     return childrenOf(element, 'option').find((option) => option.attributes.name === name)?.attributes.value;
 }
 
-export function shellQuote(value: string): string {
-    return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
-}
-
 function filled(value: string | undefined): value is string {
     return value !== undefined && value !== '';
 }
@@ -150,7 +149,20 @@ class PathScope {
             this.outside = true;
             return absolute;
         }
-        return portable(relative(this.cwd, absolute)) || '.';
+        return toPosix(relative(this.cwd, absolute)) || '.';
+    }
+
+    /* The program a command starts with: a bare name would be looked up on the PATH instead of in the working folder. */
+    program(value: string): string {
+        const path = this.path(value);
+        return path.includes('/') ? path : `./${path}`;
+    }
+
+    /* An environment value or an inline script, whose paths stay absolute, so one that names a path stays on this machine. */
+    text(value: string): string {
+        const expanded = this.expand(value);
+        this.outside ||= expanded !== value;
+        return expanded;
     }
 
     line(value: string): string {
@@ -163,7 +175,6 @@ class PathScope {
 
 interface RunFileContext {
     folder: string;
-    file: string;
     projectDir: string;
 }
 
@@ -175,7 +186,7 @@ function envOf(configuration: XmlElement, scope: PathScope): LaunchConfigEnv | u
         return undefined;
     }
     const entries = childrenOf(envs, 'env').flatMap((env) =>
-        env.attributes.name === undefined ? [] : [[env.attributes.name, scope.expand(env.attributes.value ?? '')] as const]
+        env.attributes.name === undefined ? [] : [[env.attributes.name, scope.text(env.attributes.value ?? '')] as const]
     );
     return entries.length === 0 ? undefined : Object.fromEntries(entries);
 }
@@ -243,7 +254,7 @@ function npmScript(configuration: XmlElement, context: RunFileContext): Built {
         launch: {
             id: '',
             name: configuration.attributes.name ?? scripts.join(' '),
-            kind: kindOfScript(scripts[0] ?? ''),
+            kind: kindOfScript(scripts[0] ?? command),
             cwd,
             command: parts.join(' '),
             env: envOf(configuration, inCwd)
@@ -266,12 +277,13 @@ function shellScript(configuration: XmlElement, context: RunFileContext): Built 
     const inCwd = new PathScope(context.folder, context.projectDir, cwd);
     let command: string;
     if (optionOf(configuration, 'EXECUTE_SCRIPT_FILE') === 'false') {
-        command = (optionOf(configuration, 'SCRIPT_TEXT') ?? '').trim();
+        command = inCwd.text(optionOf(configuration, 'SCRIPT_TEXT') ?? '').trim();
     } else {
         const interpreter = optionOf(configuration, 'INTERPRETER_PATH') ?? '';
         const interpreterOptions = inCwd.line(optionOf(configuration, 'INTERPRETER_OPTIONS') ?? '');
         const scriptOptions = inCwd.line(optionOf(configuration, 'SCRIPT_OPTIONS') ?? '');
-        command = [interpreter, interpreterOptions, scriptPath === '' ? '' : shellQuote(inCwd.path(scriptPath)), scriptOptions]
+        const script = scriptPath === '' ? '' : shellQuote(interpreter === '' ? inCwd.program(scriptPath) : inCwd.path(scriptPath));
+        command = [interpreter.startsWith('$') ? shellQuote(inCwd.program(interpreter)) : interpreter, interpreterOptions, script, scriptOptions]
             .filter((part) => part !== '')
             .join(' ');
     }
@@ -309,11 +321,6 @@ export function unsupported(name: string, detail: string, reason: string): Built
     return { launch: { id: '', name, kind: 'task' }, detail, outside: false, unsupported: reason };
 }
 
-/* A path relative to the project folder with forward slashes, the form a project file holds on every machine. */
-export function portable(path: string): string {
-    return path.split(sep).join('/');
-}
-
 /* The package manager of a folder by its lockfile, looked for up to the project folder for a workspace. */
 async function packageRunner(folder: string, cwd: string): Promise<string> {
     for (let at = cwd; ; at = dirname(at)) {
@@ -342,7 +349,7 @@ function scriptAddress(script: string): string | undefined {
         return `http://localhost:${port ?? '5173'}`;
     }
     if (/^next (dev|start)\b/.test(script)) {
-        return `http://localhost:${port ?? '3000'}`;
+        return `http://localhost:${port ?? /\s-p\s*(\d+)/.exec(script)?.[1] ?? '3000'}`;
     }
     return port === undefined ? undefined : `http://localhost:${port}`;
 }
@@ -358,7 +365,7 @@ async function readJson(path: string): Promise<Record<string, unknown> | null> {
 
 function scriptsOf(manifest: Record<string, unknown> | null): [string, string][] {
     const scripts = manifest?.scripts;
-    if (typeof scripts !== 'object' || scripts === null) {
+    if (!isRecord(scripts)) {
         return [];
     }
     return Object.entries(scripts).flatMap(([name, value]) => (typeof value === 'string' ? [[name, value] as [string, string]] : []));
@@ -490,7 +497,7 @@ export async function detectLaunches(folder: string, checkouts: readonly string[
             if (text === null) {
                 continue;
             }
-            const context = { folder, file, projectDir: await projectDirOf(file, root) };
+            const context = { folder, projectDir: await projectDirOf(file, root) };
             for (const built of readRunFile(text, context)) {
                 found.push({ built: { ...built, launch: { cwd: context.projectDir, ...built.launch } }, source: 'run-xml', path: file });
             }
@@ -518,7 +525,7 @@ export async function detectLaunches(folder: string, checkouts: readonly string[
     return found.slice(0, MAX_SUGGESTIONS).map(({ built, source, path }) => {
         const id = freeSlug(built.launch.name, 'launch', taken);
         taken.add(id);
-        const cwd = built.launch.cwd === undefined ? undefined : portable(relative(folder, built.launch.cwd));
+        const cwd = built.launch.cwd === undefined ? undefined : toPosix(relative(folder, built.launch.cwd));
         const launch: LaunchConfig = { ...built.launch, id };
         if (cwd === undefined || cwd === '') {
             delete launch.cwd;
@@ -531,7 +538,7 @@ export async function detectLaunches(folder: string, checkouts: readonly string[
         return {
             launch,
             source,
-            path: portable(relative(folder, path)),
+            path: toPosix(relative(folder, path)),
             detail: built.detail,
             private: built.outside,
             ...(built.unsupported === undefined ? {} : { unsupported: built.unsupported })

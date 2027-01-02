@@ -12,6 +12,18 @@ describe('languageOf', () => {
         expect(languageOf('.env.json')).toBe('json');
     });
 
+    test('reads the shader languages by the grammar that colors them', () => {
+        expect(['house.wgsl', 'house.wesl', 'sky.vert', 'sky.frag', 'sky.glsl', 'sky.hlsl', 'Sky.metal'].map(languageOf)).toEqual([
+            'wgsl',
+            'wgsl',
+            'glsl',
+            'glsl',
+            'glsl',
+            'hlsl',
+            'cpp'
+        ]);
+    });
+
     test('leaves a name that only starts with env alone', () => {
         expect(languageOf('.envrc')).toBeUndefined();
         expect(languageOf('environment.ts')).toBe('typescript');

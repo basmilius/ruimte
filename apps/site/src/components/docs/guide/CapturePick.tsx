@@ -2,7 +2,7 @@
 
 import { Camera, Hash, Square, StickyNote, Video } from 'lucide-react';
 import { motion } from 'motion/react';
-import { BrowserBody } from '../../app/bodies.tsx';
+import { BrowserBody, NoteText } from '../../app/bodies.tsx';
 import { CanvasNode } from '../../app/canvas.tsx';
 import { AppWindow, Rail, Sidebar, TopRow } from '../../app/chrome.tsx';
 import { Button } from '../../app/primitives.tsx';
@@ -63,7 +63,7 @@ function CapturePickScene() {
             >
                 <div className="canvas-dots absolute inset-0 overflow-hidden">
                     <CanvasNode rect={NOTE} kind="note" title="Brief">
-                        <div className="px-3 py-2.5 text-[14px] leading-[21px] text-text">Show the saved cart in the release video.</div>
+                        <NoteText>Show the saved cart in the release video.</NoteText>
                     </CanvasNode>
                     <CanvasNode rect={BROWSER} kind="browser" title="Cart">
                         <BrowserBody url="localhost:5173/cart">
@@ -100,7 +100,7 @@ function CapturePickScene() {
                             <Button variant="secondary">Cancel</Button>
                             <Button variant="primary">Start recording</Button>
                         </div>
-                        <p className="text-text-muted">Point at the window, a view or a node. Click or press Enter to confirm, Escape to cancel.</p>
+                        <p className="text-text-muted">Point at the window, a view or a node. Click or press Enter to choose, Escape to cancel.</p>
                     </div>
                 </div>
             )}

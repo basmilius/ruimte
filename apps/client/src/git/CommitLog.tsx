@@ -1,18 +1,51 @@
-import { Button, copyText, Icon, ListRow, Menu, Pill, PanelEmpty, ScrollArea, SectionLabel, Tooltip, ContextMenu, useNow } from '@adecore/ui';
+import {
+    Banner,
+    Button,
+    copyText,
+    Icon,
+    ListRow,
+    Menu,
+    messageOf,
+    Pill,
+    PanelEmpty,
+    ScrollArea,
+    SectionLabel,
+    Tooltip,
+    ContextMenu,
+    useNow
+} from '@adecore/ui';
 import { formatAgo, formatClock, formatElapsedShort, isSameDay } from '@adecore/ui/format';
-import { ChevronDown, Cloud, Copy, GitCommitHorizontal } from 'lucide-react';
+import type { ProvenanceCommit } from '@ruimte/contracts';
+import { ChevronDown, CircleAlert, Cloud, Copy, GitCommitHorizontal } from 'lucide-react';
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { perform } from '@/action-port/perform';
+import { CommitChatMarks, CommitChatMenuItems } from '@/editor-ai/CommitChats';
+import { useCommitChats } from '@/editor-ai/use-commit-chats';
 import { githubPicture, groupCommits, mergeLogs, shownRefs, type LoadedLog, type LogRow } from '@/git/commit-log';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useGit } from '@/state/git';
+import { PanelMemory, panelKey, useRemembered } from '@/state/panel-memory';
+import { useProject } from '@/state/project';
+import { useToasts } from '@/state/toasts';
 import { GIT_GROUP } from '@/surface/panels/classes';
+import { orNull } from '@/transport-api/transport';
 import { useMachineAnswers } from '@/transport/features';
 import { useTransport } from '@/workspace/context';
 
 const PAGE = 30;
 const MINUTE_MS = 60_000;
+
+/* Commits over every repository that is remembered, each with its first page only: a log opens at the top. */
+const REMEMBERED_COMMITS = 3000;
+
+interface FirstPage extends Pick<LoadedLog, 'commits' | 'cursor'> {
+    /* Set when the last read failed, and the commits are the ones from before it. */
+    failed: boolean;
+}
+
+// One for the repository itself, or a log without commits would cost nothing.
+const lastPages = new PanelMemory<FirstPage>(REMEMBERED_COMMITS, (page) => page.commits.length + 1);
 
 /* One name fits beside the subject in a narrow panel; the others fold into a count with their names in its tooltip. */
 const REFS_SHOWN = 1;
@@ -30,6 +63,16 @@ export interface LogSource {
     revision: number;
 }
 
+interface HeldLog {
+    asked: string;
+    /* Which try this answers, so a person's next one can tell it is still out. */
+    attempt: number;
+    /* A repository that could not be read is here with the page it had, or without commits. */
+    logs: readonly LoadedLog[];
+    /* Set when at least one repository could not be read. */
+    failed: boolean;
+}
+
 interface CommitLogProps {
     sources: readonly LogSource[];
     /* Where the one repository the log narrows to is kept: the same key as the draft. */
@@ -41,7 +84,8 @@ interface CommitLogProps {
 
 /*
  * The history under the commit box: every repository of the folder at once, newest first. It reloads
- * from the top whenever a status moves, since everything that moves a log moves the status with it.
+ * from the top whenever a status moves, since everything that moves a log moves the status with it. The
+ * first page it last read stands there until the new one is in, and stays under a notice when reading fails.
  */
 export function CommitLog({ sources, filterKey, reading, onOpen }: CommitLogProps) {
     const { t } = useTranslation('panels');
@@ -49,50 +93,77 @@ export function CommitLog({ sources, filterKey, reading, onOpen }: CommitLogProp
     /* A repository that left the panel (hidden, or the panel went into a worktree) narrows nothing. */
     const narrowed = sources.length > 1 ? (sources.find((source) => source.cwd === picked) ?? null) : null;
     const read = narrowed === null ? sources : [narrowed];
-    /* What was asked for, so an answer to an older question is not drawn and a status that moved
-       reads as loading without an effect that has to empty the state first. */
-    const asked = read.map((source) => `${source.cwd}\u0000${source.repo}\u0000${source.revision}`).join('\u0001');
-    const [held, setHeld] = useState<{ asked: string; logs: LoadedLog[]; failed: boolean } | null>(null);
+    const endpointId = useEndpointId();
+    const projectId = useProject((s) => s.current?.projectId ?? '');
+    const listed = read.map((source) => `${source.cwd}\u0000${source.repo}`).join('\u0001');
+    /* What was asked for, so an answer to an older question is not drawn as the answer to this one. */
+    const asked = `${panelKey(endpointId, projectId, listed)}\u0002${read.map((source) => source.revision).join()}`;
+    const [held, setHeld] = useState<HeldLog | null>(null);
+    const [attempt, setAttempt] = useState(0);
+    const pages = useRemembered(lastPages);
     const [paging, setPaging] = useState(false);
     const now = Math.floor(useNow(MINUTE_MS) / 1000);
     // The same path on another machine is another log, so a switch reads it again.
     const transport = useTransport();
-    const shown = held !== null && held.asked === asked ? held : null;
+    const current = held !== null && held.asked === asked ? held : null;
+    // The first read of a visit is out as long as nothing is held, like a person's own try.
+    const waiting = current === null || current.attempt !== attempt;
+    const remembered = read.flatMap(({ cwd, repo }) => {
+        const page = pages.get(panelKey(endpointId, projectId, cwd));
+
+        return page === undefined ? [] : [{ cwd, repo, ...page }];
+    });
+    // A log that misses a repository would read as if it were whole.
+    const whole = read.length > 0 && remembered.length === read.length;
+    const shown = current ?? (whole ? { logs: remembered, failed: remembered.some((page) => page.failed) } : null);
     const accounts = useAuthorAccounts(read);
+    const chats = useCommitChats((shown?.logs ?? []).map((log) => ({ cwd: log.cwd, hashes: log.commits.map((commit) => commit.hash) })));
 
     useEffect(() => {
         let alive = true;
-        // From `asked`, not `sources`: each status that lands rebuilds the same list, and a new read drops every loaded page.
+        // From `listed`, not `sources`: each status that lands rebuilds the same list, and a new read drops every loaded page.
         const list =
-            asked === ''
+            listed === ''
                 ? []
-                : asked.split('\u0001').map((entry) => {
+                : listed.split('\u0001').map((entry) => {
                       const [cwd = '', repo = ''] = entry.split('\u0000');
                       return { cwd, repo };
                   });
         Promise.all(
-            list.map(async (source): Promise<LoadedLog | null> => {
+            list.map(async (source): Promise<FirstPage | null> => {
                 try {
                     const answer = await perform('git.log', { repository: source.cwd, limit: PAGE, cursor: null });
-                    return { cwd: source.cwd, repo: source.repo, commits: answer.commits, cursor: answer.cursor };
+                    return { commits: answer.commits, cursor: answer.cursor, failed: false };
                 } catch {
                     return null;
                 }
             })
         ).then((answers) => {
-            if (alive) {
-                const logs = answers.filter((log): log is LoadedLog => log !== null);
-                // Only a folder where not one repository answered has nothing to say but the failure.
-                setHeld({ asked, logs, failed: list.length > 0 && logs.length === 0 });
+            if (!alive) {
+                return;
             }
+
+            const logs = list.map((source, i): LoadedLog => {
+                const key = panelKey(endpointId, projectId, source.cwd);
+                // A page after one that may be out of date could leave a gap, so a kept one has no further page.
+                const page = answers[i] ?? { commits: lastPages.get(key)?.commits ?? [], cursor: null, failed: true };
+                lastPages.put(key, page);
+
+                return { ...source, commits: page.commits, cursor: page.cursor };
+            });
+
+            setHeld({ asked, attempt, logs, failed: answers.includes(null) });
         });
         return () => {
             alive = false;
         };
-    }, [transport, asked]);
+    }, [transport, asked, attempt, listed, endpointId, projectId]);
+
+    // Coming back to these repositories is a new question, which the log held from before does not answer.
+    useEffect(() => () => setHeld(null), [asked]);
 
     const loadMore = (): void => {
-        const current = shown;
+        // The remembered page is about to be replaced, and a page read after it could leave a gap.
         if (current === null) {
             return;
         }
@@ -105,12 +176,16 @@ export function CommitLog({ sources, filterKey, reading, onOpen }: CommitLogProp
                 try {
                     const answer = await perform('git.log', { repository: log.cwd, limit: PAGE, cursor: log.cursor });
                     return { ...log, commits: [...log.commits, ...answer.commits], cursor: answer.cursor };
-                } catch {
-                    return { ...log, cursor: null };
+                } catch (error: unknown) {
+                    const message = messageOf(error, t('error.generic'));
+                    useToasts.getState().show({ title: t('git.log.failed'), description: message, kind: 'error', output: message });
+                    // The cursor stays, so the button is still there to try this page again.
+                    return log;
                 }
             })
         )
-            .then((logs) => setHeld((previous) => (previous === null || previous.asked !== asked ? previous : { ...previous, logs })))
+            // Only onto the log these pages follow, not onto one that was read since.
+            .then((logs) => setHeld((previous) => (previous === current ? { ...current, logs } : previous)))
             .finally(() => setPaging(false));
     };
 
@@ -121,7 +196,12 @@ export function CommitLog({ sources, filterKey, reading, onOpen }: CommitLogProp
     });
     const open = (cwd: string, commit: LogRow) => openRef.current(cwd, commit);
 
-    const state = shown === null ? 'loading' : shown.failed ? 'error' : 'ready';
+    const failed = shown?.failed === true;
+    const retry = (
+        <Button size="xs" variant="secondary" disabled={waiting || paging} onClick={() => setAttempt((count) => count + 1)}>
+            {t('common:action.retry')}
+        </Button>
+    );
     const { rows: commits, more } = mergeLogs(shown?.logs ?? []);
     const sections = groupCommits(commits, now);
 
@@ -129,44 +209,60 @@ export function CommitLog({ sources, filterKey, reading, onOpen }: CommitLogProp
         sources.length > 1 ? <RepoFilter sources={sources} narrowed={narrowed} onPick={(cwd) => useGit.getState().setLogRepo(filterKey, cwd)} /> : null;
 
     /* A log narrowed to a repository without commits keeps the filter, which is the way back. */
-    if (state === 'error' || (state === 'ready' && commits.length === 0)) {
+    if (shown !== null && commits.length === 0) {
         return (
             <div className="flex min-h-0 grow flex-col px-2 py-1">
                 {narrowed !== null && <header className={GIT_GROUP}>{filter}</header>}
-                <PanelEmpty icon={GitCommitHorizontal}>{state === 'error' ? t('git.log.failed') : t('git.log.empty')}</PanelEmpty>
+                <PanelEmpty icon={GitCommitHorizontal} action={failed ? retry : undefined}>
+                    {failed ? t('git.log.failed') : t('git.log.empty')}
+                </PanelEmpty>
             </div>
         );
     }
 
     return (
-        <ScrollArea className="grow" viewportClassName="px-2 py-1">
-            {sections.map((section, index) => (
-                <section key={section.label}>
-                    <header className={GIT_GROUP}>
-                        <SectionLabel>{section.label}</SectionLabel>
-                        {index === 0 && filter}
-                    </header>
-                    {section.commits.map((commit) => (
-                        <CommitRow
-                            key={`${commit.cwd}\u0000${commit.hash}`}
-                            commit={commit}
-                            picture={githubPicture(commit.authorEmail, accounts)}
-                            selected={commit.hash === reading}
-                            now={now}
-                            onOpen={open}
-                        />
-                    ))}
-                </section>
-            ))}
-            {more && (
-                <div className="flex justify-center p-2">
-                    <Button size="sm" variant="secondary" disabled={paging} onClick={loadMore}>
-                        {paging ? t('common:state.loading') : t('git.log.loadMore')}
-                    </Button>
+        <>
+            {failed && (
+                <div className="shrink-0 px-2 pt-2">
+                    <Banner placement="inline" tone="error" icon={CircleAlert} message={t('git.log.failed')}>
+                        {retry}
+                    </Banner>
                 </div>
             )}
-        </ScrollArea>
+            <ScrollArea className="grow" viewportClassName="px-2 py-1">
+                {sections.map((section, index) => (
+                    <section key={rowKeyOf(section.commits[0]!)}>
+                        <header className={GIT_GROUP}>
+                            <SectionLabel>{section.label}</SectionLabel>
+                            {index === 0 && filter}
+                        </header>
+                        {section.commits.map((commit) => (
+                            <CommitRow
+                                key={rowKeyOf(commit)}
+                                commit={commit}
+                                picture={githubPicture(commit.authorEmail, accounts)}
+                                origin={chats.get(commit.hash)}
+                                selected={commit.hash === reading}
+                                now={now}
+                                onOpen={open}
+                            />
+                        ))}
+                    </section>
+                ))}
+                {more && (
+                    <div className="flex justify-center p-2">
+                        <Button size="sm" variant="secondary" disabled={paging || waiting} onClick={loadMore}>
+                            {paging ? t('common:state.loading') : t('git.log.loadMore')}
+                        </Button>
+                    </div>
+                )}
+            </ScrollArea>
+        </>
     );
+}
+
+function rowKeyOf(commit: LogRow): string {
+    return `${commit.cwd}\u0000${commit.hash}`;
 }
 
 interface RepoFilterProps {
@@ -186,10 +282,12 @@ function RepoFilter({ sources, narrowed, onPick }: RepoFilterProps) {
             </Menu.Trigger>
             <Menu.Popup align="end">
                 <Menu.RadioGroup value={narrowed?.cwd ?? ''} onValueChange={(value: string) => onPick(value === '' ? null : value)}>
-                    <Menu.RadioItem value="">{t('git.log.allRepos')}</Menu.RadioItem>
+                    <Menu.RadioItem value="" closeOnClick>
+                        {t('git.log.allRepos')}
+                    </Menu.RadioItem>
                     <Menu.Separator />
                     {sources.map((source) => (
-                        <Menu.RadioItem key={source.cwd} value={source.cwd}>
+                        <Menu.RadioItem key={source.cwd} value={source.cwd} closeOnClick>
                             <span className="truncate">{source.repo}</span>
                         </Menu.RadioItem>
                     ))}
@@ -203,6 +301,8 @@ interface CommitRowProps {
     commit: LogRow;
     /* The author's GitHub picture, null where the address names no account GitHub told of. */
     picture: string | null;
+    /* The chats it came from, where the machine knows any. */
+    origin: ProvenanceCommit | undefined;
     selected: boolean;
     now: number;
     onOpen(cwd: string, commit: LogRow): void;
@@ -217,6 +317,7 @@ function sameRow(before: CommitRowProps, after: CommitRowProps): boolean {
         before.commit.refs.join('\u0000') === after.commit.refs.join('\u0000') &&
         (before.commit.remoteRefs ?? []).join('\u0000') === (after.commit.remoteRefs ?? []).join('\u0000') &&
         before.picture === after.picture &&
+        before.origin === after.origin &&
         before.selected === after.selected &&
         before.now === after.now &&
         before.onOpen === after.onOpen
@@ -224,7 +325,7 @@ function sameRow(before: CommitRowProps, after: CommitRowProps): boolean {
 }
 
 // Kept by hand: a row of a long list.
-const CommitRow = memo(function CommitRow({ commit, picture, selected, now, onOpen }: CommitRowProps) {
+const CommitRow = memo(function CommitRow({ commit, picture, origin, selected, now, onOpen }: CommitRowProps) {
     const { t } = useTranslation('panels');
     const refs = shownRefs(commit);
     const elapsedMs = Math.max(0, (now - commit.at) * 1000);
@@ -267,6 +368,7 @@ const CommitRow = memo(function CommitRow({ commit, picture, selected, now, onOp
                         </span>
                     </Tooltip>
                 )}
+                {origin !== undefined && <CommitChatMarks commit={origin} />}
                 {/* Under a date the age says that date again; the time of day says what it does not. */}
                 <span className="ml-auto shrink-0 text-text-faint tabular-nums">
                     {isSameDay(commit.at * 1000, now * 1000) ? age : formatClock(commit.at * 1000)}
@@ -276,6 +378,7 @@ const CommitRow = memo(function CommitRow({ commit, picture, selected, now, onOp
                 <ContextMenu.Item onClick={() => onOpen(commit.cwd, commit)}>
                     <Icon icon={GitCommitHorizontal} size={14} /> {t('git.log.open')}
                 </ContextMenu.Item>
+                {origin !== undefined && <CommitChatMenuItems commit={origin} />}
                 <ContextMenu.Separator />
                 <ContextMenu.Item onClick={() => copyText(commit.hash)}>
                     <Icon icon={Copy} size={14} /> {t('file.tab.copyCommit')}
@@ -306,12 +409,7 @@ function useAuthorAccounts(sources: readonly LogSource[]): ReadonlyMap<string, n
         let alive = true;
 
         Promise.all(
-            cwds.split('\u0000').map((cwd) =>
-                transport
-                    .request('git.authors', { cwd })
-                    .then((answer) => answer.authors)
-                    .catch(() => [])
-            )
+            cwds.split('\u0000').map((cwd) => orNull('git.authors', transport.request('git.authors', { cwd })).then((answer) => answer?.authors ?? []))
         ).then((lists) => {
             if (alive) {
                 setHeld({ cwds, accounts: new Map(lists.flat().map((author) => [author.email, author.id])) });

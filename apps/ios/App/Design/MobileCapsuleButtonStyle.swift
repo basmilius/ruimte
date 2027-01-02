@@ -84,6 +84,36 @@ extension ButtonStyle where Self == MobileCapsuleButtonStyle {
     static var mobileCapsuleLarge: MobileCapsuleButtonStyle { MobileCapsuleButtonStyle(prominent: true, size: .large) }
 }
 
+/// One of the pills under a page's title. A count above zero follows the name.
+struct MobilePill: View {
+    let title: String
+    var count = 0
+    let icon: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                LucideIcon(name: icon, size: 15).foregroundStyle(MobileStyle.muted)
+                Text(verbatim: count > 0 ? "\(title) · \(count.formatted())" : title)
+            }
+        }
+        .buttonStyle(.mobileCapsule)
+    }
+}
+
+/// The label of a capsule that opens a menu: what is chosen, then a muted chevron.
+struct MenuPillLabel<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        HStack(spacing: 6) {
+            content
+            LucideIcon(name: "chevron-down", size: 14).foregroundStyle(MobileStyle.muted)
+        }
+    }
+}
+
 /// A button that is only a glyph, inside content: a 32 pt circle on the quiet ground in a 44 pt hit area. The label is
 /// the bare icon; a destructive role draws it in the error color.
 struct MobileIconButtonStyle: ButtonStyle {
@@ -139,7 +169,7 @@ struct MobileGlassButtonStyle<GlassShape: Shape>: ButtonStyle {
 
 /// The icon close to its text, where the system's label leaves a gap meant for a list row. An icon-only label stays
 /// as the caller styled it.
-private struct MobileButtonLabelStyle: LabelStyle {
+struct MobileButtonLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 6) {
             configuration.icon

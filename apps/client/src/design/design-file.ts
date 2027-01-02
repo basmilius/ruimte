@@ -4,14 +4,16 @@ import type { TweakValue } from '@/design/design-protocol';
 export type DesignEdits = Record<string, Record<string, string>>;
 
 const EDITS_BLOCK = /<style id="ruimte-edits">([\s\S]*?)<\/style>/i;
-const TWEAKS_BLOCK = /(<script type="application\/json" id="ruimte-tweaks">)([\s\S]*?)(<\/script>)/i;
+// By its id alone, as the runtime finds it: an agent may write the attributes in any order and quoting.
+const TWEAKS_BLOCK = /(<script\b[^>]*\sid\s*=\s*(?:"ruimte-tweaks"|'ruimte-tweaks'|ruimte-tweaks(?=[\s>]))[^>]*>)([\s\S]*?)(<\/script\s*>)/i;
 
 export function editsOf(html: string): DesignEdits {
     const block = EDITS_BLOCK.exec(html)?.[1] ?? '';
     const edits: DesignEdits = {};
 
     for (const rule of block.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-        const selector = rule[1]!.trim();
+        // A block may still name the world a board gets on the stage, which the file itself does not have.
+        const selector = rule[1]!.trim().replace(/^body > #ruimte-design-world > /, 'body > ');
         const declarations: Record<string, string> = {};
 
         for (const declaration of rule[2]!.split(';')) {
@@ -31,6 +33,17 @@ export function editsOf(html: string): DesignEdits {
     }
 
     return edits;
+}
+
+/* The edits left once `saved` went into the file: what was set or changed again while it was written. */
+export function editsAfter(edits: DesignEdits, saved: DesignEdits): DesignEdits {
+    return Object.fromEntries(
+        Object.entries(edits).flatMap(([selector, declarations]) => {
+            const left = Object.entries(declarations).filter(([property, value]) => saved[selector]?.[property] !== value);
+
+            return left.length === 0 ? [] : [[selector, Object.fromEntries(left)]];
+        })
+    );
 }
 
 /* The block as CSS, each property `!important` so it wins over the inline styles of the page. */

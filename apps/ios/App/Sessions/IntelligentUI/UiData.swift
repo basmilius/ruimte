@@ -1,6 +1,8 @@
 import Foundation
 import RuimtePulsar
 import RuimteShared
+import RuimteTransport
+import SwiftUI
 
 /// Numbers as a block shows them. A tone, never the renderer, says whether a change is good.
 enum UiFormat {
@@ -160,6 +162,8 @@ struct UiTableColumn: Equatable {
     let kind: Kind
     /// The tone of a tag cell, by the text it shows.
     var tones: [String: UiTone] = [:]
+    /// Yes, partly and no as marks.
+    var check = false
 
     var numeric: Bool { [.number, .bytes, .duration, .percent].contains(kind) }
 
@@ -181,13 +185,15 @@ struct UiTableColumn: Equatable {
                     kind: column.string("as").flatMap(Kind.init(rawValue:)) ?? .text,
                     tones: (column.props["tones"]?.objectValue ?? [:]).compactMapValues {
                         $0.stringValue.flatMap(UiTone.init(rawValue:))
-                    })
+                    }, check: column.bool("check") == true)
             }
         }
         var keys: [String] = []
         // A row's keys reach the app without the order the agent wrote them in, so a derived table sorts them.
+        // The note already stands under the first cell of its row.
+        let note = table.string("note")
         for row in rows {
-            for key in row.keys.sorted() where !keys.contains(key) { keys.append(key) }
+            for key in row.keys.sorted() where !keys.contains(key) && key != note { keys.append(key) }
         }
         return keys.map { key in
             let values = rows.compactMap { $0[key] }.filter { $0 != .null }
@@ -206,11 +212,16 @@ enum UiTableCell: Equatable {
     case date(Double)
     case file(String)
     case tag(String)
+    /// With what stands behind the mark, or empty.
+    case check(UiTableMark, String)
 
     /// A duration is in milliseconds, a percent is the number before the sign and a date is milliseconds since the
     /// epoch or an ISO string.
     static func of(_ value: JSONValue?, column: UiTableColumn) -> Self {
         guard let value, value != .null, value != .string("") else { return .empty }
+        if column.check {
+            return UiTableMark.of(value).map { .check($0.mark, $0.text) } ?? .text(textOf(value))
+        }
         switch column.kind {
         case .number, .bytes, .duration, .percent:
             if let number = numberOf(value) { return .number(number, column.kind) }
@@ -283,6 +294,7 @@ enum UiTableCell: Equatable {
         switch self {
         case .empty: ""
         case .text(let text), .file(let text), .tag(let text): text
+        case .check(let mark, let text): text.isEmpty ? mark.word : "\(mark.word), \(text)"
         case .number(let value, let kind):
             switch kind {
             case .bytes: Format.bytes(value)
@@ -291,6 +303,53 @@ enum UiTableCell: Equatable {
             default: UiFormat.withUnit(UiFormat.number(value), column.unit)
             }
         case .date(let at): Format.moment(UiFormat.moment(milliseconds: at))
+        }
+    }
+}
+
+enum UiTableMark: String {
+    case yes, partly, no
+
+    /// Yes, partly or no, also as a boolean, with the words behind it. Nil for anything else, such as "unknown".
+    static func of(_ value: JSONValue) -> (mark: Self, text: String)? {
+        if let bool = value.boolValue { return (bool ? .yes : .no, "") }
+        guard
+            let match = value.stringValue?.wholeMatch(
+                of: /\s*(yes|partly|no)\s*(?:[:,]\s*(.*?)\s*)?/.ignoresCase().dotMatchesNewlines()),
+            let mark = Self(rawValue: match.1.lowercased())
+        else { return nil }
+        return (mark, match.2.map(String.init) ?? "")
+    }
+
+    var order: Int {
+        switch self {
+        case .yes: 2
+        case .partly: 1
+        case .no: 0
+        }
+    }
+
+    var word: String {
+        switch self {
+        case .yes: String(localized: "Yes")
+        case .partly: String(localized: "Partly")
+        case .no: String(localized: "No")
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .yes: "check"
+        case .partly: "circle-dashed"
+        case .no: "x"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .yes: MobileStyle.positive
+        case .partly: MobileStyle.statusNeedsYou
+        case .no: MobileStyle.muted
         }
     }
 }
@@ -313,6 +372,16 @@ struct UiTableSort: Equatable {
         return Self(key: String(match.1), descending: match.2.lowercased() == "desc")
     }
 
+    /// The order a person picked, kept as its direction and its key; nil once the table draws no such column.
+    static func picked(_ stored: String?, columns: [UiTableColumn]) -> Self? {
+        guard let stored, let split = stored.firstIndex(of: "\n") else { return nil }
+        let key = String(stored[stored.index(after: split)...])
+        guard columns.contains(where: { $0.key == key }) else { return nil }
+        return Self(key: key, descending: stored[..<split] == "desc")
+    }
+
+    var pick: String { "\(descending ? "desc" : "asc")\n\(key)" }
+
     private enum Value {
         case number(Double)
         case text(String)
@@ -321,6 +390,7 @@ struct UiTableSort: Equatable {
             switch cell {
             case .empty: return nil
             case .number(let value, _), .date(let value): self = .number(value)
+            case .check(let mark, _): self = .number(Double(mark.order))
             case .text(let text), .file(let text), .tag(let text): self = .text(text)
             }
         }
@@ -354,19 +424,11 @@ struct UiTableSort: Equatable {
 
 /// What a Stat shows beside its label. A value in words stands as written and compares with nothing.
 struct UiStatFigure: Equatable {
-    enum Direction: Equatable { case up, down, level }
-
-    struct Change: Equatable {
-        let direction: Direction
-        /// The change as a signed percentage, or what it changed from where that was zero.
-        let text: String
-        let said: String
-    }
-
     let value: String
     /// A unit that stands apart from its number and smaller. A percent sign hugs the number inside `value`.
     let unit: String?
-    let change: Change?
+    /// The change and what it changed from, or only the latter where nothing changed.
+    let change: String?
 
     /// Nil for a Stat without a value, which draws its fallback.
     init?(_ node: UiNode) {
@@ -386,13 +448,10 @@ struct UiStatFigure: Equatable {
             return
         }
         let difference = number - previous
-        let from = UiFormat.withUnit(UiFormat.number(previous), written)
-        // A change from zero has no percentage.
-        let percent = previous == 0 ? nil : Format.percent(abs(difference / previous * 100))
-        change = Change(
-            direction: difference == 0 ? .level : difference > 0 ? .up : .down,
-            text: percent.map { (difference == 0 ? "" : difference > 0 ? "+" : "-") + $0 } ?? from,
-            said: percent.map { String(localized: "\($0) from \(from)") } ?? String(localized: "from \(from)"))
+        let from = UiFormat.number(previous)
+        let by = (difference > 0 ? "+" : "-") + UiFormat.number(abs(difference))
+        change =
+            difference == 0 ? String(localized: "from \(from)") : String(localized: "\(by) from \(from)")
     }
 }
 
@@ -463,9 +522,13 @@ struct UiChartData: Equatable {
     let series: [Series]
     /// What it is drawn as: stacked data with a negative value stands side by side as bars.
     let kind: String
+    /// The value a line is drawn at. Stacked bars start at zero, so a line below it has no place among them.
+    let target: Double?
     /// The range the axis covers, from zero or below it, never empty.
     let min: Double
     let max: Double
+    /// That range with its ends rounded, as the axis draws it.
+    let domain: ClosedRange<Double>
     let truncated: Bool
     /// The rows of the data, drawn or not.
     let total: Int
@@ -487,12 +550,16 @@ struct UiChartData: Equatable {
             kind == "stacked"
             ? drawn.labels.indices.map { index in drawn.series.reduce(0) { $0 + ($1.values[index] ?? 0) } }
             : drawn.series.flatMap { $0.values.compactMap { $0 } }
-        let low = Swift.min(0, extents.min() ?? 0)
-        let high = Swift.max(0, extents.max() ?? 0)
-        guard Self.range(low, high) != nil else { return nil }
+        // The range reaches the target, so its line is always in the plot.
+        let target = chart.number("target").flatMap { kind == "stacked" && $0 < 0 ? nil : $0 }
+        let low = Swift.min(0, target ?? 0, extents.min() ?? 0)
+        let high = Swift.max(0, target ?? 0, extents.max() ?? 0)
+        guard let domain = Self.range(low, high) else { return nil }
+        self.domain = domain
         labels = drawn.labels
         series = drawn.series
         self.kind = kind
+        self.target = target
         min = low
         max = high == low ? low + 1 : high
         truncated = data.count > rows.count
@@ -570,21 +637,16 @@ struct UiLiveStatus: Equatable {
     let reason: String?
 
     /// Nil for a block without queries. `order` names them as the block declares them. `lastReadAt` is when each
-    /// query last read successfully, which a failed reading leaves standing; without it only fresh readings count.
+    /// query last read successfully, which a failed reading leaves standing.
     static func of(
         block: JSONValue, order: [String], readings: [String: JSONValue], reading: Bool,
-        lastReadAt: [String: Double]? = nil
+        lastReadAt: [String: Double]
     ) -> Self? {
         let queries = block["queries"]?.objectValue ?? [:]
         guard !queries.isEmpty else { return nil }
         let names = order.filter { queries[$0] != nil }
         let failed = names.first { name in
             readings[name].map { $0["state"] != .string("fresh") } ?? false
-        }
-        let freshTimes = names.compactMap { name -> Double? in
-            if let lastReadAt { return lastReadAt[name] }
-            guard let value = readings[name], value["state"] == .string("fresh") else { return nil }
-            return value["readAt"]?.numberValue
         }
         let state: State =
             reading
@@ -593,7 +655,7 @@ struct UiLiveStatus: Equatable {
         return Self(
             state: state,
             sources: names.map { queries[$0]?["source"]?.stringValue ?? $0 },
-            readAt: freshTimes.min().map(UiFormat.moment(milliseconds:)),
+            readAt: names.compactMap { lastReadAt[$0] }.min().map(UiFormat.moment(milliseconds:)),
             source: failed.map { queries[$0]?["source"]?.stringValue ?? $0 },
             reason: failed.flatMap { UiReason.text(readings[$0]) })
     }
@@ -602,6 +664,16 @@ struct UiLiveStatus: Equatable {
 /// Why a reading failed or a link stayed plain, in the person's language where this version knows the daemon's code,
 /// and as the daemon wrote it for any other code.
 enum UiReason {
+    /// Why a choice did not go through. Words of a machine this version has no text for stay out, since they are
+    /// written for an agent.
+    static func choice(_ error: (any Error)?) -> String {
+        if case .server(let code, _) = error as? MachineClientError {
+            if code == "stale-read" { return String(localized: "This just changed. Look at it and try again.") }
+            if let known = text(code: code, reason: nil) { return known }
+        }
+        return String(localized: "Could not send. Try again.")
+    }
+
     static func text(_ reading: JSONValue?) -> String? {
         text(code: reading?["code"]?.stringValue, reason: reading?["reason"]?.stringValue)
     }
@@ -612,20 +684,31 @@ enum UiReason {
         case "block-stale": String(localized: "This block changed since it was drawn.")
         case "busy": String(localized: "Too many live blocks read at once.")
         case "diffs-unsupported": String(localized: "The machine does not show diffs in blocks.")
+        case "home-unreadable": String(localized: "This machine could not read your Home.")
         case "link-unchecked": String(localized: "This link has to be checked again.")
         case "link-unsupported": String(localized: "This is not a link the machine can open.")
         case "links-unsupported": String(localized: "The machine does not open links from blocks.")
         case "no-unique-match": String(localized: "The source found no single match for that name.")
         case "outside-project": String(localized: "This is outside the project the agent wrote this in.")
+        case "project-not-open": String(localized: "This project is not open on the machine.")
+        case "project-required": String(localized: "This card does not belong to a project.")
+        case "projects-not-reachable":
+            String(
+                localized:
+                    "Turn on \"Agents may reach all open projects\" in the settings of this machine and try again.")
         case "query-undeclared": String(localized: "This block does not read that source.")
         case "refresh-limit": String(localized: "This source reads at most once every ten seconds.")
         case "result-too-large": String(localized: "What the source returned is too large.")
+        case "scratch-unavailable":
+            String(
+                localized:
+                    "This machine cannot keep chats outside a project, because Ruimte's folder is in a git repository.")
         case "snapshot-too-large": String(localized: "The first readings were too large to keep.")
         case "source-unregistered": String(localized: "The machine does not know this source.")
         case "stale-read": String(localized: "Read the source again before you choose.")
         case "target-unavailable": String(localized: "What this points to is no longer available.")
         case "timed-out": String(localized: "The source took too long to answer.")
-        case "unreadable": String(localized: "Could not read the source.")
+        case "unreadable", "read-failed": String(localized: "Could not read the source.")
         default: reason
         }
     }

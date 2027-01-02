@@ -1,10 +1,10 @@
 {
     "ending": {
-        "alsoEnds_one": "Also ends the agent it opened. Its node and work so far stay on the canvas.",
-        "alsoEnds_other": "Also ends the {{count}} agents it opened. Their nodes and work so far stay on the canvas.",
-        "stopsTask": "Ends the agent and cancels the task. The chat that gave it hears nothing. Its node stays on the canvas.",
-        "stopsSubagents": "Stops the turn and marks the chat's own sub-agents as stopped.",
-        "clears": "Stops any running turn and deletes the conversation, attachments and plans. The chat stays."
+        "alsoEnds_one": "Also ends the agent it opened. Its node and work stay on the canvas.",
+        "alsoEnds_other": "Also ends the {{count}} agents it opened. Their nodes and work stay on the canvas.",
+        "stopsTask": "Ends the agent and cancels its task. Its node stays, and the chat that gave the task is not told.",
+        "stopsSubagents": "Stops the turn and the chat's own sub-agents.",
+        "clears": "Stops the running turn and deletes the messages, attachments and plans. The chat stays."
     },
     "dialog": {
         "stopTitle": "Stop {{what}}?",
@@ -26,6 +26,7 @@
         "connecting": "Connecting…",
         "onAccount": "{{provider}} ({{account}})",
         "projectDefault": "Project default",
+        "permissions": "Permissions",
         "newChat": "New chat",
         "setup": "Set up agents",
         "defaultModel": "Default model"

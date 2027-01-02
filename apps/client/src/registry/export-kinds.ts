@@ -61,11 +61,8 @@ export interface KindExportRequest {
 export interface ExportKindDefinition {
     readonly id: string;
 
-    /*
-     * Drawn on the stage and printed or captured by the shell, so a call checks the shell takes its format first; for a
-     * kind that draws some formats as vectors of its own, only for the formats the stage draws.
-     */
-    readonly onStage: boolean | ((format: ExtensionRenderFormat) => boolean);
+    /* Drawn on the stage and printed or captured by the shell in every format but SVG, so a call checks the shell takes its format first. */
+    readonly onStage: boolean;
 
     export(request: KindExportRequest): Promise<Uint8Array>;
 }

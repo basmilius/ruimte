@@ -2,12 +2,14 @@ import { EmptySchema } from '@adecore/agent-contracts/protocol';
 import { z } from 'zod';
 import { NanoGptSettingsSchema } from './nanogpt.ts';
 
+export const MAX_OUTPUT_TOKENS_RANGE = { min: 1024, max: 128_000 } as const;
+
 /*
  * How a chat on the API of Claude behaves, which a person decides per machine: the cut of a run of tool rounds
  * a NanoGPT chat has, and `maxOutputTokens`, the `max_tokens` of every request, which the API requires and the model caps.
  */
 export const ClaudeApiSettingsSchema = NanoGptSettingsSchema.extend({
-    maxOutputTokens: z.number().int().min(1024).max(128_000),
+    maxOutputTokens: z.number().int().min(MAX_OUTPUT_TOKENS_RANGE.min).max(MAX_OUTPUT_TOKENS_RANGE.max),
     // The context window a new chat starts on, for a model that offers both; absent is `200k`.
     contextWindow: z.enum(['200k', '1m']).optional()
 });
@@ -40,7 +42,6 @@ export const ClaudeApiConfigurePayloadSchema = z.object({
     // Only the settings, when this is all there is: nothing is fetched and the key stays as it is.
     settings: ClaudeApiSettingsSchema.partial().optional()
 });
-export type ClaudeApiConfigurePayload = z.infer<typeof ClaudeApiConfigurePayloadSchema>;
 
 export const CLAUDE_API_REQUEST_SCHEMAS = {
     'anthropic.status': { payload: EmptySchema, result: ClaudeApiStatusSchema },

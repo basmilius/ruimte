@@ -65,10 +65,45 @@ import XCTest
         XCTAssertTrue(composition.text.contains("ni"))
     }
 
+    /// A host shorter than its composer centers it, which puts its last row under the keyboard.
+    func testTheHostTakesTheHeightOfItsComposerWhateverChangesIt() async throws {
+        let draft = Draft()
+        let host = UIHostingController(
+            rootView: ChatTimeline(
+                presentation: ChatPresentation(), client: ScriptedMachine([:]), chatID: "chat",
+                composer: AnyView(Field(draft: draft).fixedSize(horizontal: false, vertical: true))))
+        let window = UIWindow.showing(host, size: CGSize(width: 320, height: 700))
+        defer { window.close() }
+        await displayFrames(10)
+        let field = try XCTUnwrap(host.view.descendant(of: ComposerTextView.self))
+        let timeline = try XCTUnwrap(host.view.descendant(of: ChatTimelineCollection.self)?.superview)
+        var composer: UIView = field
+        while let next = composer.superview, next !== timeline { composer = next }
+        func assertFits(_ step: String, line: UInt = #line) async {
+            await displayFrames(4)
+            let frame = field.convert(field.bounds, to: composer)
+            XCTAssertEqual(composer.bounds.height, frame.height, accuracy: 1, step, line: line)
+            XCTAssertEqual(frame.minY, 0, accuracy: 1, step, line: line)
+        }
+        await assertFits("empty")
+        let single = field.bounds.height
+        field.insertText("What do I have to test now?\n\n\n")
+        await assertFits("typed")
+        XCTAssertGreaterThan(field.bounds.height, single * 3)
+        while field.text.count > 10 { field.deleteBackward() }
+        await assertFits("deleted")
+        draft.text = String(repeating: "restored ", count: 12)
+        await assertFits("restored")
+        let narrow = field.bounds.height
+        window.frame.size.width = 560
+        await assertFits("wider")
+        XCTAssertLessThan(field.bounds.height, narrow)
+        draft.text = ""
+        await assertFits("sent")
+    }
+
     private func savedComposer() async throws -> (ChatComposition, ComposerTextView, UIWindow) {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
-        let composition = ChatComposition(machineID: "machine", chatID: "chat", root: root)
+        let composition = ChatComposition(machineID: "machine", chatID: "chat", root: temporaryPath())
         let (view, window) = try await composer { _ in CompositionField(composition: composition) }
         return (composition, view, window)
     }
@@ -109,8 +144,12 @@ private struct Field: View {
 
     var body: some View {
         RichChatComposer(
-            text: $draft.text, selection: $draft.selection, mentions: [], skills: [], focused: $draft.focused,
-            maximumHeight: 147)
+            text: draft.text, selection: $draft.selection, mentions: [], skills: [], focused: $draft.focused,
+            maximumHeight: 147,
+            edited: { text, _ in
+                draft.text = text
+                return []
+            })
     }
 }
 
@@ -120,7 +159,7 @@ private struct CompositionField: View {
 
     var body: some View {
         RichChatComposer(
-            text: $composition.text, selection: $composition.selection, mentions: [], skills: [], focused: $focused,
+            text: composition.text, selection: $composition.selection, mentions: [], skills: [], focused: $focused,
             pills: composition.pillLooks,
             edited: { text, edit in
                 composition.edit(text, replacing: edit)

@@ -1,10 +1,9 @@
 {
     "list": "{{rest}} and {{last}}",
-    "description": "Set up Ruimte on this machine: how it works, the agent CLIs and computer use.",
+    "description": "How Ruimte works, your agents and computer use.",
     "welcome": {
         "title": "Welcome to Ruimte",
-        "bodyThree": "Space for AI Engineering. Three short tasks get you started, in any order or later.",
-        "bodyTwo": "Space for AI Engineering. Two short tasks get you started, in any order or later.",
+        "body": "Space for AI Engineering. Start with a few short tasks, in any order, now or later.",
         "start": "Get started",
         "notNow": "Not now"
     },
@@ -13,9 +12,10 @@
         "count": "{{done}} of {{total}} done",
         "progress": "Tasks done",
         "tasks": "Tasks",
-        "closeNote": "Close this any time and reopen it from Settings › About.",
+        "closeNote": "Close this whenever you like. It is under Settings › About.",
         "next": "Next: {{task}}",
-        "finish": "Finish"
+        "finish": "Finish",
+        "skip": "Skip for now"
     },
     "tasks": {
         "intro": {
@@ -30,6 +30,12 @@
             "sub": "Not set up yet",
             "done": "{{clis}} logged in"
         },
+        "integrations": {
+            "title": "CLI settings",
+            "header": "See when an agent in a terminal works, is done or needs you.",
+            "sub": "Needs your answer",
+            "done": "Answered"
+        },
         "computer": {
             "title": "Computer use",
             "header": "Optional. You can turn it on later.",
@@ -40,33 +46,34 @@
     "intro": {
         "views": {
             "title": "A project is a sidebar of views",
-            "body": "Most views are a canvas where terminals, chats, browsers and files sit next to each other. A chat or a terminal can also stand alone as a view."
+            "body": "Most views are a canvas with terminals, chats, browsers and files side by side. A chat or terminal can also be a view of its own."
         },
         "agents": {
             "title": "Agents are the CLIs on your machine",
-            "body": "Claude Code, Codex and the others do the work. Each CLI keeps its own login, and sessions keep running when you close the window."
+            "body": "Claude Code, Codex and others do the work, each with its own login. They keep going when you close the window."
         },
         "machines": {
             "title": "Several accounts, several machines",
-            "body": "Add more than one account per CLI and pick one per chat. Add another machine to your account and its projects open like local ones."
+            "body": "Use more than one account per agent and pick one per chat. Projects on your other machines open like local ones."
         },
         "gotIt": "Got it"
     },
     "providers": {
-        "info": "Ruimte starts the agent CLIs on this machine. Each CLI keeps its own login. Logging in opens a terminal. You need one provider to start.",
+        "info": "You need one agent to start. Each has its own login, which opens in a terminal.",
         "checkAgain": "Check again",
         "looking": "Looking for agent CLIs…",
         "none": "No agent CLIs found on this machine.",
         "notLoggedIn": "Not logged in.",
         "chatAndTerminal": "chat and terminal",
         "terminalOnly": "terminal only",
-        "missing_one": "Install it, then restart Ruimte on this machine.",
-        "missing_other": "Install them, then restart Ruimte on this machine.",
+        "install": "Install",
+        "installNamed": "Install {{name}}",
+        "installTitle": "Install an agent CLI",
+        "notFound": "Installed but not found? Check again. If that does not help, restart Ruimte.",
         "doneWhen": "Done once one provider is logged in"
     },
     "computer": {
-        "info": "Agents can see and operate the apps on a computer. They only reach an app after you allow it. The switch is per machine.",
-        "skip": "Skip for now"
+        "info": "Agents can see and operate the apps on this machine, once you allow each app."
     },
     "done": {
         "title": "You're all set",
@@ -79,26 +86,26 @@
             "loggedIn_other": "{{clis}} are logged in.",
             "computer": "Computer use is on.",
             "logInLater": "Log in to {{clis}} later under Settings › Providers.",
-            "noProvider": "Log in to an agent CLI under Settings › Providers before your first chat.",
+            "noProvider": "Log in to an agent under Settings › Providers before your first chat.",
             "computerLater": "Turn on computer use later under Settings › Agents › Computer use."
         }
     },
     "about": {
         "label": "Set up Ruimte",
-        "description": "First-run tasks: how Ruimte works, agent CLIs and computer use."
+        "description": "How Ruimte works, your agents and computer use."
     },
     "firstRun": {
-        "body": "Ruimte can run your projects and agents on this computer, or only open the machines on your account.",
+        "body": "Run projects and agents on this computer, or only open the machines on your account.",
         "choices": "How Ruimte runs on this computer",
         "local": {
             "title": "Run agents on this computer",
-            "description": "Projects, terminals and agents run here. You can also open them from your other computers and your phone."
+            "description": "You can also open them from your other computers and your phone."
         },
         "none": {
             "title": "Only connect to my machines",
-            "description": "Sign in and open the machines on your account. No agents run on this computer."
+            "description": "Sign in to open them. No agents run on this computer."
         },
-        "note": "Ruimte restarts once to apply this. Change it later under Settings › Account.",
+        "note": "Ruimte restarts once. You can change this later under Settings › Account.",
         "continue": "Continue",
         "restarting": "Restarting…",
         "failed": "Ruimte could not save this choice. {{reason}}",

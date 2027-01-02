@@ -1,10 +1,10 @@
 {
     "ending": {
-        "alsoEnds_one": "Beëindigt ook de agent die hij opende. Zijn node en werk tot nu toe blijven op het canvas.",
-        "alsoEnds_other": "Beëindigt ook de {{count}} agents die hij opende. Hun nodes en werk tot nu toe blijven op het canvas.",
-        "stopsTask": "Beëindigt de agent en annuleert de taak. De chat die hem gaf, hoort er niets van. Zijn node blijft op het canvas staan.",
-        "stopsSubagents": "Stopt de turn en markeert de sub-agents van de chat als gestopt.",
-        "clears": "Stopt een lopende turn en verwijdert het gesprek, de bijlagen en plannen. De chat blijft."
+        "alsoEnds_one": "Beëindigt ook de agent die hij opende. Zijn node en werk blijven op het canvas.",
+        "alsoEnds_other": "Beëindigt ook de {{count}} agents die hij opende. Hun nodes en werk blijven op het canvas.",
+        "stopsTask": "Beëindigt de agent en annuleert zijn taak. Zijn node blijft, en de chat die de taak gaf hoort er niets van.",
+        "stopsSubagents": "Stopt de turn en de sub-agents van de chat.",
+        "clears": "Stopt de lopende turn en verwijdert de berichten, bijlagen en plannen. De chat blijft."
     },
     "dialog": {
         "stopTitle": "{{what}} stoppen?",
@@ -26,6 +26,7 @@
         "connecting": "Verbinden…",
         "onAccount": "{{provider}} ({{account}})",
         "projectDefault": "Projectstandaard",
+        "permissions": "Permissies",
         "newChat": "Nieuwe chat",
         "setup": "Agents instellen",
         "defaultModel": "Standaardmodel"

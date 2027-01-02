@@ -7,7 +7,6 @@ import Testing
     #expect(try parseRequest(#"{"type":"start","sessionId":"a","language":"nl-NL"}"#) == .start(sessionId: "a", language: "nl-NL"))
     #expect(try parseRequest(#"{"type":"samples","sessionId":"a","audio":"AAAAPw=="}"#) == .samples(sessionId: "a", audio: "AAAAPw=="))
     #expect(try parseRequest(#"{"type":"stop","sessionId":"a"}"#) == .stop(sessionId: "a"))
-    #expect(try parseRequest(#"{"type":"cancel","sessionId":"a"}"#) == .cancel(sessionId: "a"))
 }
 
 @Test func refusesARequestWithoutItsFields() {

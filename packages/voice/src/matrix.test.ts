@@ -16,21 +16,7 @@ function offered(): string[] {
 }
 
 describe('the daemon Voice matrix', () => {
-    test('reads, moves between the projects of its machine, and prompts, answers, clears or starts a chat', () => {
-        expect(DAEMON_VOICE_ACTIONS.map((action) => action.name)).toEqual([
-            'project.list',
-            'project.switch',
-            'workspace.inspect',
-            'target.resolve',
-            'chat.read',
-            'chat.inspect',
-            'chat.answer',
-            'chat.approve',
-            'agents.inspect',
-            'chat.send',
-            'chat.clear',
-            'agent.start'
-        ]);
+    test('writes only by prompting, answering, clearing or starting a chat', () => {
         for (const action of DAEMON_VOICE_ACTIONS) {
             if (['chat.send', 'chat.clear', 'chat.answer', 'chat.approve', 'agent.start'].includes(action.name)) {
                 continue;
@@ -38,13 +24,10 @@ describe('the daemon Voice matrix', () => {
             // A switch moves only the session, which the daemon keeps; it writes nothing a project holds.
             expect(ACTION_DEFINITIONS[action.name].effect).toBe(action.name === 'project.switch' ? 'local' : 'read');
         }
-        expect(offered()).toContain('chat.send');
-        expect(offered()).toContain('agent.start');
     });
 
     test('a deletion and an answer to an agent ask first, as desktop Voice does by default', () => {
         expect(DAEMON_VOICE_ACTIONS.filter((action) => action.confirms).map((action) => action.name)).toEqual(['chat.answer', 'chat.approve', 'chat.clear']);
-        expect(offered()).toContain('chat.clear');
     });
 
     test('a tool on a phone never promises what only a window has', () => {

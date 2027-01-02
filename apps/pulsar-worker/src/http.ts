@@ -1,10 +1,10 @@
 import { ADDRESS_BOOK_ERROR_STATUS, corsHeaders as corsHeadersFor, failureOf } from '@ruimte/pulsar';
 import type { z } from 'zod';
 
-// Every body the address book accepts is a few hundred bytes; this only keeps a large one from being parsed.
+// The largest ordinary body is a push envelope of a few KiB; this only keeps a larger one from being parsed. Native Apple sign-in passes a cap of its own.
 const MAX_BODY_BYTES = 16 * 1024;
 
-export { allowedOrigin, json } from '@ruimte/pulsar';
+export { allowedOrigin, json, withHeaders } from '@ruimte/pulsar';
 
 export const failure = failureOf(ADDRESS_BOOK_ERROR_STATUS);
 

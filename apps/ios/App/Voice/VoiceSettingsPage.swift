@@ -37,6 +37,27 @@ struct VoicePreferences: Equatable {
         return own.localizedString(forLanguageCode: id).map { $0.capitalized(with: own) } ?? id
     }
 
+    /// The languages of this device that Voice speaks, which the picker shows first.
+    static func suggestedLanguages(preferred: [String] = Locale.preferredLanguages, offered: [String] = languages)
+        -> [String]
+    {
+        var suggested: [String] = []
+        for identifier in preferred {
+            if let code = Locale(identifier: identifier).language.languageCode?.identifier, offered.contains(code),
+                !suggested.contains(code)
+            {
+                suggested.append(code)
+            }
+        }
+        return suggested
+    }
+
+    /// Every other language, in the order of the names a person reads.
+    static func otherLanguages(than suggested: [String], offered: [String] = languages) -> [String] {
+        offered.filter { !suggested.contains($0) }
+            .sorted { languageName($0).localizedStandardCompare(languageName($1)) == .orderedAscending }
+    }
+
     static func voiceName(_ id: String) -> String { id.capitalized }
 
     static func speechEagernessName(_ eagerness: VoiceMachinePreferencesSpeechEagerness) -> String {
@@ -54,23 +75,16 @@ struct VoiceSettingsPage: View {
     let runtime: AppRuntime
 
     var body: some View {
-        MobileForm {
+        PageList {
             ForEach(runtime.machines, id: \.id) { machine in
-                Section {
+                PageGroup(machine.name) {
                     VoiceMachineRows(voice: runtime.voice, session: runtime.session(for: machine))
-                } header: {
-                    MobileSectionTitle(machine.name)
-                } footer: {
-                    if machine.id == runtime.machines.last?.id {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(
-                                "Changes apply when you start the next conversation. Only an active conversation sends microphone audio to OpenAI."
-                            )
-                            Text("The key stays on the machine. Set it in Ruimte there, under Settings, Voice.")
-                        }
-                    }
                 }
             }
+            PageNote(
+                text: String(
+                    localized:
+                        "Changes apply to your next conversation. Audio goes to OpenAI only during a conversation."))
         }
         .navigationTitle("Voice")
         .navigationBarTitleDisplayMode(.inline)
@@ -84,40 +98,56 @@ private struct VoiceMachineRows: View {
     @State private var lease: MachineNavigationLease?
 
     var body: some View {
-        LabeledContent("OpenAI key", value: keyState)
-            .task {
-                if lease == nil { lease = MachineNavigationLease(session) }
-            }
-            .task(id: session.generation) {
-                guard session.connected else { return }
-                await voice.refreshKey(machineID: session.machine.id, client: session.rpc)
-                await voice.refreshPreferences(machineID: session.machine.id, client: session.rpc)
-            }
+        PageRow(
+            title: String(localized: "OpenAI key"),
+            subtitle: keyMissing
+                ? String(localized: "Set it in Ruimte on this machine, under Settings, Voice.") : nil,
+            wraps: keyMissing
+        ) {
+            EmptyView()
+        } trailing: {
+            Text(verbatim: keyState).foregroundStyle(keyMissing ? MobileStyle.statusNeedsYou : MobileStyle.muted)
+        }
+        .accessibilityElement(children: .combine)
+        .task {
+            if lease == nil { lease = MachineNavigationLease(session) }
+        }
+        .task(id: session.generation) {
+            guard session.connected else { return }
+            await voice.refreshKey(machineID: session.machine.id, client: session.rpc)
+            await voice.refreshPreferences(machineID: session.machine.id, client: session.rpc)
+        }
         if session.connected && voice.keepsPreferences(client: session.rpc) {
-            Picker("Language", selection: choice(\.language)) {
-                ForEach(VoicePreferences.languages, id: \.self) { id in
-                    Text(VoicePreferences.languageName(id)).tag(id)
-                }
+            let kept = voice.preferences(machineID: session.machine.id)
+            SettingLink(
+                title: String(localized: "Language"), value: VoicePreferences.languageName(kept.language)
+            ) {
+                VoiceLanguagePage(selection: choice(\.language))
             }
-            .pickerStyle(.navigationLink)
             .accessibilityIdentifier("settings.voice.language")
-            Picker("Voice", selection: choice(\.voice)) {
-                ForEach(VoicePreferences.voices, id: \.self) { id in
-                    Text(VoicePreferences.voiceName(id)).tag(id)
-                }
-            }
-            .pickerStyle(.menu)
+            SettingMenu(
+                title: String(localized: "Voice"), options: VoicePreferences.voices, label: VoicePreferences.voiceName,
+                selection: choice(\.voice)
+            )
             .accessibilityIdentifier("settings.voice.voice")
-            if voice.preferences(machineID: session.machine.id).speechEagerness != nil {
-                Picker("Reply speed", selection: choice(\.speechEagerness)) {
-                    ForEach(VoiceMachinePreferencesSpeechEagerness.allCases, id: \.self) { eagerness in
-                        Text(VoicePreferences.speechEagernessName(eagerness)).tag(Optional(eagerness.rawValue))
-                    }
-                }
-                .pickerStyle(.menu)
+            if kept.speechEagerness != nil {
+                SettingMenu(
+                    title: String(localized: "Reply speed"),
+                    options: VoiceMachinePreferencesSpeechEagerness.allCases.map { Optional($0.rawValue) },
+                    label: { value in
+                        value.flatMap(VoiceMachinePreferencesSpeechEagerness.init(rawValue:))
+                            .map(VoicePreferences.speechEagernessName) ?? value ?? ""
+                    },
+                    selection: choice(\.speechEagerness)
+                )
                 .accessibilityIdentifier("settings.voice.speechEagerness")
             }
         }
+    }
+
+    /// Whether the machine said it has no key, without which Voice does not work there.
+    private var keyMissing: Bool {
+        session.connected && session.rpc.answers(.voiceKeyStatus) && voice.keys[session.machine.id] == false
     }
 
     /// One field of what the machine keeps; a pick stores all, so a machine that stored none keeps what it showed.
@@ -138,7 +168,40 @@ private struct VoiceMachineRows: View {
         switch voice.keys[session.machine.id] {
         case true?: return String(localized: "Set")
         case false?: return String(localized: "Not set")
-        case nil: return String(localized: "Checking")
+        case nil:
+            return voice.uncheckedKeys.contains(session.machine.id)
+                ? String(localized: "Could not check") : String(localized: "Checking")
+        }
+    }
+}
+
+/// The language Voice speaks on a machine: this device's own first, then every other.
+private struct VoiceLanguagePage: View {
+    @Binding var selection: String
+    @Environment(\.dismiss) private var dismiss
+    private let suggested = VoicePreferences.suggestedLanguages()
+
+    var body: some View {
+        PageList {
+            if !suggested.isEmpty {
+                PageGroup(String(localized: "Suggested")) { rows(suggested) }
+            }
+            PageGroup(String(localized: "All languages")) { rows(VoicePreferences.otherLanguages(than: suggested)) }
+        }
+        .navigationTitle("Language")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func rows(_ languages: [String]) -> some View {
+        ForEach(languages, id: \.self) { id in
+            Button {
+                selection = id
+                dismiss()
+            } label: {
+                PageRow(title: VoicePreferences.languageName(id)) { PageCheck(checked: id == selection) }
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(id == selection ? .isSelected : [])
         }
     }
 }

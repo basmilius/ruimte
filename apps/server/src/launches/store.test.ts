@@ -1,14 +1,15 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
 import { fileExists } from '@adecore/utils/fs';
 import type { LaunchConfig, LaunchConfigEntry } from '@ruimte/contracts';
+import { PROJECT_WRITE_IO } from '../projects/project-write.ts';
 import { CommandApprovals } from '../sessions/command-approvals.ts';
 import type { SessionEvent } from '../wire.ts';
-import { launchDigest, type LaunchStore, type WorktreeTaskChoices } from './store.ts';
-import { editLaunchOnDisk, launchStoreFor } from './test-helpers.ts';
+import { launchDigest, type LaunchStore } from './store.ts';
+import { choicesIn, editLaunchOnDisk, launchStoreFor } from './test-helpers.ts';
 
 let root: string;
 let folder: string;
@@ -136,6 +137,107 @@ describe('LaunchStore', () => {
         await expect(store.save('p1', 0, [server, group])).rejects.toMatchObject({ code: 'launches-invalid' });
         await store.save('p1', 0, [server, { ...group, launches: ['run-server'] }]);
         expect((await store.read('p1')).approved).toEqual(['run-server', 'all']);
+    });
+
+    test('a group that names a launch a pull removed is approved by the launches it still starts', async () => {
+        const group: LaunchConfigEntry = { id: 'all', name: 'All', kind: 'group', launches: ['run-server', 'run-tests'], shared: false };
+        await store.save('p1', 0, [server, tests, group]);
+        await writeFile(sharedPath(), JSON.stringify({ version: 1, launches: [] }));
+        await store.approveTogether('p1', () => null);
+
+        expect((await store.read('p1')).approved).toEqual(['run-tests', 'all']);
+    });
+
+    test('a file a merge left broken is never written over, by a person or an agent', async () => {
+        await store.save('p1', 0, [server, tests]);
+        const conflicted = `<<<<<<< HEAD\n${await readFile(sharedPath(), 'utf8')}=======\n{}\n>>>>>>> main\n`;
+        await writeFile(sharedPath(), conflicted);
+        const { rev, launches } = await store.read('p1');
+        const { shared: _shared, ...launch } = { ...server, name: 'Renamed' };
+
+        await expect(
+            store.save(
+                'p1',
+                rev,
+                launches.map((entry) => ({ ...entry, name: 'Renamed' }))
+            )
+        ).rejects.toMatchObject({ code: 'launches-invalid' });
+        await expect(store.saveByAgent('p1', launch, true)).rejects.toMatchObject({ code: 'launches-invalid' });
+        expect(await readFile(sharedPath(), 'utf8')).toBe(conflicted);
+    });
+
+    test('a file a merge broke before the first read stays where it is and refuses a save until it is repaired', async () => {
+        const conflicted = '<<<<<<< HEAD\n{ "version": 1 }\n=======\n{}\n>>>>>>> main\n';
+        await mkdir(dirname(sharedPath()), { recursive: true });
+        await writeFile(sharedPath(), conflicted);
+        const warned = spyOn(console, 'warn').mockImplementation(() => undefined);
+
+        try {
+            const { rev } = await store.read('p1');
+            await expect(store.save('p1', rev, [server])).rejects.toMatchObject({ code: 'launches-invalid' });
+            expect(await readFile(sharedPath(), 'utf8')).toBe(conflicted);
+
+            await writeFile(sharedPath(), JSON.stringify({ version: 1, launches: [] }));
+            await store.approveTogether('p1', () => null);
+            await store.save('p1', (await store.read('p1')).rev, [server]);
+        } finally {
+            warned.mockRestore();
+        }
+
+        expect((await store.read('p1')).launches.map((launch) => launch.id)).toEqual(['run-server']);
+    });
+
+    test('a shared launch the project does not have now keeps its overlay through a save', async () => {
+        const overlay = { env: { TOKEN: 'secret' } };
+        await store.save('p1', 0, [{ ...server, overlay }, tests]);
+        const file = await readFile(sharedPath(), 'utf8');
+        await writeFile(sharedPath(), JSON.stringify({ version: 1, launches: [] }));
+        const { shared: _shared, ...task } = tests;
+        await store.saveByAgent('p1', { ...task, name: 'All tests' }, false);
+        await writeFile(sharedPath(), file);
+        await store.approveTogether('p1', () => null);
+
+        const document = await store.read('p1');
+        expect(document.launches.find((launch) => launch.id === 'run-server')?.overlay).toEqual(overlay);
+
+        // Out of the list of a save that knew it, it goes with its overlay.
+        await store.save(
+            'p1',
+            document.rev,
+            document.launches.filter((launch) => launch.id !== 'run-server')
+        );
+        expect(JSON.parse(await readFile(privatePath(), 'utf8')).overlays).toEqual({});
+    });
+
+    test('an overlay field that is null survives a save', async () => {
+        const overlay = { note: null } as LaunchConfigEntry['overlay'];
+        await store.save('p1', 0, [{ ...server, overlay }]);
+        expect(JSON.parse(await readFile(privatePath(), 'utf8')).overlays).toEqual({ 'run-server': { note: null } });
+    });
+
+    test('a save cut off between its two files is finished, so a launch that is no longer shared is not lost', async () => {
+        await store.save('p1', 0, [server]);
+        let failed = false;
+        const crashing = launchStoreFor(folder, approvals, fake, {
+            io: {
+                remove: PROJECT_WRITE_IO.remove,
+                write: async (path, ...rest) => {
+                    if (path === privatePath() && !failed) {
+                        failed = true;
+                        throw new Error('Injected write failure');
+                    }
+                    await PROJECT_WRITE_IO.write(path, ...rest);
+                }
+            }
+        });
+        await expect(crashing.save('p1', 1, [{ ...server, shared: false }])).rejects.toThrow('Injected write failure');
+        crashing.closeAll();
+
+        const restarted = launchStoreFor(folder, approvals, fake);
+        expect((await restarted.read('p1')).launches.map((launch) => [launch.id, launch.shared])).toEqual([['run-server', false]]);
+        expect(JSON.parse(await readFile(sharedPath(), 'utf8')).launches).toEqual([]);
+        expect(await fileExists(join(folder, '.ruimte', 'private', 'pending-launches.json'))).toBe(false);
+        restarted.closeAll();
     });
 
     test('an unknown field and an unknown kind survive a save', async () => {
@@ -382,26 +484,13 @@ describe('a save by an agent in Full access', () => {
     });
 });
 
-function choicesIn(chosen: Record<string, string>): WorktreeTaskChoices {
-    return {
-        choiceOf: (projectId) => (chosen[projectId] === undefined ? null : { launchId: chosen[projectId] }),
-        choose: async (projectId, launchId) => {
-            if (launchId === null) {
-                delete chosen[projectId];
-            } else {
-                chosen[projectId] = launchId;
-            }
-        }
-    };
-}
-
 describe('after a worktree chat settles', () => {
     let chosen: Record<string, string>;
     let choosing: LaunchStore;
 
     beforeEach(() => {
         chosen = {};
-        choosing = launchStoreFor(folder, approvals, fake, { afterSettle: choicesIn(chosen), beforeStart: choicesIn({}) });
+        choosing = launchStoreFor(folder, approvals, fake, { afterSettle: choicesIn(chosen) });
     });
 
     afterEach(() => {

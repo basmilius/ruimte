@@ -1,10 +1,9 @@
 'use client';
 
-import { FileIcon, PanelHeader, SectionLabel } from '@adecore/ui';
-import { ChevronDown, ChevronRight, FileText, Folder, Hash, type LucideIcon, X } from 'lucide-react';
+import { FileIcon } from '@adecore/ui';
+import { ChevronDown, ChevronRight, FileText, Folder, Hash, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { AppWindow, Rail, type RailPanel, Sidebar, type SidebarRow, TopRow } from '../../app/chrome.tsx';
-import { IconButton, Separator } from '../../app/primitives.tsx';
+import { AppWindow, PanelBar, Rail, type RailPanel, Sidebar, type SidebarRow, TopRow } from '../../app/chrome.tsx';
 
 /* The views most guide scenes show in the sidebar: a canvas with its agent, the dev server and a file. */
 const VIEWS: readonly SidebarRow[] = [
@@ -34,7 +33,7 @@ export function GuideWindow({
             <AppWindow
                 sidebar={<Sidebar waiting={[]} rows={rows.map((row) => ({ ...row, selected: row.id === selected }))} />}
                 toolbar={<TopRow view={view} />}
-                rail={<Rail panel={panel} />}
+                rail={<Rail panel={panel} panelOpen={sidePanel !== undefined} />}
                 sidePanel={sidePanel}
             >
                 {children}
@@ -44,8 +43,8 @@ export function GuideWindow({
 }
 
 /*
- * A panel from the rail (`shell/Panel.tsx`): ADE CORE's 48px `PanelHeader` with the panel's name as a
- * section label, the panel's own buttons, and the close button after a separator.
+ * A panel from the rail (`shell/Panel.tsx`): its name and its own buttons over what it shows. It closes from its
+ * button in the rail.
  */
 export function SidePanel({
     title,
@@ -63,13 +62,10 @@ export function SidePanel({
 }) {
     return (
         <aside className="flex shrink-0 flex-col" style={{ width }}>
-            <PanelHeader>
+            <PanelBar title={title}>
                 {leading}
-                {title !== undefined && <SectionLabel className="shrink-0">{title}</SectionLabel>}
                 <span className="flex grow items-center justify-end gap-1">{actions}</span>
-                {actions !== undefined && <Separator />}
-                <IconButton icon={X} size="sm" />
-            </PanelHeader>
+            </PanelBar>
             <div className="flex min-h-0 grow flex-col">{children}</div>
         </aside>
     );

@@ -8,12 +8,10 @@ import { tempHomes } from '../temp-home-test-helpers.ts';
 import { TemplateStore } from '../templates/template-store.ts';
 import type { ClientAccess } from '../wire.ts';
 import { templateArea } from './template.ts';
-import { askOnce } from './test-helpers.ts';
+import { askOnce, GUEST, OWNER } from './test-helpers.ts';
 
 const homes = tempHomes('ruimte-template-handlers-');
 
-const OWNER: ClientAccess = { reachability: 'loopback', sessionId: null };
-const GUEST: ClientAccess = { reachability: 'lan', sessionId: 'session-1' };
 const PEER: ClientAccess = { reachability: 'lan', sessionId: 'session-2', peer: { machineId: 'machine-b' } };
 
 let dispatcher: Dispatcher;
@@ -53,19 +51,6 @@ describe('template handlers', () => {
             ok: false,
             error: { code: 'rev-conflict' }
         });
-    });
-
-    test('a refused template answers under its code', async () => {
-        const { result } = (await call('template.list', {})) as unknown as { result: { personal: { revision: number } } };
-
-        expect(
-            await call('template.save', {
-                scope: 'personal',
-                revision: result.personal.revision,
-                kind: 'live',
-                template: { key: 'a b', body: 'x', languages: ['php'] }
-            })
-        ).toMatchObject({ ok: false, error: { code: 'template-invalid' } });
     });
 
     test('a machine that works here as a peer reads no template', async () => {

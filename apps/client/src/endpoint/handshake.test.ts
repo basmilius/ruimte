@@ -2,36 +2,18 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { DesktopBridge } from '@/desktop/bridge';
 import { LOCAL_ENDPOINT_ID, useEndpoints, type Endpoint } from '@/state/endpoints';
 import { httpUrlFor } from '@/transport/machine-url';
+import { endpoint } from '../../testing/fake-link';
 import { forgetTicket, rememberLocalSecret, rememberTicket } from '../transport-api/credentials';
 import { socketAddressFor } from './handshake';
 
 const DAEMON_ID = 'daemon-xyz';
 
 function row(overrides: Partial<Endpoint> = {}): Endpoint {
-    return {
-        id: DAEMON_ID,
-        label: 'the box',
-        httpBaseUrl: 'http://box:4210',
-        wsBaseUrl: 'ws://box:4210',
-        reachability: 'lan',
-        daemonId: DAEMON_ID,
-        daemonPublicKey: null,
-        ...overrides
-    };
+    return endpoint(DAEMON_ID, { httpBaseUrl: 'http://box:4210', wsBaseUrl: 'ws://box:4210', ...overrides });
 }
 
 let asked: string[];
 const realFetch = globalThis.fetch;
-
-/* Answers the routes it is given and records what was asked, so a test can say which the client reached. */
-function serve(routes: Record<string, () => Promise<Response> | Response>): void {
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
-        const url = String(input);
-        asked.push(url);
-        const route = Object.entries(routes).find(([path]) => url.endsWith(path));
-        return route ? route[1]() : new Response('Not found', { status: 404 });
-    }) as typeof fetch;
-}
 
 beforeEach(() => {
     asked = [];
@@ -45,7 +27,10 @@ afterEach(() => {
 
 describe('the address a socket opens on', () => {
     test('a row of another machine asks nothing over HTTP and sends the ticket it has', async () => {
-        serve({});
+        globalThis.fetch = (async (input: RequestInfo | URL) => {
+            asked.push(String(input));
+            return new Response('Not found', { status: 404 });
+        }) as typeof fetch;
         useEndpoints.setState({ endpoints: [row({ daemonPublicKey: 'A'.repeat(43) })] });
         rememberTicket(DAEMON_ID, 'ticket-1');
         expect(await socketAddressFor(DAEMON_ID)).toBe('ws://box:4210/ws?token=ticket-1');

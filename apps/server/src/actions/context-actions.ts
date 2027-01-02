@@ -3,6 +3,7 @@ import { ToolRefusal } from '@adecore/agents/context';
 import type { ActionHandlers } from '@ruimte/actions';
 import { canvasContextSources, isHiddenCanvasView, type ContextSource } from '@ruimte/contracts';
 import { snoozedAt } from '../agent-calls/host.ts';
+import { ownChatsRefusal } from '../agent-calls/reach.ts';
 import { arrangedCanvas, canvasHolding, isChatView, notOnView, viewRequired } from '../canvas/chat-view.ts';
 import { refuseOtherMachine } from '../canvas/remote-node.ts';
 import type { ContextHost } from '../context/agent-host.ts';
@@ -72,6 +73,30 @@ async function externalSource({ host, place }: ServerActionContext, sourceId: st
     return source !== undefined && EXTERNAL_KINDS.has(source.kind) ? source : null;
 }
 
+/*
+ * Another chat of the caller's own project, which the switch for the other projects opens to it without a line; null for
+ * anything else, whose refusal then stays what it was. An id written into the project file may be a chat of
+ * another project, so where the chat really stands counts.
+ */
+async function ownProjectChat({ host }: ServerActionContext, caller: string, sourceId: string): Promise<ContextSource | null> {
+    const own = host.projects.locate(caller);
+
+    if (own === null || (await ownChatsRefusal(host, caller)) !== null) {
+        return null;
+    }
+
+    const views = (await host.projects.read(own.projectId)).views.filter((view) => !isHiddenCanvasView(view));
+    const reference = resolveReference(views, sourceId, own.folder);
+
+    if (reference === null || reference.kind !== 'chat') {
+        return null;
+    }
+
+    const source = reference.sources.find((candidate) => candidate.id === sourceId) ?? reference.sources[0];
+
+    return source !== undefined && source.id !== caller && host.projects.locate(source.id)?.projectId === own.projectId ? source : null;
+}
+
 /* Why a chat view's read of a node found nothing: it named no canvas, which is what stands in for a line. */
 async function chatViewRefusal(context: ServerActionContext, caller: string, sourceId: string): Promise<ToolRefusal | null> {
     const { host } = context;
@@ -98,9 +123,28 @@ export const contextActions: ActionHandlers<ServerActionContext> = {
                 })
         }
     }),
+    'context.find': async ({ query }, { actor, context }) => {
+        const finder = hostService(context, 'chatFinder', 'no-chats', 'This machine reads no chats');
+        const refusal = await ownChatsRefusal(context.host, actor.id);
+
+        if (refusal !== null) {
+            throw refusal;
+        }
+
+        return { output: await finder.find(context.place.projectId, query, actor.id) };
+    },
     'context.read': async ({ sourceId, tail, subagent, viewId, form }, { actor, context }) => {
         const store = contextOf(context);
         refuseOtherMachine(context.host, sourceId);
+
+        // A source no line opens, which stands in the project of the call.
+        const readUnlinked = async (source: ContextSource) => ({
+            output:
+                form == null
+                    ? await store.answerSource(actor.id, source, tail ?? null, subagent ?? null, context.place.projectId)
+                    : await readInForm(context, actor.id, source, form)
+        });
+
         if (context.origin !== undefined) {
             if (viewId != null) {
                 throw new ToolRefusal('bad-arguments', 'project reads every node of that project without view; leave view out');
@@ -113,27 +157,29 @@ export const contextActions: ActionHandlers<ServerActionContext> = {
             if (source === undefined) {
                 throw new ContextRefusal('unreadable', `${sourceId} is in ${context.place.projectId}, but it holds nothing to read`);
             }
-            if (form != null) {
-                return { output: await readInForm(context, actor.id, source, form) };
-            }
-            return { output: await store.answerSource(actor.id, source, tail ?? null, subagent ?? null, context.place.projectId) };
+            return readUnlinked(source);
         }
         const external = context.external !== undefined && viewId == null ? await externalSource(context, sourceId) : null;
         if (external !== null) {
-            if (form != null) {
-                return { output: await readInForm(context, actor.id, external, form) };
-            }
-            return { output: await store.answerSource(actor.id, external, tail ?? null, subagent ?? null, context.place.projectId) };
+            return readUnlinked(external);
         }
         const whole = store
-            .referenced?.(actor.id)
+            .referenced(actor.id)
             .find((reference) => reference.id === sourceId && (reference.kind === 'canvas' || reference.kind === 'database'));
         if (whole) {
             return { output: await readReference(context, actor.id, whole, form ?? null) };
         }
+        if (actor.kind === 'agent' && viewId == null && store.sourceFor(actor.id, sourceId) === null) {
+            const own = await ownProjectChat(context, actor.id, sourceId);
+
+            if (own !== null) {
+                return readUnlinked(own);
+            }
+        }
+
         const arranged = viewId == null ? null : await arrangedSource(context, actor.id, sourceId, viewId);
         if (form != null) {
-            const source = arranged ?? store.sourceFor?.(actor.id, sourceId) ?? null;
+            const source = arranged ?? store.sourceFor(actor.id, sourceId);
             if (source === null) {
                 // The read whole says why this id is not the caller's to read, which holds for every form of it.
                 await store.answer(actor.id, sourceId, null, null);

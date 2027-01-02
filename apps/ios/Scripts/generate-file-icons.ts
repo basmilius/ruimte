@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { packageDirectory, root, writeGenerated } from './generated.ts';
+import { packageDirectory, root, swiftString, writeGenerated } from './generated.ts';
 
 // The set the desktop's `FileIcon` draws, from the `@adecore/ui` the client pins, so a file wears the same glyph and hue.
 const ui = packageDirectory('@adecore/ui', resolve(root, '../client/package.json'));
 const seti = await import(resolve(ui, 'src/seti-icons.ts'));
 const { FILE_TREE_ICONS, fileIconFor } = await import(resolve(ui, 'src/file-icon.ts'));
 
-const sheet: string = seti.SETI_SPRITE_SHEET;
+// A glyph is only ever filled, and a fill closes its contours itself, so the Swift reader needs no `Z`.
+const sheet: string = seti.SETI_SPRITE_SHEET.replace(/ d="[^"]+"/g, (path: string) => path.replaceAll('Z', ''));
 const glyphs = [...sheet.matchAll(/<symbol id="seti-glyph-([^"]+)" viewBox="([^"]+)"><path fill="currentColor" d="([^"]+)"\/><\/symbol>/g)];
 const symbols = [...sheet.matchAll(/<symbol id="seti-(?!glyph-)([a-z]+)-([^"]+)" viewBox="0 0 16 16"><use href="#seti-glyph-([^"]+)"\/><\/symbol>/g)];
 if (glyphs.length === 0 || symbols.length === 0) {
@@ -36,10 +37,6 @@ for (const hue of hues) {
     if (hueValues.get(hue)?.length !== 2) {
         throw new Error(`theme.css no longer has a light and a dark --file-icon-${hue}`);
     }
-}
-
-function swiftString(value: string): string {
-    return `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
 }
 
 function hex(value: string): string {

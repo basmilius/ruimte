@@ -113,11 +113,11 @@ export function useDomFind(find: FindState, contentRef: RefObject<HTMLElement | 
             }
         });
         observer.observe(element, { subtree: true, childList: true, characterData: true });
-        const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
-        resize?.observe(box);
+        const resize = new ResizeObserver(measure);
+        resize.observe(box);
         return () => {
             observer.disconnect();
-            resize?.disconnect();
+            resize.disconnect();
             cancelAnimationFrame(frame);
             clearFindHighlights(owner);
         };

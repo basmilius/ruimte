@@ -51,6 +51,8 @@ export const HOME_FOLDERS = {
     checkpoints: 'checkpoints',
     /* The shots agents take of a browser, a window or a device. */
     screenshots: 'screenshots',
+    /* The throwaway profiles of the browsers agents run, one folder per browser. */
+    browserRuns: 'browser-runs',
     /* A person's captures and recordings of a device. */
     deviceCaptures: 'device-captures',
     /* The helper of computer use: its socket, its overlay words and the shots it takes. */
@@ -72,7 +74,7 @@ export const HOME_FOLDERS = {
 export type HomeFolder = keyof typeof HOME_FOLDERS;
 
 /* The shots computer use takes, under its helper's folder. */
-export const COMPUTER_USE_SCREENSHOTS = 'screenshots';
+const COMPUTER_USE_SCREENSHOTS = 'screenshots';
 
 export function homeFolder(home: string, folder: HomeFolder): string {
     return join(home, HOME_FOLDERS[folder]);

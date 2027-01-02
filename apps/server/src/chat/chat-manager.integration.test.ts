@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 import { AttachmentStore, type ChatCore } from '@adecore/agents/chat';
 import { killQuietly, processAlive } from '../process-test-helpers.ts';
 import { ProviderRegistry } from '../providers/registry.ts';
-import { OPEN_BOUNDS } from '../sessions/open-bounds-test-helpers.ts';
 import { waitFor } from '../sessions/test-helpers.ts';
 import { testChatManager } from './chat-manager-test-helpers.ts';
 import { retire } from './chat-manager.fixture.test.ts';
@@ -30,7 +29,6 @@ let recorder: ChatRecorder;
 beforeEach(async () => {
     home = await mkdtemp(join(tmpdir(), 'ruimte-chat-integration-'));
     manager = testChatManager({
-        ...OPEN_BOUNDS,
         providers,
         attachments: new AttachmentStore(home),
         env: { PATH: process.env.PATH, HOME: home }

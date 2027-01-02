@@ -7,6 +7,8 @@ struct ChatReferable: Equatable, Identifiable, Sendable {
         /// What stands on the canvas the chat is a node of.
         case canvas
         case views
+        /// What agents saved in the project's Output.
+        case output
     }
 
     let id: String
@@ -46,6 +48,10 @@ struct ChatReferenceSource {
     /// Whether the machine resolves `references` on `chat.send` (`viewReferences` in `endpoint.info`).
     var viewReferences: () -> Bool = { false }
 }
+
+/// Whether the id is that of a person's external MCP client, which has no chat, as the daemon's `isExternalActor` reads
+/// it.
+func isExternalActor(_ id: String) -> Bool { id.hasPrefix("external-") }
 
 /// The views a person picked from, what each id is spelled as, and how `#Name` in a reply is found. Mirrors the
 /// desktop's `projectReferables` and the shared composer's matchers, so both clients offer and send the same.
@@ -133,6 +139,36 @@ enum ChatReferables {
             }
     }
 
+    /// The project's Output, each artifact at its latest version. Mirrors the desktop's `useOutputReferables`.
+    static func output(_ artifacts: [ArtifactSummary]) -> [ChatReferable] {
+        artifacts.map {
+            ChatReferable(
+                id: artifactID($0.artifactId, version: $0.latest.versionId), name: $0.title, kind: "artifact",
+                detail: OutputKind.label($0.kind), group: .output, icon: outputIcon)
+        }
+    }
+
+    static let outputIcon = "package"
+
+    /// What a `#` to one version of an artifact goes by among the references of a message, as the contract's
+    /// `artifactReferenceId`.
+    static func artifactID(_ artifact: String, version: String) -> String { "artifact:\(artifact):\(version)" }
+
+    static func artifact(_ id: String) -> (artifactID: String, versionID: String)? {
+        let parts = id.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 3, parts[0] == "artifact", !parts[1].isEmpty, !parts[2].isEmpty else { return nil }
+        return (parts[1], parts[2])
+    }
+
+    /// The artifact page a chip opens: the latest version as itself, an earlier one pinned.
+    static func outputDestination(_ id: String, artifacts: [ArtifactSummary]) -> ChatOutputOpen? {
+        guard let named = artifact(id) else { return nil }
+        let kept = artifacts.first { $0.artifactId == named.artifactID }
+        return ChatOutputOpen(
+            artifactID: named.artifactID, title: kept?.title ?? "",
+            versionID: kept?.latest.versionId == named.versionID ? nil : named.versionID)
+    }
+
     /// A text on a canvas is no view or node kind of the project, so the table does not hold it.
     private static func isOffered(_ kind: String) -> Bool { kind == "text" || ProjectKinds.isReferable(kind) }
 
@@ -154,8 +190,12 @@ enum ChatReferables {
         let parentIDs = chatsOnly ? [] : Set(found.flatMap { parents(of: $0) })
         let matches = items.filter { foundIDs.contains($0.id) || parentIDs.contains($0.id) }
         var taken: [String: Int] = [:]
-        return (matches.filter { $0.group == .canvas } + matches.filter { $0.group == .views }).filter { item in
-            let section = item.section?.id ?? ""
+        // The Output of the chat's own project comes before what other projects have.
+        let own = matches.filter { $0.group == .views && $0.section?.current != false }
+        let others = matches.filter { $0.group == .views && $0.section?.current == false }
+        let ordered = matches.filter { $0.group == .canvas } + own + matches.filter { $0.group == .output } + others
+        return ordered.filter { item in
+            let section = item.group == .output ? "output" : item.section?.id ?? ""
             taken[section, default: 0] += 1
             return taken[section, default: 0] <= limit
         }
@@ -194,6 +234,15 @@ enum ChatReferables {
         }
     }
 
+    /// The words over a group in the menu.
+    static func heading(_ group: ChatReferable.Group) -> String {
+        switch group {
+        case .canvas: String(localized: "On this canvas")
+        case .views: String(localized: "Views")
+        case .output: String(localized: "Output")
+        }
+    }
+
     static func url(_ id: String) -> URL? {
         var components = URLComponents()
         components.scheme = "ruimte-reference"
@@ -207,11 +256,15 @@ enum ChatReferables {
         return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value
     }
 
-    /// The view and node a chip opens: a view as itself, a node on its canvas, and a text as the canvas it is on.
+    /// The view and node a chip opens: a view as itself, a node on its canvas, a later chat of a design as that design,
+    /// and a text as the canvas it is on.
     static func destination(_ id: String, views: [StoredView]) -> (viewID: String, nodeID: String)? {
         if views.contains(where: { $0.id == id }) { return (id, id) }
+        for case .design(let view) in views where (view.chats ?? []).contains(where: { $0["id"]?.stringValue == id }) {
+            return (view.id, view.id)
+        }
         for case .canvas(let view) in views {
-            if view.nodes.contains(where: { $0.id == id }) { return (view.id, id) }
+            if let node = view.nodes.first(where: { holdsChat($0, id) }) { return (view.id, node.id) }
             if view.texts.contains(where: { $0.id == id }) { return (view.id, view.id) }
         }
         // A drawing or diagram node stands for its view, which a sidebar may not list but the project holds.

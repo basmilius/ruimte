@@ -17,7 +17,7 @@ let tick = 0;
  * ten seconds without a frame, so the pets hold still until someone is back at this window.
  */
 function away(): boolean {
-    return typeof document !== 'undefined' && (document.hidden || !document.hasFocus());
+    return document.hidden || !document.hasFocus();
 }
 
 /* The next beat on a grid of the document's clock, so a late timer does not drift and every pet keeps one phase.

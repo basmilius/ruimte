@@ -14,6 +14,13 @@ export class BinaryReply {
     }
 }
 
+/*
+ * The requests whose answer hardly differs from one asking to the next: every chat on a canvas asks for its
+ * skills, and a client asks for the providers from several places. What is here shares a compression window per
+ * request, so it holds nothing a person keeps from others, such as a file or a secret.
+ */
+const REPEATING_REPLIES: ReadonlySet<RequestType> = new Set(['skills.list', 'provider.list']);
+
 type Handler<T extends RequestType> = (
     payload: RequestMap[T]['payload'],
     client: ClientConnection
@@ -24,6 +31,8 @@ export type UsageCount = UsageReportCounter | { counter: UsageReportCounter; onc
 
 /* Told of every request the dispatcher answers, so what counts or times them stays out of its imports. */
 interface RequestObserver {
+    /* Runs the handler, and then the sending of its answer, so an observer knows what is under way. */
+    around?<Result>(type: RequestType, run: () => Result): Result;
     started?(type: RequestType): void;
     answered?(type: RequestType, ms: number, counts: readonly UsageCount[]): void;
 }
@@ -86,8 +95,8 @@ export class Dispatcher {
         this.observers.push(observer);
     }
 
-    has(type: RequestType): boolean {
-        return this.handlers.has(type);
+    private around<Result>(type: RequestType, run: () => Result): Result {
+        return this.observers.reduce<() => Result>((inner, observer) => (observer.around ? () => observer.around!(type, inner) : inner), run)();
     }
 
     types(): RequestType[] {
@@ -144,17 +153,17 @@ export class Dispatcher {
         }
 
         try {
-            const result = await handler(payloadParse.data, client);
+            const result = await this.around(type, () => handler(payloadParse.data, client));
             const elapsed = performance.now() - started;
             const counted = this.counts.get(type)?.(payloadParse.data as never) ?? [];
             for (const observer of this.observers) {
                 observer.answered?.(type, elapsed, counted);
             }
             if (result instanceof BinaryReply && client.sendBinary) {
-                client.sendBinary(result.encode(id));
+                this.around(type, () => client.sendBinary?.(result.encode(id)));
                 return;
             }
-            client.send({ id, ok: true, result });
+            this.around(type, () => client.send({ id, ok: true, result }, REPEATING_REPLIES.has(type) ? type : undefined));
         } catch (e) {
             if (e instanceof CodedError) {
                 client.send(errorReply(id, e.code, e.message));

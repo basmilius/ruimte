@@ -2,9 +2,8 @@ import SwiftUI
 
 private enum UiTreeRow {
     /// Lower than the 44 points a lone control gets, so a tree of thirty files stays one screen.
-    static let height: CGFloat = 36
+    static let height: CGFloat = 32
     static let indent: CGFloat = 16
-    static let font = Font.system(.footnote, design: .monospaced)
 }
 
 struct UiTreeView: View {
@@ -14,7 +13,6 @@ struct UiTreeView: View {
     var body: some View {
         UiNodesView(nodes: node.children, parent: node.type, context: context, spacing: 0)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .uiTile(flat: true, vertical: 6)
             .accessibilityElement(children: .contain)
             .accessibilityLabel(String(localized: "Tree"))
     }
@@ -34,9 +32,11 @@ struct UiBranchView: View {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { context.local.setFlag(key, !open) }
             } label: {
                 HStack(spacing: 8) {
+                    Image(lucide: "chevron-right", size: 12).foregroundStyle(MobileStyle.faint)
+                        .rotationEffect(.degrees(open ? 90 : 0)).accessibilityHidden(true)
                     Image(lucide: open ? "folder-open" : "folder", size: 14).foregroundStyle(MobileStyle.muted)
                         .accessibilityHidden(true)
-                    Text(node.string("label") ?? "").font(UiTreeRow.font).foregroundStyle(MobileStyle.text)
+                    Text(node.string("label") ?? "").foregroundStyle(MobileStyle.text)
                         .lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                 }
@@ -53,7 +53,8 @@ struct UiBranchView: View {
 }
 
 /// Named by its children, or by its file without them. With a path the machine can open, the row opens it as a File
-/// link does; one it cannot stays the same text, since a tree shows a structure before it links.
+/// link does; one it cannot stays the same text, since a tree shows a structure before it links. The tone colors the
+/// detail, which says what is up with the leaf, and the name only where there is none.
 struct UiLeafView: View {
     let node: UiNode
     let context: UiRenderContext
@@ -77,13 +78,12 @@ struct UiLeafView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityValue(UiToneStyle.word(node.tone))
-        .popover(isPresented: $reason.isPresent()) {
-            Text(reason ?? "").font(.footnote).padding(12).presentationCompactAdaptation(.popover)
-        }
+        .uiReason($reason)
     }
 
     private func row(path: String?) -> some View {
         let written = node.label
+        let detail = node.string("detail") ?? ""
         return HStack(spacing: 8) {
             Group {
                 if path == nil {
@@ -93,14 +93,17 @@ struct UiLeafView: View {
                 }
             }
             .frame(width: 14, height: 14).accessibilityHidden(true)
-            Text(written.isEmpty ? path.map(UiFormat.baseName) ?? "" : written).font(UiTreeRow.font)
-                .foregroundStyle(node.tone.map(UiToneStyle.color) ?? MobileStyle.text)
+            Text(written.isEmpty ? path.map(UiFormat.baseName) ?? "" : written)
+                .foregroundStyle(
+                    detail.isEmpty ? node.tone.map(UiToneStyle.color) ?? MobileStyle.text : MobileStyle.text
+                )
                 .lineLimit(1).truncationMode(.middle)
-            Spacer(minLength: 8)
-            if let detail = node.string("detail"), !detail.isEmpty {
-                Text(detail).font(.caption).foregroundStyle(MobileStyle.muted).lineLimit(1)
+            if !detail.isEmpty {
+                Text(detail).foregroundStyle(UiToneStyle.color(node.tone ?? .neutral)).lineLimit(1)
             }
+            Spacer(minLength: 0)
         }
-        .frame(minHeight: UiTreeRow.height)
+        // In line with the folders beside it, past their chevron.
+        .padding(.leading, 20).frame(minHeight: UiTreeRow.height)
     }
 }

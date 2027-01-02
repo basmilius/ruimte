@@ -1,7 +1,9 @@
+import { parseArgs } from 'node:util';
 import { Dispatcher } from '../../apps/server/src/dispatcher.ts';
 import { portsArea } from '../../apps/server/src/handlers/ports.ts';
 import { connectLoopback } from '../../apps/server/src/ports/port-connect.ts';
 import { PortStreams } from '../../apps/server/src/ports/port-streams.ts';
+import { realTimers } from '../../apps/server/src/timers.ts';
 import type { ClientConnection } from '../../apps/server/src/wire.ts';
 
 /*
@@ -10,25 +12,20 @@ import type { ClientConnection } from '../../apps/server/src/wire.ts';
  *
  *   bun scripts/measure-machine-ports/machine.ts --rtt 100
  */
-const rtt = Number(process.argv[process.argv.indexOf('--rtt') + 1] ?? 0) || 0;
+const { values } = parseArgs({ options: { rtt: { type: 'string', default: '0' }, map: { type: 'string', default: '0:0' } } });
+const rtt = Number(values.rtt) || 0;
 
 /*
  * `--map 5173:40123` stands the site on 40123 in for port 5173 of the other machine. The page names 5173, where this
  * computer has a decoy of its own, so a request that goes around the machine is counted.
  */
-const [seen, site] = (process.argv[process.argv.indexOf('--map') + 1] ?? '0:0').split(':').map(Number) as [number, number];
+const [seen, site] = values.map.split(':').map(Number) as [number, number];
 
 const streams = new PortStreams({
     allowed: () => true,
     deniedPorts: () => [],
     connect: (host, port, handlers) => connectLoopback(host, port === seen ? site : port, handlers),
-    timers: {
-        after: (ms, fire) => {
-            const timer = setTimeout(fire, ms);
-
-            return () => clearTimeout(timer);
-        }
-    }
+    timers: realTimers
 });
 const dispatcher = new Dispatcher();
 

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { MAX_CAPTURES } from '@/browser/page-snapshots';
+import { settleAll } from '../../testing/settle';
 import { HtmlSnapshots, useHtmlSnapshots } from './html-snapshots';
 
 interface Pending {
@@ -14,13 +14,6 @@ let widths: number[];
 let snapshots: HtmlSnapshots;
 
 const PNG = new Uint8Array([1, 2, 3]);
-
-/* Lets every promise the store chains settle. */
-async function settleAll(): Promise<void> {
-    for (let i = 0; i < 10; i++) {
-        await Promise.resolve();
-    }
-}
 
 function take(key: string, width = 400): void {
     snapshots.take(key, width, () => new Promise((resolve) => captures.push({ key, resolve })));
@@ -99,7 +92,7 @@ describe('the pictures of HTML previews', () => {
             take(key);
         }
         await settleAll();
-        expect(captures).toHaveLength(MAX_CAPTURES);
+        expect(captures).toHaveLength(2);
 
         for (const capture of captures) {
             capture.resolve(null);

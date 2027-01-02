@@ -1,23 +1,23 @@
-import { boundsOfElements, elementAt, resizeRect, scaleElement, type ResizeHandle } from '@adecore/drawing';
+import { boundsOfElements, elementAt, type ResizeHandle } from '@adecore/drawing';
 import { EmptyState, isInFloatingLayer, Kbd, isModHeld, ContextMenu, isApplePlatform } from '@adecore/ui';
 import { rectFromPoints, type Point, type Rect } from '@adecore/utils/geometry';
 import type { DrawingElement } from '@ruimte/contracts';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
-import { fitTextBox } from '@/canvas-model/drawing-measure';
 import { groundPlacement, toWorld } from '@/canvas-model/math';
 import { DrawingDock } from '@/drawing/DrawingDock';
 import { DrawingMenuPopup } from '@/drawing/DrawingMenu';
 import { DrawingOverlay } from '@/drawing/DrawingOverlay';
-import { loadDrawingFont } from '@/drawing/fonts';
+import { useDrawingFont } from '@/drawing/fonts';
 import {
     DRAG_THRESHOLD,
     DEFAULT_NOTE,
     DEFAULT_SHAPE,
     constrainAngle,
     lineElement,
-    scaledTextSize,
+    resizeElements,
+    selectionFrame,
     settleStroke,
     shapeElement,
     shapeRect,
@@ -25,15 +25,15 @@ import {
     textElement
 } from '@/drawing/gestures';
 import { applyCamera, clearPathCache, paintElements, paintOptions } from '@/drawing/paint';
-import { DRAWING_SHORTCUTS } from '@/drawing/shortcuts';
+import { DRAWING_SHORTCUTS, DRAWING_TOOL_KEYS } from '@/drawing/shortcuts';
 import { useDrawingKeys } from '@/drawing/use-drawing-keys';
 import { useViewportSize } from '@/drawing/use-viewport-size';
 import { nextId } from '@/state/canvas';
 import { useDocument } from '@/state/document';
-import { isWritten, newSeed, useDrawing, useDrawingStore } from '@/state/drawing';
+import { isWritten, newSeed, useDrawing, useDrawingStore, type DrawingTool } from '@/state/drawing';
 import { useSettings } from '@/state/settings';
 import { usePaletteKey } from '@/state/theme';
-import { isSpaceDown } from '@/surface/canvas/space-pan';
+import { isSpaceDown, subscribeSpacePan } from '@/surface/canvas/space-pan';
 import { isTypingTarget } from '@/surface/canvas/typing-target';
 import { useWheelCamera } from '@/surface/canvas/use-wheel-camera';
 import { DrawingScene } from '@/ui/EmptyScenes';
@@ -55,19 +55,14 @@ type Gesture =
     | { kind: 'pan'; last: Point }
     | { kind: 'draft'; start: Point }
     | { kind: 'marquee'; origin: Point; additive: boolean }
-    | { kind: 'move'; last: Point; first: boolean }
+    /* `from` is the corner of what is moved when the press landed on `start`, and `at` where that corner stands now. */
+    | { kind: 'move'; start: Point; from: Point; at: Point; first: boolean }
     | { kind: 'resize'; handle: ResizeHandle; from: Rect; elements: DrawingElement[]; first: boolean }
     | { kind: 'rotate'; center: Point; id: string; first: boolean }
     | { kind: 'erase' };
 
-/* The letters of the tools a first stroke usually starts with, as the keys in `use-drawing-keys.ts` read them. */
-const FIRST_TOOLS: readonly { key: string; name: string }[] = [
-    { key: 'R', name: 'rect' },
-    { key: 'O', name: 'ellipse' },
-    { key: 'A', name: 'arrow' },
-    { key: 'P', name: 'freehand' },
-    { key: 'T', name: 'text' }
-];
+/* The tools a first stroke usually starts with. */
+const FIRST_TOOLS: readonly DrawingTool[] = ['rect', 'ellipse', 'arrow', 'freehand', 'text'];
 
 /* A word on an empty drawing about how to begin; it goes with the first element, and with a stroke on its way. */
 function EmptyDrawing({ id }: { id: string }) {
@@ -86,8 +81,8 @@ function EmptyDrawing({ id }: { id: string }) {
                         tools: (
                             <span>
                                 {FIRST_TOOLS.map((tool, at) => (
-                                    <span key={tool.key}>
-                                        <Kbd variant="inline">{tool.key}</Kbd> {t(`tools.${tool.name}`)}
+                                    <span key={tool}>
+                                        <Kbd variant="inline">{DRAWING_TOOL_KEYS[tool]}</Kbd> {t(`tools.${tool}`)}
                                         {at < FIRST_TOOLS.length - 1 ? ', ' : ''}
                                     </span>
                                 ))}
@@ -114,29 +109,17 @@ export function DrawingView({ id }: { id: string }) {
     const camera = useDrawing(useShallow((s) => s.camera));
     const tool = useDrawing((s) => s.tool);
     const paletteKey = usePaletteKey();
-    const [fontReady, setFontReady] = useState(false);
+    const fontReady = useDrawingFont();
     const [marquee, setMarquee] = useState<Rect | null>(null);
     const gesture = useRef<Gesture | null>(null);
     const [gestureKind, setGestureKind] = useState<Gesture['kind'] | null>(null);
+    const spaceDown = useSyncExternalStore(subscribeSpacePan, isSpaceDown, () => false);
     const snapSetting = useSettings((s) => s.drawingSnap);
     /* One keyboard: the tools answer for the drawing in the focused cell, not for one beside it. */
     useDrawingKeys(
         drawingStore,
         useDocument((s) => s.activeViewId === id)
     );
-
-    // The hand of a drawing arrives with the first one that is opened, never with the app.
-    useEffect(() => {
-        let alive = true;
-        void loadDrawingFont().then(() => {
-            if (alive) {
-                setFontReady(true);
-            }
-        });
-        return () => {
-            alive = false;
-        };
-    }, []);
 
     useEffect(() => clearPathCache, [id]);
 
@@ -265,7 +248,7 @@ export function DrawingView({ id }: { id: string }) {
         const handle = nearestHandle({ x: e.clientX, y: e.clientY }, handles);
         const selected = state.elements.filter((element) => state.selection.includes(element.id));
         if (handle && selected.length > 0) {
-            const bounds = boundsOfElements(selected)!;
+            const bounds = selectionFrame(selected)!;
             if (handle === 'rotate') {
                 start({ kind: 'rotate', center: { x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h / 2 }, id: selected[0]!.id, first: true }, e);
                 return;
@@ -295,7 +278,11 @@ export function DrawingView({ id }: { id: string }) {
             } else if (!state.selection.includes(hit.id)) {
                 state.select([hit.id]);
             }
-            start({ kind: 'move', last: point, first: true }, e);
+            const { elements, selection } = drawingStore.getState();
+            const corner = boundsOfElements(elements.filter((element) => selection.includes(element.id) && !element.locked));
+            if (corner) {
+                start({ kind: 'move', start: point, from: corner, at: corner, first: true }, e);
+            }
             return;
         }
         const from = snapPoint(point, snap);
@@ -372,25 +359,18 @@ export function DrawingView({ id }: { id: string }) {
                 return;
             }
             case 'move': {
-                const to = snapPoint(point, snap);
-                state.moveSelected(to.x - active.last.x, to.y - active.last.y, active.first);
-                active.last = to;
+                const to = snapPoint({ x: active.from.x + point.x - active.start.x, y: active.from.y + point.y - active.start.y }, snap);
+                if (to.x === active.at.x && to.y === active.at.y) {
+                    return;
+                }
+                state.moveSelected(to.x - active.at.x, to.y - active.at.y, active.first);
+                active.at = to;
                 active.first = false;
                 return;
             }
             case 'resize': {
-                const to = resizeRect(active.from, active.handle, snapPoint(point, snap), e.shiftKey);
-                // A note dragged by a corner scales what it says along with the paper; every other
-                // handle only makes the box wider or taller, and the wrapped lines follow.
-                const corner = active.handle.length === 2;
-                const factor = active.from.w === 0 ? 1 : Math.abs(to.w / active.from.w);
-                const moved = new Map(
-                    active.elements.map((element) => {
-                        const scaled = scaleElement(element, active.from, to);
-                        const grown = scaled.kind === 'note' && corner ? { ...scaled, size: scaledTextSize(scaled.size, factor) } : scaled;
-                        return [element.id, isWritten(grown) ? { ...grown, ...fitTextBox(grown) } : grown];
-                    })
-                );
+                const resized = resizeElements(active.elements, active.from, active.handle, snapPoint(point, snap), e.shiftKey);
+                const moved = new Map(resized.map((element) => [element.id, element]));
                 state.replaceElements(
                     state.elements.map((element) => moved.get(element.id) ?? element),
                     active.first
@@ -514,10 +494,7 @@ export function DrawingView({ id }: { id: string }) {
             className="canvas-ground relative h-full w-full touch-none overflow-hidden"
             style={{
                 ...groundPlacement(camera),
-                // Space is held in a ref so a key does not repaint the drawing; the cursor catches
-                // up on the next render, which the pointer move right after it always brings.
-                // oxlint-disable-next-line react/refs
-                cursor: cursorFor(tool, gestureKind, isSpaceDown())
+                cursor: cursorFor(tool, gestureKind, spaceDown)
             }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}

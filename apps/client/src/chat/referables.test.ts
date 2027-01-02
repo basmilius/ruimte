@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Referable } from '@adecore/agents-react/chat';
 import { isCanvasView, type ProjectNode, type ProjectText, type ProjectView } from '@ruimte/contracts';
-import { projectReferables, withReachedProjects } from '@/chat/referables';
+import { ProjectReferables, withReachedProjects } from '@/chat/referables';
 import fixture from '../../../ios/Tests/Fixtures/view-references.json';
 
 function node(id: string, kind: ProjectNode['kind'], title: string, extra: Partial<ProjectNode> = {}): ProjectNode {
@@ -41,7 +41,11 @@ function textsOf(view: ProjectView): readonly ProjectText[] {
     return isCanvasView(view) ? view.texts : [];
 }
 
-describe('projectReferables', () => {
+function projectReferables(views: readonly ProjectView[], nodes: typeof nodesOf, texts: typeof textsOf, chatId: string): readonly Referable[] {
+    return new ProjectReferables(views, nodes, texts).of(chatId);
+}
+
+describe('ProjectReferables', () => {
     test('a chat on a canvas gets what stands there first, a drawing node standing for its view', () => {
         expect(projectReferables(VIEWS, nodesOf, textsOf, 'chat-here')).toEqual([
             { id: 'note-1', name: 'Research', kind: 'note', group: 'canvas' },
@@ -136,19 +140,16 @@ describe('the chats of a design', () => {
 describe('the offer the iPhone shares', () => {
     test('is the same list, groups, order and names the iPhone offers for the fixture project', () => {
         const views = fixture.views as unknown as ProjectView[];
-        const nodesOf = (view: ProjectView): readonly ProjectNode[] => (isCanvasView(view) ? view.nodes : []);
-        const textsOf = (view: ProjectView): readonly ProjectText[] => (isCanvasView(view) ? view.texts : []);
         expect(projectReferables(views, nodesOf, textsOf, fixture.chatId)).toEqual(fixture.referables as Referable[]);
     });
 });
 
 describe('references across canvases and projects', () => {
     const canvas = { kind: 'canvas', id: 'board', name: 'Board', nodes: [node('runner', 'terminal', 'Runner')], texts: [] } as unknown as ProjectView;
-    const nodesOfBoard = (view: ProjectView): ProjectNode[] => (isCanvasView(view) ? (view.nodes as ProjectNode[]) : []);
 
     test('a chat view reaches a node through the canvas it stands on', () => {
         const chatView = { kind: 'chat', id: 'lead', name: 'Lead' } as unknown as ProjectView;
-        const items = projectReferables([chatView, canvas], nodesOfBoard, () => [], 'lead');
+        const items = projectReferables([chatView, canvas], nodesOf, textsOf, 'lead');
 
         expect(items.map((item) => item.id)).toEqual(['board', 'runner']);
         expect(items[1]?.trail).toEqual([{ id: 'board', name: 'Board', kind: 'canvas' }]);

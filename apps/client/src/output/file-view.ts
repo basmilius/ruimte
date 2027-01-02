@@ -4,6 +4,7 @@ import {
     isImageMime,
     isModelMime,
     isPdfMime,
+    isTextMime,
     isVideoMime,
     type ArtifactFile,
     type ArtifactVersion,
@@ -18,13 +19,6 @@ import type { FileSource } from '@/surface/panels/file-source';
  * agent names the kind, the machine sniffed the type. What the files panel can show, a version shows.
  */
 type ArtifactFileView = 'page' | 'markdown' | 'code' | 'image' | 'video' | 'audio' | 'pdf' | 'model' | 'none';
-
-// The text types the machine names from a file's extension once its bytes read as UTF-8 (`artifact-names.ts`).
-const TEXT_MIMES = new Set(['application/json', 'application/xml', 'application/yaml']);
-
-function readsAsText(mime: string): boolean {
-    return mime.startsWith('text/') || TEXT_MIMES.has(mime);
-}
 
 export function fileViewOf(file: Pick<ArtifactFile, 'name' | 'mime' | 'size'>): ArtifactFileView {
     if (isImageMime(file.mime)) {
@@ -43,7 +37,7 @@ export function fileViewOf(file: Pick<ArtifactFile, 'name' | 'mime' | 'size'>): 
         return 'model';
     }
     // Text is read whole into the window, so past the read bound it stays a row to download.
-    if (!readsAsText(file.mime) || file.size > BYTES_READ_MAX_BYTES) {
+    if (!isTextMime(file.mime) || file.size > BYTES_READ_MAX_BYTES) {
         return 'none';
     }
     if (file.mime === 'text/html' || isHtmlName(file.name)) {

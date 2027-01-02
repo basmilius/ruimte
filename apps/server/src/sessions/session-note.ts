@@ -16,6 +16,7 @@ const SessionNoteSchema = z.object({
     launch: AgentLaunchSchema.nullable(),
     agent: AgentInfoSchema.nullable(),
     reportedMode: RuntimeModeSchema.nullable(),
+    heardAt: z.number().nullable().default(null),
     heldCommand: z.string().nullable(),
     handedBack: z.boolean(),
     // The agents of the session, subagents included, whose question still waits on the person.

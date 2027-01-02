@@ -26,7 +26,7 @@ jobs:
         steps:
             - id: version
               env:
-                  TAG: ${{ github.event.release.tag_name || github.ref_name }}
+                  TAG: ${{ github.event.release.tag_name }}
                   INPUT: ${{ inputs.version }}
               run: |
                   version="${INPUT:-${TAG#v}}"
@@ -66,18 +66,15 @@ jobs:
             - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
               with:
                   bun-version-file: package.json
-            # A dispatch can rebuild a tag from before the cache action existed.
             - uses: ./.github/actions/cache-native-builds
-              if: runner.os == 'macOS' && hashFiles('.github/actions/cache-native-builds/action.yml') != ''
+              if: runner.os == 'macOS'
             - run: bun install --frozen-lockfile
             - name: Compile the daemon
               env:
                   RUIMTE_VERSION: ${{ needs.version.outputs.version }}
                   RUIMTE_TELEMETRY: '1'
               run: bun apps/server/scripts/compile.ts --target ${{ matrix.target }} --outdir binaries/${{ matrix.target }}
-            # A dispatch can rebuild a tag from before the action existed.
             - uses: ./.github/actions/daemon-source-map
-              if: hashFiles('.github/actions/daemon-source-map/action.yml') != ''
               with:
                   map: binaries/${{ matrix.target }}.symbols/ruimte.map
                   token: ${{ secrets.OBSERVATORY_UPLOAD_TOKEN }}

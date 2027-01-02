@@ -1,9 +1,9 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import { TEMPLATE_LANGUAGES, TEMPLATE_LIMITS, TEMPLATE_PLACES } from '@ruimte/contracts';
 import { z } from 'zod';
-import { field, orNote } from '../agent-calls/host.ts';
+import { field, orNote, requiredField } from '../agent-calls/host.ts';
 import { defineActionTool, jsonLines, runAction } from './action-tool.ts';
-import { defineToolkit } from './tool.ts';
+import { defineToolkit, textInput } from './tool.ts';
 
 /* Words separated by commas, each one of `known`, without the repeats. */
 function listInput<Value extends string>(name: string, known: readonly Value[]) {
@@ -50,20 +50,15 @@ const templateList = defineActionTool('template', {
     }
 });
 
-const BODY_NEEDS = 'template_new needs body, the text to insert';
-
 const templateNew = defineActionTool('template', {
     name: 'template_new',
     action: 'template.add',
     description: "Adds a template to the person's own set.",
     input: z.object({
-        key: z
-            .string({ error: 'template_new needs key, what the person types' })
-            .trim()
-            .min(1, 'template_new needs key, what the person types')
-            .max(TEMPLATE_LIMITS.key, `key is at most ${TEMPLATE_LIMITS.key} characters`)
-            .describe('What the person types'),
-        body: z.string({ error: BODY_NEEDS }).min(1, BODY_NEEDS).describe('Snippet syntax: $0 and ${1:name} are stops, $EXPR is the postfix expression'),
+        key: textInput('template_new', 'key', TEMPLATE_LIMITS.key, 'what the person types').describe('What the person types'),
+        body: requiredField('template_new needs body, the text to insert').describe(
+            'Snippet syntax: $0 and ${1:name} are stops, $EXPR is the postfix expression'
+        ),
         language: listInput('language', TEMPLATE_LANGUAGES).describe('Comma separated'),
         description: z.string().trim().max(TEMPLATE_LIMITS.description, `description is at most ${TEMPLATE_LIMITS.description} characters`).optional(),
         place: listInput('place', TEMPLATE_PLACES).optional().describe('For a live template: code, comment or string'),

@@ -1,5 +1,4 @@
 import { AGENT_COLORS } from '@adecore/editor';
-import { lineMap } from '@adecore/merge';
 import type { ProvenanceRun } from '@ruimte/contracts';
 
 /* One piece of a run in the text of the editor, as the lines the bar covers. */
@@ -14,9 +13,10 @@ export interface DrawnRun {
 
 /*
  * Where the runs the daemon mapped onto the text on disk stand in the text of the editor. A line typed
- * or replaced since has no run; a run an edit cut through draws as the pieces that are left.
+ * or replaced since has no run; a run an edit cut through draws as the pieces that are left. `where` is
+ * the `lineMap` from the text on disk to that of the editor.
  */
-export function drawnRuns(runs: readonly ProvenanceRun[], disk: readonly string[], text: readonly string[], where = lineMap(disk, text)): DrawnRun[] {
+export function drawnRuns(runs: readonly ProvenanceRun[], disk: readonly string[], where: Int32Array): DrawnRun[] {
     const drawn: DrawnRun[] = [];
     for (const run of runs) {
         let piece: DrawnRun | null = null;
@@ -45,7 +45,7 @@ export interface RemovalRun {
 }
 
 /* Where the removals stand in the editor, which have no lines of their own to draw a bar on. */
-export function removalRuns(runs: readonly ProvenanceRun[], disk: readonly string[], text: readonly string[], where = lineMap(disk, text)): RemovalRun[] {
+export function removalRuns(runs: readonly ProvenanceRun[], disk: readonly string[], text: readonly string[], where: Int32Array): RemovalRun[] {
     const found: RemovalRun[] = [];
     for (const run of runs) {
         if (run.end >= run.start) {

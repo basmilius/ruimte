@@ -30,13 +30,17 @@ public struct WatchRequest: Codable, Equatable, Identifiable, Sendable {
     public var question: WatchQuestion?
     /// How many questions wait together when that is more than one.
     public var questions: Int?
+    /// What a card asks, in the iPhone's words. The watch only shows it: what a yes covers fits no watch.
+    public var line: String?
 
+    /// `cardID` only tells the cards of one chat apart, since a card has no request to answer from here.
     public init(
         kind: Kind, machineID: String, nodeID: String, chatID: String? = nil, requestID: String? = nil,
-        revision: String? = nil, title: String, project: String, provider: String? = nil, waitingSince: Date? = nil,
-        approval: WatchApproval? = nil, question: WatchQuestion? = nil, questions: Int? = nil
+        cardID: String? = nil, revision: String? = nil, title: String, project: String, provider: String? = nil,
+        waitingSince: Date? = nil, approval: WatchApproval? = nil, question: WatchQuestion? = nil,
+        questions: Int? = nil, line: String? = nil
     ) {
-        id = [machineID, nodeID, requestID].compactMap { $0 }.joined(separator: ":")
+        id = [machineID, nodeID, requestID ?? cardID].compactMap { $0 }.joined(separator: ":")
         self.kind = kind
         self.machineID = machineID
         self.nodeID = nodeID
@@ -50,6 +54,7 @@ public struct WatchRequest: Codable, Equatable, Identifiable, Sendable {
         self.approval = approval
         self.question = question
         self.questions = questions
+        self.line = line
     }
 
     /// The same request without the words that make it large, which leaves it to the iPhone.
@@ -57,7 +62,7 @@ public struct WatchRequest: Codable, Equatable, Identifiable, Sendable {
         WatchRequest(
             kind: .phone, machineID: machineID, nodeID: nodeID, chatID: chatID, requestID: requestID,
             title: String(title.prefix(200)), project: String(project.prefix(200)), provider: provider,
-            waitingSince: waitingSince)
+            waitingSince: waitingSince, line: line)
     }
 }
 

@@ -11,9 +11,32 @@ struct ChatContentContext {
     let cwd: String
     var workspace: MobileWorkspace? = nil
     var connected = false
+    /// Whether the blocks may ask the machine something while it is connected.
+    var blocksReady = true
     var scopeID: String? = nil
     /// What a person pointed at with `#` in the thread, oldest first.
     var referenced: [ChatThreadReference] = []
+    /// The project's Output, which a chip may name.
+    var output: ProjectOutput? = nil
+    var home: ChatHome? = nil
+    var commits: ChatCommitLinks? = nil
+
+    /// The project folder, whose other repositories the machine searches for a commit too.
+    @MainActor var folder: String? { workspace?.summary?.folder }
+}
+
+/// What the conversation behind Home takes from Home, since its chat stands in no project the app opens. Each is asked
+/// when it is needed, so a page that stays up follows the Home of now.
+@MainActor struct ChatHome {
+    /// The project the chat stands in, by which the machine reads its links.
+    let projectID: () -> String?
+    /// Opens a node in whichever project it stands.
+    let openNode: (_ projectID: String, _ viewID: String, _ nodeID: String) -> Void
+    /// Has the machine know this device and load the chat. Until then it does not know whose Home a message is about.
+    let prepare: () async throws -> Void
+    let send: (ChatModel, ChatDelivery?) async -> Void
+    /// Why the last of those did not work.
+    let trouble: () -> String?
 }
 
 /// A `#` of a person in a thread, with the time of its message.
@@ -28,8 +51,15 @@ struct ChatReferenceLookup {
     var referenced: [ChatThreadReference] = []
     /// False outside a project, where a reference cannot be told apart from one that left it.
     var known = false
+    /// Whether the machine listed the project's Output. Until then an artifact is not known to be gone.
+    var knowsOutput = false
 
-    func item(_ id: String) -> ChatReferable? { items.first { $0.id == id } }
+    /// An artifact is offered at its latest version, so a chip of an earlier one is found by its artifact.
+    func item(_ id: String) -> ChatReferable? {
+        if let item = items.first(where: { $0.id == id }) { return item }
+        guard let named = ChatReferables.artifact(id) else { return nil }
+        return items.first { ChatReferables.artifact($0.id)?.artifactID == named.artifactID }
+    }
 }
 
 /// The references a run of text draws as chips: picked ones a user message spells, or, in a reply, every `#Name` of
@@ -45,6 +75,29 @@ struct ChatUiModels {
     let chatID: String
     let cache: UiBlockModelCache
     let imageSave: ImageSaveCoordinator
+
+    /// `sent` hears the machine's answer to a choice, which goes out as a message. Without `rereads` the chat is one
+    /// this device cannot attach to, whose blocks keep the readings of the reply.
+    @MainActor init(
+        scopeID: String, chatID: String, client: any MachineRequesting, rereads: Bool = true,
+        sent: @escaping @MainActor (JSONValue) -> Void = { _ in }
+    ) {
+        self.scopeID = scopeID
+        self.chatID = chatID
+        cache = UiBlockModelCache { itemID, block in
+            UiBlockModel(
+                chatID: chatID, itemID: itemID, block: block, rereads: rereads,
+                refuses: { if case .server? = $0 as? MachineClientError { true } else { false } }
+            ) { type, payload in
+                let answer = try await client.request(type, payload: payload)
+                if type == .chatUiChoice { sent(answer) }
+                return answer
+            }
+        }
+        imageSave = ImageSaveCoordinator(chatID: chatID) { type, payload in
+            try await client.request(type, payload: payload)
+        }
+    }
 }
 
 struct ChatImageSaveRouting: ViewModifier {
@@ -65,6 +118,10 @@ struct ChatImageSaveRouting: ViewModifier {
 extension EnvironmentValues {
     @Entry var chatContent: ChatContentContext?
     @Entry var chatUiModels: ChatUiModels?
+    /// Set while the cell of a row that scrolled away keeps its view, which then never disappears.
+    @Entry var chatRowIsAway = false
+    /// The timeline a row stands in.
+    @Entry var chatTimelineID: UUID?
     @Entry var chatMentions: [String] = []
     @Entry var chatSkills: [String] = []
     /// Set by a user message that carries files, whose labels `[Image #N]` and `[File #N]` become pills.
@@ -79,8 +136,7 @@ extension EnvironmentValues {
     @Entry var markdownTableBleed: CGFloat = 0
 }
 
-struct ChatFileReference: Identifiable, Equatable {
-    var id: String { "\(path):\(line ?? 0)" }
+struct ChatFileReference: Equatable {
     let path: String
     let line: Int?
 
@@ -123,6 +179,18 @@ struct ChatFileReference: Identifiable, Equatable {
         return Self(path: (absolute as NSString).standardizingPath, line: line.flatMap { $0 > 0 ? $0 : nil })
     }
 
+    /// The file a tapped link names, or nil for any other address. `Makefile:3` reads as a URL whose scheme is
+    /// `Makefile`, so an unknown scheme counts as a file when a line follows it and it looks like a file's name.
+    static func link(_ url: URL, cwd: String) -> Self? {
+        let text = url.absoluteString
+        if let scheme = url.scheme, !["file", "ruimte-file"].contains(scheme) {
+            guard text.wholeMatch(of: #/[^:/]+(?::\d+){1,2}/#) != nil,
+                scheme.contains(".") || parse(text, cwd: cwd) != nil
+            else { return nil }
+        }
+        return parse(text, cwd: cwd, explicit: true)
+    }
+
     static func url(_ text: String) -> URL? {
         var components = URLComponents()
         components.scheme = "ruimte-file"
@@ -136,6 +204,9 @@ struct ChatLinkRouting: ViewModifier {
     let context: ChatContentContext
     @State private var target: ChatFileReference?
     @State private var uiTarget: UiLinkDestination?
+    @State private var artifact: ChatOutputOpen?
+    /// The later chat of a design a reference named, which the design in `uiTarget` opens on.
+    @State private var designChat: String?
     @State private var conflictSession: GitConflictSession?
     func body(content: Content) -> some View {
         content
@@ -147,14 +218,25 @@ struct ChatLinkRouting: ViewModifier {
                 OpenURLAction { url in
                     if ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") { return .systemAction }
                     if let id = ChatReferables.id(from: url) {
+                        if context.workspace != nil,
+                            let open = ChatReferables.outputDestination(id, artifacts: context.output?.items ?? [])
+                        {
+                            artifact = open
+                            return .handled
+                        }
                         guard let workspace = context.workspace,
                             let place = ChatReferables.destination(id, views: workspace.storedViews)
                         else { return .discarded }
-                        uiTarget = .node(viewID: place.viewID, nodeID: place.nodeID)
+                        designChat = id == place.nodeID ? nil : id
+                        uiTarget = .node(
+                            projectID: workspace.projectID, viewID: place.viewID, nodeID: place.nodeID)
                         return .handled
                     }
-                    if let scheme = url.scheme, !["file", "ruimte-file"].contains(scheme) { return .discarded }
-                    if let reference = ChatFileReference.parse(url.absoluteString, cwd: context.cwd, explicit: true) {
+                    if let hash = ChatCommitLinks.hash(from: url) {
+                        openCommit(hash)
+                        return .handled
+                    }
+                    if let reference = ChatFileReference.link(url, cwd: context.cwd) {
                         target = reference
                         return .handled
                     }
@@ -173,6 +255,21 @@ struct ChatLinkRouting: ViewModifier {
                     }
                 }
             }
+            .mobileSheet(isPresented: $artifact.isPresent()) {
+                if let artifact, let workspace = context.workspace {
+                    NavigationStack {
+                        OutputItemPage(
+                            context: OutputContext(workspace: workspace), artifactID: artifact.artifactID,
+                            title: artifact.title, pinned: artifact.versionID
+                        )
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                CloseButton { self.artifact = nil }
+                            }
+                        }
+                    }
+                }
+            }
             .mobileSheet(isPresented: $uiTarget.isPresent()) {
                 if let uiTarget {
                     NavigationStack {
@@ -187,24 +284,46 @@ struct ChatLinkRouting: ViewModifier {
             }
     }
 
+    private func openCommit(_ hash: String) {
+        guard let commits = context.commits else { return }
+        Task {
+            guard
+                let commit = await commits.open(
+                    hash, cwd: context.cwd, folder: context.folder, client: context.client)
+            else { return }
+            designChat = nil
+            uiTarget = .commit(cwd: commit.cwd, sha: commit.sha)
+        }
+    }
+
     private var lookup: ChatReferenceLookup {
         guard let workspace = context.workspace else { return ChatReferenceLookup(referenced: context.referenced) }
         return ChatReferenceLookup(
             items: ChatReferables.project(
-                views: workspace.storedViews, chatID: context.chatID, place: workspace.artworkSource.place),
-            referenced: context.referenced, known: true)
+                views: workspace.storedViews, chatID: context.chatID, place: workspace.artworkSource.place)
+                + ChatReferables.output(context.output?.items ?? []),
+            referenced: context.referenced, known: true, knowsOutput: context.output?.items != nil)
     }
 
     private var host: UiHost {
-        var host = UiHost(projectID: context.workspace?.projectID, connected: context.connected)
-        host.readsDiffs = (context.client as? MachineFeatures)?.answers(.uiDiff) == true
-        if context.workspace != nil {
+        var host = UiHost(
+            projectID: context.workspace?.projectID ?? context.home?.projectID(), nodesAnywhere: context.home != nil,
+            connected: context.connected && context.blocksReady)
+        host.asks = context.blocksReady
+        host.readsDiffs = context.blocksReady && context.client.machineAnswers(.uiDiff)
+        // The machine resolves a link again at the tap, so without an answer from it none opens.
+        if context.blocksReady, context.workspace != nil || context.home != nil {
             host.open = { destination in
+                if let home = context.home, case .node(let projectID, let viewID, let nodeID) = destination {
+                    home.openNode(projectID, viewID, nodeID)
+                    return
+                }
                 if case .diff(let cwd, _, _, true) = destination {
                     conflictSession = GitConflictSession(cwd: cwd)
                 } else {
                     conflictSession = nil
                 }
+                designChat = nil
                 uiTarget = destination
             }
         }
@@ -224,12 +343,14 @@ struct ChatLinkRouting: ViewModifier {
             }
         case .commit(let cwd, let sha):
             GitDiffPage(client: context.client, target: GitDiffTarget(cwd: cwd, path: nil, staged: false, commit: sha))
-        case .node(let viewID, let nodeID):
+        case .node(_, let viewID, let nodeID):
             if let workspace = context.workspace,
                 let view = workspace.items.first(where: { $0.id == viewID }),
                 let item = view.id == nodeID ? view : view.nodes.first(where: { $0.id == nodeID })
             {
-                ProjectItemPage(workspace: workspace, item: item, showsProject: true, projectName: workspace.title)
+                ProjectItemPage(
+                    workspace: workspace, item: item, showsProject: true, projectName: workspace.title,
+                    designChat: designChat)
             } else {
                 ContentUnavailableView(String(localized: "This view was removed"), lucideIcon: "square-x")
             }
@@ -239,7 +360,6 @@ struct ChatLinkRouting: ViewModifier {
 
 struct ChatInlineText: View {
     let text: String
-    var streaming = false
     @Environment(\.chatContent) private var context
     @Environment(\.chatMentions) private var mentions
     @Environment(\.chatSkills) private var skills
@@ -250,15 +370,39 @@ struct ChatInlineText: View {
     @Environment(\.chatNamesReferences) private var namesReferences
     @Environment(\.font) private var font
 
-    var body: some View { ChatFadingText(text: attributed, streaming: streaming) }
+    var body: some View {
+        let parsed = MarkdownInline.parse(text, references: references)
+        let hashes = context?.commits == nil ? [] : ChatCommitLinks.hashes(in: parsed)
+        ChatFadingText(text: attributed(parsed, hashes: hashes))
+            .task(
+                id: CommitQuestion(
+                    hashes: hashes, connected: context?.connected == true, cwd: context?.cwd, folder: context?.folder)
+            ) {
+                guard let context, context.connected, !hashes.isEmpty else { return }
+                context.commits?.look(for: hashes, cwd: context.cwd, folder: context.folder, client: context.client)
+            }
+    }
 
-    private var attributed: AttributedString {
+    /// Asked anew once the machine is back or where to look is known.
+    private struct CommitQuestion: Equatable {
+        let hashes: [String]
+        let connected: Bool
+        let cwd: String?
+        let folder: String?
+    }
+
+    private func attributed(_ parsed: AttributedString, hashes: [String]) -> AttributedString {
         ChatInlineMarks.marked(
-            MarkdownInline.parse(text, references: references), font: font, mentions: mentions, skills: skills,
+            parsed, font: font, mentions: mentions, skills: skills,
             cwd: context?.cwd,
             references: ChatInlineReferences(
                 picked: picked ?? [], named: picked == nil && namesReferences, lookup: lookup),
-            labels: labels.map { ($0, text) })
+            labels: labels.map { ($0, text) },
+            commits: Set(
+                hashes.filter { hash in
+                    guard let context else { return false }
+                    return context.commits?.commit(hash, cwd: context.cwd, folder: context.folder) != nil
+                }))
     }
 }
 
@@ -321,6 +465,8 @@ struct ChatPill: Hashable, Sendable {
         case named(String)
         /// A file the message carries, named at its place in the sentence: a picture or any other file, and its number.
         case attachment(image: Bool, n: Int)
+        /// A pull request or an issue on GitHub, and the words of its link that say more than its number.
+        case repo(ChatRepoLink, words: String?)
     }
 
     let kind: Kind
@@ -331,18 +477,22 @@ struct ChatPill: Hashable, Sendable {
     var icon: String? {
         switch kind {
         case .code, .ruimteSkill: nil
-        case .file(let path): FileKinds.icon(name: path, kind: path.hasSuffix("/") ? "directory" : "file")
+        case .file(let path): FileKinds.icon(name: path, directory: path.hasSuffix("/"))
         case .skill: "zap"
         case .reference(let mark): mark
         case .named(let kind): kind == "model" ? "bot" : "user-round"
         case .attachment(let image, _): image ? "image" : "file"
+        case .repo(let link, _): link.icon
         }
     }
 
     /// The words a pill reads in place of the characters it covers, such as "Image 2" for `[Image #2]`.
     var word: String? {
-        guard case .attachment(let image, let n) = kind else { return nil }
-        return image ? String(localized: "Image \(n)") : String(localized: "File \(n)")
+        switch kind {
+        case .attachment(let image, let n): ChatAttachmentText.word(image: image, n: n)
+        case .repo(let link, let words): (words.map { $0 + " " } ?? "") + link.label
+        default: nil
+        }
     }
 
     /// Whether a mark stands in place of the sigil.
@@ -351,7 +501,7 @@ struct ChatPill: Hashable, Sendable {
     var tint: Color {
         switch kind {
         case .code, .reference, .named, .attachment: MobileStyle.text
-        case .file: MobileStyle.accent
+        case .file, .repo: MobileStyle.accent
         case .skill, .ruimteSkill: MobileStyle.skill
         }
     }
@@ -386,25 +536,37 @@ enum ChatInlineMarks {
     static func marked(
         _ source: AttributedString, font: Font?, mentions: [String], skills: [String], cwd: String?,
         references: ChatInlineReferences = ChatInlineReferences(),
-        labels: (files: ChatAttachmentLabels, markdown: String)? = nil
+        labels: (files: ChatAttachmentLabels, markdown: String)? = nil, commits: Set<String> = []
     ) -> AttributedString {
         var value = references.named ? linked(source, lookup: references.lookup) : source
+        let chipFont = ChatInlineFonts.chip(around: font)
         var pills: [Mark] = []
+        for (link, range) in value.runs[\.link] {
+            guard let link, let repo = ChatRepoLink(link.absoluteString) else { continue }
+            let words = repo.words(String(value[range].characters))
+            pills.append((offsets(range, in: value), .repo(repo, words: words), chipFont, link, ""))
+        }
+        let repos = pills.map(\.range)
         let codeFont = ChatInlineFonts.code(around: font)
-        let codeRuns = value.runs[\.inlinePresentationIntent].filter { $0.0?.contains(.code) == true }.map(\.1)
-        for range in codeRuns {
+        // By link as well, or two linked names side by side would read as one without a link.
+        let codeRuns = value.runs[\.inlinePresentationIntent, \.link].filter { $0.0?.contains(.code) == true }
+        for (_, link, range) in codeRuns {
+            let span = offsets(range, in: value)
+            guard !repos.contains(where: { $0.overlaps(span) }) else { continue }
             value[range].swiftUI.font = codeFont
             let token = String(value[range].characters)
-            if let cwd, ChatFileReference.parse(token, cwd: cwd) != nil {
+            if link != nil {
+                // It already leads where the writer pointed it.
+            } else if commits.contains(token) {
+                value[range].link = ChatCommitLinks.url(token)
+            } else if let cwd, ChatFileReference.parse(token, cwd: cwd) != nil {
                 value[range].link = ChatFileReference.url(token)
             }
-            pills.append((offsets(range, in: value), .code, codeFont, nil, ""))
+            pills.append((span, .code, codeFont, nil, ""))
         }
         let plain = String(value.characters)
-        let code = pills.map(\.range)
         // A link already leads somewhere of its own, so a reply's `#Name` inside one stays text.
         let links = value.runs[\.link].filter { $0.0 != nil }.map { offsets($0.1, in: value) }
-        let chipFont = ChatInlineFonts.chip(around: font)
         let lookup = references.lookup
         if references.named {
             for (link, range) in value.runs[\.link] {
@@ -412,19 +574,21 @@ enum ChatInlineMarks {
                 pills.append(reference(id, at: offsets(range, in: value), font: chipFont, lookup: lookup))
             }
         }
-        var tokens = ChatDraftSyntax.allTokens(
-            in: plain,
-            picked: ChatDraftSyntax.tokens(
-                in: plain, mentions: mentions, skills: skills, references: references.picked, skillsByName: true))
-        if references.named {
-            tokens += ChatReferables.namedRanges(
-                in: plain, items: lookup.items, referenced: lookup.referenced.map(\.id))
-        }
+        // Before the models, since the name of a view may spell one.
+        let named =
+            references.named
+            ? ChatReferables.namedRanges(in: plain, items: lookup.items, referenced: lookup.referenced.map(\.id)) : []
+        let tokens =
+            named
+            + ChatDraftSyntax.allTokens(
+                in: plain,
+                picked: ChatDraftSyntax.tokens(
+                    in: plain, mentions: mentions, skills: skills, references: references.picked, skillsByName: true))
         for token in tokens {
             guard let range = Range(token.range, in: plain) else { continue }
             let lower = plain.distance(from: plain.startIndex, to: range.lowerBound)
             let span = lower..<(lower + plain[range].count)
-            guard !code.contains(where: { $0.overlaps(span) }) else { continue }
+            guard !pills.contains(where: { $0.range.overlaps(span) }) else { continue }
             switch token.kind {
             case "#":
                 guard !references.named || !links.contains(where: { $0.overlaps(span) }) else { continue }
@@ -455,7 +619,8 @@ enum ChatInlineMarks {
             if let word = mark.word {
                 // Read as words, as the desktop's pill reads.
                 let covered = index(pill.range.lowerBound, in: value)..<index(upper, in: value)
-                let attributes = value[covered].runs.first?.attributes ?? .init()
+                var attributes = value[covered].runs.first?.attributes ?? .init()
+                attributes.inlinePresentationIntent = nil
                 value.replaceSubrange(covered, with: AttributedString(word, attributes: attributes))
                 upper = pill.range.lowerBound + word.count
             }

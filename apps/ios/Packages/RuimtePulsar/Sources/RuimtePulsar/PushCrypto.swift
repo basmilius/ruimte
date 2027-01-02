@@ -17,6 +17,12 @@ public enum PushCryptoError: Error, LocalizedError, Sendable {
     }
 }
 
+/// What a background push says: what a person read elsewhere, what the widgets show, or both.
+public struct PushBackground: Sendable, Equatable {
+    public let read: PushReadContent?
+    public let widgets: PushWidgetState?
+}
+
 public struct PushDecryptionKey: Sendable {
     private let key: Curve25519.KeyAgreement.PrivateKey
     public init() { key = Curve25519.KeyAgreement.PrivateKey() }
@@ -41,19 +47,29 @@ public struct PushDecryptionKey: Sendable {
         return content
     }
 
-    public func decryptRead(
+    /// iOS holds a background push back as long as it likes. The state for the widgets says when it was taken, so that
+    /// counts however late it comes, while an expired read does not.
+    public func decryptBackground(
         _ input: JSONValue, handle: String, machinePublicKeys: [String: String],
         now: Double = Date().timeIntervalSince1970 * 1000
-    ) throws -> PushReadContent {
-        let bytes = try decryptBytes(
-            input, type: "background", handle: handle, machinePublicKeys: machinePublicKeys,
-            now: now, allowExpiredRouting: false)
-        let content = try JSONDecoder().decode(PushReadContent.self, from: JSONValue.replacingLoneSurrogates(in: bytes))
-        guard Double(content.expiresAt) > now,
-            Double(content.expiresAt) <= (input["expiresAt"]?.numberValue ?? 0),
-            Double(content.through) <= (input["issuedAt"]?.numberValue ?? 0)
-        else { throw PushCryptoError.invalid }
-        return content
+    ) throws -> PushBackground {
+        let bytes = JSONValue.replacingLoneSurrogates(
+            in: try decryptBytes(
+                input, type: "background", handle: handle, machinePublicKeys: machinePublicKeys,
+                now: now, allowExpiredRouting: true))
+        guard try JSONValue.decode(bytes)["through"] != nil else {
+            let content = try JSONDecoder().decode(PushWidgetContent.self, from: bytes)
+            return PushBackground(read: nil, widgets: content.widgets)
+        }
+        let content = try JSONDecoder().decode(PushReadContent.self, from: bytes)
+        let expiresAt = input["expiresAt"]?.numberValue ?? 0
+        let issuedAt = input["issuedAt"]?.numberValue ?? 0
+        guard Double(content.expiresAt) <= expiresAt, Double(content.through) <= issuedAt else {
+            throw PushCryptoError.invalid
+        }
+        let current = Double(content.expiresAt) > now && issuedAt >= now - WireConstants.pushMaxAgeMs
+        guard current || content.widgets != nil else { throw PushCryptoError.expired }
+        return PushBackground(read: current ? content : nil, widgets: content.widgets)
     }
 
     private func decryptBytes(
@@ -105,48 +121,13 @@ public enum PushSigning {
     public static func routing(_ push: JSONValue) throws -> String {
         try SigningBytes.message(SigningPurposes.pushRouting, fields: fields(push))
     }
+    /// The signed bytes of an encrypted push. A live activity reaches ActivityKit without passing the app, so nothing
+    /// here verifies one.
     public static func message(_ push: JSONValue) throws -> String {
         var fields = try fields(push)
-        guard let type = push["pushType"]?.stringValue else { throw PushCryptoError.invalid }
-        fields.append(.string(type))
-        if type == "alert" || type == "background" {
-            for key in ["ephemeralKey", "nonce", "ciphertext"] {
-                guard let value = push[key]?.stringValue else { throw PushCryptoError.invalid }
-                fields.append(.string(value))
-            }
-        } else {
-            guard let title = push["activity"]?["title"]?.stringValue,
-                let phase = push["activity"]?["phase"]?.stringValue,
-                let started = push["activity"]?["startedAt"]?.numberValue, started >= 0, started < Double(Int64.max)
-            else { throw PushCryptoError.invalid }
-            fields += [.string(title), .string(phase), .integer(Int64(started))]
-            if push["activity"]?["runningCount"] != nil || push["activity"]?["attentionCount"] != nil {
-                for name in ["runningCount", "attentionCount"] {
-                    if let value = push["activity"]?[name]?.numberValue {
-                        guard value >= 0, value < Double(Int64.max), value.rounded() == value else {
-                            throw PushCryptoError.invalid
-                        }
-                        fields.append(.integer(Int64(value)))
-                    } else {
-                        fields.append(.null)
-                    }
-                }
-            }
-        }
-        if type == "liveactivity", let agents = push["activity"]?["agents"]?.arrayValue {
-            fields.append(.integer(Int64(agents.count)))
-            for agent in agents {
-                for key in ["nodeId", "target", "title", "phase"] {
-                    guard let value = agent[key]?.stringValue else { throw PushCryptoError.invalid }
-                    fields.append(.string(value))
-                }
-                if let started = agent["startedAt"]?.numberValue {
-                    guard started >= 0, started < Double(Int64.max), started.rounded() == started else {
-                        throw PushCryptoError.invalid
-                    }
-                    fields.append(.integer(Int64(started)))
-                }
-            }
+        for key in ["pushType", "ephemeralKey", "nonce", "ciphertext"] {
+            guard let value = push[key]?.stringValue else { throw PushCryptoError.invalid }
+            fields.append(.string(value))
         }
         return try SigningBytes.message(SigningPurposes.push, fields: fields)
     }

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { removeOverlay, useHostDialog, useOverlays, type OpenOverlay } from '@/extensions/host/host-dialog-state';
 
 function ChoiceBody({ choices, value, onChange }: { choices: readonly string[]; value: string; onChange: (value: string) => void }) {
-    return <Select value={value} label="" items={choices.map((choice) => ({ value: choice, label: choice }))} onValueChange={onChange} />;
+    return <Select value={value} label="" items={choices.map((choice, index) => ({ value: String(index), label: choice }))} onValueChange={onChange} />;
 }
 
 /*
@@ -60,13 +60,14 @@ export function HostOverlays() {
 export function HostDialogs() {
     const { t } = useTranslation('common');
     const request = useHostDialog((state) => state.request);
-    const [choice, setChoice] = useState('');
+    // With the request it was made for, since these dialogs stay mounted from one question to the next.
+    const [choice, setChoice] = useState<{ request: object; value: string } | null>(null);
 
     if (request === null) {
         return null;
     }
 
-    const picked = choice !== '' && request.choices?.includes(choice) === true ? choice : (request.choices?.[0] ?? '');
+    const picked = choice?.request === request ? choice.value : '0';
 
     return (
         <PromptDialog
@@ -79,7 +80,7 @@ export function HostDialogs() {
             onConfirm={(value) => request.answer(request.choices === undefined ? value : picked)}
             onOpenChange={() => request.answer(null)}
         >
-            {request.choices !== undefined && <ChoiceBody choices={request.choices} value={picked} onChange={setChoice} />}
+            {request.choices !== undefined && <ChoiceBody choices={request.choices} value={picked} onChange={(value) => setChoice({ request, value })} />}
         </PromptDialog>
     );
 }

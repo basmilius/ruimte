@@ -1,3 +1,4 @@
+import type { SettingsHeroBar } from '@adecore/ui/settings';
 import type { LucideIcon } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { createRegistry } from './create-registry';
@@ -5,7 +6,6 @@ import { createRegistry } from './create-registry';
 /* A row the settings search can find. A pane draws only while it is open, so each row is named by its words here. */
 export interface SettingsSearchRow {
     readonly id: string;
-    readonly section: string;
     /* Full i18n keys, namespace included. */
     readonly label: string;
     readonly description?: string;
@@ -17,7 +17,6 @@ export interface SettingsSearchRow {
 export function settingsRow(id: `${string}.${string}`, available?: () => boolean): SettingsSearchRow {
     return {
         id,
-        section: id.slice(0, id.indexOf('.')),
         label: `settings:${id}.label`,
         description: `settings:${id}.description`,
         ...(available === undefined ? {} : { available })
@@ -45,6 +44,9 @@ export interface SettingsSectionDefinition {
     readonly pane: ComponentType;
     /* From the pane's own module, so a hero loads with its pane. */
     readonly hero?: ComponentType;
+    /* How the title bar fills in over the hero, and what stands still behind the pane. */
+    readonly heroBar?: SettingsHeroBar;
+    readonly backdrop?: ComponentType;
     readonly rows: readonly SettingsSearchRow[];
 }
 

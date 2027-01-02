@@ -1,5 +1,17 @@
+import { BrowserRunControlPayloadSchema } from '@ruimte/contracts';
 import { z } from 'zod';
-import { PERSON_VOICE_AND_AGENT, operatedView, browserNode, browserOutcome, PERSON_VOICE_AGENT_AND_EXTENSION, PERSON_AGENT_AND_EXTENSION } from './fields.ts';
+import { BROWSER_RUN_MAX_STEPS, BrowserStepSchema } from './browser-steps.ts';
+import {
+    AGENT,
+    PERSON,
+    PERSON_VOICE_AND_AGENT,
+    operatedView,
+    browserNode,
+    browserOutcome,
+    PERSON_VOICE_AGENT_AND_EXTENSION,
+    PERSON_AGENT_AND_EXTENSION,
+    givenMachine
+} from './fields.ts';
 
 export const PAGES_ACTIONS = {
     'browser.inspect': {
@@ -74,5 +86,53 @@ export const PAGES_ACTIONS = {
             // On this machine, outside the project folder; null when nobody has the page open.
             path: z.string().nullable()
         })
+    },
+    'browser.run': {
+        title: 'Run steps in headless browsers',
+        description: 'Runs a list of steps in headless browser pages of the agent itself, which start empty and end with their session.',
+        effect: 'external',
+        domain: 'pages',
+        actors: AGENT,
+        input: z.strictObject({
+            url: z.string().min(1).nullish().describe('Where the pages go first; without a session it starts one'),
+            session: z.string().min(1).nullish(),
+            browsers: z.array(z.string().min(1)).min(1).nullish(),
+            steps: z.array(BrowserStepSchema).max(BROWSER_RUN_MAX_STEPS)
+        }),
+        output: z.object({
+            session: z.string(),
+            // The session is over: its last step closed it, a person stopped it or its browser went.
+            ended: z.boolean(),
+            address: z.string().nullable(),
+            pages: z.array(
+                z.object({
+                    id: z.string(),
+                    state: z.enum(['done', 'waiting', 'failed', 'missing']),
+                    // How many steps are done, or for a page that is not the step it is at; 0 while its address loads.
+                    at: z.number().int(),
+                    total: z.number().int(),
+                    // Why it failed or what it waits for; null when it is done.
+                    code: z.string().nullable(),
+                    // The title of a page that is done, else the code in words.
+                    note: z.string()
+                })
+            ),
+            // What a step answered with or something the page did by itself, in the order it happened.
+            results: z.array(z.object({ page: z.string(), step: z.number().int(), kind: z.string(), text: z.string() })),
+            // One outline per `look`: whole for the pages that agree, and only what differs for the rest.
+            looks: z.array(z.object({ step: z.number().int(), pages: z.array(z.string()), differsFrom: z.string().nullable(), lines: z.array(z.string()) })),
+            // `asked` for a `shot` step, false for the picture of a page that failed.
+            shots: z.array(z.object({ page: z.string(), path: z.string(), asked: z.boolean() }))
+        })
+    },
+    'browserRun.control': {
+        title: "Pause, resume or stop an agent's browsers",
+        description: 'Pauses the headless browsers of an agent before their next step, lets them go on, or ends them.',
+        effect: 'external',
+        domain: 'pages',
+        // The person's own hand on the card; an agent ends its session with a step.
+        actors: PERSON,
+        input: BrowserRunControlPayloadSchema.extend({ endpointId: givenMachine }),
+        output: BrowserRunControlPayloadSchema.extend({ endpointId: z.string() })
     }
 } as const;

@@ -5,14 +5,12 @@
  */
 
 /*
- * The theme's ground under the content and printing keeps every color. The ground of the margins is the `@page` rule the
- * snapshot writes with the theme's color, since a custom property does not reach the page box.
+ * The theme's ground under the content. The ground of the margins is the `@page` rule the snapshot writes with the
+ * theme's color, since a custom property does not reach the page box.
  */
 html {
     background: var(--surface);
     color: var(--text);
-    print-color-adjust: exact;
-    -webkit-print-color-adjust: exact;
 }
 
 html,
@@ -28,8 +26,8 @@ body {
 }
 
 /*
- * Nothing moves: an entrance animation starts over in the print window, so a block that fades in from opacity 0 would
- * print empty.
+ * Printing keeps every color, and nothing moves: an entrance animation starts over in the print window, so a block that
+ * fades in from opacity 0 would print empty.
  */
 *,
 *::before,
@@ -74,6 +72,16 @@ img,
     object-fit: contain;
 }
 
+/*
+ * A diagram stands in a block with a padding, a border and a margin around the picture, which has to fit on the page
+ * along with it: a block taller than a page breaks inside, and the diagram is cut off. In rem, as those are. Without a
+ * page there is no height to take it from, and the declaration falls away to `none`. As weak as the rule above, so the
+ * `css` of an extension still sets the height of every picture.
+ */
+:where([data-diagram-state]) img {
+    max-height: calc(var(--render-page-content-height) - 3rem);
+}
+
 /* A long line of code breaks instead of running past the margin. */
 pre,
 code,
@@ -96,7 +104,6 @@ li,
 [data-diagram-state],
 .mermaid {
     break-inside: avoid;
-    page-break-inside: avoid;
 }
 
 /* A heading stays with what follows it. */
@@ -107,7 +114,6 @@ h4,
 h5,
 h6 {
     break-after: avoid;
-    page-break-after: avoid;
     break-inside: avoid;
 }
 

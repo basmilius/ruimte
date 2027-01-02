@@ -19,14 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       rust: ${{ steps.paths.outputs.rust }}
-      swift_pulsar: ${{ steps.paths.outputs.RuimtePulsar }}
-      swift_shared: ${{ steps.paths.outputs.RuimteShared }}
-      swift_transport: ${{ steps.paths.outputs.RuimteTransport }}
-      swift_voice: ${{ steps.paths.outputs.RuimteVoice }}
-      swift_intelligent_ui: ${{ steps.paths.outputs.RuimteIntelligentUI }}
-      swift_watch_link: ${{ steps.paths.outputs.RuimteWatchLink }}
+      swift: ${{ steps.swift.outputs.changes }}
       computer_use: ${{ steps.paths.outputs.computer_use }}
       speech_bridge: ${{ steps.paths.outputs.speech_bridge }}
+      webkit_pages: ${{ steps.paths.outputs.webkit_pages }}
       ios: ${{ steps.paths.outputs.ios }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,39 +33,48 @@ jobs:
           token: ''
           filters: |
             rust:
-              - '.github/**'
+              - '.github/workflows/native.yml'
               - 'apps/ios-device-bridge/**'
-            RuimtePulsar:
-              - '.github/**'
-              - 'apps/ios/Packages/RuimtePulsar/**'
-            RuimteShared:
-              - '.github/**'
-              - 'apps/ios/Packages/RuimtePulsar/**'
-              - 'apps/ios/Packages/RuimteShared/**'
-            RuimteTransport:
-              - '.github/**'
-              - 'apps/ios/Packages/RuimtePulsar/**'
-              - 'apps/ios/Packages/RuimteTransport/**'
-            RuimteVoice:
-              - '.github/**'
-              - 'apps/ios/Packages/RuimtePulsar/**'
-              - 'apps/ios/Packages/RuimteVoice/**'
-            RuimteIntelligentUI:
-              - '.github/**'
-              - 'apps/ios/Packages/RuimtePulsar/**'
-              - 'apps/ios/Packages/RuimteIntelligentUI/**'
-            RuimteWatchLink:
-              - '.github/**'
-              - 'apps/ios/Packages/RuimteWatchLink/**'
             computer_use:
-              - '.github/**'
+              - '.github/workflows/native.yml'
               - 'apps/computer-use/**'
             speech_bridge:
-              - '.github/**'
+              - '.github/workflows/native.yml'
               - 'apps/speech-bridge/**'
+            webkit_pages:
+              - '.github/workflows/native.yml'
+              - 'apps/webkit-pages/**'
             ios:
               - '.github/workflows/native.yml'
               - 'apps/ios/**'
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
+        id: swift
+        with:
+          token: ''
+          # Each filter is named after its package, so `changes` is the list `swift` runs over.
+          filters: |
+            RuimtePulsar:
+              - '.github/workflows/native.yml'
+              - 'apps/ios/Packages/RuimtePulsar/**'
+            RuimteShared:
+              - '.github/workflows/native.yml'
+              - 'apps/ios/Packages/RuimtePulsar/**'
+              - 'apps/ios/Packages/RuimteShared/**'
+            RuimteTransport:
+              - '.github/workflows/native.yml'
+              - 'apps/ios/Packages/RuimtePulsar/**'
+              - 'apps/ios/Packages/RuimteTransport/**'
+            RuimteVoice:
+              - '.github/workflows/native.yml'
+              - 'apps/ios/Packages/RuimtePulsar/**'
+              - 'apps/ios/Packages/RuimteVoice/**'
+            RuimteIntelligentUI:
+              - '.github/workflows/native.yml'
+              - 'apps/ios/Packages/RuimtePulsar/**'
+              - 'apps/ios/Packages/RuimteIntelligentUI/**'
+            RuimteWatchLink:
+              - '.github/workflows/native.yml'
+              - 'apps/ios/Packages/RuimteWatchLink/**'
 
   rust:
     needs: changes
@@ -90,104 +95,49 @@ jobs:
       # The crates deny an unsafe block without a SAFETY comment, which only clippy checks.
       - run: cargo clippy --locked --all-targets
 
+  # One job for all packages: an account runs five macOS jobs at once, so a job per package left most of them, and
+  # every other macOS job, in the queue. Nearly all of the time is compiling, and the shared build folder compiles
+  # RuimtePulsar, which most packages depend on, only once.
   # The packages declare swift-tools-version 6.4, which takes Xcode 27; macos-latest still carries 26.
-  swift-pulsar:
-    name: swift (RuimtePulsar)
+  swift:
+    name: swift packages
     needs: changes
-    if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.swift_pulsar == 'true') }}
+    if: ${{ !cancelled() && (inputs.full || (needs.changes.result == 'success' && needs.changes.outputs.swift != '[]')) }}
     runs-on: xcode-27
-    defaults:
-      run:
-        working-directory: apps/ios/Packages/RuimtePulsar
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: swift test
+      - name: Test the packages
+        env:
+          PACKAGES: ${{ inputs.full && '["RuimtePulsar", "RuimteShared", "RuimteTransport", "RuimteVoice", "RuimteIntelligentUI", "RuimteWatchLink"]' || needs.changes.outputs.swift }}
+        run: |
+          packages=$(jq -er '.[]' <<< "$PACKAGES")
+          failed=""
+          for package in $packages; do
+            echo "::group::$package"
+            swift test --package-path "apps/ios/Packages/$package" --scratch-path "$RUNNER_TEMP/swift" || failed="$failed $package"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::Failed:$failed"
+            exit 1
+          fi
 
-  swift-shared:
-    name: swift (RuimteShared)
+  # The same runner as the iOS packages, for the tests, and one job for both. `packaged` in ci.yml compiles the
+  # helpers for release on macos-latest, the runner the release itself builds on.
+  helpers:
+    name: swift helpers
     needs: changes
-    if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.swift_shared == 'true') }}
+    if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.computer_use == 'true' || needs.changes.outputs.speech_bridge == 'true' || needs.changes.outputs.webkit_pages == 'true') }}
     runs-on: xcode-27
-    defaults:
-      run:
-        working-directory: apps/ios/Packages/RuimteShared
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: swift test
-
-  swift-transport:
-    name: swift (RuimteTransport)
-    needs: changes
-    if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.swift_transport == 'true') }}
-    runs-on: xcode-27
-    defaults:
-      run:
-        working-directory: apps/ios/Packages/RuimteTransport
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: swift test
-
-  swift-voice:
-    name: swift (RuimteVoice)
-    needs: changes
-    if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.swift_voice == 'true') }}
-    runs-on: xcode-27
-    defaults:
-      run:
-        working-directory: apps/ios/Packages/RuimteVoice
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: swift test
-
-  swift-intelligent-ui:
-    name: swift (RuimteIntelligentUI)
-    needs: changes
-    if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.swift_intelligent_ui == 'true') }}
-    runs-on: xcode-27
-    defaults:
-      run:
-        working-directory: apps/ios/Packages/RuimteIntelligentUI
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: swift test
-
-  swift-watch-link:
-    name: swift (RuimteWatchLink)
-    needs: changes
-    if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.swift_watch_link == 'true') }}
-    runs-on: xcode-27
-    defaults:
-      run:
-        working-directory: apps/ios/Packages/RuimteWatchLink
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: swift test
-
-  # The same runner as the iOS packages, for the tests. `packaged` in ci.yml compiles the helper for release
-  # on macos-latest, the runner the release itself builds on.
-  computer-use:
-    needs: changes
-    if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.computer_use == 'true') }}
-    runs-on: xcode-27
-    defaults:
-      run:
-        working-directory: apps/computer-use
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: swift build
-      - run: swift test
-
-  speech-bridge:
-    needs: changes
-    if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.speech_bridge == 'true') }}
-    runs-on: xcode-27
-    defaults:
-      run:
-        working-directory: apps/speech-bridge
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: swift build
-      - run: swift test
+      # `swift test` builds the executables as well.
+      - if: ${{ inputs.full || needs.changes.outputs.computer_use == 'true' }}
+        run: swift test --package-path apps/computer-use
+      - if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.speech_bridge == 'true') }}
+        run: swift test --package-path apps/speech-bridge
+      - if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.webkit_pages == 'true') }}
+        run: swift test --package-path apps/webkit-pages
 
   # Xcode Cloud builds the app only from a release tag, so a contract change that breaks it shows here first. Only on a
   # change under apps/ios and only a build: the app's own tests take long on these runners, and a release, whose full
@@ -206,29 +156,73 @@ jobs:
           echo "toolchain=$({ sw_vers -productVersion; xcodebuild -version; } | shasum -a 256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
           simulator=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
           echo "simulator=$simulator" >> "$GITHUB_OUTPUT"
-      # The packages and what an earlier run built from them; a new commit saves its own, so the newest is restored.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The packages and what an earlier run built from them; every commit on main saves its own, so the newest is restored.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: derived-data
         with:
           path: ${{ env.DERIVED_DATA }}
           key: ios-derived-v1-${{ steps.setup.outputs.toolchain }}-${{ hashFiles('apps/ios/Ruimte.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-${{ github.sha }}
           restore-keys: |
             ios-derived-v1-${{ steps.setup.outputs.toolchain }}-${{ hashFiles('apps/ios/Ruimte.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-
+      # Xcode compiles a file again once its modification time differs, and a checkout gives every file a new one. A time
+      # taken from the content stays the same between runs until the file changes. A header gets the time of now, after
+      # the restore: Swift only looks whether it is newer than the last build.
+      - name: Date every source by its content
+        run: |
+          git ls-files -s apps/ios | perl -MTime::HiRes=utime,time -ne '
+            chomp; my ($entry, $file) = split /\t/, $_, 2; my $blob = (split / /, $entry)[1];
+            my $time = $file =~ /\.h$/ ? time : hex(substr($blob, 0, 7)) + hex(substr($blob, 7, 6)) / 16 ** 6;
+            utime($time, $time, $file) or die "$file: $!"; $dated++;
+            END { $dated or die "No source was dated" }'
       # SwiftTerm's shaders need it; an image that has it already answers with an error.
       - run: xcodebuild -downloadComponent MetalToolchain || xcrun -f metal
       # Without it the watch app builds without Voice, so its code would go unchecked until the release.
-      - run: apps/ios/WatchRtc/build.sh
+      # Compiling it takes over three minutes and it changes far less often than the app.
+      - id: watch-rtc-source
+        run: echo "tree=$(git rev-parse HEAD:apps/ios/WatchRtc)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: watch-rtc
+        with:
+          path: |
+            apps/ios/WatchRtc/target/Voice.xcconfig
+            apps/ios/WatchRtc/target/*/release/libwatch_rtc.a
+          key: watch-rtc-v1-${{ steps.setup.outputs.toolchain }}-${{ steps.watch-rtc-source.outputs.tree }}
+      - if: steps.watch-rtc.outputs.cache-hit != 'true'
+        run: apps/ios/WatchRtc/build.sh
+      # Right away, so a build of the app that fails or gives way to a newer push keeps it as well.
+      - if: steps.watch-rtc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            apps/ios/WatchRtc/target/Voice.xcconfig
+            apps/ios/WatchRtc/target/*/release/libwatch_rtc.a
+          key: ${{ steps.watch-rtc.outputs.cache-primary-key }}
       - name: Build
         env:
           SIMULATOR: ${{ steps.setup.outputs.simulator }}
         run: |
+          # Metal is registered in the runner profile that downloaded it. Keep that profile for the build.
+          security="$HOME/Library/org.swift.swiftpm/security"
+          mkdir -p "$security"
+          if [[ ! -e "$security/plugins.json" ]]; then
+            cp apps/ios/ci_scripts/plugins.json "$security/"
+            trap 'rm -f "$security/plugins.json"' EXIT
+          fi
           xcodebuild build-for-testing -project apps/ios/Ruimte.xcodeproj -scheme Ruimte -configuration Debug \
-            -destination "platform=iOS Simulator,id=$SIMULATOR" -derivedDataPath "$DERIVED_DATA" CODE_SIGNING_ALLOWED=NO
+            -destination "platform=iOS Simulator,id=$SIMULATOR" -derivedDataPath "$DERIVED_DATA" CODE_SIGNING_ALLOWED=NO \
+            -IgnoreFileSystemDeviceInodeChanges=YES
+      # Only main's builds: a pull request reads those as well, and each one is 1.6 GB of the 10 GB all caches share.
+      - if: github.ref == 'refs/heads/main' && steps.derived-data.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.DERIVED_DATA }}
+          key: ${{ steps.derived-data.outputs.cache-primary-key }}
 
   # One result for a caller to wait on: a skipped check passes only when this run left it to the paths.
   native:
     name: Native checks
     if: ${{ always() }}
-    needs: [changes, rust, swift-pulsar, swift-shared, swift-transport, swift-voice, swift-intelligent-ui, swift-watch-link, computer-use, speech-bridge, ios-build]
+    needs: [changes, rust, swift, helpers, ios-build]
     runs-on: ubuntu-latest
     steps:
       - name: Check job results

@@ -1,4 +1,4 @@
-export const REPOSITORY = 'basmilius/ruimte';
+const REPOSITORY = 'basmilius/ruimte';
 export const REPOSITORY_URL = `https://github.com/${REPOSITORY}`;
 export const RELEASES_URL = `${REPOSITORY_URL}/releases/latest`;
 export const SPONSOR_URL = 'https://github.com/sponsors/basmilius';
@@ -23,14 +23,13 @@ export const PLATFORMS = {
 
 export type Platform = keyof typeof PLATFORMS;
 
-export interface ReleaseAsset {
+interface ReleaseAsset {
     readonly name: string;
     readonly url: string;
 }
 
 export interface Release {
     readonly version: string;
-    readonly publishedAt: string;
     readonly assets: readonly ReleaseAsset[];
 }
 
@@ -45,13 +44,12 @@ export function parseRelease(json: unknown): Release | null {
     if (typeof json !== 'object' || json === null) {
         return null;
     }
-    const { tag_name, published_at, assets } = json as Record<string, unknown>;
+    const { tag_name, assets } = json as Record<string, unknown>;
     if (typeof tag_name !== 'string' || !Array.isArray(assets)) {
         return null;
     }
     return {
         version: tag_name.replace(/^v/, ''),
-        publishedAt: typeof published_at === 'string' ? published_at : '',
         assets: assets.flatMap((asset: unknown) => {
             const { name, browser_download_url } = (asset ?? {}) as Record<string, unknown>;
             return typeof name === 'string' && typeof browser_download_url === 'string' ? [{ name, url: browser_download_url }] : [];

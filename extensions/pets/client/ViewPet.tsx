@@ -1,7 +1,8 @@
 import { useAgent, useLocale, useSubagents, views } from '@ruimte/extension/client';
 import { Tooltip } from '@ruimte/extension/ui';
 import { petLabel, usePrefersStill } from './figure-support';
-import { KID_HEIGHT, KID_PAINT_WIDTH, KID_SPACING, petKidMoods } from './kids';
+import { KidRow } from './KidRow';
+import { KID_HEIGHT, KID_PAINT_WIDTH, petKidMoods } from './kids';
 import { usePetSettings } from './pet-settings';
 import { PET_HEIGHT, PET_PAINT_WIDTH, PET_WIDTH, petOf, samePet, WORLD_CELL, type AgentPet } from './pet-state';
 import { PetFigure } from './PetFigure';
@@ -9,7 +10,7 @@ import { useTeleport, type Teleport } from './teleport';
 import { usePetLook } from './use-pet-look';
 
 /* Below this width a composer has no room for a pet beside what it holds, so a narrow cell shows none. */
-export const VIEW_PET_MIN_WIDTH = 320;
+const VIEW_PET_MIN_WIDTH = 320;
 
 /* How far in from the right edge of the composer the pet stands, clear of its send button's corner. */
 const COMPOSER_INSET = 20;
@@ -18,7 +19,7 @@ const COMPOSER_INSET = 20;
 const NO_OWN_PETS: ReadonlySet<string> = new Set();
 
 /* Where the composer's card lies in the box of the `viewAccessory` slot. */
-export interface ComposerEdge {
+interface ComposerEdge {
     top: number;
     right: number;
     width: number;
@@ -46,35 +47,25 @@ export function ChatViewPet({ id, title, composer, leaving }: { id: string; titl
     const kids = withKids ? petKidMoods(subagents, NO_OWN_PETS) : [];
     const look = usePetLook(pet?.agent, id);
     const shown = pet !== null && composer !== null && composer.width >= VIEW_PET_MIN_WIDTH;
-    const mood = pet?.mood ?? 'idle';
-    const label = petLabel(t, { kind: 'chat', title }, mood, 'focus');
 
     if (!shown) {
         return null;
     }
 
+    const label = petLabel(t, { kind: 'chat', title }, pet.mood, 'focus');
+
     return (
         <div
             data-view-pet={id}
-            data-pet-mood={mood}
+            data-pet-mood={pet.mood}
             data-pet-leaving={beam === 'out' || undefined}
             className="pointer-events-none absolute z-20"
             // The bottom row of the paint is the outline under its feet, which lies on the card's top edge.
             style={{ top: composer.top - PET_HEIGHT + WORLD_CELL, right: composer.right + COMPOSER_INSET, width: PET_PAINT_WIDTH, height: PET_HEIGHT }}
         >
-            {kids.map((kid, index) => (
-                <div
-                    key={index}
-                    data-pet-kid={beam === 'out' ? undefined : id}
-                    data-pet-mood={kid}
-                    className="absolute"
-                    style={{ left: -(index + 1) * KID_SPACING, top: PET_HEIGHT - KID_HEIGHT }}
-                >
-                    <PetFigure look={look} mood={kid} crowded={false} small beam={beam} />
-                </div>
-            ))}
+            <KidRow id={id} look={look} moods={kids} beam={beam} />
             <div className="relative">
-                <PetFigure look={look} mood={mood} crowded={false} beam={beam} />
+                <PetFigure look={look} mood={pet.mood} crowded={false} beam={beam} />
             </div>
             {/* On its way out it is only a picture, which leads nowhere any more. */}
             {beam !== 'out' && (

@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { claudeProjectSlug, findClaudeSession } from '@adecore/agents/chat';
 import { writeAtomic } from '@adecore/utils/fs';
 import { isRecord } from '@adecore/utils/record';
+import { isPathSegment } from '../disk/path-segment.ts';
+import { realOrSelf } from '../disk/real-path.ts';
 import { ChatError } from './errors.ts';
 
 /* The Claude Code whose transcript this cut was checked against; the file is undocumented, so a change there is a refusal here. */
@@ -97,13 +99,13 @@ interface ClaudeForkInput {
     cwd: string;
     sessionId: string;
     at: TranscriptCutPoint;
-    /* The directory the fork works in, whose folder under the projects is where `--resume` looks. */
+    /* The directory the fork works in. `--resume` looks in the folder under the projects of where it leads, since Claude Code runs in the resolved one. */
     forkCwd: string;
     newSessionId: string;
 }
 
 export async function forkClaudeTranscript(input: ClaudeForkInput): Promise<{ path: string; undo(): Promise<void> }> {
-    if (input.projectsDir === '' || /[/\\]|\.\./.test(input.sessionId)) {
+    if (input.projectsDir === '' || !isPathSegment(input.sessionId)) {
         throw new ChatError('transcript-missing', 'Claude Code keeps no conversations on this machine');
     }
     const source = await findClaudeSession(input.projectsDir, input.sessionId, input.cwd);
@@ -111,7 +113,7 @@ export async function forkClaudeTranscript(input: ClaudeForkInput): Promise<{ pa
         throw new ChatError('transcript-missing', 'Claude Code no longer has this conversation');
     }
     const copy = cutTranscript(await readFile(source, 'utf8'), input.at, input.sessionId, input.newSessionId);
-    const dir = join(input.projectsDir, claudeProjectSlug(input.forkCwd));
+    const dir = join(input.projectsDir, claudeProjectSlug(await realOrSelf(input.forkCwd)));
     const path = join(dir, `${input.newSessionId}.jsonl`);
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await writeAtomic(path, copy);

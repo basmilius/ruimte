@@ -1,9 +1,8 @@
 import { DEVICE_LINK_LIFETIME_MS, USER_CODE_LENGTH } from '@ruimte/pulsar';
 import { z } from 'zod';
 import { create } from 'zustand';
-import { storedJson } from '@/state/stored-json';
+import { storedJson, type KeyValueStorage } from '@/state/stored-json';
 import type { AccountStatus } from '@/station';
-import type { LoginStorage } from './web';
 
 /*
  * A person approving a machine that ran `ruimte login`. The terminal points at `/link` on the web
@@ -13,12 +12,10 @@ import type { LoginStorage } from './web';
 
 const LINK_PATH = '/link';
 
-const PENDING_LINK_KEY = 'ruimte.pulsar.pendingLink';
-
 const PendingLinkSchema = z.object({ code: z.string().max(32).nullable(), openedAt: z.number() });
 type PendingLink = z.infer<typeof PendingLinkSchema>;
 
-const storedPendingLink = storedJson(PENDING_LINK_KEY, PendingLinkSchema);
+const storedPendingLink = storedJson('ruimte.pulsar.pendingLink', PendingLinkSchema);
 
 export function linkRequestOf(pathname: string, search: string): { code: string | null } | null {
     if (pathname.replace(/\/+$/, '') !== LINK_PATH) {
@@ -28,21 +25,22 @@ export function linkRequestOf(pathname: string, search: string): { code: string 
     return { code: code === null ? null : typedCode(code) };
 }
 
-export function rememberLink(storage: LoginStorage, code: string | null, now = Date.now()): void {
-    storage.setItem(PENDING_LINK_KEY, JSON.stringify({ code, openedAt: now } satisfies PendingLink));
+/* A storage that refuses only loses the link: this runs while the client boots, where a throw would stop it. */
+export function rememberLink(storage: KeyValueStorage, code: string | null, now = Date.now()): void {
+    storedPendingLink.write({ code, openedAt: now }, storage);
 }
 
-export function rememberedLink(storage: LoginStorage, now = Date.now()): PendingLink | null {
+export function rememberedLink(storage: KeyValueStorage, now = Date.now()): PendingLink | null {
     const pending = storedPendingLink.read(storage);
     if (pending === null || now - pending.openedAt > DEVICE_LINK_LIFETIME_MS) {
-        storage.removeItem(PENDING_LINK_KEY);
+        storedPendingLink.remove(storage);
         return null;
     }
     return pending;
 }
 
-export function forgetLink(storage: LoginStorage): void {
-    storage.removeItem(PENDING_LINK_KEY);
+export function forgetLink(storage: KeyValueStorage): void {
+    storedPendingLink.remove(storage);
 }
 
 /*
@@ -91,20 +89,20 @@ interface LinkRequestState {
 /* The dialog the `/link` page opens, outside the settings: the web client may show it before any machine is picked. */
 export const useLinkRequest = create<LinkRequestState>(() => ({ open: false, code: null }));
 
-export function startLinkRequest(storage: LoginStorage = localStorage): void {
+export function startLinkRequest(): void {
     const arrived = linkRequestOf(location.pathname, location.search);
     if (arrived !== null) {
-        rememberLink(storage, arrived.code);
+        rememberLink(localStorage, arrived.code);
         // The code leaves the address bar, so a reload or a screenshot carries none.
         history.replaceState(null, '', '/');
     }
-    const pending = rememberedLink(storage);
+    const pending = rememberedLink(localStorage);
     if (pending !== null) {
         useLinkRequest.setState({ open: true, code: pending.code });
     }
 }
 
-export function closeLinkRequest(storage: LoginStorage = localStorage): void {
-    forgetLink(storage);
+export function closeLinkRequest(): void {
+    forgetLink(localStorage);
     useLinkRequest.setState({ open: false, code: null });
 }

@@ -42,10 +42,7 @@ struct WelcomePage: View {
         .eclipseTouch(eclipseInteraction)
         .alert(
             "Could not sign in",
-            isPresented: Binding(
-                get: { runtime.problem != nil },
-                set: { if !$0 { runtime.problem = nil } }
-            ), presenting: runtime.problem
+            isPresented: $runtime.problem.isPresent(), presenting: runtime.problem
         ) { _ in
             Button("OK", role: .cancel) { runtime.problem = nil }
         } message: { problem in
@@ -107,16 +104,7 @@ struct WelcomePage: View {
         retrying = true
         Task {
             defer { retrying = false }
-            if runtime.key == nil {
-                await runtime.start()
-            } else {
-                do {
-                    runtime.providers = try await runtime.client.providers().compactMap(ProviderId.init(rawValue:))
-                    runtime.problem = nil
-                } catch {
-                    runtime.problem = error.localizedDescription
-                }
-            }
+            await runtime.retryProviders()
         }
     }
 }

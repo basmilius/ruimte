@@ -41,7 +41,13 @@ export const LAUNCH_COMMANDS = {
         key: 'launchesStopAll',
         icon: CircleStop,
         palette: false,
-        menu: { menu: 'run', group: 'launch', order: 30, when: hasLaunches, enabled: (context) => context.launches.some((launch) => launch.live) }
+        menu: {
+            menu: 'run',
+            group: 'launch',
+            order: 30,
+            when: hasLaunches,
+            enabled: (context) => context.launches.some((launch) => launch.live || launch.liveInWorktree === true)
+        }
     },
     'launches-output': {
         key: 'launchesOutput',

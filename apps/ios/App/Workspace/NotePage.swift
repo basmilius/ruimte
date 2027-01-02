@@ -63,17 +63,11 @@ import SwiftUI
             clashes = true
             return
         }
-        guard let canvas = workspace.views.first(where: { $0.list("nodes").contains { $0.stableID == nodeID } })
-        else { return }
+        guard let canvas = workspace.canvas(holding: nodeID) else { return }
         saving = true
         defer { saving = false }
         let outcome = await workspace.updateView(canvas.stableID) { view in
-            view.setting(
-                "nodes",
-                .array(
-                    view.list("nodes").map {
-                        $0.stableID == nodeID ? $0.setting("body", .string(draft.text)) : $0
-                    }))
+            CanvasEditing.changing(view, id: nodeID) { $0.setting("body", .string(draft.text)) }
         }
         if outcome.isKept { cancel() }
     }
@@ -98,9 +92,7 @@ struct NotePage: View {
                 TextEditor(text: $edit.text).disabled(edit.saving).padding()
             } else {
                 ScrollView {
-                    Text((try? AttributedString(markdown: shown)) ?? AttributedString(shown)).frame(
-                        maxWidth: .infinity, alignment: .leading
-                    ).padding().textSelection(.enabled)
+                    MarkdownMessage(text: shown).frame(maxWidth: .infinity, alignment: .leading).padding()
                 }
             }
         }

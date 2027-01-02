@@ -9,12 +9,12 @@ import {
     NODE_SIZE,
     NODE_SIZE_MAX,
     NODE_SIZE_MIN,
+    PLACEMENT_GAP,
     type ProjectCanvasView,
     type ProjectEdge
 } from '@ruimte/contracts';
 import { MAX_TITLE_LENGTH } from '../agent-calls/host.ts';
 import { MAX_CANVAS_NODES, NEW_NODE } from '../canvas/nodes.ts';
-import { PLACEMENT_GAP } from '../canvas/placement.ts';
 import { SIMULATOR } from '../devices/device-test-helpers.ts';
 import { rawPrivateViews, setPrivateViews } from '../projects/project-file-test-helpers.ts';
 import { box, agentHostFixture, type CanvasFixture, content, madeId } from './agent-host-fixture-test-helpers.ts';
@@ -849,6 +849,18 @@ describe('node color', () => {
         expect((await fx.nodeOnDisk('term-1'))?.accent).toBe('teal');
         expect((await fx.invoke('node_update', { node_id: 'term-1', color: 'none' })).lines).toEqual(['colored\tterm-1\tterminal\t-']);
         expect(await fx.nodeOnDisk('term-1')).not.toHaveProperty('accent');
+    });
+
+    test('a color an agent gives keeps the strength a person picked, and none takes it off too', async () => {
+        await fx.seed(box('loud', 400, 400, { kind: 'chat', accent: 'blue', accentStrength: 'bold' }));
+        await fx.invoke('link_new', { to: 'loud' });
+        await fx.invoke('node_update', { node_id: 'loud', color: 'violet' });
+        expect(await fx.nodeOnDisk('loud')).toMatchObject({ accent: 'violet', accentStrength: 'bold' });
+        await fx.invoke('node_update', { node_id: 'loud', color: 'none' });
+        expect(await fx.nodeOnDisk('loud')).not.toHaveProperty('accent');
+        expect(await fx.nodeOnDisk('loud')).not.toHaveProperty('accentStrength');
+        await fx.invoke('node_update', { node_id: 'loud', color: 'violet' });
+        expect(await fx.nodeOnDisk('loud')).not.toHaveProperty('accentStrength');
     });
 
     test('a note takes its paper from the color and loses the paper it had before', async () => {

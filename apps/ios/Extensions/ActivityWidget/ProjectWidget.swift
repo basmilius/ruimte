@@ -11,7 +11,7 @@ struct ProjectWidget: Widget {
         AppIntentConfiguration(
             kind: ProjectWidgetStore.kind, intent: ProjectWidgetIntent.self, provider: ProjectTimeline()
         ) { entry in
-            ProjectWidgetContent(entry: entry)
+            ProjectWidgetContent(entry: entry).onWidgetGlass()
         }
         .configurationDisplayName("Project")
         .description("The views of one project and what each is doing. Tap one to open it.")
@@ -75,7 +75,9 @@ struct ProjectEntry: TimelineEntry {
                 views: [
                     ProjectWidgetView(
                         id: "a", title: "Refactor reconnect loop", icon: "message-square", state: .needsYou),
-                    ProjectWidgetView(id: "b", title: "Shopping list", icon: "message-square", state: .working),
+                    ProjectWidgetView(
+                        id: "b", title: "Shopping list", icon: "message-square", state: .working,
+                        since: .now.addingTimeInterval(-754)),
                     ProjectWidgetView(id: "c", title: "bun dev", icon: "terminal", state: .working),
                     ProjectWidgetView(id: "d", title: "Main canvas", icon: "layout-grid", state: .idle),
                 ]), recorded: true)
@@ -114,7 +116,7 @@ private struct ProjectWidgetContent: View {
             if let project = entry.project {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(project.name).font(.headline).lineLimit(1)
-                    Text(project.machineName).font(.caption).foregroundStyle(color(RuimteColors.muted))
+                    Text(project.machineName).font(.caption).foregroundStyle(muted)
                 }
                 if project.views.isEmpty {
                     message(String(localized: "This project has no views yet."))
@@ -133,19 +135,24 @@ private struct ProjectWidgetContent: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .widgetURL(NeedsYouWidgetSnapshot.nowURL)
-        .containerBackground(color(RuimteColors.surface), for: .widget)
+        .widgetGround { color(RuimteColors.surface) }
     }
 
     private func row(_ view: ProjectWidgetView) -> some View {
         HStack(spacing: 8) {
-            LucideIcon(Self.icon(view.icon), size: 14).foregroundStyle(color(RuimteColors.muted))
+            LucideIcon(LucideNames.icon(named: view.icon) ?? .circleQuestionMark, size: 14)
+                .foregroundStyle(muted)
             Text(view.title).font(.subheadline).lineLimit(1)
             Spacer(minLength: 6)
             switch view.state {
             case .needsYou:
                 Text("Needs you").font(.caption.weight(.semibold)).foregroundStyle(color(RuimteColors.statusNeedsYou))
             case .working:
-                Text("Working").font(.caption).foregroundStyle(color(RuimteColors.statusRunning))
+                HStack(spacing: 4) {
+                    if let since = view.since { WorkingTime(since: since).frame(maxWidth: 64) }
+                    Text("Working")
+                }
+                .font(.caption).foregroundStyle(GlassWidgets.muted(color(RuimteColors.statusRunning)))
             case .idle:
                 EmptyView()
             }
@@ -154,17 +161,11 @@ private struct ProjectWidgetContent: View {
     }
 
     private func message(_ text: String) -> some View {
-        Text(text).font(.caption).foregroundStyle(color(RuimteColors.muted))
+        Text(text).font(.caption).foregroundStyle(muted)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
+    private var muted: Color { GlassWidgets.muted(color(RuimteColors.muted)) }
+
     private func color(_ token: RuimteColorToken) -> Color { token.color(in: scheme) }
-
-    private static let names: [String: LucideIconName] = Dictionary(
-        LucideIconName.allCases.map { ($0.rawValue.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
-
-    /// The view's mark by its Lucide name, as the app resolves it.
-    private static func icon(_ name: String) -> LucideIconName {
-        names[name.replacingOccurrences(of: "-", with: "").lowercased()] ?? .circleQuestionMark
-    }
 }

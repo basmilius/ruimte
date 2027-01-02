@@ -5,7 +5,7 @@ import { ManualTimers } from '../computer/computer-test-helpers.ts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
 import { AGENT_HOLD_IDLE_MS, DeviceDriver, type AgentStep, type DeviceGate } from './agent-driver.ts';
 import { DeviceControl } from './control.ts';
-import { ReadingBackend, RecordingBackend, SAMPLE_TREE, SIMULATOR, pngOf } from './device-test-helpers.ts';
+import { nextTurn, OPEN_GATE, pngOf, ReadingBackend, RecordingBackend, SAMPLE_TREE, SIMULATOR } from './device-test-helpers.ts';
 import { DeviceManager, type DeviceKeyboard } from './manager.ts';
 
 let home: string;
@@ -50,10 +50,6 @@ beforeEach(async () => {
 });
 
 const EMULATOR = { ...SIMULATOR, deviceId: 'Pixel_10_Pro', backendId: 'android', platform: 'android' as const, name: 'Pixel 10 Pro' };
-
-function settle() {
-    return new Promise((resolve) => setTimeout(resolve, 0));
-}
 
 describe('DeviceDriver', () => {
     test('a caller named like a path still hands files only from its own folders', () => {
@@ -134,7 +130,7 @@ describe('DeviceDriver', () => {
         await driver.tap('chat-1', SIMULATOR, { x: 10, y: 10 });
         expect(backend.source.starts).toBe(1);
         manager.detachAll('client-1');
-        await settle();
+        await nextTurn();
         expect(backend.source.stops).toBe(0);
         expect(opened.streamId).toStartWith('device:');
     });
@@ -145,11 +141,11 @@ describe('DeviceDriver', () => {
         timers.advance(AGENT_HOLD_IDLE_MS - 1);
         await driver.tap('chat-1', SIMULATOR, { x: 10, y: 10 });
         timers.advance(AGENT_HOLD_IDLE_MS - 1);
-        await settle();
+        await nextTurn();
         expect(backend.source.stops).toBe(0);
 
         timers.advance(1);
-        await settle();
+        await nextTurn();
         expect(backend.source.stops).toBe(1);
         await expect(manager.input('simctl', 'sim-1', 'agent:chat-1', { kind: 'button', button: 'home' })).rejects.toMatchObject({ code: 'device-not-open' });
 
@@ -162,11 +158,11 @@ describe('DeviceDriver', () => {
         await driver.shot('chat-1', SIMULATOR, 'phone-node');
         await driver.tap('chat-1', SIMULATOR, { x: 10, y: 10 });
         driver.releaseAll();
-        await settle();
+        await nextTurn();
         expect(backend.source.stops).toBe(0);
         expect(timers.waiting).toBe(0);
         manager.detachAll('client-1');
-        await settle();
+        await nextTurn();
         expect(backend.source.stops).toBe(1);
     });
 
@@ -213,9 +209,9 @@ describe('DeviceDriver', () => {
     });
 
     test('records for the seconds asked into the machine captures, and writes the clipboard through a session it holds', async () => {
-        const path = await driver.record('chat-1', SIMULATOR, 90, 'phone-node');
+        const path = await driver.record('chat-1', SIMULATOR, 45, 'phone-node');
 
-        expect(slept).toEqual([60_000]);
+        expect(slept).toEqual([45_000]);
         expect(path.startsWith(join(home, 'device-captures', 'phone-node-'))).toBe(true);
         expect(backend.recordings).toEqual([{ file: path, stopped: true }]);
         expect(await driver.clipboard('chat-1', SIMULATOR, 'pasted')).toBe('pasted');
@@ -236,8 +232,31 @@ describe('DeviceDriver', () => {
         expect(backend.source.chords).toEqual([[0xe3, 0x19]]);
         expect(driver.abilities(SIMULATOR).type).toBe(true);
         timers.advance(AGENT_HOLD_IDLE_MS);
-        await settle();
+        await nextTurn();
         expect(backend.source.stops).toBe(1);
+    });
+
+    test('keeps its session while a long text is still being typed', async () => {
+        const slow = new (class extends RecordingBackend {
+            override async type(_deviceId: string, text: string, keyboard: () => Promise<DeviceKeyboard>): Promise<void> {
+                const session = await keyboard();
+
+                for (const usage of text.split('').map((digit) => Number(digit))) {
+                    await session.keys([usage]);
+                    timers.advance(AGENT_HOLD_IDLE_MS - 1);
+                    await nextTurn();
+                }
+            }
+        })();
+        const typing = new DeviceDriver({ home, manager: new DeviceManager([slow]), gate: OPEN_GATE, timers });
+
+        await typing.type('chat-1', SIMULATOR, '123');
+
+        expect(slow.source.chords).toEqual([[1], [2], [3]]);
+        expect(slow.source.stops).toBe(0);
+        timers.advance(AGENT_HOLD_IDLE_MS);
+        await nextTurn();
+        expect(slow.source.stops).toBe(1);
     });
 
     test('pastes through the clipboard of a session it holds, the way an Android device takes text', async () => {
@@ -247,13 +266,13 @@ describe('DeviceDriver', () => {
                 await (await keyboard()).paste(text);
             }
         })(EMULATOR);
-        const emulators = new DeviceDriver({ home, manager: new DeviceManager([android]), timers, sleep: async () => undefined });
+        const emulators = new DeviceDriver({ home, manager: new DeviceManager([android]), gate: OPEN_GATE, timers, sleep: async () => undefined });
 
         await emulators.type('chat-1', EMULATOR, 'Grüße 🎉 你好');
 
         expect(android.source.pasted).toEqual(['Grüße 🎉 你好']);
         timers.advance(AGENT_HOLD_IDLE_MS);
-        await settle();
+        await nextTurn();
         expect(android.source.stops).toBe(1);
     });
 
@@ -346,7 +365,7 @@ describe('DeviceDriver on a device with a tree', () => {
     });
 
     test('refuses a tree on a device that has none', async () => {
-        const plain = new DeviceDriver({ home, manager: new DeviceManager([new RecordingBackend()]), timers });
+        const plain = new DeviceDriver({ home, manager: new DeviceManager([new RecordingBackend()]), gate: OPEN_GATE, timers });
         expect(plain.abilities(SIMULATOR).tree).toBe(false);
         await expect(plain.tree('chat-1', SIMULATOR)).rejects.toMatchObject({ code: 'device-tree-unavailable' });
     });

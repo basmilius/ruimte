@@ -41,8 +41,7 @@ export const cases: WriteCases = {
     'view.delete': {
         actors: ['person', 'voice', 'agent', 'automation'],
         input: { viewId: 'board' },
-        refused: { 'an empty view': { viewId: '' } },
-        confirms: true
+        refused: { 'an empty view': { viewId: '' } }
     },
     'view.duplicate': {
         actors: ['person', 'voice'],

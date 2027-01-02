@@ -3,7 +3,7 @@ import type { Area, EventSource } from '../area.ts';
 import type { Dispatcher } from '../dispatcher.ts';
 import type { Routines } from '../routines/routines.ts';
 
-export interface RoutineDeps {
+interface RoutineDeps {
     routines: Routines;
     /* The clients that asked with `routine.watch`. */
     watchers: EventSource & { watch(clientId: string): void; unwatch(clientId: string): void };

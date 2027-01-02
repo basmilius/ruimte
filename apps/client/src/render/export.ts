@@ -1,7 +1,7 @@
 import { RenderError, type ExportRequest } from '@/render-port/render-port';
 import { renderOnStage } from './jobs';
 import { fitTables, pageLayout, rowsTallerThanPage } from './page';
-import { snapshot, SnapshotError } from './snapshot';
+import { snapshot } from './snapshot';
 
 /*
  * The ground as the theme of the render paints it, which the page box needs as a plain color: a custom property does not
@@ -35,7 +35,6 @@ export async function exportDocument<Result>(request: ExportRequest<Result>): Pr
             width: image?.width ?? layout.contentWidthPx,
             ...(image?.frame === undefined ? {} : { frame: image.frame }),
             ...(image === undefined && request.ground !== undefined ? { ground: request.ground } : {}),
-            ...(request.deadlineMs === undefined ? {} : { deadlineMs: request.deadlineMs }),
             ...(request.clock === undefined ? {} : { clock: request.clock })
         },
         async (container) => {
@@ -47,19 +46,15 @@ export async function exportDocument<Result>(request: ExportRequest<Result>): Pr
                 throw new RenderError('failed', `A table row is taller than a ${layout.size} page and would be cut off`);
             }
 
-            try {
-                return await snapshot(container, {
-                    format,
-                    theme: request.theme,
-                    ...(image === undefined ? { page: request.page } : {}),
-                    ...(ground === undefined ? {} : { ground: resolvedGround(container) }),
-                    privatePaths: request.privatePaths,
-                    ...(request.css === undefined ? {} : { css: request.css }),
-                    ...(request.title === undefined ? {} : { title: request.title })
-                });
-            } catch (e) {
-                throw e instanceof SnapshotError ? new RenderError(e.code, e.message) : e;
-            }
+            return await snapshot(container, {
+                format,
+                theme: request.theme,
+                ...(image === undefined ? { page: request.page } : {}),
+                ...(ground === undefined ? {} : { ground: resolvedGround(container) }),
+                privatePaths: request.privatePaths,
+                ...(request.css === undefined ? {} : { css: request.css }),
+                ...(request.title === undefined ? {} : { title: request.title })
+            });
         }
     );
 

@@ -82,8 +82,8 @@ describe('landedAfterAll', () => {
             waits += 1;
         };
 
-        expect(await landedAfterAll(registry().lookup, 'ruimte', '0.2.0', wait, 4)).toBe(false);
-        expect(waits).toBe(4);
+        expect(await landedAfterAll(registry().lookup, 'ruimte', '0.2.0', wait)).toBe(false);
+        expect(waits).toBe(6);
 
         const failing = {
             published: async (): Promise<boolean> => {
@@ -92,7 +92,8 @@ describe('landedAfterAll', () => {
             latest: async () => null
         };
 
-        expect(await landedAfterAll(failing, 'ruimte', '0.2.0', wait, 2)).toBe(false);
+        expect(await landedAfterAll(failing, 'ruimte', '0.2.0', wait)).toBe(false);
+        expect(waits).toBe(12);
     });
 });
 

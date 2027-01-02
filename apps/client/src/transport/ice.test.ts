@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mergeIceServers, relayedFromStats } from './ice';
+import { hasEveryRoute, mergeIceServers, relayedFromStats } from './ice';
 
 function report(entries: Array<Record<string, unknown>>) {
     return new Map(entries.map((entry, i) => [String(entry.id ?? `E${i}`), entry]));
@@ -22,6 +22,20 @@ describe('mergeIceServers', () => {
             [{ urls: 'turn:turn.example.com:3478', username: 'broker', credential: 'b' }]
         );
         expect(merged).toHaveLength(2);
+    });
+});
+
+describe('hasEveryRoute', () => {
+    const line = (type: string) => `a=candidate:1 1 udp 1 192.0.2.1 5000 typ ${type} raddr 0.0.0.0 rport 0\r\n`;
+    const stun = { urls: ['stun:a.example.com'] };
+    const turn = { urls: 'turns:a.example.com', username: 'me', credential: 'a' };
+
+    test('waits for what the servers can give, and never counts on servers that are not there', () => {
+        expect(hasEveryRoute(line('host') + line('srflx'), [stun])).toBe(true);
+        expect(hasEveryRoute(line('host') + line('srflx'), [stun, turn])).toBe(false);
+        expect(hasEveryRoute(line('host') + line('srflx') + line('relay'), [stun, turn])).toBe(true);
+        expect(hasEveryRoute(line('host'), [])).toBe(false);
+        expect(hasEveryRoute(undefined, [stun])).toBe(false);
     });
 });
 

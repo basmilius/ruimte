@@ -3,7 +3,7 @@ import RuimtePulsar
 
 struct DirectReceivePolicy: Sendable {
     let authenticated: Bool
-    let deflating: Bool
+    let compression: DirectCompression?
 }
 
 enum DirectFrameFailure: Sendable, Equatable {
@@ -22,26 +22,30 @@ enum DirectFrameResult: Sendable, Equatable {
     case text(String, units: Int, deflated: Bool)
     case binary(Data)
     case failure(DirectFrameFailure)
+    /// What one stream frame brought: the machine deflates the text frames that wait for it in one pass.
+    case several([DirectFrameResult])
 }
 
 actor DirectFrameDecoder {
     private var text = FrameAssembler()
     private var binary = MarkedFrameAssembler.binary
     private var deflated = MarkedFrameAssembler.deflated
+    private var streamed = MarkedFrameAssembler.streamed
+    private var inflaters: [Int: StreamInflater] = [:]
     private var closed = false
 
     func push(_ data: Data, isBinary: Bool, policy: DirectReceivePolicy) -> DirectFrameResult {
         guard !closed else { return .partial }
         if isBinary, binary.accepts(data) {
             guard policy.authenticated else { return .failure(.unexpectedBinary) }
-            switch binary.push(data, maxBytes: WireConstants.bytesReplyMaxBytes) {
+            switch binary.push(data, maxBytes: max(WireConstants.bytesReplyMaxBytes, WireConstants.liveFrameMaxBytes)) {
             case .partial: return .partial
             case .invalid: return .failure(.unreadable)
             case .frame(let frame): return .binary(frame)
             }
         }
         if isBinary, deflated.accepts(data) {
-            guard policy.authenticated, policy.deflating else { return .failure(.unreadable) }
+            guard policy.authenticated, policy.compression != nil else { return .failure(.unreadable) }
             // A UTF-16 unit takes at most three UTF-8 bytes, so this admits every frame the text lane takes.
             let limit = DirectFraming.authenticatedFrameChars * 3
             switch deflated.push(data, maxBytes: limit) {
@@ -56,6 +60,16 @@ actor DirectFrameDecoder {
                 } catch {
                     return .failure(.unreadable)
                 }
+            }
+        }
+        if isBinary, streamed.accepts(data) {
+            guard policy.authenticated, let compression = policy.compression, compression.sharesWindows else {
+                return .failure(.unreadable)
+            }
+            switch streamed.push(data, maxBytes: WireConstants.directStreamPayloadMaxBytes) {
+            case .partial: return .partial
+            case .invalid: return .failure(.unreadable)
+            case .frame(let frame): return inflateStreamed(frame, named: compression == .windows)
             }
         }
         guard let piece = String(data: data, encoding: .utf8) else {
@@ -74,22 +88,43 @@ actor DirectFrameDecoder {
 
     /// Every complete frame of these pieces in order, read under one policy.
     func push(_ pieces: [DirectPiece], policy: DirectReceivePolicy) -> [DirectFrameResult] {
-        pieces.compactMap { piece in
-            let result = push(piece.data, isBinary: piece.isBinary, policy: policy)
-            if case .partial = result { return nil }
-            return result
+        pieces.flatMap { piece -> [DirectFrameResult] in
+            switch push(piece.data, isBinary: piece.isBinary, policy: policy) {
+            case .partial: []
+            case .several(let results): results
+            case let result: [result]
+            }
         }
+    }
+
+    /// The text frames of a stream frame, which names its stream in front when the channel has more than one.
+    private func inflateStreamed(_ frame: Data, named: Bool) -> DirectFrameResult {
+        let window = named ? Int(frame.first ?? .max) : 0
+        guard window < WireConstants.directWindows,
+            let payload = StreamPayload(named ? frame.dropFirst() : frame),
+            let inflater = inflaters[window] ?? StreamInflater()
+        else { return .failure(.unreadable) }
+        inflaters[window] = inflater
+        guard let bytes = inflater.inflate(payload.deflated, count: payload.frameBytes.reduce(0, +)) else {
+            return .failure(.unreadable)
+        }
+        var results: [DirectFrameResult] = []
+        var rest = bytes[...]
+        for count in payload.frameBytes {
+            guard let text = String(data: rest.prefix(count), encoding: .utf8) else { return .failure(.unreadable) }
+            results.append(.text(text, units: text.utf16.count, deflated: true))
+            rest = rest.dropFirst(count)
+        }
+        return .several(results)
     }
 
     func close() {
         closed = true
-        reset()
-    }
-
-    func reset() {
         text = FrameAssembler()
         binary = .binary
         deflated = .deflated
+        streamed = .streamed
+        inflaters.removeAll()
     }
 }
 

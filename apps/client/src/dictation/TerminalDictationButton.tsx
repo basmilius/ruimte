@@ -2,9 +2,10 @@ import { ErrorBoundary } from '@adecore/ui';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEndpointId } from '@/state/current-endpoint';
+import { endpointKey } from '@/state/keys';
 import { observeSpeech, toggleDictation, useDictation } from './controller';
 import { DictationButton } from './DictationButton';
-import { terminalTargetKey, useTerminalDictationTargets } from './terminal-targets';
+import { useTerminalDictationTargets } from './terminal-targets';
 
 export function TerminalDictationButton(props: { terminalId: string | null }) {
     const { t } = useTranslation('voice');
@@ -17,7 +18,7 @@ export function TerminalDictationButton(props: { terminalId: string | null }) {
 
 function Control({ terminalId }: { terminalId: string | null }) {
     const endpointId = useEndpointId();
-    const target = useTerminalDictationTargets((state) => (terminalId ? state.targets.get(terminalTargetKey(endpointId, terminalId)) : undefined));
+    const target = useTerminalDictationTargets((state) => (terminalId ? state.targets.get(endpointKey(endpointId, terminalId)) : undefined));
     const enabled = useDictation((state) => state.speech?.enabled === true);
     const phase = useDictation((state) => (target && state.targetId === target.id ? state.phase : 'idle'));
     const error = useDictation((state) => (target && state.targetId === target.id ? state.error : null));

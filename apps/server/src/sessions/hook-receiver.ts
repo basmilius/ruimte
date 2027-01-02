@@ -44,8 +44,8 @@ function eventOf(body: unknown): string | null {
 
 /*
  * Answers `POST /hooks/<kind>` from a CLI hook. The token in the bearer header names the
- * session. A Claude Code or Codex prompt hook gets the session's context hint back as JSON, which the
- * hook command prints and the CLI folds into the turn; every other hook gets an empty 204. A permission
+ * session. A Claude Code or Codex start or prompt hook gets the session's context hint back as JSON, which
+ * the hook command prints and the CLI folds into the turn; every other hook gets an empty 204. A permission
  * request is only a status: the CLI's own prompt is where it is answered.
  */
 export async function handleHookRequest(

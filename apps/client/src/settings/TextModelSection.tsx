@@ -6,12 +6,12 @@ import { EDITOR_ASSIST_PROVIDERS, type ProviderInfo, type TextModelChoice } from
 import { useTranslation } from 'react-i18next';
 import { InlineAgentPicker } from '@/editor-ai/InlineAgentPicker';
 import { useMachineSetting } from '@/machine-ui/machine-setting';
+import { useMachineWait } from '@/machines/machine-wait';
 import { usePickedMachine } from '@/machines/picked-machine';
 import { SettingsSection } from '@/machines/SettingsSection';
 import { availableAgents } from '@/state/agent-availability';
 import type { Endpoint } from '@/state/endpoints';
 import { useServers } from '@/state/server';
-import { useEndpointConnection } from '@/transport/status';
 import { chatScopeOf } from '@/workspace/chat-scope';
 
 /* Which model writes the short texts of the machine picked in the section's tag: new chat titles, commit messages and conflict proposals. */
@@ -48,14 +48,13 @@ function TextModelRow({ endpoint }: { endpoint: Endpoint }) {
     const providers = useProviders((state) => state.providers);
     const loaded = useProviders((state) => state.loaded);
     const accounts = useProviderAccounts((state) => state.accounts);
-    const connection = useEndpointConnection(endpoint.id);
+    const wait = useMachineWait(endpoint.id);
     const { busy, save } = useMachineSetting(endpoint);
     const choice = info?.textModel ?? null;
     const supported = info?.textModel !== undefined;
-    const connected = connection.status === 'open';
     const offered = availableAgents(providers, 'terminal').filter((provider) => EDITOR_ASSIST_PROVIDERS.some((kind) => kind === provider.kind));
     const first = EDITOR_ASSIST_PROVIDERS.find((kind) => offered.some((provider) => provider.kind === kind));
-    const disabled = busy || !connected || !supported || !loaded;
+    const disabled = busy || wait !== null || !supported || !loaded;
     const unavailable =
         choice !== null &&
         loaded &&
@@ -65,15 +64,15 @@ function TextModelRow({ endpoint }: { endpoint: Endpoint }) {
                 !Object.entries(accounts.accounts).some(
                     ([id, account]) => id === choice.account && account.kind === choice.provider && account.enabled !== false
                 )));
-    const description = !connected
-        ? t('machine.notAnswering')
-        : info === undefined || !loaded
-          ? t('agents.textModel.loading')
-          : !supported
-            ? t('agents.textModel.update')
-            : unavailable
-              ? t('agents.textModel.unavailable')
-              : t('agents.textModel.description');
+    const description =
+        wait ??
+        (info === undefined || !loaded
+            ? t('agents.textModel.loading')
+            : !supported
+              ? t('agents.textModel.update')
+              : unavailable
+                ? t('agents.textModel.unavailable')
+                : t('agents.textModel.description'));
 
     const change = (next: TextModelChoice | null): void => {
         void save({ textModel: next });

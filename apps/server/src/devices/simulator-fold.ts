@@ -25,7 +25,7 @@ export class SimulatorFold {
     private helper: FoldHelper | null = null;
     private monitor: Pick<FoldPanelMonitor, 'start' | 'stop'> | null = null;
 
-    constructor(udid: string, monitorOf: PanelMonitorFactory = realPanelMonitor) {
+    constructor(udid: string, monitorOf: PanelMonitorFactory) {
         this.udid = udid;
         this.monitorOf = monitorOf;
     }

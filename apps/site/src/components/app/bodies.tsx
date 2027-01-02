@@ -11,6 +11,11 @@ export function TerminalBody({ children }: { readonly children: ReactNode }) {
     );
 }
 
+/** A note's body, the brief most scenes start from. */
+export function NoteText({ children }: { readonly children: ReactNode }) {
+    return <div className="px-3 py-2.5 text-[14px] leading-[21px]">{children}</div>;
+}
+
 /** The address bar of a browser node over its page (`BrowserBody.tsx`). */
 export function BrowserBody({ url, loading = false, children }: { readonly url: string; readonly loading?: boolean; readonly children: ReactNode }) {
     return (

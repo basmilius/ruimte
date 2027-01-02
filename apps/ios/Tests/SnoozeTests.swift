@@ -1,5 +1,4 @@
 import RuimtePulsar
-import RuimteTransport
 import XCTest
 
 @testable import Ruimte
@@ -18,17 +17,23 @@ import XCTest
         defaults.removePersistentDomain(forName: domain)
     }
 
-    private var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Europe/Amsterdam")!
-        return calendar
-    }
+    private let calendar = Calendar.gregorian(in: "Europe/Amsterdam")
 
     private func date(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
         calendar.date(from: DateComponents(year: 2026, month: 10, day: day, hour: hour, minute: minute))!
     }
 
     private func milliseconds(_ date: Date) -> Double { MachineSnoozes.milliseconds(date) }
+
+    /// `snooze.list` and `snooze.changed` as a machine writes them.
+    private func list(_ snoozes: [(node: String, until: Double)]) -> JSONValue {
+        .object([
+            "snoozes": .array(
+                snoozes.map {
+                    .object(["projectId": .string("p"), "nodeId": .string($0.node), "until": .number($0.until)])
+                })
+        ])
+    }
 
     func testTheChoicesEndAfterTenMinutesAnHourAndAtTheNextNineOClock() {
         let evening = date(3, 21, 30)
@@ -87,7 +92,8 @@ import XCTest
     }
 
     func testASnoozeSetOfflineGoesOutOnceTheLinkIsBack() async {
-        let machine = SnoozeMachine()
+        let machine = ScriptedMachine()
+        machine.setConnected(false)
         let snoozes = MachineSnoozes(machineID: "mac", client: machine, defaults: defaults) { [unowned self] in now }
         snoozes.start()
         let until = now.addingTimeInterval(600)
@@ -98,22 +104,24 @@ import XCTest
         XCTAssertTrue(machine.sent.isEmpty)
         XCTAssertEqual(snoozes.until("chat-a"), until)
 
-        let restored = MachineSnoozes(machineID: "mac", client: SnoozeMachine(), defaults: defaults) { [unowned self] in
+        let restored = MachineSnoozes(machineID: "mac", client: ScriptedMachine(), defaults: defaults) {
+            [unowned self] in
             now
         }
         XCTAssertEqual(restored.book.outbox, ["chat-a": .set(until: milliseconds(until))])
 
-        machine.connect()
+        machine.setConnected(true)
         await waitForNativeState { snoozes.book.outbox.isEmpty }
-        XCTAssertEqual(machine.sent.map(\.0), [.snoozeList, .snoozeSet])
-        XCTAssertEqual(machine.sent.last?.1["until"], .number(milliseconds(until)))
+        XCTAssertEqual(machine.requests, [.snoozeList, .snoozeSet])
+        XCTAssertEqual(machine.sent.last?.payload["until"], .number(milliseconds(until)))
         XCTAssertTrue(snoozes.book.outbox.isEmpty)
         XCTAssertEqual(snoozes.until("chat-a"), until)
         snoozes.stop()
     }
 
     func testAnOfflineSnoozeThatRanOutStaysHome() async {
-        let machine = SnoozeMachine()
+        let machine = ScriptedMachine()
+        machine.setConnected(false)
         let snoozes = MachineSnoozes(machineID: "mac", client: machine, defaults: defaults) { [unowned self] in now }
         snoozes.start()
         let offline = NativeTaskDrain { snoozes.snooze("chat-a", until: now.addingTimeInterval(600)) }
@@ -122,70 +130,27 @@ import XCTest
         snoozes.start()
         now = now.addingTimeInterval(601)
         XCTAssertNil(snoozes.until("chat-a"))
-        machine.listed = [("expired-on-machine", milliseconds(now) - 1)]
-        machine.connect()
+        let expired = list([("expired-on-machine", milliseconds(now) - 1)])
+        machine.answers[.snoozeList] = { _ in expired }
+        machine.setConnected(true)
         await waitForNativeState { snoozes.book.listed["expired-on-machine"] != nil }
-        XCTAssertEqual(machine.sent.map(\.0), [.snoozeList])
+        XCTAssertEqual(machine.requests, [.snoozeList])
         snoozes.stop()
     }
 
     func testTheMachinesListAndItsChangesReplaceWhatItHolds() async {
-        let machine = SnoozeMachine()
-        machine.listed = [("a", milliseconds(now) + 5000)]
-        machine.connect()
+        let listed = list([("a", milliseconds(now) + 5000)])
+        let machine = ScriptedMachine([.snoozeList: { _ in listed }])
         let snoozes = MachineSnoozes(machineID: "mac", client: machine, defaults: defaults) { [unowned self] in now }
         snoozes.start()
         await waitForNativeState { snoozes.book.listed["a"] != nil }
         XCTAssertEqual(snoozes.standing.keys.sorted(), ["a"])
-        machine.emit([("b", milliseconds(now) + 5000)])
+        machine.emit(.snoozeChanged, list([("b", milliseconds(now) + 5000)]))
         XCTAssertEqual(snoozes.standing.keys.sorted(), ["b"])
         snoozes.clear("b")
         await waitForNativeState { snoozes.book.outbox.isEmpty }
-        XCTAssertEqual(machine.sent.last?.0, .snoozeClear)
+        XCTAssertEqual(machine.requests.last, .snoozeClear)
         XCTAssertTrue(snoozes.standing.isEmpty)
         snoozes.stop()
-    }
-}
-
-@MainActor private final class SnoozeMachine: MachineRequesting {
-    var sent: [(WireRequest, JSONValue)] = []
-    var listed: [(String, Double)] = []
-    private var connected = false
-    private var observers: [UUID: @MainActor @Sendable (Bool) -> Void] = [:]
-    private var changed: (@MainActor @Sendable (JSONValue) -> Void)?
-
-    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
-        sent.append((type, payload))
-        guard connected else { throw MachineClientError.disconnected }
-        if type == .snoozeList { return Self.list(listed) }
-        return .object([:])
-    }
-
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void {
-        if event == .snoozeChanged { changed = handler }
-        return { [weak self] in self?.changed = nil }
-    }
-
-    func observeConnection(_ handler: @escaping @MainActor @Sendable (Bool) -> Void) -> () -> Void {
-        let id = UUID()
-        observers[id] = handler
-        handler(connected)
-        return { [weak self] in self?.observers[id] = nil }
-    }
-
-    func connect() {
-        connected = true
-        for observer in Array(observers.values) { observer(true) }
-    }
-
-    func emit(_ snoozes: [(String, Double)]) { changed?(Self.list(snoozes)) }
-
-    private static func list(_ snoozes: [(String, Double)]) -> JSONValue {
-        .object([
-            "snoozes": .array(
-                snoozes.map {
-                    .object(["projectId": .string("p"), "nodeId": .string($0.0), "until": .number($0.1)])
-                })
-        ])
     }
 }

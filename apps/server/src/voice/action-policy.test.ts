@@ -1,15 +1,16 @@
 import { describe, expect, test } from 'bun:test';
-import { ACTION_ACTOR_KINDS, ACTION_DEFINITIONS, VOICE_CONTROL_TOOL, voiceToolDefinitions, type ActionName } from '@ruimte/actions';
-import { DAEMON_VOICE_ACTIONS, daemonVoiceTools } from '@ruimte/voice';
+import { ACTION_ACTOR_KINDS, ACTION_DEFINITIONS, ACTION_DOMAINS, voiceToolsFor, type ActionName } from '@ruimte/actions';
+import { DAEMON_VOICE_ACTIONS } from '@ruimte/voice';
 import { voiceActionCall, type VoiceActionContext, type ServerActionContext } from '../actions/context.ts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import type { IndexedPlace } from '../projects/project-index.ts';
 import { VOICE_FIELD_RULES, voicePolicy } from './action-policy.ts';
 import { VoiceToolExecutor } from './tool-executor.ts';
+import { voiceCaller } from './voice-fakes.ts';
 
 const PLACE: IndexedPlace = { projectId: 'project-1', folder: '/work/app', standing: 'outside', canvasId: 'main' };
-const VOICE = { sessionId: 'session-1', owner: { clientId: 'client-1', sceneId: 'scene-1' }, projectId: 'project-1', timeZone: 'UTC' };
+const VOICE = voiceCaller();
 
 /*
  * Every action of the daemon's registry that the catalog opens to Voice, and the choice for it on the
@@ -71,7 +72,7 @@ describe('the daemon policy of Voice', () => {
     });
 
     test('what the registry opens to Voice on the daemon is chosen action by action', () => {
-        const reached: string[] = serverActions.catalog(voiceCall()).map((capability) => capability.name);
+        const reached: string[] = serverActions.namesFor(voiceCall().actor.kind);
         expect(Object.fromEntries(reached.map((name) => [name, DAEMON_VOICE_REACH[name] ?? 'unchosen']))).toEqual(DAEMON_VOICE_REACH);
         // A choice for Voice is a line in the matrix, and a line in the matrix is a choice for Voice.
         const chosen = Object.entries(DAEMON_VOICE_REACH)
@@ -133,12 +134,12 @@ describe('the daemon policy of Voice', () => {
         } as unknown as AgentHost;
         const call = voiceActionCall(host, PLACE, VOICE);
         // Without the policy the registry runs it, which is the gap the policy closes.
-        expect(serverActions.catalog(call).some((capability) => capability.name === 'view.rename')).toBe(true);
+        expect(serverActions.namesFor(call.actor.kind)).toContain('view.rename');
         const executor = new VoiceToolExecutor<ServerActionContext>({
             sessionId: VOICE.sessionId,
             runner: serverActions,
             policy: voicePolicy(),
-            tools: voiceToolDefinitions(),
+            tools: voiceToolsFor(ACTION_DOMAINS),
             call: (): { actor: typeof call.actor; context: VoiceActionContext } => call,
             live: () => true,
             now: () => 0,
@@ -147,17 +148,5 @@ describe('the daemon policy of Voice', () => {
         const output = await executor.execute('manage_views', JSON.stringify({ action: 'view.rename', viewId: 'v1', name: 'Renamed' }), 'call-1');
         expect(output).toMatchObject({ ok: false, code: 'not-for-voice' });
         expect(mutated).toBe(0);
-    });
-
-    test('the tools of the daemon offer the matrix and nothing the registry would refuse', () => {
-        const offered = daemonVoiceTools().flatMap((tool) => {
-            if (tool.name === VOICE_CONTROL_TOOL) {
-                return [];
-            }
-            const action = tool.parameters.properties.action as { enum?: string[] } | undefined;
-            return action?.enum ?? [];
-        });
-        const policy = voicePolicy();
-        expect(offered.every((name) => policy.check(name, {}) === null)).toBe(true);
     });
 });

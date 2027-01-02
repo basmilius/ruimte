@@ -24,7 +24,8 @@ struct ProjectViewPage: View {
             if let workspace {
                 if let item = shownItem(workspace) {
                     ProjectItemPage(
-                        workspace: workspace, item: item, showsProject: true, projectName: preview?.projectName)
+                        workspace: workspace, item: item, showsProject: true, projectName: preview?.projectName,
+                        designChat: item.id == target.itemID ? nil : target.itemID)
                 } else if workspace.ready && arrived != nil {
                     ContentUnavailableView(
                         String(localized: "This view was removed"), lucideIcon: "square-x",
@@ -44,22 +45,22 @@ struct ProjectViewPage: View {
             guard let workspace, workspace.ready, arrived == nil else { return }
             arrived = await workspace.arrival(of: target.itemID)
             // The project remembers what was opened last, also when the view stood on its own.
-            if workspace.canOpen(target.itemID) {
-                workspace.select(workspace.rememberedView(opening: target.itemID))
+            if let holder = workspace.holder(of: target.itemID), !holder.isDivider {
+                workspace.select(workspace.rememberedView(opening: holder.id))
             }
         }
     }
 
     /// One expression for the preview and the opened row, so the page under them stays the same view.
     private func shownItem(_ workspace: MobileWorkspace) -> ProjectItem? {
-        if workspace.ready { return workspace.item(target.itemID) }
+        if workspace.ready { return workspace.holder(of: target.itemID) }
         return workspace.problem == nil ? preview?.item : nil
     }
 }
 
 /// A notification's chat or terminal, opened in its project once the machine says which one holds it. A node no
-/// open project holds opens on its own. With `open` the router takes the node it found, as the iPad's sidebar pushes
-/// its project; without, the page shows the node in place.
+/// open project holds opens on its own. With `open` the router takes the node it found, which the iPad opens
+/// beside its sidebar; without, the page shows the node in place.
 struct NotificationRoutePage: View {
     let runtime: AppRuntime
     let now: NowModel
@@ -85,6 +86,8 @@ struct NotificationRoutePage: View {
             let found = await destination.answeredAt(
                 parentOf: { tasks?.childTask($0)?.parentId },
                 locate: { await now.locate(machineID: machineID, itemID: $0) })
+            // The person left before the node was found.
+            guard !Task.isCancelled else { return }
             if let found, let open {
                 open(found)
             } else {

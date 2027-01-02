@@ -3,7 +3,7 @@ import type { PromptNotes } from '@adecore/agents/chat';
 /*
  * What an inline edit's chat hears once, in front of its first prompt and never in the thread: the
  * person's own message carries the selection, so a thread read as a chat shows only what they asked.
- * The block label is how the client finds the proposal (`apps/client/src/editor-ai/inline-edit-model.ts`).
+ * The block label is how the client finds the proposal (`parseAnswer` of `@adecore/editor-react/models`).
  */
 export const INLINE_EDIT_PREAMBLE = [
     "This chat edits a part of one file for a person in Ruimte's code editor. Each message names the file and the selected lines.",

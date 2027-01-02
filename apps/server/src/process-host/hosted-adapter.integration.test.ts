@@ -39,7 +39,7 @@ function daemon(build: string | null = 'b1'): Daemon {
     const adapter = new HostedPtyAdapter(hosts, new BunPtyAdapter());
     const snapshots = new SnapshotStore(home);
     const manager = new SessionManager({ ...OPEN_BOUNDS, adapter, snapshots, env: { PATH: testPath, HOME: home, PS1: '$ ' } });
-    const schedule = scheduleSnapshots(manager, snapshots, 60_000);
+    const schedule = scheduleSnapshots(manager, snapshots);
     managers.push(manager);
 
     return {

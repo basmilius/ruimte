@@ -140,7 +140,7 @@ describe('ruimte status', () => {
         const noHome = await runStatus({
             port: 4210,
             home: '/nowhere',
-            readSecret: async () => Promise.reject(new Error('ENOENT')),
+            readSecret: async () => null,
             out: (line) => out.push(line),
             err: (line) => err.push(line)
         });
@@ -148,6 +148,15 @@ describe('ruimte status', () => {
         expect(err[0]).toBe(
             'No Ruimte machine has started with /nowhere as its home. Start it with `ruimte service install`, or with `ruimte` in another terminal.'
         );
+
+        const unreadable = await runStatus({
+            port: 4210,
+            home: '/root/.ruimte',
+            readSecret: async () => Promise.reject(new Error('EACCES: permission denied')),
+            err: (line) => err.push(line)
+        });
+        expect(unreadable).toBe(1);
+        expect(err[1]).toBe('The local secret in /root/.ruimte cannot be read: EACCES: permission denied');
 
         const down = await run(async () => Promise.reject(new Error('connection refused')), 4290);
         expect(down).toMatchObject({

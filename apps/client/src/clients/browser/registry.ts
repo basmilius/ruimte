@@ -1,6 +1,7 @@
-import { normalizeUrl, PAGE_TEXT_EXPRESSION } from '@ruimte/contracts';
-import type { BrowserSignInAnswer, BrowserSignInRequest } from '@ruimte/desktop-bridge';
+import { normalizeUrl, PAGE_TEXT_EXPRESSION, type PageErrorCounts } from '@ruimte/contracts';
+import { BROWSER_PARTITION, type BrowserSignInAnswer, type BrowserSignInRequest } from '@ruimte/desktop-bridge';
 import { create } from 'zustand';
+import { clearPageErrors, forgetPageErrors, notePageMessage, type GuestConsoleMessage } from '@/clients/browser/page-errors';
 import {
     feedWheel,
     IDLE_SWIPE,
@@ -24,7 +25,7 @@ import { prepareGuestPaint, webContentsIdOf } from './preview-guests';
 
 /* A main-frame load that did not arrive or a page that crashed, in Chromium's own terms. What to say about it is
    `classifyLoadError`; the registry only reports what happened. */
-interface LoadFailure {
+export interface LoadFailure {
     url: string;
     code: number;
     description: string;
@@ -49,6 +50,8 @@ export interface BrowserState {
     streamId: string | null;
     /* The name and password the page's server waits for. */
     signIn: BrowserSignInRequest | null;
+    /* How many errors a page the machine runs has; the ones of a page here are in `usePageErrors`. */
+    pageErrors?: PageErrorCounts | null;
 }
 
 interface BrowserStore {
@@ -119,7 +122,6 @@ const EMPTY: BrowserState = {
 
 // Electron's <webview> as far as the registry uses it; the tag has no DOM typings of its own.
 interface WebviewElement extends HTMLElement {
-    partition: string;
     getURL(): string;
     getTitle(): string;
     canGoBack(): boolean;
@@ -156,7 +158,7 @@ function isWheelSample(value: unknown): value is WheelSample {
 }
 
 /* From the store, which every navigation event keeps current, so a wheel sample asks the guest nothing. */
-export function swipeHistoryOf(key: string): SwipeHistory {
+function swipeHistoryOf(key: string): SwipeHistory {
     const page = useBrowser.getState().byKey[key];
 
     return { canGoBack: page?.canGoBack ?? false, canGoForward: page?.canGoForward ?? false };
@@ -175,9 +177,6 @@ function originOf(url: string): string {
         return url;
     }
 }
-
-/* The session every browser page shares unless it shows another machine's local server (`apps/desktop/src/web-guards.ts`). */
-const BROWSER_PARTITION = 'persist:ruimte';
 
 // A load the page itself canceled (a redirect, a new navigation) is not an error worth a banner.
 const ABORTED = -3;
@@ -236,6 +235,8 @@ class BrowserRegistry {
     private readonly partitions = new Map<string, string>();
     /* Where a page goes once its new session is ready, after its address moved between the two kinds of session. */
     private readonly wanted = new Map<string, string>();
+    /* The address of each page that has no element yet because the shell is still making its machine's session. */
+    private readonly waiting = new Map<string, string>();
     private readonly swipes = new Map<string, SwipeState>();
     private readonly settleTimers = new Map<string, ReturnType<typeof setTimeout>>();
     private watchingChanges = false;
@@ -270,18 +271,17 @@ class BrowserRegistry {
         if (existing) {
             return existing;
         }
-        if (!desktop()) {
-            return null;
-        }
         // A local server of another machine opens in that machine's session, once the shell made it.
         let partition = BROWSER_PARTITION;
         if (machinePageRouteAvailable(endpointId, url, boundOwner)) {
-            const route = machinePages.routeFor(endpointId);
+            const route = machinePages.routeFor(endpointId, () => this.failWaiting(endpointId));
             if (route.kind === 'pending') {
+                this.waiting.set(key, url);
                 return null;
             }
             partition = route.partition;
         }
+        this.waiting.delete(key);
         this.wanted.delete(key);
         const element = document.createElement('webview') as WebviewElement;
         // Only sets attributes that turn something on. An Electron webview attribute counts as set the
@@ -306,6 +306,16 @@ class BrowserRegistry {
         this.partitions.set(key, partition);
         useBrowser.getState().patch(key, { url, loading: true });
         return element;
+    }
+
+    /* The shell made no session for this machine's local servers, so every page that waited for it says so. */
+    private failWaiting(endpointId: string): void {
+        for (const [key, url] of this.waiting) {
+            if (isOfEndpoint(key, endpointId)) {
+                this.waiting.delete(key);
+                useBrowser.getState().patch(key, { url, loading: false, error: routeFailure(url) });
+            }
+        }
     }
 
     /* Holds the page on `about:blank` until the shell bound its route to the project's machine, then loads `url`. */
@@ -413,18 +423,17 @@ class BrowserRegistry {
         return element !== undefined && webContentsIdOf(element) !== null;
     }
 
+    /* The page's element while its route is bound and still open, which is when its history and reload may be driven. */
+    private drivable(key: string): WebviewElement | undefined {
+        return !this.pendingRoutes.has(key) && this.permits(key) && this.attached(key) ? this.elements.get(key) : undefined;
+    }
+
     back(key: string): void {
-        if (this.pendingRoutes.has(key) || !this.permits(key) || !this.attached(key)) {
-            return;
-        }
-        this.elements.get(key)?.goBack();
+        this.drivable(key)?.goBack();
     }
 
     forward(key: string): void {
-        if (this.pendingRoutes.has(key) || !this.permits(key) || !this.attached(key)) {
-            return;
-        }
-        this.elements.get(key)?.goForward();
+        this.drivable(key)?.goForward();
     }
 
     /* Tells the shell that the person, and not the page or an agent, drives this page next, which lets the page ask them before it leaves. */
@@ -447,10 +456,7 @@ class BrowserRegistry {
     }
 
     reload(key: string, ignoreCache: boolean): void {
-        if (this.pendingRoutes.has(key) || !this.permits(key) || !this.attached(key)) {
-            return;
-        }
-        const element = this.elements.get(key);
+        const element = this.drivable(key);
         if (!element) {
             return;
         }
@@ -523,6 +529,7 @@ class BrowserRegistry {
 
     // An unavailable route closes the guest but cannot erase its machine binding.
     suspend(key: string): void {
+        this.waiting.delete(key);
         const element = this.elements.get(key);
         if (!element) {
             return;
@@ -532,6 +539,7 @@ class BrowserRegistry {
         this.elements.delete(key);
         element.remove();
         useBrowser.getState().forget(key);
+        forgetPageErrors(key);
         this.endSwipe(key);
         useSwipeOverlay.getState().forget(key);
         const partition = this.partitions.get(key);
@@ -620,6 +628,9 @@ class BrowserRegistry {
         element.addEventListener('did-start-loading', () => patch({ loading: true, error: null }));
         element.addEventListener('did-stop-loading', sync);
         element.addEventListener('did-navigate', sync);
+        // Only a new document starts the errors over; a page that changes its own address goes on.
+        element.addEventListener('did-navigate', () => clearPageErrors(key));
+        element.addEventListener('console-message', (event) => notePageMessage(key, event as unknown as GuestConsoleMessage));
         element.addEventListener('did-navigate-in-page', sync);
         element.addEventListener('page-title-updated', sync);
         element.addEventListener('page-favicon-updated', (event) => {

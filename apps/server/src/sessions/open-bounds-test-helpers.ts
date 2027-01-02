@@ -1,6 +1,5 @@
-import type { AgentKind, RuntimeMode } from '@ruimte/contracts';
 import { ProviderRegistry } from '../providers/registry.ts';
-import type { CommandGate, SessionManagerOptions } from './manager.ts';
+import type { SessionManagerOptions } from './manager.ts';
 
 let registry: ProviderRegistry | null = null;
 
@@ -13,12 +12,7 @@ function shipped(): ProviderRegistry {
 }
 
 /* Bounds that let every command type, every mode start and every folder be a cwd: only for a test about something else. */
-export const OPEN_BOUNDS: {
-    commands: CommandGate;
-    modeCeiling(nodeId: string): RuntimeMode | null;
-    checkCwd(nodeId: string, cwd: string): Promise<void>;
-    providers: SessionManagerOptions['providers'];
-} = {
+export const OPEN_BOUNDS: Pick<SessionManagerOptions, 'commands' | 'modeCeiling' | 'checkCwd' | 'providers'> = {
     commands: {
         approved: () => true,
         approve: () => Promise.resolve()
@@ -26,7 +20,7 @@ export const OPEN_BOUNDS: {
     modeCeiling: () => null,
     checkCwd: () => Promise.resolve(),
     providers: {
-        get: (kind: AgentKind) => shipped().get(kind),
+        get: (kind) => shipped().get(kind),
         kinds: () => shipped().kinds()
     }
 };

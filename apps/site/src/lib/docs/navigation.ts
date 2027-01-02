@@ -27,6 +27,7 @@ export const SECTIONS: readonly NavigationSection[] = [
             {
                 title: 'Workspace',
                 pages: [
+                    { title: 'Home', href: '/docs/guide/home' },
                     { title: 'Projects and views', href: '/docs/guide/projects-and-views' },
                     { title: 'The canvas', href: '/docs/guide/canvas' },
                     { title: 'Browsers and devices', href: '/docs/guide/browsers-and-devices' },
@@ -43,6 +44,7 @@ export const SECTIONS: readonly NavigationSection[] = [
                     { title: 'Needs you', href: '/docs/guide/attention' },
                     { title: 'Plans, forks and visuals', href: '/docs/guide/plans-and-forks' },
                     { title: 'Agents working together', href: '/docs/guide/delegation' },
+                    { title: 'Browsers for agents', href: '/docs/guide/agent-browsers' },
                     { title: 'Computer use', href: '/docs/guide/computer-use' }
                 ]
             },
@@ -143,7 +145,7 @@ export const SECTIONS: readonly NavigationSection[] = [
     }
 ];
 
-export function pagesOf(section: NavigationSection): NavigationPage[] {
+function pagesOf(section: NavigationSection): NavigationPage[] {
     return section.groups.flatMap((group) => group.pages);
 }
 

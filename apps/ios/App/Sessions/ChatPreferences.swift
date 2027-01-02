@@ -77,10 +77,10 @@ final class ChatPreferences {
     }
 
     /// The default account is what an absent pick means, so picking it takes the pick away.
-    func rememberAccount(_ account: String?, provider: String, machineID: String, now: Date = .now) {
+    func rememberAccount(_ account: String, provider: String, machineID: String, now: Date = .now) {
         guard Self.isAgentKind(provider) else { return }
         var picks = accounts[machineID] ?? [:]
-        if let account, account != provider, !account.isEmpty {
+        if account != provider, !account.isEmpty {
             picks[provider] = account
         } else {
             picks[provider] = nil

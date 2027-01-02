@@ -3,7 +3,7 @@ import { refusalRows } from '@adecore/agents/context';
 import type { ContextSource, ProjectCanvasView, ProjectNode } from '@ruimte/contracts';
 import { readRefusal } from './read-refusal.ts';
 
-/* The refusal as the CLI prints it, which is what these sentences are written for. */
+/* The code, the sentence and the rows of a refusal as one text. */
 function refuseRead(...args: Parameters<typeof readRefusal>): string {
     const { code, message, lines } = readRefusal(...args);
     return refusalRows(code, message, lines);
@@ -60,7 +60,7 @@ describe('readRefusal', () => {
         expect(refuseRead('chat-1', 'terminal-a', [], unlinked).split('\n')[0]).toInclude('but no line runs from it into you');
     });
 
-    test('an id of no canvas of this project keeps the sentence the CLI has always written', () => {
+    test('an id of no canvas of this project is only said not to be linked', () => {
         expect(refuseRead('chat-1', 'nonsense', [], canvas)).toBe(
             'unknown-source\tnonsense is not linked to this session, and no node of main carries that id either'
         );

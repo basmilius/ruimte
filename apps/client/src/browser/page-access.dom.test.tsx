@@ -6,11 +6,10 @@ import { BrowserToolbar } from '@/nodes/BrowserBody';
 import { useEndpoints } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
 import { mount, until, type Mounted } from '../../testing/dom';
+import { installDesktop, removeDesktop, typeInto } from '../../testing/dom-helpers';
 
 const ID = 'page';
 const GUEST = 7;
-const windowWithBridge = window as unknown as { ruimteDesktop?: unknown };
-const before = windowWithBridge.ruimteDesktop;
 
 let page: Mounted;
 let parking: HTMLElement;
@@ -27,20 +26,19 @@ beforeEach(async () => {
     asked = [];
     accepts = true;
     reloads = 0;
-    windowWithBridge.ruimteDesktop = {
-        platform: 'darwin',
-        onBrowserSignIn: (listener: typeof signIn) => {
+    installDesktop({
+        onBrowserSignIn: (listener) => {
             signIn = listener;
 
             return () => undefined;
         },
-        answerBrowserSignIn: (answer: BrowserSignInAnswer) => answers.push(answer),
-        acceptBrowserCertificate: async (id: number) => {
+        answerBrowserSignIn: (answer) => answers.push(answer),
+        acceptBrowserCertificate: async (id) => {
             asked.push(id);
 
             return accepts;
         }
-    };
+    });
     key = endpointKey(useEndpoints.getState().activeId, ID);
     const element = browserRegistry.ensure(key, 'https://localhost:5173/')!;
     Object.assign(element, { getWebContentsId: () => GUEST, reloadIgnoringCache: () => void (reloads += 1) });
@@ -55,7 +53,7 @@ afterEach(async () => {
     await page.unmount();
     browserRegistry.destroy(key);
     parking.remove();
-    windowWithBridge.ruimteDesktop = before;
+    removeDesktop();
 });
 
 function button(label: string): HTMLButtonElement | undefined {
@@ -68,14 +66,6 @@ function field(label: string): HTMLInputElement {
     return document.getElementById(id) as HTMLInputElement;
 }
 
-async function fill(label: string, value: string): Promise<void> {
-    await act(async () => {
-        const input = field(label);
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-}
-
 async function ask(request: BrowserSignIn['request']): Promise<void> {
     await act(async () => signIn({ webContentsId: GUEST, request }));
 }
@@ -84,11 +74,11 @@ test('a page behind a password asks for it and hands over what the person filled
     await ask({ id: 3, origin: 'http://staging.example.com', again: false });
     expect(parking.textContent).toContain('Sign in to');
     expect(parking.textContent).toContain('staging.example.com');
-    expect(parking.textContent).toContain('The connection is not encrypted.');
+    expect(parking.textContent).toContain('Not encrypted.');
     expect(field('Password').type).toBe('password');
 
-    await fill('User name', 'bas');
-    await fill('Password', 'secret');
+    await typeInto(field('User name'), 'bas');
+    await typeInto(field('Password'), 'secret');
     await act(async () => button('Sign in')!.click());
     expect(answers).toEqual([{ webContentsId: GUEST, id: 3, credentials: { username: 'bas', password: 'secret' } }]);
 
@@ -100,8 +90,8 @@ test('a page behind a password asks for it and hands over what the person filled
 test('a refused password asks again with empty fields, and Cancel goes without', async () => {
     await ask({ id: 3, origin: 'https://staging.example.com', again: false });
     expect(parking.textContent).not.toContain('incorrect');
-    expect(parking.textContent).not.toContain('not encrypted');
-    await fill('Password', 'typo');
+    expect(parking.textContent).not.toContain('Not encrypted');
+    await typeInto(field('Password'), 'typo');
 
     await ask({ id: 4, origin: 'https://staging.example.com', again: true });
     expect(parking.textContent).toContain('The user name or password is incorrect.');

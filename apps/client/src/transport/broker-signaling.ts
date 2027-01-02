@@ -7,34 +7,34 @@ import {
     type IceServer,
     type BrokerRateLimited,
     type BrokerRelayed,
+    type Signal,
     type SignalAccess,
     type SignalEnvelope
 } from '@ruimte/pulsar';
 import i18next from 'i18next';
 import type { ClientKey } from '@/endpoint/client-key';
-import { closeQuietly, withAccess, type SignalingOpener } from './signaling';
+import { fireAndForget } from '../transport-api/transport';
+import { systemClock, type RaceClock } from './route-race';
+import { closeQuietly, withAccess, type Signaling, type SignalingEvents, type SignalingOpener } from './signaling';
 
 /*
- * How long a socket nobody uses stays open. Longer than the pause between two attempts at a machine that is
- * away (at most 10 s, and a second for its doors), so retrying it does not announce the key every time: the
+ * How long a socket nobody uses stays open. Longer than the pause between two attempts at a machine that just
+ * dropped (at most 10 s, and a second for its doors), so retrying it does not announce the key every time: the
  * broker allows ten announcements at once and one per 6 s after that, for all machines of this client together.
+ * Attempts further apart than this announce again, at most four times a minute however many machines are away.
  */
 export const BROKER_IDLE_MS = 15_000;
 
 /* How long a socket that sat idle has to answer. The network may have changed under it without a close. */
 export const BROKER_REUSE_ANSWER_MS = 3_000;
 
-type After = (ms: number, run: () => void) => () => void;
-
-function systemAfter(ms: number, run: () => void): () => void {
-    const timer = setTimeout(run, ms);
-    return () => clearTimeout(timer);
-}
-
 interface Member {
     ready(iceServers: IceServer[]): void;
     relayed(frame: BrokerRelayed): void;
     refused(frame: BrokerError | BrokerRateLimited): void;
+    delivered(id: string): void;
+    /* The broker dropped a frame of somebody on this socket for the pace of the whole address, without saying whose. */
+    dropped(reason: string): void;
     lost(reason: string): void;
 }
 
@@ -42,11 +42,18 @@ interface Shared {
     socket: WebSocket;
     peer: BrokerPeer;
     members: Set<Member>;
+    /* Attempts that may still join; the socket waits for them without signing in. */
+    warming: number;
+    /* Lets the socket answer the broker's challenge. */
+    signIn(): void;
     /* What the broker handed out for this key, once it answered `ice`; null while the question is out. */
     ice: { servers: IceServer[]; expiresAt: number | null } | null;
     iceRequestId: string | null;
     /* False once the broker refused to hand out servers, since the next attempt has to ask again. */
     reusable: boolean;
+    /* The network changed since it opened, so it serves whoever is on it and nobody after them. */
+    stale: boolean;
+    closed: boolean;
     /* Until when the socket waits for another attempt; null while one is on it. */
     idleUntil: number | null;
     /* True from the moment an idle socket is used again until the broker says something on it. */
@@ -74,9 +81,9 @@ function secondsOf(ms: number): number {
 export class BrokerSockets {
     private readonly open = new Map<string, Shared>();
     private readonly createSocket: (url: string) => WebSocket;
-    private readonly after: After;
+    private readonly after: RaceClock['after'];
 
-    constructor(createSocket: (url: string) => WebSocket = (url) => new WebSocket(url), after: After = systemAfter) {
+    constructor(createSocket: (url: string) => WebSocket = (url) => new WebSocket(url), after: RaceClock['after'] = systemClock.after) {
         this.createSocket = createSocket;
         this.after = after;
     }
@@ -86,6 +93,7 @@ export class BrokerSockets {
         const joined = this.reuse(id) ?? this.connect(id, url, key);
         if (joined) {
             joined.members.add(member);
+            joined.signIn();
             if (joined.peer.isReady) {
                 if (joined.ice !== null && (joined.ice.expiresAt === null || joined.ice.expiresAt > Date.now())) {
                     const servers = joined.ice.servers;
@@ -116,10 +124,54 @@ export class BrokerSockets {
         };
     }
 
+    /* Opens the socket an attempt may need soon, up to the broker's challenge. Answers what lets go of it. */
+    warm(url: string, key: ClientKey): () => void {
+        const id = `${url} ${key.publicKey}`;
+        const open = this.open.get(id);
+
+        // One that is signed in waits out its own time, and one that is stale is replaced by whoever joins.
+        if (open !== undefined && open.warming === 0) {
+            return () => undefined;
+        }
+
+        const shared = open ?? this.connect(id, url, key);
+
+        if (shared === null) {
+            return () => undefined;
+        }
+
+        shared.warming += 1;
+        let held = true;
+
+        return () => {
+            if (!held) {
+                return;
+            }
+
+            held = false;
+            shared.warming -= 1;
+
+            if (shared.warming === 0 && shared.members.size === 0 && shared.idleUntil === null && !shared.closed) {
+                this.drop(id, shared);
+            }
+        };
+    }
+
+    /* A socket opened on the network before this one most likely leads nowhere, which a new attempt would wait seconds to find out. */
+    networkChanged(): void {
+        for (const [id, shared] of [...this.open]) {
+            if (shared.idleUntil !== null) {
+                this.drop(id, shared);
+            } else {
+                shared.stale = true;
+            }
+        }
+    }
+
     /* The open socket, unless it idled past its time: a laptop that slept stops the timer, not the clock. */
     private reuse(id: string): Shared | null {
         const shared = this.open.get(id);
-        if (!shared) {
+        if (!shared || shared.stale) {
             return null;
         }
         if (shared.idleUntil === null) {
@@ -137,10 +189,10 @@ export class BrokerSockets {
     }
 
     private rest(id: string, shared: Shared): void {
-        if (this.open.get(id) !== shared) {
+        if (shared.closed) {
             return;
         }
-        if (!shared.peer.isReady || shared.ice === null || !shared.reusable || shared.unproven) {
+        if (shared.stale || !shared.peer.isReady || shared.ice === null || !shared.reusable || shared.unproven) {
             this.drop(id, shared);
             return;
         }
@@ -163,6 +215,7 @@ export class BrokerSockets {
             return null;
         }
         const members = new Set<Member>();
+        const wanted = Promise.withResolvers<void>();
         const settleIce = (servers: IceServer[], expiresAt: number | null): void => {
             shared.ice = { servers, expiresAt };
             shared.iceRequestId = null;
@@ -171,7 +224,7 @@ export class BrokerSockets {
             }
         };
         const lose = (reason: string): void => {
-            if (this.open.get(id) !== shared) {
+            if (shared.closed) {
                 return;
             }
             this.drop(id, shared);
@@ -183,13 +236,18 @@ export class BrokerSockets {
             role: 'client',
             publicKey: key.publicKey,
             host,
-            sign: (message) => key.sign(message),
+            sign: async (message) => {
+                await wanted.promise;
+
+                return key.sign(message);
+            },
             send: (frame) => socket.send(frame),
             events: {
-                // Signals wait for the ICE servers, since the offer is gathered with them.
-                ready: () => {
+                // Signals wait for the ICE servers, since the offer is gathered with them, and asking this early saves a round trip.
+                proved: () => {
                     shared.iceRequestId = peer.ice();
                 },
+                ready: () => undefined,
                 ice: (frame) => {
                     if (frame.id === shared.iceRequestId) {
                         shared.reusable = true;
@@ -208,24 +266,32 @@ export class BrokerSockets {
                         settleIce([], null);
                         return;
                     }
-                    if (frame.type === 'error' && frame.code === 'bad-frame' && frame.id === undefined && shared.iceRequestId !== null) {
-                        // A broker from before `ice` refuses the frame without its id and keeps the socket.
-                        shared.reusable = false;
-                        settleIce([], null);
-                        return;
-                    }
                     if (frame.id !== undefined) {
                         for (const member of [...members]) {
                             member.refused(frame);
                         }
                         return;
                     }
-                    // Without an id the refusal is about the socket, which is then no use to anybody on it.
-                    lose(
-                        frame.type === 'rate-limited'
-                            ? i18next.t('machines:broker.limited', { host, seconds: secondsOf(frame.retryAfterMs) })
-                            : i18next.t('machines:broker.refusedClient', { host, reason: frame.message })
-                    );
+                    if (frame.type === 'rate-limited') {
+                        const reason = i18next.t('machines:broker.limited', { host, seconds: secondsOf(frame.retryAfterMs) });
+                        if (!peer.isReady) {
+                            lose(reason);
+                            return;
+                        }
+                        // The dropped frame may have been the question for ICE servers, so whoever needs them next asks again.
+                        shared.iceRequestId = null;
+                        for (const member of [...members]) {
+                            member.dropped(reason);
+                        }
+                        return;
+                    }
+                    // Any other refusal without an id is about the socket, which is then no use to anybody on it.
+                    lose(i18next.t('machines:broker.refusedClient', { host, reason: frame.message }));
+                },
+                delivered: (id) => {
+                    for (const member of [...members]) {
+                        member.delivered(id);
+                    }
                 },
                 failed: (reason) => lose(reason)
             }
@@ -234,9 +300,13 @@ export class BrokerSockets {
             socket,
             peer,
             members,
+            warming: 0,
+            signIn: wanted.resolve,
             ice: null,
             iceRequestId: null,
             reusable: true,
+            stale: false,
+            closed: false,
             idleUntil: null,
             unproven: false,
             cancelTimer: null,
@@ -258,6 +328,7 @@ export class BrokerSockets {
     }
 
     private drop(id: string, shared: Shared): void {
+        shared.closed = true;
         if (this.open.get(id) === shared) {
             this.open.delete(id);
         }
@@ -267,7 +338,7 @@ export class BrokerSockets {
     }
 }
 
-const brokerSockets = new BrokerSockets();
+export const brokerSockets = new BrokerSockets();
 
 interface BrokerSignalingOptions {
     brokerUrl: string;
@@ -287,22 +358,67 @@ interface BrokerSignalingOptions {
  * here as well as in the channel's handshake.
  */
 export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpener {
-    return (connectionId, events) => {
-        const sockets = options.sockets ?? brokerSockets;
+    const sockets = options.sockets ?? brokerSockets;
+
+    const warm = (): (() => void) => {
+        let released = false;
+        let release: (() => void) | null = null;
+
+        // An attempt that goes on over the broker says itself what is wrong with the key.
+        void fireAndForget(
+            'Opening the broker socket early',
+            options.key().then((key) => {
+                if (key !== null && !released) {
+                    release = sockets.warm(options.brokerUrl, key);
+                }
+            })
+        );
+
+        return () => {
+            released = true;
+            release?.();
+        };
+    };
+
+    const open = (connectionId: string, events: SignalingEvents): Signaling => {
         const host = brokerHostOf(options.brokerUrl);
-        const ids = new Set<string>();
+        // Only offers: a refused candidate costs the attempt one route, and it may well open over another.
+        const offerIds = new Set<string>();
         let membership: BrokerMembership | null = null;
         let signer: ClientKey | null = null;
         let closed = false;
+        let withdrawing = 0;
+        // Whether this attempt waits on a frame the broker may have dropped: the question for ICE servers, then its offer.
+        let unconfirmed = true;
+
+        const leave = (): void => {
+            membership?.leave();
+            membership = null;
+        };
 
         const fail = (reason: string, absent = false): void => {
             if (closed) {
                 return;
             }
             closed = true;
-            membership?.leave();
-            membership = null;
+            leave();
             events.fail(reason, absent);
+        };
+
+        const relay = async (signal: Signal): Promise<void> => {
+            const ready = await withAccess(signal, signer, options.access, fail);
+
+            // Once the attempt is over, only the word that it is still matters to the machine.
+            if (ready === null || (closed && ready.kind !== 'close')) {
+                return;
+            }
+
+            const id = (await membership?.relay(options.machineKey, { connectionId, signal: ready })) ?? null;
+
+            if (id !== null && ready.kind === 'offer') {
+                offerIds.add(id);
+                unconfirmed = true;
+            }
         };
 
         const accept = async (frame: BrokerRelayed, clientKey: string): Promise<void> => {
@@ -314,6 +430,7 @@ export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpene
                 return;
             }
             if (!closed) {
+                unconfirmed = false;
                 events.signal(frame.envelope.signal);
             }
         };
@@ -332,12 +449,13 @@ export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpene
                 membership = sockets.join(options.brokerUrl, key, {
                     ready: (iceServers) => {
                         if (!closed) {
+                            unconfirmed = false;
                             events.ready(iceServers);
                         }
                     },
                     relayed: (frame) => void accept(frame, key.publicKey),
                     refused: (frame) => {
-                        if (frame.id === undefined || !ids.has(frame.id)) {
+                        if (frame.id === undefined || !offerIds.has(frame.id)) {
                             return;
                         }
                         if (frame.type === 'rate-limited') {
@@ -350,6 +468,16 @@ export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpene
                         }
                         fail(i18next.t('machines:broker.refusedSignal', { host, reason: frame.message }));
                     },
+                    delivered: (id) => {
+                        if (offerIds.has(id)) {
+                            unconfirmed = false;
+                        }
+                    },
+                    dropped: (reason) => {
+                        if (unconfirmed) {
+                            fail(reason);
+                        }
+                    },
                     lost: (reason) => fail(reason)
                 });
             })
@@ -357,22 +485,30 @@ export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpene
 
         return {
             send: (signal) => {
-                void withAccess(signal, signer, options.access, fail).then((ready) => {
-                    if (ready === null || closed) {
-                        return;
+                // An offer may wait long for its statement, and nobody waits for it once the attempt is over.
+                if (signal.kind !== 'close') {
+                    void relay(signal);
+                    return;
+                }
+                withdrawing += 1;
+                void relay(signal).finally(() => {
+                    withdrawing -= 1;
+
+                    if (closed && withdrawing === 0) {
+                        leave();
                     }
-                    void membership?.relay(options.machineKey, { connectionId, signal: ready }).then((id) => {
-                        if (id !== null) {
-                            ids.add(id);
-                        }
-                    });
                 });
             },
+            // Signing takes a moment, and the word that an offer is withdrawn still has to leave.
             close: () => {
                 closed = true;
-                membership?.leave();
-                membership = null;
+
+                if (withdrawing === 0) {
+                    leave();
+                }
             }
         };
     };
+
+    return Object.assign(open, { warm });
 }

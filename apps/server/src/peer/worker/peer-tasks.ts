@@ -18,7 +18,6 @@ import {
     type PeerTaskStartPayload,
     type PeerTaskStartResult,
     type ProjectCanvasView,
-    type RuntimeMode,
     type Task
 } from '@ruimte/contracts';
 import { MAX_AGENT_DEPTH } from '../../agent-calls/depth.ts';
@@ -26,25 +25,23 @@ import type { PendingPromptStore } from '../../agent-calls/pending-prompts.ts';
 import { checkCwd } from '../../agent-calls/project-paths.ts';
 import { taskFirstPrompt } from '../../agent-calls/tasks.ts';
 import { bestEffort } from '../../best-effort.ts';
-import { errorText } from '../../error-text.ts';
+import { describeError, errorText } from '../../error-text.ts';
 import { BundleStore, fetchBundle, makeBundle } from '../../git/bundles.ts';
 import type { CheckpointService } from '../../git/checkpoints.ts';
+import { uncopiedSentence } from '../../git/ignored-copies.ts';
 import { git } from '../../git/run.ts';
 import type { Worktrees } from '../../git/worktrees.ts';
 import { peerOpener } from '../../opener.ts';
 import type { DeliverRemoteResultEntry, OutboxStore, OutboxWork } from '../../outbox/outbox.ts';
 import { peerCanvasId, type PeerLinks } from '../../projects/peer-links.ts';
 import type { ProjectStore } from '../../projects/project-store.ts';
-import { DEFAULT_RUNTIME_MODE } from '../../providers/launch.ts';
 import { peerLane } from '../giver/connect-peer.ts';
+import { MAX_REFUSAL_LENGTH, resultText } from '../result-text.ts';
 import { idTakenOutside, nodeOf, sameCanvas, stripHidden } from './peer-canvas.ts';
 
 export interface PeerTasksDeps {
-    links: Pick<
-        PeerLinks,
-        'linkOf' | 'touch' | 'canvasIdsOf' | 'placedOf' | 'setPlaced' | 'taskRecord' | 'taskRecordsOf' | 'recordTask' | 'forgetTask' | 'untrustFolder'
-    >;
-    projects: Pick<ProjectStore, 'read' | 'mutate' | 'hold' | 'letGo'> & { index: Pick<ProjectStore['index'], 'folderOf'> };
+    links: Pick<PeerLinks, 'linkOf' | 'touch' | 'placedOf' | 'setPlaced' | 'taskRecord' | 'taskRecordsOf' | 'recordTask' | 'forgetTask' | 'untrustFolder'>;
+    projects: Pick<ProjectStore, 'mutate' | 'hold' | 'letGo'> & { index: Pick<ProjectStore['index'], 'folderOf'> };
     lineage: Pick<AgentLineageStore, 'put' | 'peerOf' | 'openedCount'>;
     tasks: Pick<TaskStore, 'open' | 'all' | 'get' | 'markWoken' | 'settle'>;
     outbox: Pick<OutboxStore, 'ofKind' | 'remove'>;
@@ -56,7 +53,7 @@ export interface PeerTasksDeps {
     providers: { get(kind: AgentKind): ChatProvider };
     exists(nodeId: string): boolean;
     /* The git of this machine, asked for when a task needs it: it is wired after the outbox that owes these tasks. */
-    git(): { bundles: BundleStore; checkpoints: Pick<CheckpointService, 'take' | 'head'>; worktrees: Worktrees };
+    git(): { checkpoints: Pick<CheckpointService, 'take' | 'head'>; worktrees: Worktrees };
     /* The bundles one machine sent, apart from every other machine's. */
     peerBundles(machineId: string): BundleStore;
     worktreePaths(folder: string): Promise<string[]>;
@@ -165,14 +162,13 @@ export class PeerTasks {
         if (!(await deps.installed()).includes(payload.provider)) {
             throw new CodedError('cli-not-installed', `${provider.name} is not installed on this machine`);
         }
-        const chat = provider.capabilities.chat;
         // The narrowest of what it asks, what its own parent allows it and what the link here allows.
         const ceiling = narrowerMode(payload.ceiling, link.ceiling);
-        const asked = payload.mode === undefined ? undefined : narrowerMode(payload.mode, ceiling);
-        const runtimeMode: RuntimeMode | undefined = chat ? asked : narrowerMode(asked ?? DEFAULT_RUNTIME_MODE, ceiling);
+        const runtimeMode = payload.mode === undefined ? undefined : narrowerMode(payload.mode, ceiling);
 
         let cwd = folder;
         let branch: string | null = null;
+        let missed = '';
         const known = deps.links.taskRecord(machineId, nodeId);
         if (known !== null) {
             // An earlier try of this very start made the folder already, and its bundle was used up by it.
@@ -200,6 +196,7 @@ export class PeerTasks {
             );
             cwd = made.path ?? folder;
             branch = made.branch;
+            missed = uncopiedSentence(made.uncopied);
             await deps.links.recordTask(machineId, nodeId, { projectId, cwd, worktree: made.path !== undefined });
         }
         await checkCwd(folder, cwd, deps.worktreePaths).catch((e: unknown) => {
@@ -212,12 +209,11 @@ export class PeerTasks {
             projectId,
             {
                 id: nodeId,
-                kind: chat ? 'chat' : 'terminal',
+                kind: 'chat',
                 title: payload.title,
                 cwd,
                 provider: payload.provider,
-                ...(chat ? { providerFixed: true } : {}),
-                ...(!chat && runtimeMode !== undefined ? { runtimeMode } : {})
+                providerFixed: true
             },
             () =>
                 deps.lineage.put({
@@ -238,12 +234,12 @@ export class PeerTasks {
             Date.now()
         );
         try {
-            const first = taskFirstPrompt(payload.prompt, chat);
-            await deps.prompts.put(projectId, nodeId, first.prompt, { brief: first.brief });
+            const first = taskFirstPrompt(payload.prompt, true);
+            await deps.prompts.put(projectId, nodeId, first.prompt, { brief: `${first.brief ?? ''}${missed}` });
             await deps.enqueue(projectId, nodeId, {
                 kind: 'start-agent',
                 payload: {
-                    node: chat ? 'chat' : 'terminal',
+                    node: 'chat',
                     provider: payload.provider,
                     cwd,
                     ...(runtimeMode === undefined ? {} : { runtimeMode }),
@@ -285,7 +281,7 @@ export class PeerTasks {
 
     /* A start that failed after its task opened: the task fails with the reason, so it holds no place and a retry hears what became of it. */
     private async abandon(task: Task, error: unknown): Promise<void> {
-        const text = `The task could not be started on this machine: ${error instanceof Error ? error.message : String(error)}`;
+        const text = `Could not start the task on this machine: ${describeError(error, false)}`;
         await this.deps.prompts.take(task.childId).catch(() => null);
         await this.deps.tasks.settle(task.id, 'failed', { text, source: 'exit', at: Date.now() }, Date.now());
         await this.deps.tasks.markWoken([task.id]);
@@ -370,8 +366,21 @@ export class PeerTasks {
             await this.settleDelivery(payload.nodeId, task);
             return { status: task.status, result: task.result, bundle: null };
         }
-        const bundle = await this.resultBundle(machineId, clientId, task, payload.haves ?? []);
-        return { status: task.status, result: task.result, bundle };
+        try {
+            const bundle = await this.resultBundle(machineId, clientId, task, payload.haves ?? []);
+
+            return { status: task.status, result: task.result, bundle };
+        } catch (e) {
+            // A place frees once that machine read another result, so it asks again. Any other refusal is the same at every try.
+            if (!(e instanceof CodedError) || e.code === 'bundle-limit') {
+                throw e;
+            }
+
+            const base = task.result ?? { text: 'This task ended without a result.', source: 'exit' as const, at: Date.now() };
+            const note = `The work stayed on the machine where it was done: ${e.message.slice(0, MAX_REFUSAL_LENGTH)}`;
+
+            return { status: task.status, result: { ...base, text: resultText(base.text, note) }, bundle: null };
+        }
     }
 
     /* The other machine has the result: it is not offered again, and the entry that waited for this goes. */
@@ -598,11 +607,6 @@ export class PeerTasks {
         }
         this.deps.notify(entry.payload.machineId, entry.payload.nodeId);
         return 'wait';
-    }
-
-    /* The ids that stand in for the parents of such tasks in a project: the canvases of the machines that work in it. */
-    parents(projectId: string): ReadonlySet<string> {
-        return this.deps.links.canvasIdsOf(projectId);
     }
 
     isPeerTask(task: Task): boolean {

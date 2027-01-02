@@ -1,6 +1,6 @@
-import { Button, Dialog, EmptyState, ErrorBoundary, FormError, Select, messageOf } from '@adecore/ui';
+import { Button, Dialog, EmptyState, ErrorBoundary, Field, FormError, Select, messageOf } from '@adecore/ui';
 import type { GitCompareMode, GitRef } from '@ruimte/contracts';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { perform } from '@/action-port/perform';
 import { useProjectRepos } from '@/controllers/git-repos';
@@ -48,15 +48,6 @@ function useRefs(cwd: string): { refs: readonly GitRef[] | null; error: string |
     return { refs: current?.refs ?? null, error: current?.error ?? null, retry: () => setRetries((count) => count + 1) };
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
-    return (
-        <div className="flex flex-col gap-1">
-            <span className="text-xs text-text-muted">{label}</span>
-            {children}
-        </div>
-    );
-}
-
 function Picker({ seed }: { seed: BranchCompareSeed }) {
     const { t } = useTranslation('panels');
     const folder = useProject((state) => shownFolderOf(state.current));
@@ -95,7 +86,7 @@ function Picker({ seed }: { seed: BranchCompareSeed }) {
         <>
             <Dialog.Text className="mt-1">{t('git.compare.description')}</Dialog.Text>
             <div className="mt-4 flex flex-col gap-3">
-                <Field label={t('git.compare.repository')}>
+                <Field group label={t('git.compare.repository')}>
                     <Select
                         className="w-full max-w-none"
                         label={t('git.compare.repository')}
@@ -110,7 +101,7 @@ function Picker({ seed }: { seed: BranchCompareSeed }) {
                         }}
                     />
                 </Field>
-                <Field label={t('git.compare.from')}>
+                <Field group label={t('git.compare.from')}>
                     <Select
                         className="w-full max-w-none"
                         label={t('git.compare.from')}
@@ -121,7 +112,7 @@ function Picker({ seed }: { seed: BranchCompareSeed }) {
                         onValueChange={setFrom}
                     />
                 </Field>
-                <Field label={t('git.compare.to')}>
+                <Field group label={t('git.compare.to')}>
                     <Select
                         className="w-full max-w-none"
                         label={t('git.compare.to')}
@@ -132,7 +123,7 @@ function Picker({ seed }: { seed: BranchCompareSeed }) {
                         onValueChange={setTo}
                     />
                 </Field>
-                <Field label={t('git.compare.mode')}>
+                <Field group label={t('git.compare.mode')}>
                     <Select
                         className="w-full max-w-none"
                         label={t('git.compare.mode')}

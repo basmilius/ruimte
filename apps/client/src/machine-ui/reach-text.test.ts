@@ -24,23 +24,26 @@ describe('the reach row', () => {
     });
 
     test('a VPN reads differently when the relay still carries the connection', () => {
-        expect(reachText(check({ cause: 'vpn-blocks-udp', severity: 'relayed' })).problem).toBe(
-            'utun4 blocks the direct route, so every connection goes through the relay and is slower.'
-        );
-        expect(reachText(check({ cause: 'vpn-blocks-udp', severity: 'unreachable' })).problem).toBe(
-            'utun4 blocks the routes other devices need, so they cannot connect.'
-        );
+        expect(reachText(check({ cause: 'vpn-blocks-udp', severity: 'relayed' })).problem).toBe('utun4 blocks the direct route, so connections are slower.');
+        expect(reachText(check({ cause: 'vpn-blocks-udp', severity: 'unreachable' })).problem).toBe('utun4 blocks your other devices, so they cannot connect.');
     });
 
     test('the connection service is named by its host only where the fix needs it', () => {
         const text = reachText(check({ cause: 'broker-unreachable', severity: 'unreachable' }));
-        expect(text.problem).toBe('The machine cannot reach the connection service, so devices outside this network cannot find it.');
+        expect(text.problem).toBe('This machine cannot reach the connection service, so devices on other networks cannot connect.');
         expect(text.fix).toContain('blocks broker.ruimte.app.');
+    });
+
+    test('a full relay says it passes, with nothing for a person to set right', () => {
+        expect(reachText(check({ cause: 'turn-full', severity: 'limited' }))).toEqual({
+            problem: 'The relay is full, so devices on some networks may not connect.',
+            fix: 'The machine tries again by itself.'
+        });
     });
 
     test('a cause a newer machine names is told as it is, without a fix', () => {
         expect(reachText(check({ cause: 'carrier-pigeon', severity: 'limited' }))).toEqual({
-            problem: 'The machine reports a problem this version of Ruimte does not know: carrier-pigeon.',
+            problem: 'Something is wrong that this version of Ruimte does not know: carrier-pigeon.',
             fix: null
         });
     });

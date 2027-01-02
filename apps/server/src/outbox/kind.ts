@@ -29,8 +29,8 @@ interface OutboxKindTraits<Schema extends OutboxKindSchema> {
 }
 
 /*
- * One kind of work the outbox owes, declared beside the feature that writes and does it. The list in
- * `outbox/kinds.ts` is what the store, the worker and the reconnect to a machine are built from.
+ * One kind of work the outbox owes, declared in `outbox/kinds/<feature>.ts`. The list in
+ * `outbox/kinds/index.ts` is what the store, the worker and the reconnect to a machine are built from.
  */
 export interface OutboxKind<Schema extends OutboxKindSchema = OutboxKindSchema> extends OutboxKindTraits<Schema> {
     readonly kind: z.infer<Schema>['kind'];

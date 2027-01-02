@@ -9,7 +9,7 @@ import type { ConnectionState } from '@/transport-api/transport';
 const ENSURE_TIMEOUT_MS = 45_000;
 
 interface MachineLinkDeps {
-    /* The row this client keeps for a machine, under its own id or the daemon id it answered with. */
+    /* The row this client keeps for a machine, under its own id or, for this computer, the daemon id it answered with. */
     rowFor(id: string): Endpoint | null;
     /* Makes the row for a machine only the account knows, or throws why it cannot be reached. */
     createRow(id: string): Endpoint;
@@ -17,7 +17,6 @@ interface MachineLinkDeps {
     hold(endpoint: Endpoint): () => void;
     subscribe(endpointId: string, handler: () => void): () => void;
     reconnect(endpointId: string): void;
-    timeoutMs?: number;
 }
 
 /* The one error a wait ends on when the person who asked stopped waiting, so a caller can tell it from a failure. */
@@ -155,7 +154,7 @@ export class MachineLinks {
                     fail(state.failure ?? i18next.t('machines:link.silent'));
                 }
             };
-            const timer = setTimeout(() => fail(i18next.t('machines:link.silent')), deps.timeoutMs ?? ENSURE_TIMEOUT_MS);
+            const timer = setTimeout(() => fail(i18next.t('machines:link.silent')), ENSURE_TIMEOUT_MS);
             signal.addEventListener('abort', onAbort, { once: true });
             off = deps.subscribe(endpointId, check);
             // A link waiting out its backoff is tried now, because a person just asked for this machine.

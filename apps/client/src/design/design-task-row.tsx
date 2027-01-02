@@ -18,7 +18,7 @@ export function useDesignTaskRow(row: HostTaskRow): ReactNode {
     }
 
     return (
-        <LazyBoundary fallback={<div className="mb-1 aspect-video w-full rounded-xl border border-border bg-surface-raised bg-clip-padding" />}>
+        <LazyBoundary fallback={<div className="aspect-video w-full rounded-lg border border-border" />}>
             <DesignTaskCard row={row} agentId={agentId} folder={folder} />
         </LazyBoundary>
     );

@@ -1,4 +1,5 @@
 import { isLocalNetworkUrl } from '@ruimte/contracts';
+import { isDutch } from './is-dutch';
 
 /* A certificate this computer does not trust, and the address that showed it. */
 export interface UntrustedCertificate {
@@ -90,7 +91,7 @@ function readableFingerprint(fingerprint: string): string {
 }
 
 export function certificateQuestion(language: string | undefined, certificate: UntrustedCertificate): CertificateQuestion {
-    const dutch = language?.split('-')[0] === 'nl';
+    const dutch = isDutch(language);
     const host = URL.parse(certificate.url)?.host ?? '';
     const fingerprint = readableFingerprint(certificate.fingerprint);
 
@@ -101,7 +102,7 @@ export function certificateQuestion(language: string | undefined, certificate: U
         cancelId: 1,
         message: dutch ? `${host} openen met dit certificaat?` : `Open ${host} with this certificate?`,
         detail: dutch
-            ? `Deze computer vertrouwt het certificaat niet. Ga alleen verder als deze server van jou is. Ruimte accepteert dit certificaat voor ${host} tot je Ruimte afsluit.\n\nSHA-256-vingerafdruk:\n${fingerprint}`
-            : `This computer does not trust the certificate. Continue only if this is your own server. Ruimte accepts this certificate for ${host} until you quit Ruimte.\n\nSHA-256 fingerprint:\n${fingerprint}`
+            ? `Deze computer vertrouwt het certificaat niet. Ga alleen verder als deze server van jou is. Ruimte vertrouwt het dan voor ${host} tot je afsluit.\n\nSHA-256-vingerafdruk:\n${fingerprint}`
+            : `This computer does not trust the certificate. Continue only if this is your own server. Ruimte then trusts it for ${host} until you quit.\n\nSHA-256 fingerprint:\n${fingerprint}`
     };
 }

@@ -1,6 +1,6 @@
 import { readChatPreferences } from '@adecore/agents-react/chat';
 import { useChats, useProvidersStore } from '@adecore/agents-react/state';
-import { ErrorBoundary, useThemeScope } from '@adecore/ui';
+import { copyText, ErrorBoundary, messageOf, useThemeScope } from '@adecore/ui';
 import * as format from '@adecore/ui/format';
 import { ActionRefusal } from '@ruimte/actions';
 import {
@@ -20,6 +20,7 @@ import {
     type ExtensionWords,
     fileTooLargeMessage,
     isArgumentErrorCode,
+    isPathBelow,
     lazyComponentProblem,
     missingPermissionMessage,
     pickFileProblem,
@@ -38,7 +39,6 @@ import {
     type ExtensionErrorCode,
     type ExtensionManifest,
     type ExtensionRenderFormat,
-    type ExtensionRenderPage,
     type ExtensionResult,
     type NodeAccent,
     type ReadRequestMap,
@@ -57,7 +57,7 @@ import { desktop, type DesktopBridge } from '@/desktop/bridge';
 import { runAction, trackRun, useActionRuns } from '@/extensions/action-runs';
 import { assertShortcut } from '@/extensions/action-shortcuts';
 import { useAgentOf, useSubagentsOf } from '@/extensions/agent-hooks';
-import { useCanvasViewOf, useNodeInView } from '@/extensions/canvas-view';
+import { useCanvasViewOf } from '@/extensions/canvas-view';
 import { onClientEvent, type ClientEvents } from '@/extensions/client-events';
 import { sendDevLog } from '@/extensions/dev-log';
 import { DevReport } from '@/extensions/DevReport';
@@ -68,6 +68,7 @@ import {
     readExtensionStorage,
     removeExtensionStorage,
     settingKey,
+    storageKey,
     useExtensionStorage,
     watchExtensionStorage,
     writeExtensionStorage
@@ -80,7 +81,7 @@ import { extensionRequest } from '@/extensions/machine-request';
 import { baseContext, nodeInfoIn, useNodeInfo, useNodeSources, type NodeInfo } from '@/extensions/slots';
 import { focusView } from '@/extensions/view-focus';
 import { sanitizeForeignHtml } from '@/foreign-html';
-import { basenameOf, isUnderFolder } from '@/paths/file-path';
+import { basenameOf } from '@/paths/file-path';
 import { revealNode } from '@/project/views';
 import { exportKindRegistry, filePathOf, subjectKind, type ExportSubject, type KindExportRequest } from '@/registry/export-kinds';
 import {
@@ -107,6 +108,7 @@ import {
     type SlotName
 } from '@/state/extension-registry';
 import { endpointKey } from '@/state/keys';
+import { useNodeInViewport } from '@/state/node-in-view';
 import { useProject } from '@/state/project';
 import { nodeStatus, nodeWaitAsk, useSessions } from '@/state/sessions';
 import { isUnsavedDraft, useTextDrafts } from '@/state/text-drafts';
@@ -120,6 +122,7 @@ import { openFileLink } from '@/surface/panels/file-links';
 import { machineTransport, TransportError, type Transport } from '@/transport';
 import { FileBytesError, readFileWithin } from '@/transport-api/file-bytes';
 import { fireAndForget, orNull } from '@/transport-api/transport';
+import { Turns } from '@/transport-api/turns';
 import { machineAnswers } from '@/transport/features';
 import { uploadPieces } from '@/transport/upload-pieces';
 import { useFocusedMachine } from '@/workspace/connections';
@@ -134,7 +137,6 @@ export interface LoadedExtension {
     // Linked by `ruimte extension dev`, so what it says also goes to that terminal.
     dev?: boolean;
     disposers: (() => void)[];
-    settings: ComponentType | null;
     // Shipped inside the client (`extensions/built-ins.ts`), which only the host may grant more than an installed one.
     builtIn?: boolean;
     // A built-in's words come with the client's own build, by language, rather than from `base`.
@@ -146,6 +148,8 @@ const usePanelParams = create<{ params: Record<string, unknown> }>(() => ({ para
 type UsageLimitsResult = ReadRequestMap['usage.limits']['result'];
 type ExtensionRefusal = Extract<ExtensionResult<never>, { ok: false }>;
 type ServerClient<Server> = PublicClient.ServerClient<Server>;
+type LazyComponent<Props = {}> = PublicClient.LazyComponent<Props>;
+type Surface<Props = {}> = PublicClient.Surface<Props>;
 
 /* `launches.start` for `launch.start`: each action of one area, by its verb. */
 type MachineCalls<Name extends ExtensionActionName> = {
@@ -153,8 +157,6 @@ type MachineCalls<Name extends ExtensionActionName> = {
         input?: ExtensionActionInput<Action>
     ) => Promise<ExtensionResult<ExtensionActionOutput<Action>>>;
 };
-type LazyComponent<Props = {}> = () => Promise<{ default: ComponentType<Props> }>;
-type Surface<Props = {}> = { component: LazyComponent<Props> } | { frame: string };
 
 const ExtensionContext = createContext<LoadedExtension | null>(null);
 const NodeContext = createContext<string | null>(null);
@@ -287,11 +289,7 @@ type PublicSlots = Partial<
 >;
 
 function assertLazy(surface: { component?: unknown; frame?: unknown }, what: string): void {
-    const problem = lazyComponentProblem(surface, what);
-
-    if (problem !== null) {
-        throw new TypeError(problem);
-    }
+    assertShape(lazyComponentProblem(surface, what));
 }
 
 /* Where a new node goes: right of the one it is about, as a person would drag it. */
@@ -385,28 +383,6 @@ async function pickedFile(extensions: readonly string[]): Promise<{ name: string
     return { name: opened.name, bytes: opened.bytes, path: opened.path };
 }
 
-/* What `host.render` is handed, as the API names it. */
-type PublicRenderTarget<Props> =
-    | { file: string }
-    | { component: LazyComponent<Props>; props?: Props }
-    | { html: string }
-    | { node: { id: string } }
-    | { nodes: { id: string }[] }
-    | { view: { id: string } };
-
-interface PublicPrintOptions {
-    theme?: 'light' | 'dark';
-    page?: ExtensionRenderPage;
-    css?: string;
-    title?: string;
-}
-
-interface PublicRenderOptions extends PublicPrintOptions {
-    format: ExtensionRenderFormat;
-    width?: number;
-    scale?: number;
-}
-
 /*
  * What becomes of a document a render took: the call's `deliver`, and a check that throws `unavailable` before anything
  * is drawn when `deliver` could not take a document of that format here.
@@ -469,16 +445,11 @@ function shellRender(format: Exclude<TakenDocument['format'], 'html'>): NonNulla
  */
 function printDelivery(): Delivery {
     return {
-        assertDelivers: (format) => {
-            if (format !== 'pdf') {
-                throw notPrinted(format);
-            }
-
-            shellPrint();
-        },
+        assertDelivers: () => void shellPrint(),
         deliver: async (document) => {
+            // The render window prints what it would put in a PDF, laid out on its pages.
             if (document.format !== 'pdf') {
-                throw notPrinted(document.format);
+                throw new RenderError('unavailable', `A ${document.format} document is not printed`);
             }
 
             const printed = await shellPrint()({ html: document.html, page: document.page });
@@ -490,11 +461,6 @@ function printDelivery(): Delivery {
             return new Uint8Array();
         }
     };
-}
-
-// The render window prints what it would put in a PDF, laid out on its pages.
-function notPrinted(format: TakenDocument['format']): RenderError {
-    return new RenderError('unavailable', `A ${format} document is not printed`);
 }
 
 function shellPrint(): NonNullable<DesktopBridge['printDocument']> {
@@ -709,9 +675,8 @@ function callScope(): CallScope {
     return { endpointId, link: machineTransport(endpointId), projectId: useProject.getState().current?.projectId ?? null };
 }
 
-// The transport, not the id, says which machine: a row that learns its daemon id keeps its transport under the new name.
 function assertScope(scope: CallScope): void {
-    if (machineTransport(currentEndpointId()) !== scope.link || (useProject.getState().current?.projectId ?? null) !== scope.projectId) {
+    if (currentEndpointId() !== scope.endpointId || (useProject.getState().current?.projectId ?? null) !== scope.projectId) {
         throw new Refused('unavailable', 'The window moved to another machine or project during this call');
     }
 }
@@ -777,30 +742,7 @@ function assertAnswers(link: Transport, request: 'fs.readBytes' | 'fs.writeBytes
  * uploads and 64 MiB of bytes per client and pushes out the oldest past that, so two of at most 32 MiB never push out one
  * another, however large a batch an extension starts.
  */
-const BYTE_UPLOADS_AT_ONCE = 2;
-let byteUploadsRunning = 0;
-const byteUploadsWaiting: (() => void)[] = [];
-
-async function inTurnOfByteUploads<Value>(run: () => Promise<Value>): Promise<Value> {
-    if (byteUploadsRunning < BYTE_UPLOADS_AT_ONCE) {
-        byteUploadsRunning += 1;
-    } else {
-        // The one that ends hands its turn over, so the count stays as it is.
-        await new Promise<void>((resolve) => byteUploadsWaiting.push(resolve));
-    }
-
-    try {
-        return await run();
-    } finally {
-        const next = byteUploadsWaiting.shift();
-
-        if (next === undefined) {
-            byteUploadsRunning -= 1;
-        } else {
-            next();
-        }
-    }
-}
+const byteUploads = new Turns(2);
 
 /* A file past what one read or upload holds is `limit` to an extension, whichever end found it. */
 function overLimit(e: unknown): unknown {
@@ -1056,15 +998,27 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             sendDevLog(id, 'error', [`${what}: ${text}`]);
         }
     };
-    /*
-     * Why a call came back without its answer, under the code an extension reads. A refusal is no throw, so the terminal
-     * of `extension dev` is where a person still sees it. An argument of the wrong shape is the one thing that throws.
-     */
+    // Wraps an extension's listener, so what it throws reaches the terminal of `extension dev` as well.
+    const reported =
+        <Event,>(what: string, listener: (event: Event) => void) =>
+        (event: Event): void => {
+            try {
+                listener(event);
+            } catch (e) {
+                reportFailure(what)(messageOf(e));
+
+                throw e;
+            }
+        };
     // A value the extension stored that was not kept, which a person would otherwise only miss after a reload.
     const storageFailed = (text: string): void => {
         reportFailure('useStorage')(text);
         useToasts.getState().show({ kind: 'error', title: i18next.t('shell:extensions.storageFailed', { name: extension.manifest.name }), description: text });
     };
+    /*
+     * Why a call came back without its answer, under the code an extension reads. A refusal is no throw, so the terminal
+     * of `extension dev` is where a person still sees it. An argument of the wrong shape is the one thing that throws.
+     */
     const refusalOf = (what: string, e: unknown): ExtensionRefusal => {
         if (e instanceof TypeError) {
             throw e;
@@ -1125,6 +1079,11 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             throw withdrawn();
         }
     };
+    // For a step after an await, which stops once the window moved or the load went.
+    const stillOn = (scope: CallScope) => (): void => {
+        assertScope(scope);
+        assertLive();
+    };
     const whileLive =
         <Args extends unknown[]>(run: (...args: Args) => void) =>
         (...args: Args): void => {
@@ -1132,10 +1091,8 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 run(...args);
             }
         };
-    // The copy of text as it always was: no answer, and nothing once the load went.
-    const copyText = whileLive((text: string) => {
-        void navigator.clipboard.writeText(text);
-    });
+    // `host.copy` answers nothing for plain text, so a refusal of the browser stays quiet.
+    const copyPlainText = whileLive((text: string) => void copyText(text));
     const ask = (request: Parameters<typeof askHost>[0]): ReturnType<typeof askHost> => (live() ? askHost(request) : Promise.resolve(null));
     const attempt = <Value,>(what: string, run: () => Value): ExtensionResult<Value> => {
         try {
@@ -1170,8 +1127,8 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
      */
     const exportTarget = async <Props,>(
         call: 'render' | 'print',
-        target: PublicRenderTarget<Props>,
-        options: PublicPrintOptions & { width?: number; scale?: number },
+        target: PublicClient.RenderTarget<Props>,
+        options: PublicClient.PrintOptions & { width?: number; scale?: number },
         format: string,
         delivery: (between: () => void) => Delivery
     ): Promise<Uint8Array> => {
@@ -1202,10 +1159,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
         const known = format as ExtensionRenderFormat;
         const folder = useProject.getState().current?.folder ?? null;
-        const between = (): void => {
-            assertScope(scope);
-            assertLive();
-        };
+        const between = stillOn(scope);
         const { deliver, assertDelivers } = delivery(between);
         const common = {
             within: folder ?? '',
@@ -1227,7 +1181,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 }
 
                 // A kind that paints this format itself needs no delivery of a document; `renderUnavailable` gave svg to no other.
-                if (known !== 'svg' && (typeof exporter.onStage === 'function' ? exporter.onStage(known) : exporter.onStage)) {
+                if (known !== 'svg' && exporter.onStage) {
                     assertDelivers(known);
                 }
 
@@ -1252,7 +1206,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 return renderedWithinLimit(known === 'svg' ? await withFonts(bytes) : bytes);
             }
 
-            // Only a drawing or a diagram renders to SVG, which `renderUnavailable` already refused.
+            // Only a drawing, a diagram or a canvas of those renders to SVG, and `renderUnavailable` already refused the rest.
             if (known === 'svg') {
                 throw new Refused('unavailable', 'This target cannot be rendered to svg');
             }
@@ -1317,17 +1271,29 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                       }
             ])
         ) as SlotEntry['slots'];
-    const hold = (dispose: () => void): void => {
-        if (live()) {
-            extension.disposers.push(dispose);
-        } else {
+    /* Disposes with the extension, or earlier through what this answers, which then leaves nothing held. */
+    const hold = (dispose: () => void): (() => void) => {
+        if (!live()) {
             dispose();
+
+            return () => undefined;
         }
+
+        extension.disposers.push(dispose);
+
+        return () => {
+            const at = extension.disposers.indexOf(dispose);
+
+            if (at !== -1) {
+                extension.disposers.splice(at, 1);
+                dispose();
+            }
+        };
     };
     // The toasts this load was handed, so `saveFile` turns no toast of another extension or an earlier load into a save.
     const busyToasts = new WeakMap<PublicClient.BusyToast, OpenBusyToast>();
     // Where `useStorage` keeps a key on this computer, which `storage` reads and writes too.
-    const computerKey = (key: string): string => `ruimte.extension.${id}.${key}`;
+    const computerKey = (key: string): string => storageKey(id, key);
     const add = <Kind extends Parameters<typeof contribute>[0]>(kind: Kind, item: Parameters<typeof contribute<Kind>>[1]): (() => void) => {
         if (!live()) {
             return () => undefined;
@@ -1569,7 +1535,13 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             list: () => Promise<readonly { id: string; name: string }[]>;
             read: (item: { id: string; name: string }) => Promise<string>;
         }) {
-            add('references', { id: `${id}/${reference.id}`, title: reference.title, list: reference.list, read: reference.read });
+            add('references', {
+                id: `${id}/${reference.id}`,
+                title: reference.title,
+                list: reference.list,
+                read: reference.read,
+                onFailure: reportFailure(reference.id)
+            });
         },
         defineDiffViewer(viewer: { id: string; title: string; extensions: string[]; component: LazyComponent<{ file: PublicClient.FileInfo; diff: string }> }) {
             assertLazy(viewer, `defineDiffViewer ${viewer.id}`);
@@ -1793,14 +1765,11 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 let current = true;
 
                 // Without a machine there are no limits to show until `usage.limitsChanged` brings some.
-                void transport.request('usage.limits', {}).then(
-                    (next) => {
-                        if (current) {
-                            setLimits(next);
-                        }
-                    },
-                    () => undefined
-                );
+                void orNull('usage.limits', transport.request('usage.limits', {})).then((next) => {
+                    if (current && next !== null) {
+                        setLimits(next);
+                    }
+                });
 
                 const stop = transport.on('usage.limitsChanged', setLimits);
 
@@ -1830,7 +1799,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         },
         useStorage<Value>(key: string, initial: Value, scope: 'computer' | 'project' | 'machine' = 'computer'): [Value, (next: Value) => void] {
             const extensionNow = useExtension();
-            const full = `ruimte.extension.${extensionNow.manifest.id}.${key}`;
+            const full = storageKey(extensionNow.manifest.id, key);
             const local = useExtensionStorage(full, initial);
             const { transport, endpointId } = useFocusedMachine();
             const projectId = useProject((state) => state.current?.projectId ?? '');
@@ -1914,7 +1883,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             return useCanvasViewOf(select);
         },
         useInView(node: { id: string }) {
-            return useNodeInView(node.id);
+            return useNodeInViewport(node.id);
         },
         nodeColorValue(color: NodeAccent): string {
             const value = accentColor(color);
@@ -1950,19 +1919,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         },
         // Stopped with the extension too, or one turned off or built again keeps listening.
         onEvent<Name extends keyof ClientEvents>(name: Name, listener: (event: ClientEvents[Name]) => void): () => void {
-            const stop = onClientEvent(name, (event) => {
-                try {
-                    listener(event);
-                } catch (e) {
-                    reportFailure(`onEvent ${name}`)(e instanceof Error ? e.message : String(e));
-
-                    throw e;
-                }
-            });
-
-            hold(stop);
-
-            return stop;
+            return hold(onClientEvent(name, reported(`onEvent ${name}`, listener)));
         },
         useAgents() {
             hookPermission(useExtension(), 'useAgents');
@@ -1992,11 +1949,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 }),
             delete: (key: string) => attempt('storage.delete', () => removeExtensionStorage(computerKey(key))),
             watch(key: string, listener: () => void): () => void {
-                const stop = watchExtensionStorage(computerKey(key), whileLive(listener));
-
-                hold(stop);
-
-                return stop;
+                return hold(watchExtensionStorage(computerKey(key), whileLive(listener)));
             }
         },
         useAgent(target: { id: string }) {
@@ -2031,12 +1984,12 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
                 const toast = openBusyToast(work.title);
                 busyToasts.set(toast.handle, toast);
-                hold(toast.close);
+                const close = hold(toast.close);
 
                 try {
                     return await trackRun(tracked, (signal) => run(signal, toast.handle));
                 } finally {
-                    toast.close();
+                    close();
                 }
             },
             notify: whileLive((text: string, options?: { tone?: 'neutral' | 'error'; action?: { title: string; run: () => void } }) => {
@@ -2067,13 +2020,13 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
                 return settle('host.pickFile', () => pickedFile(options?.extensions ?? []));
             },
-            render<Props = {}>(target: PublicRenderTarget<Props>, options: PublicRenderOptions) {
+            render<Props = {}>(target: PublicClient.RenderTarget<Props>, options: PublicClient.RenderOptions) {
                 assertShape(renderProblem(target, options));
 
                 // The document itself needs no shell, so a browser makes an HTML one as well.
                 return settle('host.render', () => exportTarget('render', target, options, options.format, renderDelivery));
             },
-            print<Props = {}>(target: PublicRenderTarget<Props>, options?: PublicPrintOptions) {
+            print<Props = {}>(target: PublicClient.RenderTarget<Props>, options?: PublicClient.PrintOptions) {
                 assertShape(printProblem(target, options));
 
                 // Taken as for a PDF, since the same render window prints it; what the person did in the dialog is the answer.
@@ -2092,17 +2045,16 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             prompt: ({ title, placeholder, initial }: { title: string; placeholder?: string; initial?: string }) =>
                 ask({ title, field: { ...(placeholder === undefined ? {} : { placeholder }), ...(initial === undefined ? {} : { initial }) } }),
             async pick<Item>({ title, items, label }: { title: string; items: readonly Item[]; label: (item: Item) => string }) {
-                const words = items.map(label);
-                const answer = await ask({ title, choices: words });
+                const answer = await ask({ title, choices: items.map(label) });
 
-                return answer === null ? null : (items[words.indexOf(answer)] ?? null);
+                return answer === null ? null : (items[Number(answer)] ?? null);
             },
             openUrl: whileLive((url: string) => {
                 window.open(url, '_blank', 'noopener');
             }),
             copy: ((content: unknown) => {
                 if (typeof content !== 'object' || content === null) {
-                    copyText(content as string);
+                    copyPlainText(content as string);
 
                     return;
                 }
@@ -2139,8 +2091,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     const existing = await orNull('fs.read', scope.link.request('fs.read', { path: full, within }));
 
                     // The path and mtime are of the first machine's file; written on another, they could overwrite a file there.
-                    assertScope(scope);
-                    assertLive();
+                    stillOn(scope)();
 
                     if (existing?.kind !== 'text') {
                         await scope.link.request('fs.create', { path: full, kind: 'file', text, within });
@@ -2157,10 +2108,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
                     try {
                         // Every piece goes to the machine the call began on, and a window that moved meanwhile ends it.
-                        return await readWholeFile(scope.link, read, () => {
-                            assertScope(scope);
-                            assertLive();
-                        });
+                        return await readWholeFile(scope.link, read, stillOn(scope));
                     } catch (e) {
                         throw overLimit(e);
                     }
@@ -2183,12 +2131,9 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
                     assertAnswers(scope.link, 'fs.writeBytesStart');
 
-                    const between = (): void => {
-                        assertScope(scope);
-                        assertLive();
-                    };
+                    const between = stillOn(scope);
 
-                    return inTurnOfByteUploads(async () => {
+                    return byteUploads.run(async () => {
                         // A window that moved, or a load that went, while this waited its turn starts nothing.
                         between();
 
@@ -2234,22 +2179,19 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     // On the machine that holds the watch, so a path of the same name on another never wakes it.
                     const stopListening = scope.link.on('fs.changed', ({ root, changedPaths }) => {
                         // A watcher above it that could not name every change may have changed it too.
-                        const unnamed = changedPaths === undefined && isUnderFolder(full, root);
+                        const unnamed = changedPaths === undefined && isPathBelow(root, full);
 
-                        if (root === full || unnamed || changedPaths?.some((changed) => changed === full || isUnderFolder(changed, full))) {
+                        if (root === full || unnamed || changedPaths?.some((changed) => changed === full || isPathBelow(full, changed))) {
                             listener();
                         }
                     });
                     // Counted with every other reader of the folder, so letting go of it leaves the files panel's watch alone.
                     const held = folderWatches.watch(scope.endpointId, full, listener);
-                    const stop = (): void => {
+
+                    return hold(() => {
                         stopListening();
                         held.release();
-                    };
-
-                    hold(stop);
-
-                    return stop;
+                    });
                 }),
             open: whileLive((path: string) => {
                 void openFileLink(useProject.getState().current?.folder ?? null, { path, directory: false }, currentEndpointId());
@@ -2329,10 +2271,14 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         database: {
             connections: () =>
                 settle('database.connections', async () => {
-                    return ((await databaseConnections.ready()) ?? []).map((connection: { id: string; name: string }) => ({
-                        id: connection.id,
-                        name: connection.name
-                    }));
+                    const connections = await databaseConnections.ready();
+
+                    // `ready` answers null for the Chats project too, which has no connections to read.
+                    if (connections === null && databaseConnections.store.getState().status === 'failed') {
+                        throw new Refused('unavailable', 'The database connections could not be read');
+                    }
+
+                    return (connections ?? []).map(({ id: connectionId, name }) => ({ id: connectionId, name }));
                 }),
             query: (connection: string, sql: string) =>
                 settle('database.query', async () => {
@@ -2462,7 +2408,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
                 options.signal?.addEventListener('abort', abort);
                 // A load taken down stops reading, and the run behind it stops with the loop.
-                hold(() => wake());
+                const letGo = hold(() => wake());
 
                 try {
                     while ((!done || pieces.length > 0) && live() && !stopped) {
@@ -2488,6 +2434,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     }
                 } finally {
                     stop();
+                    letGo();
                     options.signal?.removeEventListener('abort', abort);
 
                     // A loop that broke off leaves no one to read the rest, so the process stops with it.
@@ -2530,19 +2477,12 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 }),
             // Stopped with the extension too, so a chat of one turned off opens as a view of its own again.
             onShow(listener: (chat: { id: string }) => void): () => void {
-                const stop = onDrawnChatShow(id, (chatId) => {
-                    try {
-                        listener({ id: chatId });
-                    } catch (e) {
-                        reportFailure('agents.onShow')(e instanceof Error ? e.message : String(e));
-
-                        throw e;
-                    }
-                });
-
-                hold(stop);
-
-                return stop;
+                return hold(
+                    onDrawnChatShow(
+                        id,
+                        reported('agents.onShow', (chatId: string) => listener({ id: chatId }))
+                    )
+                );
             }
         },
         canvas: {
@@ -2594,10 +2534,6 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     const store = nodeStore(node);
                     const current = store.nodes[node.id];
 
-                    if (current === undefined) {
-                        throw new Refused('not-found', `No node ${node.id} on a canvas of this window`);
-                    }
-
                     // A node of an extension is kept as `unknown`, which `renameNode` leaves alone; its title lives in `raw`.
                     if (patch.title !== undefined && current.kind === 'unknown') {
                         store.updateExtensionNode(node.id, { title: patch.title });
@@ -2642,7 +2578,13 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             remove: (nodes: { id: string }[]) =>
                 settle('canvas.remove', async () => {
                     const store = canvasInFront();
-                    const words = { count: nodes.length, extension: extension.manifest.name };
+                    const ids = nodes.map((node) => node.id).filter((nodeId) => store.nodes[nodeId] !== undefined);
+
+                    if (ids.length === 0) {
+                        throw new Refused('not-found', 'None of these nodes is on the canvas in front');
+                    }
+
+                    const words = { count: ids.length, extension: extension.manifest.name };
                     const asked = await askHost({
                         title: i18next.t('shell:extensions.removeNodes.title', words),
                         body: i18next.t('shell:extensions.removeNodes.body', words),
@@ -2656,7 +2598,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                         throw new Refused('refused', 'The person kept them');
                     }
 
-                    store.select(nodes.map((node) => node.id));
+                    store.select(ids);
                     store.deleteSelected();
                 }),
             group: (nodes: { id: string }[]) =>
@@ -2673,15 +2615,24 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 }),
             link: (from: { id: string }, to: { id: string }) =>
                 attempt('canvas.link', () => {
-                    nodeStore(from).addEdge(from.id, to.id);
+                    const store = nodeStore(from);
+
+                    if (store.nodes[to.id] === undefined) {
+                        throw new Refused('not-found', `No node ${to.id} on the canvas of ${from.id}`);
+                    }
+
+                    // A line that is there already is what was asked for.
+                    if (store.addEdge(from.id, to.id) === null && !store.edges.some((edge) => edge.from === from.id && edge.to === to.id)) {
+                        throw new Refused('refused', 'No line goes from a node to itself, or to or from a folded one');
+                    }
                 }),
             unlink: (from: { id: string }, to: { id: string }) =>
                 attempt('canvas.unlink', () => {
                     const store = nodeStore(from);
-                    const edge = store.edges.find((each) => (each.from === from.id && each.to === to.id) || (each.from === to.id && each.to === from.id));
+                    const edges = store.edges.filter((each) => (each.from === from.id && each.to === to.id) || (each.from === to.id && each.to === from.id));
 
-                    if (edge !== undefined) {
-                        store.removeEdge(edge.id);
+                    if (edges.length > 0) {
+                        store.removeEdges(edges.map((edge) => edge.id));
                     }
                 }),
             select: whileLive((nodes: { id: string }[]) => {

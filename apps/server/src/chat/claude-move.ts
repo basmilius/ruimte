@@ -1,6 +1,7 @@
 import { mkdir, rmdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { claudeProjectSlug, findClaudeSession } from '@adecore/agents/chat';
+import type { ChatInfo } from '@ruimte/contracts';
 import { bestEffort } from '../best-effort.ts';
 import { isDirectory } from '../disk/is-directory.ts';
 import { renameNoReplace } from '../disk/no-replace-rename.ts';
@@ -19,8 +20,6 @@ interface MoveTranscriptOptions {
     sessionId: string;
     fromCwd: string;
     toCwd: string;
-    /* Moves one path without replacing anything; the file system's `renameNoReplace` unless a test injects one. */
-    rename?: (from: string, to: string) => Promise<void>;
 }
 
 /*
@@ -30,7 +29,7 @@ interface MoveTranscriptOptions {
  * The file is looked up by session id, since a slug the CLI wrote differently sits elsewhere.
  */
 export async function moveClaudeTranscript(options: MoveTranscriptOptions): Promise<MovedTranscript> {
-    const { projectsDir, sessionId, fromCwd, toCwd, rename = renameNoReplace } = options;
+    const { projectsDir, sessionId, fromCwd, toCwd } = options;
     if (!isPathSegment(sessionId)) {
         throw new ChatError('move-failed', 'Could not move the conversation');
     }
@@ -53,7 +52,7 @@ export async function moveClaudeTranscript(options: MoveTranscriptOptions): Prom
         let failure: unknown = null;
         for (const step of moved.toReversed()) {
             try {
-                await rename(step.to, step.from);
+                await renameNoReplace(step.to, step.from);
             } catch (e) {
                 failure ??= e;
             }
@@ -74,7 +73,7 @@ export async function moveClaudeTranscript(options: MoveTranscriptOptions): Prom
             parts.push({ from: sessionFolder, to: join(targetDir, sessionId) });
         }
         for (const part of parts) {
-            await rename(part.from, part.to);
+            await renameNoReplace(part.from, part.to);
             moved.push(part);
         }
     } catch (e) {
@@ -82,4 +81,19 @@ export async function moveClaudeTranscript(options: MoveTranscriptOptions): Prom
         throw new ChatError('move-failed', `The conversation could not be moved: ${errorText(e)}`);
     }
     return { undo };
+}
+
+/* Puts the Claude conversation of a chat under the slug of `folder`; null for a chat that keeps none there. */
+export async function fileTranscript(
+    chats: { claudeProjectsDirOf(info: Pick<ChatInfo, 'account' | 'provider'>): string },
+    info: ChatInfo,
+    folder: string,
+    move: typeof moveClaudeTranscript = moveClaudeTranscript
+): Promise<Awaited<ReturnType<typeof moveClaudeTranscript>> | null> {
+    // Empty for a provider that does not run Claude Code; one with a config folder of its own has its transcripts there.
+    const projectsDir = chats.claudeProjectsDirOf(info);
+    if (info.agentSessionId === null || projectsDir === '') {
+        return null;
+    }
+    return move({ projectsDir, sessionId: info.agentSessionId, fromCwd: info.cwd, toCwd: folder });
 }

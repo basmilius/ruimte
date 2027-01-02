@@ -3,7 +3,7 @@ import Foundation
 import RuimtePulsar
 import RuimteWatchLink
 
-/// Turns what the Inbox shows into what the watch shows.
+/// Turns what Home shows into what the watch shows.
 enum WatchState {
     static let finishedLimit = 10
 
@@ -16,11 +16,11 @@ enum WatchState {
             board.needsYou.filter { read.contains($0.target.machineID) }.flatMap(requests)
             + (last?.requests ?? []).filter { kept.contains($0.machineID) }
         let working =
-            board.working.filter { read.contains($0.target.machineID) }.map { agent($0, since: $0.workingSince) }
+            board.atWork.filter { read.contains($0.target.machineID) }.map { agent($0, since: $0.workingSince) }
             + (last?.working ?? []).filter { kept.contains($0.machineID) }
         let finished =
-            board.recentlyFinished.filter { read.contains($0.target.machineID) }
-            .map { agent($0, since: $0.finishedAt, failed: $0.status == .error) }
+            (board.failed + board.paused + board.recentlyFinished).filter { read.contains($0.target.machineID) }
+            .map(ended)
             + (last?.finished ?? []).filter { kept.contains($0.machineID) }
         return WatchSnapshot(
             updatedAt: date, machines: machines,
@@ -30,24 +30,30 @@ enum WatchState {
                 finished.sorted { ($0.since ?? .distantPast) > ($1.since ?? .distantPast) }.prefix(finishedLimit)))
     }
 
-    /// A page per request of a chat. A terminal and a card only the iPhone shows are a page without an answer.
+    /// A page per thing an entry waits on. A terminal and a card are a page without an answer, a card with the line that
+    /// says what it asks.
     static func requests(_ entry: ProjectViewEntry) -> [WatchRequest] {
         func page(_ kind: WatchRequest.Kind, _ request: NowRequest? = nil) -> WatchRequest {
-            var page = WatchRequest(
-                kind: kind, machineID: entry.target.machineID, nodeID: entry.target.itemID, title: entry.title,
-                project: entry.projectName, provider: entry.agent?.provider)
-            if let request {
-                page = WatchRequest(
-                    kind: kind, machineID: page.machineID, nodeID: page.nodeID, chatID: entry.requestChatID,
-                    requestID: request.requestID, revision: revision(of: request), title: page.title,
-                    project: page.project, provider: page.provider,
-                    waitingSince: request.createdAt > 0 ? date(request.createdAt) : nil)
-            }
-            return page
+            WatchRequest(
+                kind: kind, machineID: entry.target.machineID, nodeID: entry.target.itemID,
+                chatID: request == nil ? nil : entry.requestChatID, requestID: request?.requestID,
+                revision: request.map(revision(of:)), title: entry.title, project: entry.projectName,
+                provider: entry.agent?.provider,
+                waitingSince: request.flatMap { $0.createdAt > 0 ? date($0.createdAt) : nil })
         }
-        guard entry.kind == "chat" else { return [page(entry.kind == "terminal" ? .terminal : .phone)] }
-        guard !entry.requests.isEmpty else { return [page(.phone)] }
-        return entry.requests.map { request in
+        guard entry.kind != "terminal" else { return [page(.terminal)] }
+        let asks = entry.asks
+        guard !asks.isEmpty else { return [page(.phone)] }
+        return asks.map { ask in
+            let request: NowRequest
+            switch ask {
+            case .card(let card):
+                return WatchRequest(
+                    kind: .phone, machineID: entry.target.machineID, nodeID: entry.target.itemID, cardID: card.id,
+                    title: entry.title, project: entry.projectName, provider: entry.agent?.provider,
+                    waitingSince: card.createdAt > 0 ? date(card.createdAt) : nil, line: ask.line)
+            case .request(let asked): request = asked
+            }
             switch request.kind {
             case .approval(let approval):
                 var shown = page(.approval, request)
@@ -103,6 +109,18 @@ enum WatchState {
         }
         let bytes = (try? JSONEncoder().encode(parts)) ?? Data()
         return SHA256.hash(data: bytes).prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func ended(_ entry: ProjectViewEntry) -> WatchAgent {
+        switch entry.stop {
+        case .failed(let at): return agent(entry, since: at, failed: true)
+        case .paused(_, _, let resumeAt):
+            var paused = agent(entry, since: entry.finishedAt)
+            paused.paused = true
+            paused.resumesAt = resumeAt.map(date)
+            return paused
+        case nil: return agent(entry, since: entry.finishedAt, failed: entry.status == .error)
+        }
     }
 
     private static func agent(_ entry: ProjectViewEntry, since: Double?, failed: Bool = false) -> WatchAgent {

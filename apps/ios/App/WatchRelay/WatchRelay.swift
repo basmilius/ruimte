@@ -8,7 +8,7 @@ import UIKit
 import os
 
 /// The iPhone's end of the watch app. It answers the fixed commands of `WatchCommand` and hands the watch the latest
-/// state of the Inbox; the watch never reaches a machine itself.
+/// state of Home; the watch never reaches a machine itself.
 @MainActor final class WatchRelay {
     private static var current: WatchRelay?
 
@@ -47,7 +47,7 @@ import os
         inbox = WatchInbox(runtime: runtime)
         voice = WatchVoiceRelay(runtime: runtime)
         desk = WatchDesk(machines: WatchAccountMachines(runtime: runtime), ledger: WatchLedger(defaults: .standard))
-        desk.landed = { type in (UsageCounter.answering(type) ?? .messageSent).count() }
+        desk.landed = { type in AppUsage.count(UsageCounter.answering(type) ?? .messageSent) }
         desk.linked = { [weak self] in self?.mark($0, .linkUp) }
         desk.answered = { [weak self] in self?.mark($0, .answered) }
     }
@@ -155,11 +155,8 @@ import os
         }
         guard let command = try? WatchLink.decode(WatchCommand.self, from: data) else { return Data() }
         start(command)
-        var reply = await answer(command)
+        let reply = await answer(command)
         finish(command, reply.outcome)
-        #if DEBUG
-            reply.timings = Array(log.entries.prefix(WatchTimingLog.limit / 4))
-        #endif
         return (try? WatchLink.encode(reply)) ?? Data()
     }
 
@@ -170,7 +167,7 @@ import os
             let read = await desk.read(chat, for: command.id)
             return WatchReply(commandID: command.id, outcome: read.outcome, chat: read.chat)
         case .show(let show):
-            await self.show(show)
+            await self.show(show, at: command.tapped(heardAt: .now))
             return WatchReply(commandID: command.id, outcome: .done)
         case .approve(let approve):
             return await write(command, answering: approve.request)
@@ -226,12 +223,13 @@ import os
     }
 
     /// Opens it in an app that is on screen. Otherwise a notification leads there, or without permission for one the
-    /// next time the app opens.
-    private func show(_ show: WatchShow) async {
+    /// next time the app opens. `moment` is when the person asked, so a request that comes late does not win from what
+    /// they did here since.
+    private func show(_ show: WatchShow, at moment: Date) async {
         let destination = NotificationDestination(
             machineID: show.machineID, nodeID: show.nodeID, target: show.terminal ? "terminal" : "chat")
         guard UIApplication.shared.applicationState != .active else {
-            runtime.notifications.destination = destination
+            runtime.notifications.ask(for: destination, tap: runtime.notifications.tap(at: moment))
             return
         }
         let center = UNUserNotificationCenter.current()
@@ -244,7 +242,7 @@ import os
         let request = UNNotificationRequest(
             identifier: "ruimte.watch.show.\(show.machineID).\(show.nodeID)", content: content, trigger: nil)
         guard status == .authorized || status == .provisional, (try? await center.add(request)) != nil else {
-            pendingShow = (destination, .now)
+            pendingShow = (destination, moment)
             return
         }
     }
@@ -253,7 +251,8 @@ import os
         guard let show = pendingShow else { return }
         pendingShow = nil
         guard Date.now.timeIntervalSince(show.at) < Self.showFor else { return }
-        runtime.notifications.destination = show.destination
+        runtime.notifications.ask(
+            for: show.destination, tap: runtime.notifications.tap(at: show.at, for: Self.showFor))
     }
 
     // MARK: Timings
@@ -261,7 +260,7 @@ import os
     private func start(_ command: WatchCommand) {
         #if DEBUG
             let timing = WatchTiming(
-                commandID: command.id, kind: command.kind, side: .phone,
+                commandID: command.id, kind: command.kind,
                 foreground: UIApplication.shared.applicationState == .active)
             log.change(timing) {
                 $0.mark(.command, at: command.issuedAt)
@@ -286,10 +285,6 @@ import os
             }
         #endif
     }
-}
-
-extension UsageCounter {
-    @MainActor fileprivate func count() { AppUsage.count(self) }
 }
 
 /// The machines of the signed-in account, linked for one command at a time. A machine sends no push to a client with
@@ -358,4 +353,12 @@ private final class WatchSessionBridge: NSObject, WCSessionDelegate, Sendable {
 
     /// Another watch took over; the session starts again for it.
     func sessionDidDeactivate(_ session: WCSession) { session.activate() }
+}
+
+extension WatchCommand {
+    /// When the person tapped, by the clock here. That is what the watch says, unless it lies ahead or further back than
+    /// the watch waits for a reply. The two clocks differ then, so it counts from when it is heard.
+    func tapped(heardAt now: Date) -> Date {
+        (0...WatchLink.replyTimeout).contains(now.timeIntervalSince(issuedAt)) ? issuedAt : now
+    }
 }

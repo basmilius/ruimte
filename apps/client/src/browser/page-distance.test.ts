@@ -6,7 +6,6 @@ function page(input: Partial<PageDistance>): PageDistance {
         zoom: 0.3,
         distance: 'standard',
         maximized: false,
-        onCanvas: true,
         active: false,
         recording: false,
         gesturing: false,
@@ -36,17 +35,14 @@ describe('a page past the render distance', () => {
         expect(pageFar(page({ wasFar: true, zoom: 0.4 }))).toBe(false);
     });
 
-    test('stays live while maximized, as a view of its own, or while it has the keyboard', () => {
+    test('stays live while maximized or while it has the keyboard', () => {
         expect(pageFar(page({ maximized: true }))).toBe(false);
-        expect(pageFar(page({ onCanvas: false }))).toBe(false);
         expect(pageFar(page({ active: true, wasFar: true }))).toBe(false);
     });
 
-    test('stays live while it is recorded, also one that already went, and goes after the pause once the recording ended', () => {
+    test('stays live while it is recorded, also one that already went', () => {
         expect(pageFar(page({ recording: true }))).toBe(false);
         expect(pageFar(page({ recording: true, wasFar: true, zoom: 0.1 }))).toBe(false);
-        // A recording that ran past the pause leaves the page to the distance rule at once, as the keyboard does.
-        expect(pageFar(page({ recording: false, belowSince: 0, now: 60_000 }))).toBe(true);
     });
 
     test('the page that had the keyboard goes after the pause once another node takes it', () => {

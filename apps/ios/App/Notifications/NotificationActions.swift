@@ -29,7 +29,7 @@ enum NotificationActions {
     }
 
     private static func decision(
-        _ decision: NotificationDecision, _ title: String, _ symbol: String
+        _ decision: ApprovalDecision, _ title: String, _ symbol: String
     ) -> UNNotificationAction {
         UNNotificationAction(
             identifier: decision.actionIdentifier, title: title, options: [.authenticationRequired],

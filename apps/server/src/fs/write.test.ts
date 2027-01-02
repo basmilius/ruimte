@@ -301,6 +301,20 @@ describe('fs.write', () => {
         expect(await readFile(personal.path, 'utf8')).toBe('{}\n');
     });
 
+    test('refuses the state of a repository at any level, however the path reaches it', async () => {
+        await mkdir(join(project, '.git'));
+        await mkdir(join(project, 'vendor', 'lib', '.git'), { recursive: true });
+        const own = await put(join(project, '.git', 'config'), '[core]\n');
+        const inner = await put(join(project, 'vendor', 'lib', '.git', 'config'), '[core]\n');
+        await symlink(join(project, '.git'), join(project, 'state'));
+
+        expect(await codeOf(writeTextFile(own.path, 'fsmonitor = x\n', own.mtime, boundary()))).toBe('git-state');
+        expect(await codeOf(writeTextFile(inner.path, 'fsmonitor = x\n', inner.mtime, boundary()))).toBe('git-state');
+        expect(await codeOf(writeTextFile(join(project, 'state', 'config'), 'fsmonitor = x\n', own.mtime, boundary()))).toBe('git-state');
+        expect(await readFile(own.path, 'utf8')).toBe('[core]\n');
+        expect(await readFile(inner.path, 'utf8')).toBe('[core]\n');
+    });
+
     test('writes a console a person keeps in the private state like any other file', async () => {
         await mkdir(join(project, '.ruimte', 'private', 'consoles'), { recursive: true });
         const console = await put(join(project, '.ruimte', 'private', 'consoles', 'shop 1.sql'), 'SELECT 1;\n');

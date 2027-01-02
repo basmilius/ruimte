@@ -4,7 +4,7 @@
         "body": "{{node}} in {{project}} wil {{app}} op deze machine zien en bedienen.",
         "bodyNoProject": "{{node}} wil {{app}} op deze machine zien en bedienen.",
         "unnamed": "Een agent",
-        "scope": "\"Deze keer toestaan\" geldt tot de turn van de agent klaar is. Met \"Altijd toestaan\" mag elke agent op deze machine {{app}} gebruiken.",
+        "scope": "\"Deze keer toestaan\" eindigt met de turn van de agent. Met \"Altijd toestaan\" mag elke agent op deze machine {{app}} gebruiken.",
         "ruimte": "In Ruimte kan een agent alles wat jij kunt, op eigen risico.",
         "once": "Deze keer toestaan",
         "always": "Altijd toestaan",
@@ -12,10 +12,10 @@
     },
     "secret": {
         "privacyLaunch": "Op deze machine bewaard als {{variable}}. Alleen {{launch}} krijgt het, de agent nooit",
-        "privacyFile": "Buiten de chat, in een privébestand dat de commando's van deze agent 24 uur kunnen lezen",
-        "privacyFiles": "Buiten de chat, in privébestanden die de commando's van deze agent 24 uur kunnen lezen",
-        "privacyFileKept": "Buiten de chat, in een privébestand dat de commando's van deze agent kunnen lezen",
-        "privacyFilesKept": "Buiten de chat, in privébestanden die de commando's van deze agent kunnen lezen",
+        "privacyFile": "Komt nooit in de chat. De commando's van deze agent kunnen het 24 uur lezen",
+        "privacyFiles": "Komen nooit in de chat. De commando's van deze agent kunnen ze 24 uur lezen",
+        "privacyFileKept": "Komt nooit in de chat. De commando's van deze agent kunnen het lezen",
+        "privacyFilesKept": "Komen nooit in de chat. De commando's van deze agent kunnen ze lezen",
         "lifetime": {
             "label": "Bewaren",
             "day": "1 dag bewaren",
@@ -45,10 +45,18 @@
         "edit": "{{hostname}} omzetten → poort {{port}}",
         "remove": "{{hostname}} verwijderen",
         "hostHeader": "Host-header {{header}}",
-        "stale": "{{hostname}} is veranderd sinds de agent het vroeg. Weiger dit en vraag het opnieuw.",
+        "stale": "{{hostname}} is veranderd nadat de agent het vroeg. Weiger dit en laat hem opnieuw vragen.",
         "confirm": "Bevestigen",
         "confirming": "Bevestigen…",
         "decline": "Weigeren"
+    },
+    "browserRun": {
+        "heading": "Mag een agent {{host}} openen?",
+        "body": "{{node}} in {{project}} wil met een eigen browser openbare adressen bereiken.",
+        "bodyNoProject": "{{node}} wil met een eigen browser openbare adressen bereiken.",
+        "scope": "De browser begint leeg, zonder jouw aanmeldingen. Je antwoord geldt voor elk openbaar adres tot deze browser sluit.",
+        "allow": "Toestaan",
+        "deny": "Niet toestaan"
     },
     "mergeProposal": {
         "merge": "{{branch}} mergen in {{into}}",
@@ -57,11 +65,13 @@
         "hooks_one": "Deze merge draait een hook uit de repository:",
         "hooks_other": "Deze merge draait {{count}} hooks uit de repository:",
         "configured": "Ingesteld in git config, draait bij {{events}}",
-        "warning": "Hooks draaien als jij, met toegang tot alles wat jij op deze machine kunt bereiken.",
-        "stale": "Een hook is veranderd sinds de agent het vroeg. Weiger dit en vraag het opnieuw.",
-        "confirm": "Bevestigen",
+        "warning": "Hooks kunnen alles op deze machine wat jij kunt.",
+        "stale": "Een hook is veranderd nadat de agent het vroeg. Weiger dit en laat hem opnieuw vragen.",
+        "confirm": "Mergen",
         "confirming": "Bevestigen…",
-        "decline": "Weigeren"
+        "decline": "Weigeren",
+        "anyway": "Toch mergen",
+        "viewChanges": "Wijzigingen bekijken"
     },
     "waiting": {
         "approval": "Toestemming gevraagd door {{tool}}",
@@ -77,11 +87,13 @@
     },
     "launchApproval": {
         "heading": "{{name}} op deze machine draaien?",
+        "headingInWorktree": "{{name}} in de worktree {{worktree}} draaien?",
         "headingUnnamed": "Deze launch op deze machine draaien?",
         "body": "Het draait pas als je het goedkeurt:",
         "group": "{{name}} start deze zodra je ze goedkeurt:",
-        "again": "Een wijziging van een commando, map of variabele vraagt het opnieuw.",
-        "changed": "{{name}} is veranderd sinds deze kaart het vroeg. Start het opnieuw om te zien wat het nu draait.",
+        "again": "Na een wijziging van een commando, map of variabele keur je het opnieuw goed.",
+        "everyWorktree": "Agents mogen het daarna in elke worktree van dit project starten. Na een wijziging van een commando, map of variabele keur je het opnieuw goed.",
+        "changed": "{{name}} is veranderd nadat deze kaart verscheen. Start het opnieuw om te zien wat het nu draait.",
         "gone": "Deze kaart is weg of elders beantwoord.",
         "confirm": "Goedkeuren en starten",
         "confirmRestart": "Goedkeuren en herstarten",

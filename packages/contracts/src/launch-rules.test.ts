@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { launchCwdOf, launchGap } from './launch-rules.ts';
+import { launchCwdOf, launchGap, launchUrlOf } from './launch-rules.ts';
 
 describe('where a launch runs', () => {
     test('is its folder below the project, or the project folder itself', () => {
@@ -21,6 +21,21 @@ describe('where a launch runs', () => {
         expect(launchCwdOf('C:\\p', { cwd: 'D:\\elsewhere\\' })).toBe('D:\\elsewhere');
         expect(launchCwdOf('C:\\p', { cwd: 'C:\\' })).toBe('C:\\');
         expect(launchCwdOf('C:\\p', { cwd: '..\\q' })).toBe('C:\\q');
+    });
+});
+
+describe('the address of a launch', () => {
+    test('takes a variable from the environment, or the value written beside it', () => {
+        expect(launchUrlOf('http://localhost:$PORT/app', { PORT: '4310' })).toBe('http://localhost:4310/app');
+        expect(launchUrlOf(' http://localhost:${PORT} ', { PORT: '4310' })).toBe('http://localhost:4310');
+        expect(launchUrlOf('http://localhost:${PORT:-3000}', {})).toBe('http://localhost:3000');
+        expect(launchUrlOf('http://localhost:${PORT:-3000}', { PORT: '4310' })).toBe('http://localhost:4310');
+    });
+
+    test('stays as it is written without the variable, and never shows a secret', () => {
+        expect(launchUrlOf('http://localhost:8000/?$filter=a', {})).toBe('http://localhost:8000/?$filter=a');
+        expect(launchUrlOf('http://localhost/$TOKEN', { TOKEN: 'ruimte:secret' })).toBe('http://localhost/$TOKEN');
+        expect(launchUrlOf('  ', {})).toBeNull();
     });
 });
 

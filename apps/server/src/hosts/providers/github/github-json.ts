@@ -1,5 +1,7 @@
+import { isRecord } from '@adecore/utils/record';
 import {
     HOST_LIMITS,
+    type HostBranchChange,
     type HostChange,
     type HostChangeSummary,
     type HostCheck,
@@ -21,7 +23,7 @@ type Json = Record<string, unknown>;
 
 export const GITHUB = 'github';
 
-export function githubRef(locator: string, number: number): string {
+function githubRef(locator: string, number: number): string {
     return `${GITHUB}:${locator}#${number}`;
 }
 
@@ -34,7 +36,7 @@ export function parseJson(output: string): unknown {
 }
 
 function object(value: unknown): Json {
-    return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : {};
+    return isRecord(value) ? value : {};
 }
 
 function list(value: unknown): unknown[] {
@@ -54,9 +56,7 @@ function login(value: unknown): string {
 }
 
 function capped(value: unknown, max: number): string {
-    const whole = text(value);
-
-    return whole.length > max ? whole.slice(0, max) : whole;
+    return text(value).slice(0, max);
 }
 
 /* The repository an API URL or a web link points into, such as `owner/name`. */
@@ -226,8 +226,6 @@ export function changeOf(value: unknown, locator: string, threads: HostThread[],
 
     return {
         ...issue,
-        state: stateOf(text(view.state), false),
-        providerState: text(view.state).toLowerCase(),
         draft: view.isDraft === true,
         head: text(view.headRefName),
         base: text(view.baseRefName),
@@ -240,6 +238,36 @@ export function changeOf(value: unknown, locator: string, threads: HostThread[],
         checks: list(view.statusCheckRollup).map(checkOf),
         threads,
         ...(threadsCut ? { threadsCut } : {})
+    };
+}
+
+/* One aliased part of what a query asked of a repository. */
+export function repositoryField(value: unknown, key: string): Json {
+    return object(object(object(object(value).data).repository)[key]);
+}
+
+/* A pull request of a query that counts its checks by state instead of naming them. */
+export function branchChangeOf(view: Json, locator: string): HostBranchChange {
+    const checks = { pending: 0, success: 0, failure: 0, neutral: 0, skipped: 0 };
+    const rollup = object(object(object(list(object(view.commits).nodes)[0]).commit).statusCheckRollup);
+    const contexts = object(rollup.contexts);
+    const review = text(view.reviewDecision).toLowerCase();
+    const number = count(view.number);
+
+    for (const entry of [...list(contexts.checkRunCountsByState), ...list(contexts.statusContextCountsByState)].map(object)) {
+        checks[checkState('', text(entry.state))] += count(entry.count);
+    }
+
+    return {
+        ref: githubRef(locator, number),
+        number,
+        title: capped(view.title, HOST_LIMITS.title),
+        state: stateOf(text(view.state), false),
+        draft: view.isDraft === true,
+        url: text(view.url),
+        ...(review === '' ? {} : { review }),
+        checks,
+        openThreads: list(object(view.reviewThreads).nodes).filter((thread) => object(thread).isResolved !== true).length
     };
 }
 

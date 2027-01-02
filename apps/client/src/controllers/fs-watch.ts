@@ -1,6 +1,6 @@
+import { isPathBelow } from '@ruimte/contracts';
 import { useEffect } from 'react';
 import { HeldWatches, type HeldWatch } from '@/controllers/held-watches';
-import { isUnderFolder } from '@/paths/file-path';
 import { endpointKey } from '@/state/keys';
 import type { Transport } from '@/transport-api/transport';
 import { machineTransport } from '@/transport/index';
@@ -28,7 +28,7 @@ export class FolderWatches extends HeldWatches {
         return release;
     }
 
-    override watch(endpointId: string, path: string, renewed?: () => void): HeldWatch {
+    override watch(endpointId: string, path: string, renewed?: (answer: unknown) => void): HeldWatch {
         const held = super.watch(endpointId, path, renewed);
         this.prepared.get(endpointKey(endpointId, path))?.();
         return held;
@@ -44,11 +44,11 @@ export class FolderWatches extends HeldWatches {
 
     /* An ancestor can replace the native stream of the folders below it, so those read again past the gap. */
     protected override opened(endpointId: string, path: string): void {
-        this.renew(endpointId, (other) => isUnderFolder(other, path));
+        this.renew(endpointId, (other) => isPathBelow(path, other));
     }
 
     protected override released(endpointId: string, path: string): void {
-        this.renew(endpointId, (other) => isUnderFolder(other, path));
+        this.renew(endpointId, (other) => isPathBelow(path, other));
     }
 }
 

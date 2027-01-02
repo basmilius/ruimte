@@ -6,8 +6,9 @@ import { AccessStatementSchema, PeerStatementSchema } from './address-book.ts';
  * and over a connection that is already authenticated it travels on its own, so nothing in here
  * knows about the broker.
  *
- * ICE is gathered before the offer goes out, so a signal is usually one offer and one answer; the
- * candidate is there for a peer that trickles, and close is how either side gives up on an attempt.
+ * An attempt is one offer and one answer on most networks. Either may leave before its side found every
+ * route, and what is found later follows as candidates, one route per signal and only once the other side
+ * knows the attempt. Close is how either side gives up on one.
  */
 
 const SDP_MAX_LENGTH = 32_768;

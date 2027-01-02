@@ -127,8 +127,9 @@ async function deliver(request: Request): Promise<Response> {
 
     await Bun.write(join(root, 'pushes', `${Date.now()}-${type}.json`), payload);
 
-    if (type === 'liveactivity') {
-        console.log('push\tliveactivity kept as a file, simctl delivers none');
+    // Since iOS 27.3 `simctl push` refuses a push that shows nothing.
+    if (type === 'liveactivity' || type === 'background') {
+        console.log(`push\t${type} kept as a file, simctl delivers none`);
 
         return new Response(null, { status: 200 });
     }

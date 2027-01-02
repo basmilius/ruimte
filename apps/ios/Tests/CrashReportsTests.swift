@@ -35,8 +35,8 @@ final class CrashReportsTests: XCTestCase {
             ),
             ("SELECT * FROM users WHERE id = 1", "<sql>"),
             (
-                "open https://maps.ruimte.app/tiles/1/2?key=1 and https://evil.example.com/a",
-                "open https://maps.ruimte.app/<path> and https://<host>/<path>"
+                "open https://pulsar.ruimte.app/tiles/1/2?key=1 and https://evil.example.com/a",
+                "open https://pulsar.ruimte.app/<path> and https://<host>/<path>"
             ),
             ("name \"My Secret Project\" and 'short'", "name \"<text>\" and 'short'"),
             ("id 0123456789abcdef0123456789abcdef01 here", "id <redacted> here"),

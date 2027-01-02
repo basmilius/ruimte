@@ -21,7 +21,7 @@ export interface ClientPoint {
     clientY: number;
 }
 
-export type NodeDropPlace = 'tab' | 'row' | 'cell';
+type NodeDropPlace = 'tab' | 'row' | 'cell';
 
 /* What the pointer is over: the view an element stands for, and whether that element is a tab, a sidebar row or a cell. */
 export interface NodeDropSpot {
@@ -61,7 +61,7 @@ export interface NodeDragSurface {
     end(): void;
 }
 
-export interface NodeDragSession {
+interface NodeDragSession {
     move(pointer: ClientPoint): void;
     release(pointer: ClientPoint): void;
     /* Ends the drag with nothing moved. A view it opened stays open. */
@@ -224,9 +224,7 @@ function previewCell(cell: HTMLElement): void {
     );
 }
 
-type ElementAt = (clientX: number, clientY: number) => Element | null;
-
-function pageSurface(label: string, elementAt: ElementAt): NodeDragSurface {
+function pageSurface(label: string): NodeDragSurface {
     const chip = document.createElement('div');
     let lit: HTMLElement | null = null;
 
@@ -244,7 +242,7 @@ function pageSurface(label: string, elementAt: ElementAt): NodeDragSurface {
     };
 
     return {
-        spotAt: (pointer) => spotUnder(elementAt(pointer.clientX, pointer.clientY)),
+        spotAt: (pointer) => spotUnder(document.elementFromPoint(pointer.clientX, pointer.clientY)),
         chip(pointer, refused) {
             chip.style.transform = `translate(${Math.round(pointer.clientX + CHIP_OFFSET)}px, ${Math.round(pointer.clientY + CHIP_OFFSET)}px)`;
             chip.toggleAttribute('data-refused', refused);
@@ -274,31 +272,11 @@ function pageSurface(label: string, elementAt: ElementAt): NodeDragSurface {
     };
 }
 
-let lookup: ElementAt | null = null;
-
-/*
- * The lookup of what is under the pointer, for a test: its page has no layout, so it names the element
- * itself. Null puts the page's own back.
- */
-export function lookUpElementsWith(next: ElementAt | null): void {
-    lookup = next;
-}
-
 let live: NodeDragSession | null = null;
 
-export function nodeDragging(): boolean {
-    return live !== null;
-}
-
-/* Ends the drag under way with nothing moved; false when there is none. */
-export function cancelNodeDrag(): boolean {
-    if (live === null) {
-        return false;
-    }
-
-    live.cancel();
-
-    return true;
+/* Ends the drag under way with nothing moved. */
+export function cancelNodeDrag(): void {
+    live?.cancel();
 }
 
 /*
@@ -308,7 +286,7 @@ export function cancelNodeDrag(): boolean {
 export function startNodeDrag(host: NodeDragHost, pointer: ClientPoint & { pointerId: number }): void {
     cancelNodeDrag();
 
-    const surface = pageSurface(host.label, (x, y) => (lookup === null ? document.elementFromPoint(x, y) : lookup(x, y)));
+    const surface = pageSurface(host.label);
     const offs: (() => void)[] = [];
 
     // In the capture phase, since what the pointer crosses may stop the event before it reaches the window.

@@ -1,7 +1,6 @@
 /*
- * Whether a run of wheel samples from a page is a two-finger swipe back or forward. Pure, so the
- * registry feeds it what the guest preload reports and acts on what comes out; every threshold
- * is pinned in `swipe.test.ts` without a trackpad.
+ * Whether a run of wheel samples from a page is a two-finger swipe back or forward. Pure, so `swipe.test.ts` pins the
+ * travel and the dominance without a trackpad.
  */
 
 export interface WheelSample {
@@ -62,7 +61,7 @@ function allowed(side: SwipeSide, history: SwipeHistory): boolean {
 }
 
 function measure(state: SwipeState, history: SwipeHistory): { side: SwipeSide; progress: number } | null {
-    if (state.phase !== 'tracking' || state.dx === 0 || Math.abs(state.dx) <= SWIPE_DOMINANCE * Math.abs(state.dy)) {
+    if (state.phase !== 'tracking' || Math.abs(state.dx) <= SWIPE_DOMINANCE * Math.abs(state.dy)) {
         return null;
     }
     const side = sideOf(state.dx);
@@ -105,7 +104,7 @@ export function feedWheel(state: SwipeState, sample: WheelSample, history: Swipe
         }
         return finish(current, history, now);
     }
-    if (settled.kind === 'navigate' || now < current.deafUntil) {
+    if (now < current.deafUntil) {
         return { state: current, outcome: settled };
     }
     if (current.phase === 'idle') {

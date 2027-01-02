@@ -1,29 +1,31 @@
-import { createCipheriv, createPrivateKey, createPublicKey, diffieHellman, hkdfSync, sign } from 'node:crypto';
+import { createCipheriv, createHash, createPrivateKey, createPublicKey, diffieHellman, hkdfSync, sign } from 'node:crypto';
 import { resolve } from 'node:path';
 import * as chat from '@adecore/agent-contracts/chat';
 import * as envelope from '@adecore/agent-contracts/envelope';
+import { appendToolOutput, TOOL_OUTPUT_TAIL } from '@adecore/agent-contracts/text';
 import { wireStampOf } from '@adecore/agent-contracts/tolerance';
 import { PLAN_STATE_MARKERS } from '@adecore/plan';
 import * as plan from '@adecore/plan/protocol';
 import { z } from 'zod';
+import { writeGenerated } from '../../../apps/ios/Scripts/generated.ts';
 import * as address from '../../pulsar/src/address-book.ts';
 import * as broker from '../../pulsar/src/broker.ts';
 import * as push from '../../pulsar/src/push.ts';
 import * as signaling from '../../pulsar/src/signaling.ts';
 import * as signing from '../../pulsar/src/signing.ts';
-import { PULSAR_STATEMENT_PUBLIC_KEYS } from '../../pulsar/src/statement-key.ts';
 import * as agent from '../src/agent.ts';
+import { LEAN_CHATS_FEATURE } from '../src/auth.ts';
 import { BYTES_CHUNK_MAX, BYTES_READ_MAX_BYTES, BYTES_REPLY_KIND, BYTES_REPLY_MAX_BYTES, CHAT_MODEL_MAX_BYTES } from '../src/bytes.ts';
 import * as liveness from '../src/direct-liveness.ts';
 import * as direct from '../src/direct.ts';
 import { REQUEST_SCHEMAS, EVENT_SCHEMAS } from '../src/index.ts';
+import { LIVE_FRAME_KIND, LIVE_FRAME_MAX_BYTES } from '../src/live-frame.ts';
 import { NODE_ACCENT_COLORS, NODE_ACCENT_NAMES } from '../src/node-accents.ts';
 import { CameraSchema, CanvasNodeSchema, NodeKindSchema, PROJECT_VIEW_KINDS, ProjectViewSchema } from '../src/project.ts';
 import { PROTOCOL_VERSION } from '../src/protocol.ts';
 import * as server from '../src/server.ts';
 import * as task from '../src/task.ts';
 import { KNOWN_AGENT_KINDS } from '../src/tolerance.ts';
-import { writeGenerated } from './generated.ts';
 import { refinementsOf, UNNAMED_REFINEMENTS } from './refinements.ts';
 
 type Schema = Record<string, any>;
@@ -57,7 +59,7 @@ for (const module of [agent, task, plan, chat]) {
  * (`src/tolerance.ts` and the chat contracts), so the TypeScript reader and these Swift types degrade the same values.
  * A vocabulary of `cases` keeps its Swift cases beside `unknown(String)`, so a switch over one still stops compiling when
  * a case is added; a list that already names `unknown` reads a newer word as that. One of `strings` is any string on
- * the wire, with its known words riding along as `x-open-enum`.
+ * the wire, marked `x-open-enum`.
  */
 function openWordsOf(zodSchema: object): 'cases' | 'strings' | null {
     const stamp = wireStampOf(zodSchema);
@@ -357,38 +359,70 @@ for (const [name, schema] of Object.entries(schemas)) {
         declarations.set(clean, `public typealias ${clean} = ${type}`);
     }
 }
-const INT_CONSTANTS = new Set(['directPieceChars', 'directBinaryPieceBytes', 'bytesReplyKind', 'bytesReplyMaxBytes', 'chatModelMaxBytes']);
+const INT_CONSTANTS = new Set([
+    'directPieceChars',
+    'bytesReplyKind',
+    'bytesReplyMaxBytes',
+    'liveFrameKind',
+    'liveFrameMaxBytes',
+    'chatModelMaxBytes',
+    'chatRequestsPerChat',
+    'chatAttachmentsMaxCount',
+    'chatAttachmentsMaxBytes',
+    'toolOutputTail',
+    'directWindows',
+    'directStreamMaxBytes',
+    'directStreamPayloadMaxBytes',
+    'directClientDeflateMinBytes'
+]);
 const constants = {
     protocolVersion: PROTOCOL_VERSION,
+    leanChatsFeature: LEAN_CHATS_FEATURE,
     bytesChunkMax: BYTES_CHUNK_MAX,
     pushMaxAgeMs: push.PUSH_MAX_AGE_MS,
+    pushWidgetApprovalMax: push.PUSH_WIDGET_APPROVAL_MAX,
     pushMaxClockSkewMs: push.PUSH_MAX_CLOCK_SKEW_MS,
     pushHKDFSalt: signing.PUSH_HKDF_SALT,
     bytesReadMaxBytes: BYTES_READ_MAX_BYTES,
     chatModelMaxBytes: CHAT_MODEL_MAX_BYTES,
+    chatRequestsPerChat: chat.CHAT_REQUEST_LIMITS.perChat,
+    chatAttachmentsMaxCount: chat.CHAT_ATTACHMENTS_MAX_COUNT,
+    chatAttachmentsMaxBytes: chat.CHAT_ATTACHMENTS_MAX_BYTES,
+    toolOutputTail: TOOL_OUTPUT_TAIL,
     bytesReplyKind: BYTES_REPLY_KIND,
     bytesReplyMaxBytes: BYTES_REPLY_MAX_BYTES,
+    liveFrameKind: LIVE_FRAME_KIND,
+    liveFrameMaxBytes: LIVE_FRAME_MAX_BYTES,
     directChannelLabel: direct.DIRECT_CHANNEL_LABEL,
+    directBulkChannelLabel: direct.DIRECT_BULK_CHANNEL_LABEL,
+    directBulk: direct.DIRECT_BULK,
+    directRestart: direct.DIRECT_RESTART,
+    directEarlyFrame: direct.DIRECT_EARLY_FRAME,
     directPieceChars: direct.DIRECT_PIECE_CHARS,
-    directBinaryPieceBytes: direct.DIRECT_BINARY_PIECE_BYTES,
     directCompression: direct.DIRECT_COMPRESSION,
+    directStreamCompression: direct.DIRECT_STREAM_COMPRESSION,
+    directWindowsCompression: direct.DIRECT_WINDOWS_COMPRESSION,
+    directWindows: direct.DIRECT_WINDOWS,
+    directStreamMaxBytes: direct.DIRECT_STREAM_MAX_BYTES,
+    directStreamPayloadMaxBytes: direct.DIRECT_STREAM_PAYLOAD_MAX_BYTES,
+    directClientDeflateMinBytes: direct.DIRECT_CLIENT_DEFLATE_MIN_BYTES,
     directPingIdleMs: liveness.DIRECT_PING_IDLE_MS,
     directPingTimeoutMs: liveness.DIRECT_PING_TIMEOUT_MS,
     directPingTickMs: liveness.DIRECT_PING_TICK_MS,
     addressBookURL: address.ADDRESS_BOOK_URL,
     appRedirectURI: address.APP_REDIRECT_SCHEME_URI,
-    accountDeleteWord: address.ACCOUNT_DELETE_WORD,
-    statementPublicKeys: PULSAR_STATEMENT_PUBLIC_KEYS
+    accountDeleteWord: address.ACCOUNT_DELETE_WORD
 };
 const constantSource = Object.entries(constants)
     .map(
         ([name, value]) =>
-            `    public static let ${name}: ${Array.isArray(value) ? '[String]' : typeof value === 'string' ? 'String' : name === 'protocolVersion' ? 'Int64' : INT_CONSTANTS.has(name) ? 'Int' : 'Double'} = ${JSON.stringify(value)}`
+            `    public static let ${name}: ${typeof value === 'string' ? 'String' : name === 'protocolVersion' ? 'Int64' : INT_CONSTANTS.has(name) ? 'Int' : 'Double'} = ${JSON.stringify(value)}`
     )
     .join('\n');
 /*
  * A vocabulary of `strings` is any string on the wire: a released app validates whole replies, so one closed literal
- * it never saw would refuse every `chat.list` or `project.open` holding it. Its known words ride along as `x-open-enum`.
+ * it never saw would refuse every `chat.list` or `project.open` holding it. Its known words ride along as `x-open-enum`
+ * until `schemas.json` is written, so two vocabularies never look like one shape and share a Swift name.
  */
 function knownWordsOf(zodSchema: object): readonly string[] | null {
     const stamp = wireStampOf(zodSchema);
@@ -410,6 +444,13 @@ function isLossyArray(zodSchema: unknown): boolean {
     return (
         (typeof zodSchema === 'object' && zodSchema !== null && wireStampOf(zodSchema)?.open === 'items') ||
         (zodSchema instanceof z.ZodArray && openUnionOf(zodSchema.element) !== null)
+    );
+}
+// A field that reads as absent when its value does not, as a `.catch(undefined)` says on this side of the wire.
+function readsAsAbsent(zodSchema: object): boolean {
+    return (
+        zodSchema instanceof z.ZodCatch &&
+        zodSchema.def.catchValue({ error: { issues: [] }, input: undefined, value: undefined, issues: [] } as never) === undefined
     );
 }
 // Keep the complete daemon API dynamic: thousands of nested Swift declarations slow every app build.
@@ -443,6 +484,9 @@ for (const [name, schema] of Object.entries(apiRoots)) {
             }
             if (!name.endsWith('.payload') && isLossyArray(zodSchema)) {
                 jsonSchema['x-lossy-items'] = true;
+            }
+            if (!name.endsWith('.payload') && readsAsAbsent(zodSchema)) {
+                jsonSchema['x-catch'] = true;
             }
             if (!name.endsWith('.payload')) {
                 stampOpenValues(zodSchema, jsonSchema);
@@ -611,6 +655,10 @@ const typedRoots: [name: string, source: string, path: (string | number)[], keep
     ['ArtifactGetResult', 'request.artifact.get.result', []],
     ['Artifact', 'request.artifact.get.result', ['properties', 'artifact']],
     ['ArtifactChangedEvent', 'event.artifact.changed', []],
+    ['DraftListResult', 'request.draft.list.result', []],
+    ['StoredDraft', 'request.draft.list.result', ['properties', 'drafts', 'items']],
+    ['DraftContent', 'request.draft.list.result', ['properties', 'drafts', 'items', 'properties', 'draft', 'anyOf', 0]],
+    ['DraftSetResult', 'request.draft.set.result', []],
     ['PlanListResult', 'request.plan.list.result', []],
     ['PlanOfChat', 'request.plan.list.result', ['properties', 'plans', 'items']],
     ['StoredPlan', 'request.plan.list.result', ['properties', 'plans', 'items', 'properties', 'plan']],
@@ -648,7 +696,6 @@ const typedRoots: [name: string, source: string, path: (string | number)[], keep
     ['GitOperationKind', 'request.git.conflicts.result', ['properties', 'operation', 'anyOf', 0]],
     ['GitConflictDetail', 'request.git.conflict.result', []],
     ['GitDiffOmitted', 'request.git.conflict.result', ['properties', 'omitted']],
-    ['GitResolveResult', 'request.git.resolve.result', []],
     ['GitResolveAiResult', 'request.git.resolveAi.result', []],
     ['GitResolveAiBlock', 'request.git.resolveAi.result', ['properties', 'blocks', 'items']],
     ['GitDiffResult', 'request.git.diff.result', []],
@@ -733,7 +780,6 @@ const typedRoots: [name: string, source: string, path: (string | number)[], keep
     ['VoicePreferencesState', 'request.voice.preferences.result', []],
     ['VoiceMachinePreferences', 'request.voice.preferences.result', ['properties', 'preferences', 'anyOf', 0]],
     ['VoiceStartResult', 'request.voice.start.result', []],
-    ['VoiceStopResult', 'request.voice.stop.result', []],
     ['VoiceConfirmResult', 'request.voice.confirm.result', []],
     ['VoiceStatusEvent', 'event.voice.status', []],
     ['VoicePhase', 'event.voice.status', ['properties', 'phase']],
@@ -787,6 +833,16 @@ const typedRoots: [name: string, source: string, path: (string | number)[], keep
     ['SecretRequests', 'event.secret.requests', [], ['requests']],
     ['SecretRequest', 'event.secret.requests', ['properties', 'requests', 'items']],
     ['SecretField', 'event.secret.requests', ['properties', 'requests', 'items', 'properties', 'fields', 'items']],
+    // The cards are read one by one, so a card of a newer machine this app cannot read stays out alone.
+    ['ComputerApprovals', 'event.computer.approvals', [], ['approvals']],
+    ['ComputerApproval', 'event.computer.approvals', ['properties', 'approvals', 'items']],
+    ['ComputerUseStatus', 'event.computer.status', []],
+    ['ComputerFrame', 'request.computer.frame.result', []],
+    // Sessions, pages and cards are read one by one, and a page in a state this app cannot name still counts as one at work.
+    ['BrowserRunStatus', 'event.browserRun.status', [], ['sessions', 'approvals']],
+    ['BrowserRunSession', 'event.browserRun.status', ['properties', 'sessions', 'items'], ['pages']],
+    ['BrowserRunPage', 'event.browserRun.status', ['properties', 'sessions', 'items', 'properties', 'pages', 'items'], ['state']],
+    ['BrowserRunApproval', 'event.browserRun.status', ['properties', 'approvals', 'items']],
     // The views are read one by one, so a view this app cannot read does not blank the list.
     ['StoredDocument', 'request.project.open.result', ['properties', 'document'], ['views']],
     ['StoredView', 'request.project.open.result', ['properties', 'document', 'properties', 'views', 'items']],
@@ -862,7 +918,6 @@ for (const [name, schema] of typed) {
         declarations.set(name, `public typealias ${name} = ${type}`);
     }
 }
-validatingStructs = true;
 function tableSource(name: string, entries: string[], methods: string): string {
     return `public enum ${name}: String, CaseIterable, Sendable {\n${entries.map((entry) => `    case ${identifier(entry)} = ${JSON.stringify(entry)}`).join('\n')}\n\n${methods}\n}`;
 }
@@ -903,6 +958,25 @@ const nodeAccentSource = `public enum NodeAccentPaint {
 ${NODE_ACCENT_NAMES.map((name) => `        ${JSON.stringify(name)}: 0x${NODE_ACCENT_COLORS[name].slice(1)}`).join(',\n')},
     ]
 }`;
+// The app never reads the words of an open vocabulary here, and they would repeat every icon name at each place that takes one.
+function schemasSource(isIncluded: (name: string) => boolean): string {
+    const included = Object.fromEntries(Object.entries(schemas).filter(([name]) => isIncluded(name)));
+
+    return `${JSON.stringify(included, (key, value) => (key === 'x-open-enum' ? true : value), 2)}\n`;
+}
+/*
+ * The notification extension opens every push, in a process iOS gives little memory. The schemas of `push.ts` sit in a
+ * file of their own and nowhere else, so the extension never reads the rest.
+ */
+const isPushSchema = (name: string): boolean => name in push;
+for (const name of Object.keys(schemas).filter(isPushSchema)) {
+    const type = name.replace(/Schema$/, '');
+    const validated = [...(declarations.get(type) ?? '').matchAll(/WireSchema\.validate\("([^"]+)"/g)].map(([, schema]) => schema!);
+    const outside = validated.find((schema) => !isPushSchema(schema));
+    if (outside) {
+        throw new Error(`${type} decodes against ${outside}, which would have the notification extension read schemas.json`);
+    }
+}
 const root = resolve(import.meta.dir, '../../../apps/ios/Packages/RuimtePulsar');
 const outputs = new Map<string, string>([
     [
@@ -917,7 +991,8 @@ const outputs = new Map<string, string>([
         'Sources/RuimtePulsar/Generated/NodeAccents.swift',
         `// Generated by packages/contracts/scripts/generate-swift.ts; edit the TypeScript schemas.\n${nodeAccentSource}\n`
     ],
-    ['Sources/RuimtePulsar/Generated/schemas.json', JSON.stringify(schemas, null, 2) + '\n']
+    ['Sources/RuimtePulsar/Generated/push-schemas.json', schemasSource(isPushSchema)],
+    ['Sources/RuimtePulsar/Generated/schemas.json', schemasSource((name) => !isPushSchema(name))]
 ]);
 const key = 'A'.repeat(43);
 const nonce = 'n'.repeat(24);
@@ -926,7 +1001,8 @@ const offer = {
     connectionId: 'attempt_1',
     signal: { kind: 'offer' as const, sdp: 'v=0\r\na=fingerprint:sha-256 aa:BB\r\n', access: { statement, label: 'Bás 📱 漢字 / "ruimte"\n' } }
 };
-const channelBindingFixture = direct.channelBinding(offer.signal.sdp, 'a=fingerprint:SHA-256 cc:dd\r\na=fingerprint:sha-256 CC:DD\r\n');
+const answerSdp = 'a=fingerprint:SHA-256 cc:dd\r\na=fingerprint:sha-256 CC:DD\r\n';
+const channelBindingFixture = direct.channelBinding(offer.signal.sdp, answerSdp);
 const signatureFixtures = [
     {
         kind: 'sessionKey',
@@ -959,7 +1035,6 @@ const signatureFixtures = [
     },
     { kind: 'deviceLinkStart', args: ['machine-1', key, 'Mac', 1000], expected: signing.deviceLinkStartMessage('machine-1', key, 'Mac', 1000) },
     { kind: 'lanDoor', args: [nonce, 'machine-1', key], expected: signing.lanDoorMessage(nonce, 'machine-1', key) },
-    { kind: 'mapsTicketMac', args: [key, 1789488000123], expected: signing.mapsTicketBytes(key, 1789488000123) },
     {
         kind: 'peerAccessRequest',
         args: ['machine-1', key, 'machine-2', nonce],
@@ -971,8 +1046,6 @@ const signatureFixtures = [
         expected: signing.peerStatementMessage('machine-1', key, 'account-1', key, 'machine-2', key, nonce, 1000, 121000)
     },
     { kind: 'extensionStore', args: ['{"extensions":[]}'], expected: signing.extensionStoreMessage('{"extensions":[]}') },
-    { kind: 'daemonChallenge', args: ['machine-1', 'challenge'], expected: signing.daemonChallengeMessage('machine-1', 'challenge') },
-    { kind: 'clientAuth', args: ['machine-1', 'challenge', key], expected: signing.clientAuthMessage('machine-1', 'challenge', key) },
     {
         kind: 'daemonChannel',
         args: ['machine-1', 'challenge', channelBindingFixture],
@@ -1391,6 +1464,19 @@ function word(path: (string | number)[], name: string, value: string) {
     return { kind: 'unknown-word', path, name, word: value };
 }
 
+const homeCardFixture = {
+    id: 'builds',
+    column: 'first',
+    title: 'All builds pass',
+    block: { catalogVersion: 1, complete: true, defaults: {}, diagnostics: [], end: 0, fallback: '', id: 'builds', nodes: [], queries: {}, start: 0 },
+    revision: 'r1'
+};
+const homeDeviceFixture = { id: 'mac-1', name: 'Work Mac', kind: 'desktop', updatedAt: 1000 };
+
+function homeFixture(cards: object[], devices: object[]) {
+    return { deviceId: 'mac-1', chat: null, document: { rev: 1, updatedAt: 1000, heading: null, cards }, devices };
+}
+
 const tolerated = [
     {
         schema: 'request.chat.attach.result',
@@ -1442,6 +1528,15 @@ const tolerated = [
         input: { sessions: [sessionFixture([{ ...requestFixture, id: 'future', kind: 'future-kind' }, requestFixture])] },
         output: roots['request.session.list.result']!.parse({ sessions: [sessionFixture([requestFixture])] }),
         degraded: [dropped(['sessions', 0, 'agent', 'requests', 0])]
+    },
+    {
+        schema: 'event.home.changed',
+        input: homeFixture(
+            [{ ...homeCardFixture, id: 'next', column: 'third' }, homeCardFixture],
+            [homeDeviceFixture, { ...homeDeviceFixture, id: 'next', updatedAt: 'later' }]
+        ),
+        output: roots['event.home.changed']!.parse(homeFixture([homeCardFixture], [homeDeviceFixture])),
+        degraded: [dropped(['document', 'cards', 0]), dropped(['devices', 1])]
     },
     {
         schema: 'event.chat.status',
@@ -1547,47 +1642,107 @@ const pushReadEncryption = {
     content: readContent,
     push: { ...unsignedRead, signature: sign(null, Buffer.from(signing.pushMessage(unsignedRead)), privateKey).toString('base64url') }
 };
-const activityPush: push.PushEnvelope = {
-    ...pushRouting,
-    pushType: 'liveactivity',
-    signature: '',
-    activity: {
-        title: 'Mac',
-        phase: 'needs-you',
-        startedAt: 1000,
-        runningCount: 1,
-        attentionCount: 1,
-        agents: [
-            { nodeId: 'review-1', target: 'chat', title: 'Review café 🚀', phase: 'needs-you', startedAt: 900 },
-            { nodeId: 'build-2', target: 'terminal', title: 'Build app', phase: 'running' }
+const widgetContent: push.PushWidgetContent = {
+    widgets: {
+        at: 1000,
+        projects: [
+            {
+                id: 'app',
+                waiting: [{ nodeId: 'node-1', viewId: 'canvas-1', target: 'chat', title: 'Review café 🚀', ask: { kind: 'command', more: 1 } }],
+                working: [{ viewId: 'canvas-1', count: 2, since: 900 }]
+            }
         ]
-    }
+    },
+    expiresAt: 121000
 };
-const pushActivitySigning = { push: activityPush, message: signing.pushMessage(activityPush) };
+const widgetNonce = Buffer.alloc(12, 5);
+const widgetCipher = createCipheriv('aes-256-gcm', pushSymmetric, widgetNonce, { authTagLength: 16 });
+widgetCipher.setAAD(Buffer.from(signing.pushRoutingMessage(pushRouting)));
+const widgetCiphertext = Buffer.concat([widgetCipher.update(Buffer.from(JSON.stringify(widgetContent))), widgetCipher.final(), widgetCipher.getAuthTag()]);
+const unsignedWidget = {
+    ...unsignedPush,
+    pushType: 'background' as const,
+    nonce: widgetNonce.toString('base64url'),
+    ciphertext: widgetCiphertext.toString('base64url')
+};
+const pushWidgetEncryption = {
+    ...pushEncryption,
+    content: widgetContent,
+    push: { ...unsignedWidget, signature: sign(null, Buffer.from(signing.pushMessage(unsignedWidget)), privateKey).toString('base64url') }
+};
+const pushActivity: push.PushActivityContent = {
+    title: 'Mac',
+    phase: 'needs-you',
+    startedAt: 1000,
+    runningCount: 1,
+    attentionCount: 1,
+    agents: [
+        { nodeId: 'review-1', target: 'chat', title: 'Review café 🚀', phase: 'needs-you', startedAt: 900 },
+        { nodeId: 'build-2', target: 'terminal', title: 'Build app', phase: 'running' }
+    ]
+};
+/*
+ * What a running tool call keeps of its output, each text as a word and how often it repeats. The answer is a length and a
+ * hash, since the text itself is as long as the limit.
+ */
+type RepeatedText = [word: string, times: number][];
+const repeated = (text: RepeatedText): string => text.map(([word, times]) => word.repeat(times)).join('');
+const toolOutputCases: { output: RepeatedText | null; text: RepeatedText }[] = [
+    { output: null, text: [['first line\n', 1]] },
+    { output: [['a', TOOL_OUTPUT_TAIL - 1]], text: [['b', 1]] },
+    { output: [['a', TOOL_OUTPUT_TAIL]], text: [['b', 1]] },
+    { output: [['a', 10]], text: [['line\r\n', TOOL_OUTPUT_TAIL]] },
+    // The cut falls between the halves of the rabbit, then right before it.
+    {
+        output: [
+            ['🐇', 1],
+            ['a', TOOL_OUTPUT_TAIL - 2]
+        ],
+        text: [['b', 1]]
+    },
+    {
+        output: [
+            ['a', 1],
+            ['🐇', 1],
+            ['a', TOOL_OUTPUT_TAIL - 3]
+        ],
+        text: [['b', 1]]
+    },
+    { output: [['🚀é終', 20_000]], text: [['👩🏽‍💻', 9_001]] }
+];
+const toolOutputFixtures = toolOutputCases.map(({ output, text }) => {
+    const kept = appendToolOutput(output && repeated(output), repeated(text));
+
+    return { output, text, length: kept.length, sha256: createHash('sha256').update(kept).digest('hex') };
+});
 outputs.set(
     'Tests/RuimtePulsarTests/Fixtures/wire.json',
     JSON.stringify(
         {
             pushEncryption,
             pushReadEncryption,
-            pushActivitySigning,
+            pushWidgetEncryption,
+            pushActivity,
             requestTypes: requestNames,
             eventTypes: eventNames,
             crypto,
             signatures: signatureFixtures,
             purposes: signing.SIGNING_PURPOSES,
             framing: framingFixtures,
+            toolOutput: toolOutputFixtures,
             validations,
             tolerated,
             binding: {
                 offer: offer.signal.sdp,
-                answer: 'a=fingerprint:SHA-256 cc:dd\r\na=fingerprint:sha-256 CC:DD\r\n',
-                expected: direct.channelBinding(offer.signal.sdp, 'a=fingerprint:SHA-256 cc:dd\r\na=fingerprint:sha-256 CC:DD\r\n')
+                answer: answerSdp,
+                expected: channelBindingFixture
             }
         },
         null,
         2
     ) + '\n'
 );
-const written = await writeGenerated(new Map([...outputs].map(([path, contents]) => [resolve(root, path), contents])));
-console.log(`${written} ${Object.keys(schemas).length} Swift wire models and TypeScript fixtures.`);
+await writeGenerated(
+    new Map([...outputs].map(([path, contents]) => [resolve(root, path), contents])),
+    `${Object.keys(schemas).length} Swift wire models and TypeScript fixtures`
+);

@@ -7,32 +7,14 @@ private let appleTestNow: Int64 = 1_800_000_000_000
 private let appleAttempt = String(repeating: "a", count: 43)
 private let appleNonce = String(repeating: "n", count: 43)
 private let appleCode = String(repeating: "c", count: 43)
+private let appleLogin = SessionLoginCode(
+    code: appleCode, codeVerifier: String(repeating: "v", count: 43), redirectUri: PKCELogin.redirectURI,
+    label: "iPhone")
 
 private func appleCredential(
     state: String? = appleAttempt, identity: Data? = Data("signed-token".utf8), code: Data? = Data("apple-code".utf8)
 ) -> NativeAppleCredential {
     NativeAppleCredential(state: state, identityToken: identity, authorizationCode: code)
-}
-
-private actor AppleGate {
-    private var arrived = false
-    private var released = false
-    private var arrival: CheckedContinuation<Void, Never>?
-    private var waiter: CheckedContinuation<Void, Never>?
-    func wait() async {
-        arrived = true
-        arrival?.resume()
-        arrival = nil
-        if !released { await withCheckedContinuation { waiter = $0 } }
-    }
-    func waitForArrival() async {
-        if !arrived { await withCheckedContinuation { arrival = $0 } }
-    }
-    func release() {
-        released = true
-        waiter?.resume()
-        waiter = nil
-    }
 }
 
 private actor AppleTestAPI: NativeAppleAPI, SessionAPI {
@@ -45,8 +27,8 @@ private actor AppleTestAPI: NativeAppleAPI, SessionAPI {
     var heldExchange = 1
     func holdExchange(_ index: Int) { heldExchange = index }
     let stage: Stage?
-    let gate: AppleGate?
-    init(stage: Stage? = nil, gate: AppleGate? = nil) {
+    let gate: RequestGate?
+    init(stage: Stage? = nil, gate: RequestGate? = nil) {
         self.stage = stage
         self.gate = gate
     }
@@ -153,7 +135,7 @@ struct NativeAppleAuthenticationTests {
 
     @MainActor @Test(arguments: AppleTestAPI.Stage.allCases)
     fileprivate func cancellationAtEveryNetworkBoundaryCannotPersistASession(stage: AppleTestAPI.Stage) async throws {
-        let gate = AppleGate()
+        let gate = RequestGate()
         let api = AppleTestAPI(stage: stage, gate: gate)
         let store = MemorySessionStore()
         let vault = SessionVault(client: api, store: store, signer: { DeviceKey() }, now: { appleTestNow })
@@ -161,13 +143,13 @@ struct NativeAppleAuthenticationTests {
         let task = Task { try await flow.signIn(client: api, vault: vault, label: "iPhone") }
         await gate.waitForArrival()
         flow.cancel()
-        await gate.release()
+        await gate.open()
         await #expect(throws: LoginError.cancelled) { try await task.value }
         #expect(store.read() == nil)
     }
 
     @MainActor @Test func supersededNativeAuthorizationCannotCompleteTheOldAttempt() async throws {
-        let gate = AppleGate()
+        let gate = RequestGate()
         let api = AppleTestAPI()
         let store = MemorySessionStore()
         let vault = SessionVault(client: api, store: store, signer: { DeviceKey() }, now: { appleTestNow })
@@ -181,7 +163,7 @@ struct NativeAppleAuthenticationTests {
         let old = Task { try await flow.signIn(client: api, vault: vault, label: "Old") }
         await gate.waitForArrival()
         let current = try await flow.signIn(client: api, vault: vault, label: "Current")
-        await gate.release()
+        await gate.open()
         await #expect(throws: LoginError.cancelled) { try await old.value }
         #expect(await api.exchanges.count == 1)
         #expect(current.accessToken == "access-1")
@@ -190,10 +172,9 @@ struct NativeAppleAuthenticationTests {
 
     @MainActor @Test func anAlreadyCancelledCallerCannotInterruptAnActiveSignIn() async throws {
         let operation = SignInOperation()
-        let gate = AppleGate()
+        let gate = RequestGate()
         let session = SessionView(
             accessToken: "active", accessExpiresAt: appleTestNow + 60_000,
-            expiresAt: appleTestNow + 600_000,
             account: Account(id: "a", provider: .apple, login: "Apple user"))
         let active = Task {
             try await operation.perform {
@@ -205,7 +186,7 @@ struct NativeAppleAuthenticationTests {
         let cancelled = Task { try await operation.perform { session } }
         cancelled.cancel()
         await #expect(throws: CancellationError.self) { try await cancelled.value }
-        await gate.release()
+        await gate.open()
         #expect(try await active.value.accessToken == "active")
     }
 
@@ -215,21 +196,18 @@ struct NativeAppleAuthenticationTests {
             let store = MemorySessionStore()
             let vault = SessionVault(client: api, store: store, signer: { DeviceKey() }, now: { appleTestNow })
             let operation = SignInOperation()
-            let gate = AppleGate()
-            let login = SessionLoginCode(
-                code: appleCode, codeVerifier: String(repeating: "v", count: 43), redirectUri: PKCELogin.redirectURI,
-                label: "iPhone")
+            let gate = RequestGate()
             let task = Task {
                 try await operation.perform(onCancelledResult: { await vault.discard(accessToken: $0.accessToken) }) {
-                    let session = try await vault.exchange(login)
+                    let session = try await vault.exchange(appleLogin)
                     await gate.wait()
                     return session
                 }
             }
             await gate.waitForArrival()
             operation.cancel()
-            if startNewLogin { _ = try await vault.exchange(login) }
-            await gate.release()
+            if startNewLogin { _ = try await vault.exchange(appleLogin) }
+            await gate.open()
             await #expect(throws: CancellationError.self) { try await task.value }
             #expect(await api.revoked == ["access-1"])
             #expect(store.read()?.refreshToken == (startNewLogin ? "refresh-2" : nil))
@@ -237,19 +215,16 @@ struct NativeAppleAuthenticationTests {
     }
 
     @Test func discardingCompletedLoginDoesNotCancelANewerExchangeInFlight() async throws {
-        let gate = AppleGate()
+        let gate = RequestGate()
         let api = AppleTestAPI(stage: .exchange, gate: gate)
         await api.holdExchange(2)
         let store = MemorySessionStore()
         let vault = SessionVault(client: api, store: store, signer: { DeviceKey() }, now: { appleTestNow })
-        let login = SessionLoginCode(
-            code: appleCode, codeVerifier: String(repeating: "v", count: 43), redirectUri: PKCELogin.redirectURI,
-            label: "iPhone")
-        let old = try await vault.exchange(login)
-        let newer = Task { try await vault.exchange(login) }
+        let old = try await vault.exchange(appleLogin)
+        let newer = Task { try await vault.exchange(appleLogin) }
         await gate.waitForArrival()
         await vault.discard(accessToken: old.accessToken)
-        await gate.release()
+        await gate.open()
         let session = try await newer.value
         #expect(session.accessToken == "access-2")
         #expect(store.read()?.refreshToken == "refresh-2")
@@ -258,17 +233,14 @@ struct NativeAppleAuthenticationTests {
 
     @Test func staleSignerCannotExchangeAfterAnotherLogin() async throws {
         let api = AppleTestAPI()
-        let gate = AppleGate()
+        let gate = RequestGate()
         let firstSigner = AppleFirstSigner(gate: gate)
         let vault = SessionVault(
             client: api, store: MemorySessionStore(), signer: { await firstSigner.signer() }, now: { appleTestNow })
-        let login = SessionLoginCode(
-            code: appleCode, codeVerifier: String(repeating: "v", count: 43), redirectUri: PKCELogin.redirectURI,
-            label: "iPhone")
-        let stale = Task { try await vault.exchange(login) }
+        let stale = Task { try await vault.exchange(appleLogin) }
         await gate.waitForArrival()
-        _ = try await vault.exchange(login)
-        await gate.release()
+        _ = try await vault.exchange(appleLogin)
+        await gate.open()
         await #expect(throws: CancellationError.self) { try await stale.value }
         #expect(await api.exchanges.count == 1)
     }
@@ -322,9 +294,9 @@ struct NativeAppleAuthenticationTests {
 }
 
 private actor AppleFirstSigner {
-    let gate: AppleGate
+    let gate: RequestGate
     private var calls = 0
-    init(gate: AppleGate) { self.gate = gate }
+    init(gate: RequestGate) { self.gate = gate }
     func signer() async -> DeviceKey {
         calls += 1
         if calls == 1 { await gate.wait() }

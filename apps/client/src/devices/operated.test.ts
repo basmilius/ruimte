@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import type { DeviceAgentStep, DeviceOperated, EventMap, EventType, RequestMap, RequestType } from '@ruimte/contracts';
-import type { Transport, TransportStatus } from '@/transport-api/transport';
-import type { WatchablePool } from '@/transport/pool-watch';
+import type { DeviceAgentStep, DeviceOperated } from '@ruimte/contracts';
+import { FakeMachine } from '../../testing/fake-machine';
+import { FakePool } from '../../testing/fake-pool';
+import { settleAll } from '../../testing/settle';
 import { startDeviceOperatedWatch, stepWords, stripLook, tapPoint, useDeviceOperated } from './operated';
 
 function step(kind: string, more: Partial<DeviceAgentStep> = {}): DeviceAgentStep {
@@ -53,48 +54,11 @@ describe('the point of a tap', () => {
     });
 });
 
-class FakeLink implements Transport {
-    status: TransportStatus = 'open';
-    standing: DeviceOperated[] = [];
-    private readonly handlers = new Map<string, Set<(payload: never) => void>>();
+function machineWith(devices: DeviceOperated[]): FakeMachine {
+    const machine = new FakeMachine();
+    machine.answer('device.operations', () => ({ devices }));
 
-    async request<T extends RequestType>(type: T): Promise<RequestMap[T]['result']> {
-        if (type === 'device.operations') {
-            return { devices: this.standing } as RequestMap[T]['result'];
-        }
-        throw new Error(`not asked here: ${type}`);
-    }
-
-    on<E extends EventType>(event: E, handler: (payload: EventMap[E]) => void): () => void {
-        const handlers = this.handlers.get(event) ?? new Set();
-        handlers.add(handler as (payload: never) => void);
-        this.handlers.set(event, handlers);
-        return () => {
-            handlers.delete(handler as (payload: never) => void);
-        };
-    }
-
-    subscribeStatus(): () => void {
-        return () => undefined;
-    }
-
-    emit<E extends EventType>(event: E, payload: EventMap[E]): void {
-        this.handlers.get(event)?.forEach((handler) => handler(payload as never));
-    }
-}
-
-function poolOf(links: Record<string, FakeLink>): WatchablePool {
-    return {
-        ids: () => Object.keys(links),
-        peek: (endpointId) => links[endpointId] ?? null,
-        subscribe: () => () => undefined
-    };
-}
-
-async function settle(): Promise<void> {
-    for (let turn = 0; turn < 5; turn++) {
-        await Promise.resolve();
-    }
+    return machine;
 }
 
 const stops: (() => void)[] = [];
@@ -108,10 +72,9 @@ function devicesOf(endpointId: string) {
 
 describe('the devices agents operate', () => {
     test('are asked for once the socket is open, follow every step, and drop a device once the agent let go', async () => {
-        const link = new FakeLink();
-        link.standing = [operated('paused')];
-        stops.push(startDeviceOperatedWatch(poolOf({ 'machine-1': link })));
-        await settle();
+        const link = machineWith([operated('paused')]);
+        stops.push(startDeviceOperatedWatch(new FakePool({ 'machine-1': link })));
+        await settleAll();
         expect(devicesOf('machine-1').map((entry) => entry.state)).toEqual(['paused']);
 
         link.emit('device.operated', operated('running', { step: step('swipe', { seq: 2 }) }));
@@ -122,10 +85,9 @@ describe('the devices agents operate', () => {
     });
 
     test('are forgotten with the socket', async () => {
-        const link = new FakeLink();
-        link.standing = [operated('running')];
-        stops.push(startDeviceOperatedWatch(poolOf({ 'machine-2': link })));
-        await settle();
+        const link = machineWith([operated('running')]);
+        stops.push(startDeviceOperatedWatch(new FakePool({ 'machine-2': link })));
+        await settleAll();
         expect(devicesOf('machine-2')).toHaveLength(1);
         stops.pop()?.();
         expect(useDeviceOperated.getState().byEndpoint['machine-2']).toBeUndefined();

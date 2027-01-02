@@ -9,9 +9,14 @@ final class MachineIconState {
     /// Whether the machine may take up a chat that stopped on a limit on a clock, `resumeAtReset` in `endpoint.info`.
     /// Read beside the icon since both come from there.
     private(set) var resumeAtReset = false
+    /// Whether a message sent while a turn runs joins it, `steerMessages` in `endpoint.info`: the choice the desktop shows
+    /// as a setting and hands to the machine.
+    private(set) var steerMessages = false
     /// Whether the machine resolves the views and nodes a message points at with `#`, `viewReferences` in
     /// `endpoint.info`; without it a `#` reaches chats only.
     private(set) var viewReferences = false
+    /// Whether it resolves an artifact of Output a message points at with `#`, `outputReferences` in `endpoint.info`.
+    private(set) var outputReferences = false
     @ObservationIgnored private let client: any MachineRequesting
     @ObservationIgnored private var revision = 0
     @ObservationIgnored private var connected = false
@@ -54,7 +59,9 @@ final class MachineIconState {
 
     private func apply(_ info: EndpointInfo) {
         resumeAtReset = info.resumeAtReset ?? false
+        steerMessages = info.steerMessages ?? false
         viewReferences = info.viewReferences == true
+        outputReferences = info.outputReferences == true
         switch info.icon {
         case .missing: break
         case .null: icon = nil
@@ -65,6 +72,7 @@ final class MachineIconState {
     /// An event leaves out the switches it does not change.
     private func apply(_ event: EndpointChangedEvent) {
         if let resume = event.resumeAtReset { resumeAtReset = resume }
+        if let steer = event.steerMessages { steerMessages = steer }
         icon = event.icon
     }
 }

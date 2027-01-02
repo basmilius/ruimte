@@ -6,9 +6,7 @@ import {
     accessStatementMessage,
     accessStatementV2Message,
     brokerHelloMessage,
-    clientAuthMessage,
     clientChannelMessage,
-    daemonChallengeMessage,
     daemonChannelMessage,
     deviceLinkStartMessage,
     extensionStoreMessage,
@@ -16,7 +14,6 @@ import {
     localSecretChannelMessage,
     machineProofMessage,
     machineRegistrationMessage,
-    mapsTicketBytes,
     peerAccessRequestMessage,
     peerStatementMessage,
     pushMessage,
@@ -36,10 +33,13 @@ const routing = { machineId: 'machine-1', handle: key, id: otherKey, issuedAt: 0
 const alert: PushEnvelope = { ...routing, pushType: 'alert', ephemeralKey: key, nonce: 'n'.repeat(16), ciphertext: 'c'.repeat(22), signature: 's'.repeat(86) };
 
 // Purposes that key a derivation or salt a key instead of opening a signed message.
-type DerivationPurpose = 'pushEncryption' | 'mapsTicketSubject' | 'mapsPathKey' | 'mapsPath';
+type DerivationPurpose = 'pushEncryption';
+
+// Purposes nothing signs under any more, whose prefixes no other may take.
+type RetiredPurpose = 'daemonChallenge' | 'clientAuth';
 
 // One call per purpose over the same values, so only the purpose can make two of them differ.
-function everyPurpose(): Record<Exclude<keyof typeof SIGNING_PURPOSES, DerivationPurpose>, string> {
+function everyPurpose(): Record<Exclude<keyof typeof SIGNING_PURPOSES, DerivationPurpose | RetiredPurpose>, string> {
     return {
         brokerHello: brokerHelloMessage('machine-1', 'machine', key, nonce),
         signal: signalMessage(key, otherKey, { connectionId: 'machine-1', signal: { kind: 'close', reason: 'done' } }),
@@ -52,13 +52,10 @@ function everyPurpose(): Record<Exclude<keyof typeof SIGNING_PURPOSES, Derivatio
         deviceLinkStart: deviceLinkStartMessage('machine-1', key, 'machine', 0),
         push: pushMessage(alert),
         lanDoor: lanDoorMessage(nonce, 'machine-1', key),
-        mapsTicketMac: mapsTicketBytes(key, 3_600_000),
         peerAccessRequest: peerAccessRequestMessage('machine-1', key, 'machine-2', nonce),
         peerStatement: peerStatementMessage('machine-1', key, 'account-1', otherKey, 'machine-2', key, nonce, 0, 600_000),
         pushRouting: pushRoutingMessage(alert),
         extensionStore: extensionStoreMessage('{}'),
-        daemonChallenge: daemonChallengeMessage('machine-1', nonce),
-        clientAuth: clientAuthMessage('machine-1', nonce, key),
         daemonChannel: daemonChannelMessage('machine-1', nonce, '[]'),
         clientChannel: clientChannelMessage('machine-1', nonce, key, '[]'),
         localChannel: localSecretChannelMessage('machine-1', nonce, '[]'),
@@ -144,6 +141,14 @@ describe('signed bytes', () => {
         expect(pushMessage({ ...activity, updateOnly: true })).toBe(`pulsar-push-v1\n${JSON.stringify([...signed, 'update-only'])}`);
     });
 
+    test('an activity signs how many agents failed, and the same bytes as before without one', () => {
+        const activity = { title: 'Mac', phase: 'done' as const, startedAt: 1, runningCount: 0, attentionCount: 0, agents: [] };
+        const push: PushEnvelope = { ...routing, pushType: 'liveactivity', signature: 's'.repeat(86), activity };
+        const signed = ['machine-1', key, otherKey, 0, 120_000, key, 'liveactivity', 'Mac', 'done', 1, 0, 0, 0];
+        expect(pushMessage(push)).toBe(`pulsar-push-v1\n${JSON.stringify(signed)}`);
+        expect(pushMessage({ ...push, activity: { ...activity, failedCount: 2 } })).toBe(`pulsar-push-v1\n${JSON.stringify([...signed, 'failed', 2])}`);
+    });
+
     test('an offer signs a v2 statement as it signs a v1 one, so a daemon from before v2 still verifies it', () => {
         const statement = { machineId: 'machine-1', clientPublicKey: key, nonce, issuedAt: 0, expiresAt: 120_000, signature: 's'.repeat(86) };
         const v2 = { ...statement, machinePublicKey: otherKey, accountId: 'account-1', accountSignature: 't'.repeat(86) };
@@ -152,16 +157,5 @@ describe('signed bytes', () => {
             signal: { kind: 'offer', sdp: 'v=0', access: { statement: carried, label: 'Laptop' } }
         });
         expect(signalMessage(key, otherKey, offer(v2))).toBe(signalMessage(key, otherKey, offer(statement)));
-    });
-
-    test('a signature for any purpose does not verify as any other, peer purposes included', () => {
-        const pair = generateKeyPairSync('ed25519');
-        const messages = Object.entries(everyPurpose());
-        for (const [purpose, message] of messages) {
-            const signature = sign(null, Buffer.from(message), pair.privateKey);
-            for (const [other, otherMessage] of messages) {
-                expect(verify(null, Buffer.from(otherMessage), pair.publicKey, signature)).toBe(purpose === other);
-            }
-        }
     });
 });

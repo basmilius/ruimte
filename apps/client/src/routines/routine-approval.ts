@@ -10,12 +10,12 @@ export function useRoutineApproval(endpointId: string, entry: RoutineEntry) {
     const [busy, setBusy] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
     const madeBy = entry.madeBy;
+
     const origin =
         madeBy === undefined
             ? t(entry.shared ? 'approval.fromOutside' : 'approval.fromOutsidePrivate')
-            : isExternalActor(madeBy.chatId) && madeBy.title !== undefined
-              ? t('approval.byClient', { title: madeBy.title })
-              : t('approval.byAgent', { title: madeBy.title ?? t('approval.anAgent') });
+            : t(isExternalActor(madeBy.chatId) ? 'approval.byClient' : 'approval.byAgent', { title: madeBy.title });
+
     const answer = (type: 'routine.approve' | 'routine.decline'): void => {
         setBusy(true);
         setFailure(null);

@@ -22,15 +22,15 @@
         },
         "subagents": {
             "label": "Sub-agents",
-            "description": "A smaller figure walks along with a pet for each sub-agent at work, up to three."
+            "description": "A smaller figure walks along for each working sub-agent, up to three."
         },
         "visitor": {
             "label": "Visitor",
-            "description": "While Pets is off, a pet now and then drops by beside a node for a few seconds."
+            "description": "While Pets is off, one still drops by now and then."
         },
         "sprite": {
             "label": "Figures",
-            "description": "Pick one or more packs. Each agent keeps one figure. Buddies and Animals give every provider its own. The other packs spread their figures over your agents.",
+            "description": "Pick one or more packs. Each agent keeps one figure. In Buddies and Animals every provider has its own. Other packs are mixed over your agents.",
             "sets": {
                 "buddies": "Buddies",
                 "animals": "Animals",
@@ -126,7 +126,7 @@
             "dialog": {
                 "new": "New figure",
                 "edit": "Edit figure",
-                "description": "Every state can have a strip of its own. One without plays Standing, which every figure needs.",
+                "description": "Each state can have its own strip. A state without one uses Standing.",
                 "name": "Name",
                 "save": "Save",
                 "choose": "Choose file",
@@ -141,13 +141,13 @@
             "problem": {
                 "type": "Pick a PNG or WebP image.",
                 "bytes": "This image is larger than {{kilobytes}} KB.",
-                "unreadable": "Ruimte could not read this file as a PNG or WebP image.",
+                "unreadable": "Could not read this image. Use a PNG or WebP.",
                 "frame-small": "A frame is at least {{min}} pixels high.",
                 "frame-large": "A frame is at most {{max}} pixels high.",
                 "frames-whole": "The width must be a whole number of square frames.",
                 "frames-many": "A strip has at most {{frames}} frames.",
                 "full": "You can keep {{limit}} figures at most. Remove one first.",
-                "room": "Your figures take {{total}} KB together at most. Remove one or pick a smaller strip.",
+                "room": "Your figures can take {{total}} KB together. Remove one or pick a smaller strip.",
                 "storage": "There is no room left to keep this figure."
             }
         },
@@ -157,12 +157,12 @@
         },
         "inViews": {
             "label": "In views of their own",
-            "description": "A chat or terminal open as its own view has a pet too, on the composer or in the terminal's bar."
+            "description": "Also show a pet in a chat or terminal that is open as its own view."
         },
         "agents": {
             "title": "Per agent",
             "label": "A figure per agent",
-            "description": "Give a provider a pack or one fixed figure, such as Nox for Codex. That overrides the packs you turned on. A provider on Default uses those packs.",
+            "description": "Give a provider its own pack or figure, such as Nox for Codex. Default uses the packs you turned on.",
             "default": "Default",
             "packs": "Packs",
             "own": "Your own figures",
@@ -170,7 +170,7 @@
         },
         "beam": {
             "label": "Teleport",
-            "description": "How a pet appears and leaves when its agent starts or ends, and when you turn pets on or off.",
+            "description": "How a pet appears and leaves.",
             "gather": "Gather",
             "scan": "Scanline",
             "rain": "Pixel rain",

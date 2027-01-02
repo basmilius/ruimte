@@ -10,7 +10,7 @@ import { SharedWatch } from '../disk/shared-watch.ts';
 import { FolderWatcher } from '../fs/watch.ts';
 import { RepositoryRoots } from './repository-roots.ts';
 import { GitStatusWatcher } from './status-watcher.ts';
-import { forgetBase, readStatus, readStatusAt } from './status.ts';
+import { forgetBase, readStatusAt } from './status.ts';
 import { gitIn, initRepo } from './test-repo.ts';
 
 let root: string;
@@ -33,9 +33,9 @@ function watcherWith(runMs: number, seams: WatchSeams = fake): GitStatusWatcher 
         'darwin',
         seams,
         () => clock,
-        async (cwd) => {
+        async (top) => {
             runs += 1;
-            const status = await readStatus(cwd);
+            const status = await readStatusAt(top);
             await hold?.();
             clock += runTakes;
             return status;
@@ -437,7 +437,7 @@ describe('GitStatusWatcher', () => {
         const shared = new SharedWatch({ platform: 'darwin', seams: fake });
         const files = new FolderWatcher('darwin', shared, 0);
         unsubscribe();
-        watcher = new GitStatusWatcher('darwin', shared, () => clock, readStatus);
+        watcher = new GitStatusWatcher('darwin', shared, () => clock, readStatusAt);
         unsubscribe = watcher.subscribe('c1', (frame) => {
             if (frame.event === 'git.status') {
                 events.push(frame.payload);

@@ -2,7 +2,6 @@ import type { Viewport } from '@/canvas-model/camera-slice';
 import { visibleRect, type Camera } from '@/canvas-model/math';
 import { useCanvasCamera, type CanvasState } from '@/state/canvas';
 import { memoByIdentity } from '@/state/identity-memo';
-import { useNodeInViewport } from '@/state/node-in-view';
 
 /* `CanvasView` of `@ruimte/extension/client`. */
 export interface CanvasView {
@@ -24,7 +23,7 @@ function gestureOf(state: Pick<CanvasState, 'gesturing' | 'linkDraft'>): Gesture
     return state.gesturing ? 'move' : 'none';
 }
 
-export function canvasViewOf(state: Pick<CanvasState, 'camera' | 'viewport' | 'gesturing' | 'linkDraft'>): CanvasView {
+function canvasViewOf(state: Pick<CanvasState, 'camera' | 'viewport' | 'gesturing' | 'linkDraft'>): CanvasView {
     const views = viewsOf(state.camera, state.viewport);
     const gesture = gestureOf(state);
     let view = views.get(gesture);
@@ -42,8 +41,4 @@ export function canvasViewOf(state: Pick<CanvasState, 'camera' | 'viewport' | 'g
 /* The canvas a surface draws on, or the one in front: the camera's own store, since a pan moves nothing else. */
 export function useCanvasViewOf<Value>(select: (view: CanvasView) => Value): Value {
     return useCanvasCamera((state) => select(canvasViewOf(state)));
-}
-
-export function useNodeInView(id: string): boolean {
-    return useNodeInViewport(id);
 }

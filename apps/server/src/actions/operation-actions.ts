@@ -183,18 +183,19 @@ export const operationActions: ActionHandlers<ServerActionContext> = {
         const { host } = context;
         const { id, nodeIds } = parseOperationId(operationId);
         const agents = agentsOf(context);
+        // Every node is judged before the first is stopped, so a refusal leaves all of them running.
+        const own = nodeIds.map((nodeId) => isOwnStart(host, agents, actor.id, nodeId, id, 'cancel'));
+        if (!own.includes(true)) {
+            throw noneOfYours(id);
+        }
         const lines: CancelLine[] = [];
-        let yours = 0;
-        for (const nodeId of nodeIds) {
-            const own = isOwnStart(host, agents, actor.id, nodeId, id, 'cancel');
-            yours += own ? 1 : 0;
+        for (const [index, nodeId] of nodeIds.entries()) {
             const placed = host.projects.locate(nodeId) !== null;
             lines.push(
-                own && placed ? await cancelNode(agents, actor.id, id, nodeId) : { operationId: id, status: 'over', detail: `${nodeId}: the node is gone` }
+                own[index] && placed
+                    ? await cancelNode(agents, actor.id, id, nodeId)
+                    : { operationId: id, status: 'over', detail: `${nodeId}: the node is gone` }
             );
-        }
-        if (yours === 0) {
-            throw noneOfYours(id);
         }
         return { output: { operations: lines } };
     }

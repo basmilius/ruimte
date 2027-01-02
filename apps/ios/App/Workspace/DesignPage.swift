@@ -13,8 +13,10 @@ struct DesignPage: View {
     let workspace: MobileWorkspace
     let design: DesignPlace
     let title: String
+    /// The chat it was opened on from outside; asked for again, it comes back into view.
+    let asked: String?
     @State private var side = Side.chat
-    /// The chat a person picked, one device's and never saved, as the desktop keeps it per window.
+    /// The chat a person picked, here or by a reference to it, one device's and never saved, as the desktop keeps it per window.
     @State private var picked: String?
     @State private var ready: String?
     @State private var problem: String?
@@ -22,15 +24,13 @@ struct DesignPage: View {
     @State private var accountFor: String?
     @State private var addingChat = false
 
-    init(workspace: MobileWorkspace, design: DesignPlace, title: String) {
+    init(workspace: MobileWorkspace, design: DesignPlace, title: String, picked: String? = nil) {
         self.workspace = workspace
         self.design = design
         self.title = title
+        asked = picked
+        _picked = State(initialValue: picked)
         _catalog = State(initialValue: NewChatModel(client: workspace.client, machineID: workspace.session.machine.id))
-    }
-
-    private var agents: [(kind: String, name: String)] {
-        AgentCatalog.installedChats(catalog.providers ?? []).map { ($0.kind, $0.name) }
     }
 
     private var chat: DesignPlace.Chat { design.activeChat(picked: picked) }
@@ -61,12 +61,17 @@ struct DesignPage: View {
                 ToolbarItem(placement: .topBarTrailing) { chatsMenu }
             }
         }
+        .onChange(of: asked) { _, next in
+            guard let next else { return }
+            picked = next
+            side = .chat
+        }
         .task(id: "\(workspace.session.generation):\(chat.id)") { await prepare() }
         .task {
             await RemotePageLifecycle.run(client: workspace.client, events: [.accountsChanged], load: catalog.load)
         }
         .mobileSheet(isPresented: $accountFor.isPresent()) {
-            if let kind = accountFor, let agent = agents.first(where: { $0.kind == kind }) {
+            if let kind = accountFor, let agent = catalog.agents?.first(where: { $0.kind == kind }) {
                 NewChatAccountSheet(
                     model: catalog, provider: kind, project: workspace.document,
                     connected: workspace.session.connected, starting: addingChat,
@@ -83,6 +88,8 @@ struct DesignPage: View {
             client: workspace.client, chatID: chat.id, title: title, isPrepared: ready == chat.id,
             workspace: workspace
         )
+        // The page of the design does this for its first chat alone.
+        .modifier(DesignChatSeen(session: workspace.session, chat: chat.id))
         .id(chat.id)
     }
 
@@ -92,7 +99,7 @@ struct DesignPage: View {
             Picker("Chats of this design", selection: Binding(get: { chat.id }, set: { picked = $0 })) {
                 ForEach(design.chats) { chat in Text(chat.name).tag(chat.id) }
             }
-            if !agents.isEmpty {
+            if let agents = catalog.agents, !agents.isEmpty {
                 Menu {
                     ForEach(agents, id: \.kind) { agent in
                         Button(agent.name) {
@@ -126,7 +133,7 @@ struct DesignPage: View {
     }
 
     /// A further chat on the account picked, else the one Automatic names; a known refusal adds none.
-    private func addChat(_ agent: (kind: String, name: String)) async {
+    private func addChat(_ agent: ProviderInfo) async {
         guard !addingChat else { return }
         addingChat = true
         defer { addingChat = false }
@@ -141,12 +148,27 @@ struct DesignPage: View {
         }
         catalog.problem = nil
         accountFor = nil
-        let entry = DesignFiles.chat(agent: agent, count: design.chats.count, account: account)
+        let entry = DesignFiles.chat(agent: (agent.kind, agent.name), count: design.chats.count, account: account)
         let outcome = await workspace.edit { DesignFiles.adding(entry, to: design, in: $0) }
         // Picking the chat starts it.
         guard outcome == .saved else { return }
         AppUsage.count(.chatStarted)
         picked = entry.stableID
+    }
+}
+
+/// Marks a chat read while it is in view.
+private struct DesignChatSeen: ViewModifier {
+    let session: SharedMachineSession
+    let chat: String
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                session.attention.focus(chat)
+                Task { await session.markSeen(chat) }
+            }
+            .onDisappear { session.attention.blur(chat) }
     }
 }
 
@@ -172,7 +194,7 @@ private struct DesignPagesList: View {
         .navigationDestination(item: $open) { file in
             DesignPageView(client: client, folder: folder, file: file, design: design, project: project)
         }
-        .modifier(DesignListingWatch(client: client, folder: folder, watched: workspaceFolder, listing: $listing))
+        .modifier(DesignListingWatch(client: client, folder: folder, projectFolder: workspaceFolder, listing: $listing))
         .refreshable { await load() }
     }
 
@@ -206,7 +228,7 @@ private struct DesignPagesList: View {
             } else if listing.pages != nil {
                 ContentUnavailableView(
                     String(localized: "No pages yet"), lucideIcon: "swatch-book",
-                    description: Text("Ask the chat to make a page. It shows here as soon as it is written."))
+                    description: Text("Ask the chat to make a page. It shows up here."))
             } else {
                 MobileLoadingRow(String(localized: "Reading the pages"))
             }
@@ -258,12 +280,14 @@ extension DesignFiles {
 }
 
 /// Reads the pages of a design folder again whenever something in it changes. The folder may not exist until a chat
-/// makes it, so `watched`, a folder above it, is the watch that sees it come.
+/// makes it, so a design inside the project is watched from the project folder, which sees it come.
 struct DesignListingWatch: ViewModifier {
     let client: any MachineRequesting
     let folder: String
-    let watched: String
+    let projectFolder: String
     @Binding var listing: DesignFiles.Listing
+
+    private var watched: String { folder.hasPrefix(projectFolder + "/") ? projectFolder : folder }
 
     func body(content: Content) -> some View {
         let found = listing.found
@@ -291,33 +315,12 @@ private struct DesignPageView: View {
     let file: String
     let design: String
     let project: String
-    @State private var failed = false
     @State private var attempt = 0
-    /// What the page reads while it runs, bounded per time the page is opened.
-    @State private var assets: DesignFiles.RuntimeAssets
     @State private var board = DesignBoardCamera()
 
-    init(client: any MachineRequesting, folder: String, file: String, design: String, project: String) {
-        self.client = client
-        self.folder = folder
-        self.file = file
-        self.design = design
-        self.project = project
-        _assets = State(initialValue: DesignFiles.runtimeAssets(client, folder: folder))
-    }
-
     var body: some View {
-        ChatVisualContent(
-            visual: ChatVisual(id: "\(folder)/\(file)", title: DesignFiles.pageName(file), at: 0),
-            failed: $failed,
-            read: {
-                try await DesignFiles.page(
-                    file, folder: folder, design: design, project: project, client: client,
-                    read: DesignFiles.fileReader(client))
-            },
-            fill: true,
-            assets: assets,
-            board: board
+        DesignPageFrame(
+            client: client, folder: folder, file: file, design: design, project: project, fill: true, camera: board
         )
         .id(attempt)
         .modifier(MobilePageSurface())
@@ -331,9 +334,7 @@ private struct DesignPageView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    failed = false
                     attempt += 1
-                    assets = DesignFiles.runtimeAssets(client, folder: folder)
                 } label: {
                     Label(String(localized: "Read again"), lucideIcon: "refresh-cw")
                 }

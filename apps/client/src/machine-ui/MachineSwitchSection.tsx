@@ -2,48 +2,47 @@ import { Switch } from '@adecore/ui';
 import { SettingsRow } from '@adecore/ui/settings';
 import { useTranslation } from 'react-i18next';
 import { useMachineSetting } from '@/machine-ui/machine-setting';
-import { MACHINE_SWITCHES, type MachineSwitch } from '@/machine-ui/machine-switches';
+import type { MachineSwitch } from '@/machine-ui/machine-switches';
+import { useMachineWait } from '@/machines/machine-wait';
 import { usePickedMachine } from '@/machines/picked-machine';
 import { SettingsSection } from '@/machines/SettingsSection';
 import type { Endpoint } from '@/state/endpoints';
 import { useServers } from '@/state/server';
-import { useEndpointConnection } from '@/transport/status';
 
 // The i18n group under `agents` each switch reads its words from.
 const WORDS: Record<MachineSwitch, string> = {
     agentsDeleteAnyView: 'deleteAnyView',
+    agentsUseBrowsers: 'useBrowsers',
     reachOpenProjects: 'reachOpenProjects',
     resumeAtReset: 'resumeAtReset',
     visualReplies: 'visualReplies',
     promptSuggestions: 'promptSuggestions'
 };
 
-function MachineSwitchRow({ endpoint, setting, searchId }: { endpoint: Endpoint; setting: MachineSwitch; searchId?: string }) {
+function MachineSwitchRow({ endpoint, setting }: { endpoint: Endpoint; setting: MachineSwitch }) {
     const { t } = useTranslation('settings');
     const info = useServers((s) => s.byEndpoint[endpoint.id]);
-    const connection = useEndpointConnection(endpoint.id);
-    const connected = connection.status === 'open';
+    const wait = useMachineWait(endpoint.id);
     const { busy, save } = useMachineSetting(endpoint);
     const words = `agents.${WORDS[setting]}`;
 
+    // A machine from before the switch has nothing to turn on or off.
+    if (wait === null && info !== undefined && info[setting] === undefined) {
+        return null;
+    }
+
     return (
         <SettingsRow
-            searchId={searchId}
+            searchId={words}
             label={t(`${words}.label`)}
-            description={
-                connected
-                    ? t(`${words}.description`)
-                    : connection.noLink === true
-                      ? t(`${words}.notConnected`, { machine: endpoint.label })
-                      : t('machine.notAnswering')
-            }
+            description={wait ?? t(`${words}.description`)}
             control={
                 <Switch
                     checked={info?.[setting] === true}
                     onCheckedChange={(checked) => void save({ [setting]: checked })}
                     // The section names the machine, a screen reader reading the switch alone does not.
                     label={t(`${words}.rowLabel`, { machine: endpoint.label })}
-                    disabled={busy || !connected}
+                    disabled={busy || wait !== null}
                 />
             }
         />
@@ -55,7 +54,7 @@ function MachineSwitchRow({ endpoint, setting, searchId }: { endpoint: Endpoint;
  * chats rather than in the Account pane. That pane is about reaching a machine and whether it answers;
  * this is about an agent.
  */
-export function MachineSwitchSection({ title, settings = MACHINE_SWITCHES }: { title: string; settings?: readonly MachineSwitch[] }) {
+export function MachineSwitchSection({ title, settings }: { title: string; settings: readonly MachineSwitch[] }) {
     const { t } = useTranslation('settings');
     const endpoint = usePickedMachine();
 
@@ -66,7 +65,7 @@ export function MachineSwitchSection({ title, settings = MACHINE_SWITCHES }: { t
     return (
         <SettingsSection title={title} description={t('agents.machine.description')} scope="machine" machine="picked">
             {settings.map((setting) => (
-                <MachineSwitchRow key={`${endpoint.id}:${setting}`} endpoint={endpoint} setting={setting} searchId={`agents.${WORDS[setting]}`} />
+                <MachineSwitchRow key={`${endpoint.id}:${setting}`} endpoint={endpoint} setting={setting} />
             ))}
         </SettingsSection>
     );

@@ -37,10 +37,6 @@ public struct DesktopSession: Sendable {
         }
     }
 
-    public func check(_ command: String) throws {
-        try check(Request(command: command), hasSnapshot: !needsState)
-    }
-
     public func check(_ request: Request, hasSnapshot: Bool) throws {
         try checkToken(request.desktopToken)
         guard generation != 0, request.command != "apps" else { return }

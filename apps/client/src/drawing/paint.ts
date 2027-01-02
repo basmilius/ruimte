@@ -1,14 +1,16 @@
 import { LINE_HEIGHT, pathsOfElement, writingFrameOf, type ElementPath, type WrittenElement } from '@adecore/drawing';
+import { centerOf, rotatePoint, unionOf, type Rect } from '@adecore/utils/geometry';
 import type { DrawingElement, DrawingFont } from '@ruimte/contracts';
 import { fontOfElement, linesOn } from '@/canvas-model/drawing-measure';
 import { readEdge, readFontStacks, readPalette, readPaper, type DrawingPalette } from '@/canvas-model/drawing-palette';
+import type { Camera } from '@/canvas-model/math';
 
 interface PaintOptions {
     palette: DrawingPalette;
-    /* The sheets a note may be written on; without them a note is painted on its stroke color. */
-    paper?: DrawingPalette;
+    /* The sheets a note may be written on. */
+    paper: DrawingPalette;
     /* The edge of those sheets, which is the paper a step deeper into its own color. */
-    edge?: DrawingPalette;
+    edge: DrawingPalette;
     fonts: Record<DrawingFont, string>;
     /* Elements the eraser is over: they fade before the drag lets go of them. */
     fading?: ReadonlySet<string>;
@@ -98,8 +100,8 @@ function paintElement(ctx: CanvasRenderingContext2D, element: DrawingElement, op
     ctx.lineCap = 'round';
     // A note is filled with its paper and edged with that paper's own darker shade, never with ink.
     const note = element.kind === 'note';
-    const fills = note ? (options.paper ?? options.palette) : options.palette;
-    const edges = note ? (options.edge ?? options.palette) : options.palette;
+    const fills = note ? options.paper : options.palette;
+    const edges = note ? options.edge : options.palette;
     for (const path of pathsOf(element)) {
         if (path.role === 'ink') {
             ctx.fillStyle = options.palette[element.stroke];
@@ -131,6 +133,26 @@ export function paintElements(ctx: CanvasRenderingContext2D, elements: readonly 
     }
 }
 
+/*
+ * The box around the elements as they are painted, each turned by its angle, which `boundsOfElements` leaves out.
+ * `drawingScene` has the same box, but makes every path anew for it, which a node that follows an edit cannot afford.
+ */
+export function paintedBounds(elements: readonly DrawingElement[]): Rect | null {
+    return unionOf(
+        elements.flatMap((element) => {
+            const { x, y, w, h, angle = 0 } = element;
+            const center = centerOf(element);
+
+            return [
+                { x, y },
+                { x: x + w, y },
+                { x, y: y + h },
+                { x: x + w, y: y + h }
+            ].map((corner) => ({ ...rotatePoint(corner, center, angle), w: 0, h: 0 }));
+        })
+    );
+}
+
 export function paintOptions(scope?: Element): Pick<PaintOptions, 'palette' | 'paper' | 'edge' | 'fonts'> {
     return {
         palette: readPalette(scope),
@@ -144,6 +166,6 @@ export function paintOptions(scope?: Element): Pick<PaintOptions, 'palette' | 'p
  * Puts the camera on a context: world units in, device pixels out, so every element paints in the
  * coordinates it is stored in.
  */
-export function applyCamera(ctx: CanvasRenderingContext2D, camera: { x: number; y: number; zoom: number }, dpr: number): void {
+export function applyCamera(ctx: CanvasRenderingContext2D, camera: Camera, dpr: number): void {
     ctx.setTransform(camera.zoom * dpr, 0, 0, camera.zoom * dpr, camera.x * dpr, camera.y * dpr);
 }

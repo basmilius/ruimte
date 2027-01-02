@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:te
 import { mkdir, realpath, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ManualClock } from '@adecore/agents/testing';
+import type { Worktree } from '@ruimte/contracts';
 import { turnsOf } from '../chat/chat-test-helpers.ts';
 import { leadProject } from '../chat/lead-chat-test-helpers.ts';
 import { initRepo, repoTemplate, type RepoTemplate, NO_WORKTREE_AGENTS } from '../git/test-repo.ts';
@@ -49,6 +50,16 @@ async function chooseInstall(): Promise<void> {
     expect(await daemon.request('launch.beforeStart', { projectId, launchId: launch.id })).toMatchObject({ ok: true });
 }
 
+/* Opens the chat in a worktree of its own and sends its first message, up to the start of the chosen task. */
+async function sendInNewWorktree(): Promise<Worktree> {
+    const { worktree } = await worktrees.add(folder, 'lexer', { madeBy: 'client', projectId });
+    await daemon.chats.create({ chatId: CHAT, provider: 'claude', cwd: worktree.path });
+    await daemon.chats.send(CHAT, 'Run the tests');
+    await daemon.until(() => daemon.adapter.spawned.length === 1);
+
+    return worktree;
+}
+
 beforeEach(async () => {
     root = await template.copy();
 });
@@ -63,11 +74,7 @@ test('a chat in a new worktree runs its first turn once the chosen task failed, 
     await boot(join(root, 'repo'));
     await chooseInstall();
 
-    const { worktree } = await worktrees.add(folder, 'lexer', { madeBy: 'client', projectId });
-    await daemon.chats.create({ chatId: CHAT, provider: 'claude', cwd: worktree.path });
-    await daemon.chats.send(CHAT, 'Run the tests');
-    await daemon.until(() => daemon.adapter.spawned.length === 1);
-
+    const worktree = await sendInNewWorktree();
     const [install] = daemon.adapter.spawned;
 
     expect(install!.options.cwd).toBe(worktree.path);
@@ -91,10 +98,7 @@ test('the chosen task runs in the worktree of a project that was opened through 
     await boot(link);
     await chooseInstall();
 
-    const { worktree } = await worktrees.add(folder, 'lexer', { madeBy: 'client', projectId });
-    await daemon.chats.create({ chatId: CHAT, provider: 'claude', cwd: worktree.path });
-    await daemon.chats.send(CHAT, 'Run the tests');
-    await daemon.until(() => daemon.adapter.spawned.length === 1);
+    const worktree = await sendInNewWorktree();
 
     expect(daemon.adapter.spawned[0]!.options.cwd).toBe(worktree.path);
 });
@@ -117,11 +121,7 @@ test('a subfolder of a repository opened through a symlink gets the same subfold
 test('closing the project leaves a message that waited in the thread', async () => {
     await boot(join(root, 'repo'));
     await chooseInstall();
-
-    const { worktree } = await worktrees.add(folder, 'lexer', { madeBy: 'client', projectId });
-    await daemon.chats.create({ chatId: CHAT, provider: 'claude', cwd: worktree.path });
-    await daemon.chats.send(CHAT, 'Run the tests');
-    await daemon.until(() => daemon.adapter.spawned.length === 1);
+    await sendInNewWorktree();
     await daemon.bundles.projects.endSession('chat', CHAT, true);
 
     const items = daemon.chats.get(CHAT)!.thread.list();

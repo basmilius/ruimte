@@ -107,8 +107,6 @@ export interface StageRequest {
     frame?: ImageFrame;
     /* A CSS color, read in the theme of the render, that what is drawn lies on; a frame's ground wins. */
     ground?: string;
-    /* How long the stage waits for what it draws to settle; 30 seconds by default. */
-    deadlineMs?: number;
     /* The page's own by default. */
     clock?: RenderClock;
 }
@@ -117,7 +115,7 @@ export interface StageRequest {
 export const RENDER_IMAGE_WIDTH = 800;
 
 /* A PNG of what is drawn: laid out at `width` CSS pixels and taken at `scale` image pixels for each. */
-export interface ImageOutput {
+interface ImageOutput {
     width: number;
     scale: number;
     frame?: ImageFrame;
@@ -162,7 +160,6 @@ export interface ExportRequest<Result> {
     deliver: (document: TakenDocument) => Promise<Result>;
     /* Throws once the call should go no further, between its steps up to `deliver`: the window moved, or the extension went. */
     between: () => void;
-    deadlineMs?: number;
     clock?: RenderClock;
 }
 

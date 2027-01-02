@@ -1,9 +1,8 @@
-import RuimtePulsar
 import RuimteShared
 import SwiftUI
 import UIKit
 
-/// The values are `RuimteColors` in `RuimtePulsar`, which the Live Activity widget reads from its own target; this
+/// The values are `RuimteColors` in `RuimteShared`, which the Live Activity widget reads from its own target; this
 /// only gives each one the UIKit and SwiftUI shape the app draws with.
 enum MobileStyle {
     static let accentColor = adaptive(RuimteColors.accent, contrasted: Contrasted.accent)
@@ -116,11 +115,18 @@ enum MobileStyle {
 }
 
 struct MobilePageSurface: ViewModifier {
+    @Environment(\.inSidebar) private var inSidebar
+
     func body(content: Content) -> some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(MobileStyle.surface.ignoresSafeArea(.container))
-            .containerBackground(MobileStyle.surface, for: .navigation)
+            .background {
+                Group {
+                    if inSidebar { WorkspaceGround() } else { MobileStyle.surface }
+                }
+                .ignoresSafeArea(.container)
+            }
+            .containerBackground(inSidebar ? MobileStyle.canvas : MobileStyle.surface, for: .navigation)
     }
 }
 
@@ -145,25 +151,6 @@ struct MobileList<Content: View>: View {
 
 /// A form or a picker as a plain list on the ground of its page or sheet: no card around it, each section's title above
 /// its rows, and the hairline between two rows. A grouped list, since a plain one pins its titles under the bar.
-/// The iPad's sidebar: rows that light up when picked, without lines between them.
-struct MobileSidebarPage<Content: View>: View {
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        List {
-            content
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-                .listSectionSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 8, leading: 32, bottom: 8, trailing: 32))
-        }
-        .modifier(MobileSidebarList())
-        .buttonStyle(MobileListActionStyle())
-        .font(.callout)
-        .foregroundStyle(MobileStyle.text)
-    }
-}
-
 struct MobileForm<Content: View>: View {
     @ViewBuilder var content: Content
 
@@ -246,6 +233,7 @@ extension View {
             .listSectionSpacing(MobileSpacing.small)
             .environment(\.defaultMinListRowHeight, MobileMetrics.compactRow)
             .scrollContentBackground(.hidden)
+            .modifier(PageColumn())
             .modifier(MobilePageSurface())
             .font(.callout)
             .foregroundStyle(MobileStyle.text)

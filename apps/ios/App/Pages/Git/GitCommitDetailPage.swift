@@ -2,59 +2,6 @@ import RuimtePulsar
 import RuimteTransport
 import SwiftUI
 
-/// A row of the files of a commit: a folder, with every file below it, or a file.
-enum GitCommitRow: Identifiable {
-    case folder(name: String, key: String, files: [GitDiffFile])
-    case file(GitDiffFile)
-
-    var id: String {
-        switch self {
-        case .folder(_, let key, _): "folder:\(key)"
-        case .file(let file): "file:\(file.path)"
-        }
-    }
-
-    /// The rows directly inside the folder `prefix` ("" for the top), folded as the changes fold theirs: folders
-    /// first, a folder holding one folder and nothing else merged into one row, then the files.
-    static func rows(_ files: [GitDiffFile], under prefix: String) -> [GitCommitRow] {
-        let start = prefix.isEmpty ? "" : prefix + "/"
-        var folders: [String: [GitDiffFile]] = [:]
-        var loose: [GitDiffFile] = []
-        for file in files where file.path.hasPrefix(start) {
-            let rest = file.path.dropFirst(start.count)
-            if let slash = rest.firstIndex(of: "/") {
-                folders[String(rest[..<slash]), default: []].append(file)
-            } else {
-                loose.append(file)
-            }
-        }
-        let folderRows = folders.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }.map { name in
-            collapse(name: name, key: start + name, files: folders[name] ?? [])
-        }
-        let fileRows = loose.sorted {
-            ($0.path as NSString).lastPathComponent.localizedStandardCompare(($1.path as NSString).lastPathComponent)
-                == .orderedAscending
-        }.map(GitCommitRow.file)
-        return folderRows + fileRows
-    }
-
-    private static func collapse(name: String, key: String, files: [GitDiffFile]) -> GitCommitRow {
-        let inner = rows(files, under: key)
-        if inner.count == 1, case .folder(let child, let childKey, let childFiles) = inner[0] {
-            return .folder(name: "\(name) \u{2215} \(child)", key: childKey, files: childFiles)
-        }
-        return .folder(name: name, key: key, files: files)
-    }
-
-    static func letter(_ file: GitDiffFile) -> String {
-        switch file.kind {
-        case .add: "A"
-        case .delete: "D"
-        default: "M"
-        }
-    }
-}
-
 /// One commit of the history: its subject, who made it and when, its hash, and the folders and files it changed,
 /// each opening its diff. Compare measures the working tree against it.
 struct GitCommitDetailPage: View {
@@ -121,17 +68,11 @@ struct GitCommitDetailPage: View {
             }
             .disabled(hash.isEmpty)
         }
-        .navigationDestination(item: $open) { file in
-            GitDiffPage(client: client, target: file, siblings: files.map(fileTarget), project: project)
-                .toolbar { NeedsYouToolbarItem() }
-        }
-        .navigationDestination(item: $folder) { key in
-            GitCommitFolderPage(
-                files: files, prefix: key, shortHash: shortHash,
-                openFile: { open = fileTarget($0) }
-            )
-            .toolbar { NeedsYouToolbarItem() }
-        }
+        .modifier(
+            GitCommitDestinations(
+                client: client, files: files, shortHash: shortHash, fileTarget: fileTarget, project: project,
+                open: $open, folder: $folder)
+        )
         .navigationDestination(isPresented: $comparing) {
             GitDiffPage(
                 client: client,
@@ -158,25 +99,56 @@ struct GitCommitDetailPage: View {
     }
 }
 
+/// What the rows of a commit open. Every page of the commit has its own, because a file opened through the page below
+/// replaces the folder it was in, and going back skips that folder.
+private struct GitCommitDestinations: ViewModifier {
+    let client: any MachineRequesting
+    let files: [GitDiffFile]
+    let shortHash: String
+    let fileTarget: (GitDiffFile) -> GitDiffTarget
+    let project: FilesProject?
+    @Binding var open: GitDiffTarget?
+    @Binding var folder: String?
+
+    func body(content: Content) -> some View {
+        content
+            .navigationDestination(item: $open) { file in
+                GitDiffPage(client: client, target: file, siblings: files.map(fileTarget), project: project)
+                    .toolbar { NeedsYouToolbarItem() }
+            }
+            .navigationDestination(item: $folder) { key in
+                GitCommitFolderPage(
+                    client: client, files: files, prefix: key, shortHash: shortHash, fileTarget: fileTarget,
+                    project: project
+                )
+                .toolbar { NeedsYouToolbarItem() }
+            }
+    }
+}
+
 /// A folder of a commit's files, on a page of its own as a folder of the changes is.
 private struct GitCommitFolderPage: View {
+    let client: any MachineRequesting
     let files: [GitDiffFile]
     let prefix: String
     let shortHash: String
-    let openFile: (GitDiffFile) -> Void
+    let fileTarget: (GitDiffFile) -> GitDiffTarget
+    let project: FilesProject?
+    @State private var open: GitDiffTarget?
     @State private var deeper: String?
 
     var body: some View {
         PageList {
-            GitCommitRows(files: files, prefix: prefix, openFolder: { deeper = $0 }, openFile: openFile)
+            GitCommitRows(
+                files: files, prefix: prefix, openFolder: { deeper = $0 }, openFile: { open = fileTarget($0) })
         }
         .navigationTitle((prefix as NSString).lastPathComponent)
         .navigationSubtitle(Text("Commit \(shortHash)"))
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $deeper) { key in
-            GitCommitFolderPage(files: files, prefix: key, shortHash: shortHash, openFile: openFile)
-                .toolbar { NeedsYouToolbarItem() }
-        }
+        .modifier(
+            GitCommitDestinations(
+                client: client, files: files, shortHash: shortHash, fileTarget: fileTarget, project: project,
+                open: $open, folder: $deeper))
     }
 }
 
@@ -187,7 +159,7 @@ private struct GitCommitRows: View {
     let openFile: (GitDiffFile) -> Void
 
     var body: some View {
-        ForEach(GitCommitRow.rows(files, under: prefix)) { row in
+        ForEach(GitChangeTree.rows(files, under: prefix)) { row in
             switch row {
             case .folder(let name, let key, let inside):
                 Button {
@@ -208,11 +180,10 @@ private struct GitCommitRows: View {
                 Button {
                     openFile(file)
                 } label: {
-                    PageRow(title: (file.path as NSString).lastPathComponent) {
+                    PageRow(title: file.name) {
                         FileIcon(path: file.path, size: 16)
                     } trailing: {
-                        GitLineDelta(
-                            added: Int(file.added), deleted: Int(file.deleted), letter: GitCommitRow.letter(file))
+                        GitLineDelta(added: Int(file.added), deleted: Int(file.deleted), letter: file.letter)
                     }
                 }
                 .buttonStyle(.plain)

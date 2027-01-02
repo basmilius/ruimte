@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
+import type { Readable } from 'node:stream';
 import { createStreamTransport, type LspTransport } from '@adecore/lsp';
 import { bunRuntimeFile } from '@ruimte/service/runtime';
 import { COMPILED } from '../version.ts';
@@ -13,12 +14,11 @@ import { COMPILED } from '../version.ts';
  */
 export interface LanguageRuntime {
     command: string;
-    args: string[];
     env: Record<string, string>;
 }
 
 export function bunRuntime(compiled: boolean = COMPILED, executable: string = process.execPath): LanguageRuntime {
-    return { command: compiled ? join(dirname(executable), bunRuntimeFile()) : executable, args: [], env: { BUN_BE_BUN: '1' } };
+    return { command: compiled ? join(dirname(executable), bunRuntimeFile()) : executable, env: { BUN_BE_BUN: '1' } };
 }
 
 export interface LanguageProcessSpec {
@@ -94,7 +94,7 @@ export function spawnLanguageProcess(spec: LanguageProcessSpec): LanguageChild {
     return {
         transport,
         onStderr: (listener) => {
-            child.stderr.on('data', (chunk: Buffer) => listener(chunk.toString('utf8')));
+            child.stderr.setEncoding('utf8').on('data', listener);
         },
         exited,
         kill: (signal) => {
@@ -116,20 +116,27 @@ export type RunCommand = (spec: LanguageProcessSpec, onLine: (line: string) => v
 export const runCommand: RunCommand = (spec, onLine) =>
     new Promise((resolve, reject) => {
         const child = spawn(spec.command, spec.args, { cwd: spec.cwd, env: { ...process.env, ...spec.env }, stdio: ['ignore', 'pipe', 'pipe'] });
-        let pending = '';
-        const read = (chunk: Buffer): void => {
-            pending += chunk.toString('utf8');
-            const lines = pending.split(/\r?\n/);
-            pending = lines.pop() ?? '';
-            lines.forEach(onLine);
-        };
-        child.stdout.on('data', read);
-        child.stderr.on('data', read);
+        const ends = [child.stdout, child.stderr].map((stream) => readLines(stream, onLine));
         child.once('error', reject);
         child.once('close', (code) => {
-            if (pending !== '') {
-                onLine(pending);
-            }
+            ends.forEach((end) => end());
             resolve(code ?? 1);
         });
     });
+
+/* Hands on the lines of one stream as they complete; the answer hands on what is left once it ended. */
+function readLines(stream: Readable, onLine: (line: string) => void): () => void {
+    let pending = '';
+
+    stream.setEncoding('utf8').on('data', (chunk: string) => {
+        const lines = (pending + chunk).split(/\r?\n/);
+        pending = lines.pop() ?? '';
+        lines.forEach(onLine);
+    });
+
+    return () => {
+        if (pending !== '') {
+            onLine(pending);
+        }
+    };
+}

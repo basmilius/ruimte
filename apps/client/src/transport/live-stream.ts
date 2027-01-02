@@ -4,11 +4,11 @@ import type { RefObject } from 'react';
 
 export function wait(ms: number, signal: AbortSignal): Promise<void> {
     return new Promise((resolve) => {
-        const timer = window.setTimeout(resolve, ms);
+        const timer = setTimeout(resolve, ms);
         signal.addEventListener(
             'abort',
             () => {
-                window.clearTimeout(timer);
+                clearTimeout(timer);
                 resolve();
             },
             { once: true }

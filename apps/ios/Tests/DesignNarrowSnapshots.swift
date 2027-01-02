@@ -7,11 +7,9 @@ import UIKit
 @testable import Ruimte
 
 /// Renders what has to fit a small width: the terminal's keys and its held command, the sheet with the whole command,
-/// and the Inbox with every machine away. Runs only when `RUIMTE_DESIGN_SNAPSHOTS` names a folder.
+/// and Home with every machine away. Runs only when `RUIMTE_DESIGN_SNAPSHOTS` names a folder.
 @Suite(.serialized) @MainActor struct DesignNarrowSnapshots {
-    private nonisolated static let folder = ProcessInfo.processInfo.environment["RUIMTE_DESIGN_SNAPSHOTS"]
-
-    @Test(.enabled(if: folder != nil)) func narrow() async throws {
+    @Test(.enabled(if: designSnapshotFolder != nil)) func narrow() async throws {
         let command = "docker compose --profile dev up --build --remove-orphans && bun run --cwd apps/server dev"
         let held = TerminalHeldCommand(command: command, enabled: true) {}
         try await shoot(
@@ -21,7 +19,7 @@ import UIKit
         try await shoot(TerminalHeldSheet(held: held) {}, name: "S2-held")
 
         let connections = MachineConnections(monitorPaths: false)
-        defer { connections.shutdown() }
+        defer { connections.disconnectAll() }
         let runtime = AppRuntime(connections: connections, deviceKey: DeviceKey())
         runtime.machines = ["MacBook Pro", "Mac mini"].map {
             Machine(id: $0, name: $0, icon: nil, publicKey: DeviceKey().publicKey, brokerUrl: nil, lastSeenAt: nil)
@@ -31,12 +29,13 @@ import UIKit
         defer { now.stop() }
         try await shoot(
             NavigationStack {
-                InboxPage(
-                    runtime: runtime, now: now, scheduled: ScheduledModel(), open: { _ in }, openProject: { _ in },
-                    addMachine: {}
-                )
-                .navigationTitle("Inbox")
-            }, name: "S3-inbox-offline")
+                HomePage(
+                    runtime: runtime, projects: UnifiedProjects(), now: now, scheduled: ScheduledModel(),
+                    home: HomeModel(),
+                    doors: HomeDoors(
+                        open: { _ in }, openRoutine: { _ in }, openProject: { _ in }, openSheet: { _, _ in },
+                        addMachine: {}))
+            }, name: "S3-home-offline")
         try await shoot(
             NavigationStack { MachinesPage(runtime: runtime, addMachine: {}, open: { _ in }) },
             name: "S4-machines-offline")
@@ -49,8 +48,6 @@ import UIKit
         window.overrideUserInterfaceStyle = .dark
         defer { window.close() }
         try await Task.sleep(for: .milliseconds(1200))
-        let folder = URL(fileURLWithPath: try #require(Self.folder), isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try #require(window.snapshot().pngData()).write(to: folder.appendingPathComponent("\(name).png"))
+        try window.saveDesign(name)
     }
 }

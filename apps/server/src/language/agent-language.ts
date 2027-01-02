@@ -3,6 +3,7 @@ import { ToolRefusal } from '@adecore/agents/context';
 import { fileUriToPath, lspLanguageId, type Diagnostic, type Range } from '@adecore/lsp';
 import { storedPathOf, type LanguageMethod, type SqlChoice } from '@ruimte/contracts';
 import { languageOf } from '../disk/language-of.ts';
+import { shellQuote } from '../shell-quote.ts';
 import { readTextOrNull, type AgentDocument, type LanguageHost } from './host.ts';
 import { KIND_PROFILES } from './profiles.ts';
 import type { SqlFileContext } from './sql-file-context.ts';
@@ -20,12 +21,15 @@ interface AgentPosition {
     column: number;
 }
 
-interface AgentSpan {
-    path: string;
+interface AgentPlace {
     line: number;
     column: number;
     endLine: number;
     endColumn: number;
+}
+
+interface AgentSpan extends AgentPlace {
+    path: string;
 }
 
 interface AgentServer {
@@ -80,15 +84,11 @@ interface AgentProblems {
     pulled: boolean;
 }
 
-interface AgentSymbol {
+interface AgentSymbol extends AgentPlace {
     name: string;
     kind: string;
     detail: string | null;
     depth: number;
-    line: number;
-    column: number;
-    endLine: number;
-    endColumn: number;
 }
 
 interface AgentSqlFile {
@@ -115,7 +115,7 @@ interface AgentLanguagePlace {
 const SEVERITIES = ['error', 'warning', 'information', 'hint'] as const;
 
 /* The most problems a whole-project answer lists; the rest is only counted as truncated. */
-const PROBLEMS_LIMIT = 500;
+export const PROBLEMS_LIMIT = 500;
 
 /* `SymbolKind` of LSP, from 1. */
 const SYMBOL_KINDS = [
@@ -180,16 +180,19 @@ function linesOf(text: string): string[] {
 }
 
 /* A range of LSP as the agent reads it, in a file whose text is known, or by UTF-16 offsets when it is not. */
-function spanOf(path: string, range: Range, text: string | null): AgentSpan {
+function placeOf(range: Range, text: string | null): AgentPlace {
     const lines = text === null ? null : linesOf(text);
     const column = (line: number, character: number): number => (lines === null ? character + 1 : characterColumn(lines[line] ?? '', character));
     return {
-        path,
         line: range.start.line + 1,
         column: column(range.start.line, range.start.character),
         endLine: range.end.line + 1,
         endColumn: column(range.end.line, range.end.character)
     };
+}
+
+function spanOf(path: string, range: Range, text: string | null): AgentSpan {
+    return { path, ...placeOf(range, text) };
 }
 
 /* The text of a hover, whichever of its shapes the server answered with. */
@@ -238,7 +241,7 @@ interface TreeSymbol {
 }
 
 /* The symbols of a document, a tree or a flat list, in reading order with how deep each sits. */
-export function symbolsOf(result: unknown, text: string, path: string): AgentSymbol[] {
+export function symbolsOf(result: unknown, text: string): AgentSymbol[] {
     const symbols: AgentSymbol[] = [];
     const visit = (entries: readonly TreeSymbol[], depth: number): void => {
         for (const entry of entries) {
@@ -246,16 +249,12 @@ export function symbolsOf(result: unknown, text: string, path: string): AgentSym
             if (range === undefined) {
                 continue;
             }
-            const span = spanOf(path, range, text);
             symbols.push({
                 name: entry.name,
                 kind: SYMBOL_KINDS[entry.kind - 1] ?? 'symbol',
                 detail: entry.detail ?? entry.containerName ?? null,
                 depth,
-                line: span.line,
-                column: span.column,
-                endLine: span.endLine,
-                endColumn: span.endColumn
+                ...placeOf(range, text)
             });
             visit(entry.children ?? [], depth + 1);
         }
@@ -266,6 +265,17 @@ export function symbolsOf(result: unknown, text: string, path: string): AgentSym
 
 function severityOf(diagnostic: Diagnostic): AgentDiagnostic['severity'] {
     return SEVERITIES[(diagnostic.severity ?? 1) - 1] ?? 'error';
+}
+
+function diagnosticOf(path: string, diagnostic: Diagnostic, text: string | null, server: string): AgentDiagnostic {
+    return {
+        ...spanOf(path, diagnostic.range, text),
+        severity: severityOf(diagnostic),
+        server,
+        source: diagnostic.source ?? null,
+        code: diagnostic.code === undefined ? null : String(diagnostic.code),
+        message: diagnostic.message
+    };
 }
 
 /* The kind a process belongs to; a server of a person's own is its own kind. */
@@ -302,14 +312,7 @@ export class AgentLanguage {
         return this.ask(place, caller, path, async (document, head) => {
             const reports = await document.diagnostics();
             const diagnostics = reports.flatMap(({ server, diagnostics: found }) =>
-                found.map((diagnostic) => ({
-                    ...spanOf(head.path, diagnostic.range, document.text),
-                    severity: severityOf(diagnostic),
-                    server,
-                    source: diagnostic.source ?? null,
-                    code: diagnostic.code === undefined ? null : String(diagnostic.code),
-                    message: diagnostic.message
-                }))
+                found.map((diagnostic) => diagnosticOf(head.path, diagnostic, document.text, server))
             );
             diagnostics.sort((a, b) => a.line - b.line || a.column - b.column);
             return { ...head, diagnostics };
@@ -320,7 +323,7 @@ export class AgentLanguage {
         return this.ask(place, caller, path, async (document, head) => {
             const answer = await document.request('textDocument/hover', { position: positionIn(document.text, at) });
             const contents = (answer.result as { contents?: unknown } | null)?.contents;
-            const text = contents === undefined ? '' : hoverText(contents).trim();
+            const text = hoverText(contents).trim();
             return { ...head, contents: text === '' ? null : text };
         });
     }
@@ -336,7 +339,7 @@ export class AgentLanguage {
     async symbols(place: AgentLanguagePlace, caller: string, path: string): Promise<AgentAnswerHead & { symbols: AgentSymbol[] }> {
         return this.ask(place, caller, path, async (document, head) => {
             const answer = await document.request('textDocument/documentSymbol', {});
-            return { ...head, symbols: symbolsOf(answer.result, document.text, head.path) };
+            return { ...head, symbols: symbolsOf(answer.result, document.text) };
         });
     }
 
@@ -408,7 +411,7 @@ export class AgentLanguage {
             );
         }
 
-        const texts = new Map<string, string | null>();
+        const textOf = this.textReader();
         const withheld = new Set<string>();
         const found: AgentDiagnostic[] = [];
 
@@ -426,20 +429,9 @@ export class AgentLanguage {
                 }
             }
 
-            if (!texts.has(report.absolutePath)) {
-                texts.set(report.absolutePath, await this.readText(report.absolutePath));
-            }
+            const text = await textOf(report.absolutePath);
 
-            for (const diagnostic of report.diagnostics) {
-                found.push({
-                    ...spanOf(report.path, diagnostic.range, texts.get(report.absolutePath) ?? null),
-                    severity: severityOf(diagnostic),
-                    server: report.server,
-                    source: diagnostic.source ?? null,
-                    code: diagnostic.code === undefined ? null : String(diagnostic.code),
-                    message: diagnostic.message
-                });
-            }
+            found.push(...report.diagnostics.map((diagnostic) => diagnosticOf(report.path, diagnostic, text, report.server)));
         }
 
         found.sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line || a.column - b.column);
@@ -472,7 +464,7 @@ export class AgentLanguage {
 
             const answer = await document.request(method, { item });
             const items = Array.isArray(answer.result) ? (answer.result as TypeItem[]) : [];
-            const texts = new Map<string, string | null>([[document.absolutePath, document.text]]);
+            const textOf = this.textReader(document);
             const typeOf = async (entry: TypeItem): Promise<AgentType | null> => {
                 const target = fileUriToPath(entry.uri);
 
@@ -480,12 +472,8 @@ export class AgentLanguage {
                     return null;
                 }
 
-                if (!texts.has(target)) {
-                    texts.set(target, await this.readText(target));
-                }
-
                 return {
-                    ...spanOf(storedPathOf(place.folder, target), entry.selectionRange ?? entry.range, texts.get(target) ?? null),
+                    ...spanOf(storedPathOf(place.folder, target), entry.selectionRange ?? entry.range, await textOf(target)),
                     name: entry.name,
                     kind: SYMBOL_KINDS[entry.kind - 1] ?? 'symbol',
                     detail: entry.detail ?? null
@@ -515,17 +503,14 @@ export class AgentLanguage {
     ): Promise<AgentAnswerHead & { locations: AgentSpan[] }> {
         return this.ask(place, caller, path, async (document, head) => {
             const answer = await document.request(method, { position: positionIn(document.text, at), ...extra });
-            const texts = new Map<string, string | null>([[document.absolutePath, document.text]]);
+            const textOf = this.textReader(document);
             const locations: AgentSpan[] = [];
             for (const { uri, range } of locationsOf(answer.result)) {
                 const target = fileUriToPath(uri);
                 if (target === null) {
                     continue;
                 }
-                if (!texts.has(target)) {
-                    texts.set(target, await this.readText(target));
-                }
-                locations.push(spanOf(storedPathOf(place.folder, target), range, texts.get(target) ?? null));
+                locations.push(spanOf(storedPathOf(place.folder, target), range, await textOf(target)));
             }
             return { ...head, locations };
         });
@@ -595,8 +580,26 @@ export class AgentLanguage {
         return (this.options.readText ?? readTextOrNull)(path);
     }
 
+    /* Reads each file once; the document that is open answers with its own text, which may be newer than the disk. */
+    private textReader(open?: AgentDocument): (path: string) => Promise<string | null> {
+        const texts = new Map<string, string | null>(open === undefined ? [] : [[open.absolutePath, open.text]]);
+
+        return async (path) => {
+            const known = texts.get(path);
+
+            if (known !== undefined) {
+                return known;
+            }
+
+            const text = await this.readText(path);
+            texts.set(path, text);
+
+            return text;
+        };
+    }
+
     /* The same rule `database` holds agents to: a connection a person turned off for agents says nothing of its schema to them. */
-    private gate(access: string, choice: SqlChoice): void {
+    private gate(access: SqlFileContext['access'], choice: SqlChoice): void {
         if (isWithheld(access, choice) && choice.source !== 'none' && choice.source !== 'unbound') {
             throw new ToolRefusal(
                 'database-access-off',
@@ -606,17 +609,13 @@ export class AgentLanguage {
     }
 }
 
-function isWithheld(access: string, choice: SqlChoice): boolean {
+function isWithheld(access: SqlFileContext['access'], choice: SqlChoice): boolean {
     return access === 'off' && choice.source !== 'none' && choice.source !== 'unbound';
 }
 
 /* Whether a kind reads the project's SQL settings, which is what makes its answers say what a schema holds. */
 function readsSql(kind: string): boolean {
     return kind in KIND_PROFILES && KIND_PROFILES[kind as keyof typeof KIND_PROFILES].components.some((component) => component.settings !== undefined);
-}
-
-function shellQuote(text: string): string {
-    return /^[\w./@%+-]+$/.test(text) ? text : `'${text.replace(/'/g, "'\\''")}'`;
 }
 
 function positionIn(text: string, at: AgentPosition): { line: number; character: number } {

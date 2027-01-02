@@ -158,6 +158,10 @@ async function removeFromSettings(
                 if (text === null) {
                     return report('missing');
                 }
+                // agy leaves an empty `config/hooks.json` behind, which holds nothing to take out.
+                if (text.trim() === '') {
+                    return report('none');
+                }
                 let parsed: unknown;
                 try {
                     parsed = JSON.parse(text);

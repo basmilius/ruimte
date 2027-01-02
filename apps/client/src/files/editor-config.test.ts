@@ -112,6 +112,7 @@ describe('loading', () => {
         expect(editorConfigDirs('/repo/a/b/c.ts', roots)).toEqual(['/repo/a/b', '/repo/a', '/repo']);
         expect(editorConfigDirs('/elsewhere/x/c.ts', roots)).toEqual(['/elsewhere/x']);
         expect(editorConfigDirs('/repo/c.ts', roots)).toEqual(['/repo']);
+        expect(editorConfigDirs('/a/b/c.ts', ['/'])).toEqual(['/a/b', '/a', '/']);
     });
 
     function reader(files: Record<string, string>): { read: (path: string) => Promise<FsReadResult>; asked: string[] } {
@@ -134,6 +135,11 @@ describe('loading', () => {
         const files = await loadEditorConfigs('/repo/a/b.ts', roots, read);
         expect(files.map((entry) => entry.dir)).toEqual(['/repo/a']);
         expect(asked).toEqual(['/repo/a/.editorconfig']);
+    });
+
+    test('skips a section whose glob makes no pattern and keeps the others', async () => {
+        const { read } = reader({ '/repo/.editorconfig': '[*]\nindent_size = 2\n[[z-a]*.ts]\nindent_size = 8' });
+        expect((await editorStyleFor('/repo/a.ts', roots, read)).indentation).toEqual({ tabSize: 2, insertSpaces: true });
     });
 
     test('falls back to the default without a file and merges what a file says', async () => {

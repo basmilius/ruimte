@@ -5,22 +5,17 @@ import XCTest
 @testable import RuimteTransport
 
 final class TransportTests: XCTestCase {
-    func testLongChatSnapshotExceedsLegacyLimitAndKeepsTheFollowingFrame() {
+    func testALongChatSnapshotFitsTheAuthenticatedLimitAndKeepsTheFollowingFrame() {
         let snapshot =
             "{\"items\":[{\"kind\":\"tool\",\"output\":\"" + String(repeating: "x", count: 17 * 1_024 * 1_024) + "\"}]}"
-        var legacy = FrameAssembler()
-        var current = FrameAssembler()
-        var rejectedByLegacy = false
+        var assembler = FrameAssembler()
         let pieces = DirectFraming.split(snapshot)
         for (index, piece) in pieces.enumerated() {
-            if !rejectedByLegacy { rejectedByLegacy = legacy.push(piece, maxChars: 16 * 1_024 * 1_024) == .invalid }
-            let result = current.push(piece, maxChars: DirectFraming.authenticatedFrameChars)
+            let result = assembler.push(piece, maxChars: DirectFraming.authenticatedFrameChars)
             XCTAssertEqual(result, index == pieces.count - 1 ? .frame(snapshot) : .partial)
         }
-        XCTAssertTrue(rejectedByLegacy)
-        XCTAssertEqual(legacy.failure, .tooLarge(limit: 16 * 1_024 * 1_024))
         XCTAssertEqual(
-            current.push("={\"ok\":true}", maxChars: DirectFraming.authenticatedFrameChars), .frame("{\"ok\":true}"))
+            assembler.push("={\"ok\":true}", maxChars: DirectFraming.authenticatedFrameChars), .frame("{\"ok\":true}"))
     }
 
     func testHandshakeStillRejectsOversizedFrames() {
@@ -205,14 +200,14 @@ final class BrokerAndLifecycleTests: XCTestCase {
         let scheduler = FakeScheduler()
         let pool = MachineConnections(scheduler: scheduler, monitorPaths: false)
         pool.setScene("scene", foreground: true)
-        pool.pathChanged(fingerprint: "wifi", reachable: true)
+        pool.pathChanged(reachable: true)
         let links = FakeLinks()
         var lease: MachineLease!
         let client = MachineClient(send: { try lease.send($0) }, scheduler: scheduler)
         lease = pool.hold(
             machineID: "machine", open: links.open,
             events: LinkEvents(
-                opened: { client.connected() }, message: { client.receive($0) },
+                opened: { client.connected() }, message: { client.receiveInOrder($0) },
                 closed: { client.disconnected(error: $0) }))
         let original = links.all[0]
         original.events.opened()
@@ -220,9 +215,7 @@ final class BrokerAndLifecycleTests: XCTestCase {
         original.onSend = { text in
             sends += 1
             let request = try JSONValue.decode(Data(text.utf8))
-            pool.pathChanged(fingerprint: "wifi-updated", reachable: true)
-            pool.pathChanged(fingerprint: "no-default-route", reachable: false)
-            pool.pathChanged(fingerprint: "cellular", reachable: true)
+            for reachable in [true, false, true] { pool.pathChanged(reachable: reachable) }
             XCTAssertTrue(client.isConnected)
             XCTAssertEqual(client.pendingRequestCount, 1)
             original.events.message(
@@ -238,6 +231,8 @@ final class BrokerAndLifecycleTests: XCTestCase {
         XCTAssertEqual(sends, 1)
         XCTAssertEqual(links.all.count, 1)
         XCTAssertEqual(original.closes, 0)
+        // An open link looks for another route itself, once there is a network to look on.
+        XCTAssertEqual(original.networkChanges, 2)
         XCTAssertEqual(client.pendingRequestCount, 0)
         XCTAssertTrue(scheduler.pending.isEmpty)
 
@@ -245,12 +240,12 @@ final class BrokerAndLifecycleTests: XCTestCase {
         XCTAssertFalse(client.isConnected)
         // The reconnect and the grace before a drop is reported.
         XCTAssertEqual(scheduler.pending.count, 2)
-        pool.pathChanged(fingerprint: "wifi-restored", reachable: true)
+        pool.pathChanged(reachable: true)
         XCTAssertEqual(links.all.count, 2)
         // A path change reconnects at once and lets go of both timers.
         XCTAssertTrue(scheduler.pending.isEmpty)
         lease.release()
-        pool.shutdown()
+        pool.disconnectAll()
     }
 
     @MainActor func testProgressReachesTheHoldersOfTheCurrentLinkOnly() {
@@ -269,7 +264,7 @@ final class BrokerAndLifecycleTests: XCTestCase {
         link.events.progress()
         XCTAssertEqual(heard, 1)
         lease.release()
-        pool.shutdown()
+        pool.disconnectAll()
     }
 
     @MainActor func testForgetInvalidatesOldLinkAndLeaseWithoutTouchingReplacement() throws {
@@ -297,7 +292,7 @@ final class BrokerAndLifecycleTests: XCTestCase {
         pool.setScene("scene", foreground: true)
         XCTAssertEqual(pool.machineCount, 1)
         newLease.release()
-        pool.shutdown()
+        pool.disconnectAll()
     }
 
     @MainActor func testBrokerProofAndIceRequestShareARoundTripButReadinessStillNeedsBothAnswers() throws {
@@ -365,7 +360,6 @@ final class BrokerAndLifecycleTests: XCTestCase {
         XCTAssertEqual(scheduler.delays, [BrokerSockets.idleMilliseconds])
         scheduler.advance()
         XCTAssertTrue(sockets[0].closed)
-        XCTAssertEqual(pool.socketCount, 0)
     }
 
     @MainActor func testAnIdleBrokerSocketIsUsedAgainUntilItsTimeOrItsSilenceEndsIt() throws {
@@ -386,19 +380,12 @@ final class BrokerAndLifecycleTests: XCTestCase {
                 url: URL(string: "wss://broker.test")!, signer: key,
                 member: .init(ready: { _ in }, relayed: { _ in }, refused: { _ in }, lost: { _ in losses += 1 }))
         }
-        func announce(_ socket: FakeSignalSocket) throws {
-            try socket.receive(.object(["type": .string("ready")]))
-            try socket.receive(
-                .object([
-                    "type": .string("ice"), "id": socket.writes.last!["id"]!, "servers": .array([]), "expiresAt": .null,
-                ]))
-        }
         let envelope = JSONValue.object([
             "connectionId": .string("connection_1"),
             "signal": .object(["kind": .string("offer"), "sdp": .string("v=0")]),
         ])
         let first = try join()
-        try announce(sockets[0])
+        try sockets[0].announceReady()
         first.leave()
 
         // A retry announces nothing, and an answer proves the socket alive.
@@ -421,12 +408,132 @@ final class BrokerAndLifecycleTests: XCTestCase {
         // The app was suspended, so the timer never ran.
         let fourth = try join()
         XCTAssertEqual(sockets.count, 2)
-        try announce(sockets[1])
+        try sockets[1].announceReady()
         fourth.leave()
         now = BrokerSockets.idleMilliseconds
         _ = try join()
         XCTAssertTrue(sockets[1].closed)
         XCTAssertEqual(sockets.count, 3)
+    }
+
+    @MainActor func testOnlyARefusedOfferEndsAnAttemptOnASharedSocket() throws {
+        let socket = FakeSignalSocket()
+        let pool = BrokerSockets(now: { 0 }, scheduler: FakeScheduler(), createSocket: { _ in socket })
+        let key = DeviceKey()
+        let machine = DeviceKey()
+        var failures = 0
+        func signaling(_ connectionID: String) -> BrokerSignaling {
+            BrokerSignaling(
+                url: URL(string: "wss://broker.test")!, sockets: pool, signer: key, machineKey: machine.publicKey,
+                connectionID: connectionID,
+                events: .init(ready: { _ in }, signal: { _ in }, failed: { _ in failures += 1 }))
+        }
+        func envelope(_ connectionID: String, _ signal: [String: JSONValue]) -> JSONValue {
+            .object(["connectionId": .string(connectionID), "signal": .object(signal)])
+        }
+        func refusal(_ id: JSONValue?) -> JSONValue {
+            var frame: [String: JSONValue] = [
+                "type": .string("rate-limited"), "scope": .string("ip"), "retryAfterMs": .number(50),
+            ]
+            frame["id"] = id
+            return .object(frame)
+        }
+        let attempt = signaling("attempt-with-an-offer-1")
+        let bystander = signaling("attempt-without-one-22")
+        try attempt.start()
+        try bystander.start()
+        try socket.announceReady()
+
+        try attempt.send(
+            envelope(
+                "attempt-with-an-offer-1",
+                [
+                    "kind": .string("candidate"), "candidate": .string("candidate:1"), "sdpMid": .string("0"),
+                    "sdpMLineIndex": .number(0),
+                ]))
+        try socket.receive(refusal(socket.writes.last!["id"]))
+        try socket.receive(refusal(nil))
+        XCTAssertEqual(failures, 0)
+        XCTAssertFalse(socket.closed)
+
+        try attempt.send(envelope("attempt-with-an-offer-1", ["kind": .string("offer"), "sdp": .string("v=0")]))
+        try socket.receive(refusal(nil))
+        XCTAssertEqual(failures, 1)
+        XCTAssertFalse(socket.closed)
+
+        try bystander.send(envelope("attempt-without-one-22", ["kind": .string("offer"), "sdp": .string("v=0")]))
+        try socket.receive(refusal(socket.writes.last!["id"]))
+        XCTAssertEqual(failures, 2)
+    }
+
+    @MainActor func testANewNetworkGetsABrokerSocketOfItsOwn() throws {
+        var sockets: [FakeSignalSocket] = []
+        let pool = BrokerSockets(
+            now: { 0 }, scheduler: FakeScheduler(),
+            createSocket: { _ in
+                let socket = FakeSignalSocket()
+                sockets.append(socket)
+                return socket
+            })
+        let key = DeviceKey()
+        var losses = 0
+        func join() throws -> BrokerMembership {
+            try pool.join(
+                url: URL(string: "wss://broker.test")!, signer: key,
+                member: .init(ready: { _ in }, relayed: { _ in }, refused: { _ in }, lost: { _ in losses += 1 }))
+        }
+        try join().leave()
+        let idle = try join()
+        try sockets.last!.announceReady()
+        idle.leave()
+        XCTAssertFalse(sockets.last!.closed)
+        pool.networkChanged()
+        XCTAssertTrue(sockets.last!.closed)
+
+        // So does one that idles while the app goes behind another one.
+        let beforeSuspension = try join()
+        try sockets.last!.announceReady()
+        pool.closeIdle()
+        XCTAssertFalse(sockets.last!.closed)
+        beforeSuspension.leave()
+        pool.closeIdle()
+        XCTAssertTrue(sockets.last!.closed)
+
+        // One in use stays with who is on it, who still hears of its end.
+        let underWay = try join()
+        let old = sockets.last!
+        try old.announceReady()
+        pool.networkChanged()
+        XCTAssertFalse(old.closed)
+        let next = try join()
+        XCTAssertFalse(sockets.last! === old)
+        old.failed?(TransportFailure.invalid("Gone"))
+        XCTAssertEqual(losses, 1)
+        XCTAssertTrue(old.closed)
+        XCTAssertFalse(sockets.last!.closed)
+        underWay.leave()
+        next.leave()
+    }
+
+    @MainActor func testANewPathIsToldBeforeALinkOpensOverIt() {
+        let pool = MachineConnections(scheduler: FakeScheduler(), monitorPaths: false)
+        let links = FakeLinks()
+        var opened: [Int] = []
+        pool.networkChanged = { opened.append(links.all.count) }
+        pool.setScene("scene", foreground: true)
+        let lease = pool.hold(machineID: "machine", open: links.open, events: .ignored)
+        pool.pathChanged(to: NetworkIdentity(reachable: true, interface: "en0"))
+        XCTAssertEqual(opened, [])
+        pool.pathChanged(to: NetworkIdentity(reachable: true, interface: "pdp_ip0"))
+        XCTAssertEqual(opened, [1])
+        XCTAssertEqual(links.all.count, 2)
+        // iOS tells of the same network again when its quality changes, which the attempt under way survives.
+        pool.pathChanged(to: NetworkIdentity(reachable: true, interface: "pdp_ip0"))
+        XCTAssertEqual(opened, [1])
+        XCTAssertEqual(links.all.count, 2)
+        XCTAssertEqual(links.last.closes, 0)
+        lease.release()
+        pool.disconnectAll()
     }
 
     @MainActor func testExpiredIceAnswerFailsBeforeGathering() throws {
@@ -442,7 +549,7 @@ final class BrokerAndLifecycleTests: XCTestCase {
         try socket.receive(
             .object(["type": .string("ice"), "id": iceID, "servers": .array([]), "expiresAt": .number(99)]))
         XCTAssertEqual(failures, 1)
-        XCTAssertEqual(pool.socketCount, 0)
+        XCTAssertTrue(socket.closed)
         first.leave()
     }
 
@@ -472,6 +579,80 @@ final class BrokerAndLifecycleTests: XCTestCase {
         XCTAssertTrue(socket.closed)
     }
 
+    @MainActor func testAGlanceAtAnotherAppKeepsTheLink() {
+        let scheduler = FakeScheduler()
+        let pool = MachineConnections(scheduler: scheduler, monitorPaths: false)
+        let links = FakeLinks()
+        var slept = 0
+        pool.stayAwake = { _ in { slept += 1 } }
+        pool.setScene("scene", foreground: true)
+        let lease = pool.hold(machineID: "machine", open: links.open, events: .ignored)
+        links.last.events.opened()
+        pool.setScene("scene", foreground: false, lingers: true)
+        XCTAssertNoThrow(try lease.send("still open"))
+        pool.setScene("scene", foreground: true)
+        XCTAssertEqual(slept, 1)
+        scheduler.advance()
+        XCTAssertEqual(links.all.count, 1)
+        XCTAssertEqual(links.last.closes, 0)
+        pool.disconnectAll()
+    }
+
+    @MainActor func testLinksCloseBeforeTheAppIsSuspended() {
+        let scheduler = FakeScheduler()
+        let pool = MachineConnections(scheduler: scheduler, monitorPaths: false)
+        let links = FakeLinks()
+        var slept = 0
+        var expire: (@MainActor () -> Void)?
+        pool.stayAwake = { expired in
+            expire = expired
+            return { slept += 1 }
+        }
+        var closesHeard: [Int] = []
+        pool.closedInBackground = { closesHeard.append(links.last.closes) }
+        pool.setScene("scene", foreground: true)
+        _ = pool.hold(machineID: "machine", open: links.open, events: .ignored)
+        links.last.events.opened()
+        pool.setScene("scene", foreground: false, lingers: true)
+        XCTAssertEqual(closesHeard, [])
+        scheduler.advance()
+        XCTAssertEqual(links.last.closes, 1)
+        XCTAssertEqual(closesHeard, [1])
+        // The goodbye still has to leave the phone.
+        XCTAssertEqual(slept, 0)
+        scheduler.advance()
+        XCTAssertEqual(slept, 1)
+        pool.setScene("scene", foreground: true)
+        XCTAssertEqual(links.all.count, 2)
+        links.last.events.opened()
+        pool.setScene("scene", foreground: false, lingers: true)
+        expire?()
+        scheduler.advance()
+        XCTAssertEqual(links.last.closes, 1)
+        XCTAssertEqual(slept, 2)
+        pool.setScene("scene", foreground: true)
+        pool.setScene("scene", foreground: false)
+        XCTAssertEqual(links.last.closes, 1)
+        XCTAssertEqual(slept, 2)
+        pool.disconnectAll()
+    }
+
+    @MainActor func testALinkThatDropsBehindAnotherAppReopensOnReturn() {
+        let scheduler = FakeScheduler()
+        let pool = MachineConnections(scheduler: scheduler, monitorPaths: false)
+        let links = FakeLinks()
+        pool.stayAwake = { _ in {} }
+        pool.setScene("scene", foreground: true)
+        _ = pool.hold(machineID: "machine", open: links.open, events: .ignored)
+        links.last.events.opened()
+        pool.setScene("scene", foreground: false, lingers: true)
+        links.last.events.closed(TransportFailure.invalid("Network lost"))
+        XCTAssertEqual(links.all.count, 1)
+        pool.setScene("scene", foreground: true)
+        XCTAssertEqual(links.all.count, 2)
+        pool.disconnectAll()
+    }
+
     @MainActor func testMultipleScenesOneMachineAndReconnectCancellation() {
         let scheduler = FakeScheduler()
         let pool = MachineConnections(scheduler: scheduler, monitorPaths: false)
@@ -494,8 +675,9 @@ final class BrokerAndLifecycleTests: XCTestCase {
         XCTAssertEqual(scheduler.pending.count, 1)
         scheduler.advance()
         XCTAssertEqual(links.all.count, 3)
-        pool.pathChanged(fingerprint: "wifi", reachable: true)
-        pool.pathChanged(fingerprint: "cellular", reachable: true)
+        pool.pathChanged(to: NetworkIdentity(reachable: true, interface: "en0"))
+        XCTAssertEqual(links.all.count, 3)
+        pool.pathChanged(to: NetworkIdentity(reachable: true, interface: "pdp_ip0"))
         XCTAssertEqual(links.all.count, 4)
         first.release()
         XCTAssertEqual(pool.machineCount, 1)
@@ -509,6 +691,6 @@ final class BrokerAndLifecycleTests: XCTestCase {
         scheduler.advance()
         XCTAssertEqual(pool.machineCount, 0)
         XCTAssertEqual(links.all.count, 4)
-        pool.shutdown()
+        pool.disconnectAll()
     }
 }

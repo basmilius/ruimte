@@ -1,3 +1,4 @@
+import { provideLaunchParts } from '@/browser/launch-parts';
 import { CANVAS_NODE_KINDS } from '@/canvas/node-kinds';
 import { DATABASE_TAB_BODY } from '@/database/tab-body';
 import { DATABASE_TAB_DRAG } from '@/database/tab-drag';
@@ -10,6 +11,8 @@ import { EXTENSION_VIEW_KIND } from '@/extensions/view-kind';
 import { SESSION_TAB_BODY } from '@/files/tab-body';
 import { FILE_VIEW_KIND } from '@/files/view-kind';
 import { DIFF_TAB_DRAG } from '@/git/tab-drag';
+import { PageLaunchPlate } from '@/launches/PageLaunchPlate';
+import { SplashLaunches } from '@/launches/SplashLaunches';
 import { NODE_BODY_KINDS, NODE_VIEW_KINDS } from '@/nodes/node-kinds';
 import { ARTIFACT_NODE_KIND, ARTIFACT_VIEW_KIND } from '@/output/node-kind';
 import { ARTIFACT_TAB_BODY } from '@/output/tab-body';
@@ -45,6 +48,7 @@ export function installWorkspaceSurfaces(): void {
         DESIGN_VIEW_KIND,
         DATABASE_VIEW_KIND
     );
+    provideLaunchParts({ Splash: SplashLaunches, Plate: PageLaunchPlate });
     tabBodyRegistry.add(DATABASE_TAB_BODY, ARTIFACT_TAB_BODY, SESSION_TAB_BODY);
     tabDragRegistry.add(DATABASE_TAB_DRAG, ARTIFACT_TAB_DRAG, DIFF_TAB_DRAG, WINDOW_VIEW_TAB_DRAG);
 }

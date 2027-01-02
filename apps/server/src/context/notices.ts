@@ -39,7 +39,7 @@ const CORRECTION_TEXT =
  * works on, when it has one. The rule on wakes is the one the daemon enforces; without it an agent
  * answers and then waits for a reply that never comes on its own.
  */
-export function messageText(count: number, notices: readonly Notice[] = [], giver: string | null = null): string {
+export function messageText(count: number, notices: readonly Notice[], giver: string | null): string {
     const corrections = notices.filter((notice) => notice.from === giver).length;
 
     if (corrections > 0 && corrections === notices.length) {

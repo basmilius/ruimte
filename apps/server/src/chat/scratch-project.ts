@@ -1,8 +1,15 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CodedError } from '@adecore/agents';
-import { isEmptyChatView, type ProjectChatView, type ProjectNewChatPayload, type ProjectNewChatResult, type ProjectView } from '@ruimte/contracts';
-import { git } from '../git/run.ts';
+import {
+    isEmptyChatView,
+    type ProjectChatView,
+    type ProjectNewChatPayload,
+    type ProjectNewChatResult,
+    type ProjectSummary,
+    type ProjectView
+} from '@ruimte/contracts';
+import { repositoryRoot } from '../git/run.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import { newChatId } from '../projects/scratch-folder.ts';
 
@@ -19,7 +26,7 @@ type ChatWritten = (chatId: string) => Promise<boolean>;
 type CheckoutProbe = (folder: string) => Promise<boolean>;
 
 async function insideGitCheckout(folder: string): Promise<boolean> {
-    return (await git(['rev-parse', '--show-toplevel'], folder)) !== null;
+    return (await repositoryRoot(folder)) !== null;
 }
 
 export interface ScratchChatOptions {
@@ -48,6 +55,17 @@ export function reusableChat(views: readonly ProjectView[], payload: ProjectNewC
     );
 }
 
+/* The Chats project, made the first time a chat needs it. */
+export async function scratchProject(store: ProjectStore, insideCheckout: CheckoutProbe = insideGitCheckout): Promise<ProjectSummary> {
+    await mkdir(store.home, { recursive: true, mode: 0o700 });
+    /* A scratch project inside a checkout would put every chat's folder in someone's repository,
+       and its project files in their commits. */
+    if (await insideCheckout(store.home)) {
+        throw new ScratchError('scratch-unavailable', `${store.home} is inside a git checkout`);
+    }
+    return store.ensureProject(store.scratchFolder, { name: SCRATCH_NAME, icon: { kind: 'lucide', value: 'messages-square' } });
+}
+
 /*
  * A chat outside any project. It is a chat view in the machine's scratch project, which the daemon
  * makes the first time one is asked for, and it works in a folder of its own under it, named after
@@ -56,14 +74,8 @@ export function reusableChat(views: readonly ProjectView[], payload: ProjectNewC
  * made beside it, and every client asking gets the same one.
  */
 export async function newScratchChat(store: ProjectStore, payload: ProjectNewChatPayload, options: ScratchChatOptions = {}): Promise<ProjectNewChatResult> {
-    const { written = async () => false, insideCheckout = insideGitCheckout } = options;
-    await mkdir(store.home, { recursive: true, mode: 0o700 });
-    /* A scratch project inside a checkout would put every chat's folder in someone's repository,
-       and its project files in their commits. */
-    if (await insideCheckout(store.home)) {
-        throw new ScratchError('scratch-unavailable', `${store.home} is inside a git checkout`);
-    }
-    const summary = await store.ensureProject(store.scratchFolder, { name: SCRATCH_NAME, icon: { kind: 'lucide', value: 'messages-square' } });
+    const { written = async () => false, insideCheckout } = options;
+    const summary = await scratchProject(store, insideCheckout);
     // Read outside the lock: loading a chat's thread must never wait on a write of this project.
     const marked = (await store.read(summary.projectId)).views.filter(isEmptyChatView);
     const spoken = new Set<string>();

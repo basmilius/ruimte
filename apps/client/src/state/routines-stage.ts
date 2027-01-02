@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 
-interface RoutineRef {
+export interface RoutineRef {
+    /* The machine it is on, where the stage shows more than one. */
+    endpointId?: string;
     projectId: string;
     routineId: string;
 }
@@ -46,6 +48,10 @@ export function toggleRoutines(): void {
 
 export function showRoutine(routine: RoutineRef | null, runId: string | null = null): void {
     useRoutinesStage.setState({ open: true, routine, runId });
+}
+
+export function showRoutineRun({ projectId, routineId, runId }: RoutineRef & { runId: string }): void {
+    showRoutine({ projectId, routineId }, runId);
 }
 
 export function stepWeek(delta: number): void {

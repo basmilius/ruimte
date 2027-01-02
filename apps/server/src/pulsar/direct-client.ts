@@ -10,7 +10,6 @@ import {
     DIRECT_COMPRESSION,
     DIRECT_PING_TICK_MS,
     DIRECT_STREAM_COMPRESSION,
-    ICE_GATHER_TIMEOUT_MS,
     directPingFrame,
     DIRECT_CHANNEL_LABEL,
     daemonProvedItself,
@@ -25,17 +24,25 @@ import {
 import type { IceServer, SignalEnvelope, SignalOfferAccess } from '@ruimte/pulsar';
 import { verifySignature } from '@ruimte/pulsar/verify-node';
 import { RTCPeerConnection, type RTCDataChannel, type RTCIceCandidateInit } from 'werift';
-import { signMessage } from '../auth/keys.ts';
 import { bestEffort } from '../best-effort.ts';
+import { jsonOrNull } from '../json-or-null.ts';
+import type { Timers } from '../timers.ts';
+import { readTheLine } from './congestion.ts';
 import { AUTHENTICATED_FRAME_CHARS, directChannel, fromWerift, UNAUTHENTICATED_FRAME_CHARS, type DirectChannel } from './data-channel.ts';
+import { BROKER_GATHER_MS, gatherFirstRoutes } from './first-routes.ts';
+import { preferDirect } from './prefer-direct.ts';
+import { closePeer } from './relay-release.ts';
+import { checkWhenHeard } from './triggered-checks.ts';
 
 // How long a close waits for the channel's stream reset to be answered before the peer goes anyway.
 const CLOSE_GRACE_MS = 2_000;
 
-export type PeerPieceAnswer = { kind: 'binary'; size: number; offset: number; bytes: Uint8Array<ArrayBuffer> } | { kind: 'json'; result: unknown };
+// Every signal counts against the broker's limit for this machine's address.
+const MAX_LATE_ROUTES = 4;
+
+type PeerPieceAnswer = { kind: 'binary'; size: number; offset: number; bytes: Uint8Array<ArrayBuffer> } | { kind: 'json'; result: unknown };
 
 export type DirectCredential =
-    | { kind: 'key'; publicKey: string; privateKey: string; daemonId: string; daemonPublicKey: string }
     // A key this process only signs with and never holds, such as the peer key behind `PeerKey`.
     | { kind: 'signer'; publicKey: string; sign(message: string): string | Promise<string>; daemonId: string; daemonPublicKey: string }
     | { kind: 'secret'; secret: string; daemonId: string }
@@ -43,8 +50,7 @@ export type DirectCredential =
     | { kind: 'none' };
 
 interface DirectClientOptions {
-    stunServers: string[];
-    /* ICE servers with their credentials, such as the broker's TURN; used in place of `stunServers` when given. */
+    /* STUN and TURN servers, the broker's with their credentials; without any the client finds its local addresses only. */
     iceServers?: IceServer[];
     /* Sends a signal towards the daemon; whatever it answers goes into `receiveSignal`. */
     signal(envelope: SignalEnvelope): void;
@@ -54,6 +60,10 @@ interface DirectClientOptions {
     timeoutMs?: number;
     /* Pings a quiet channel the way the app does, and closes it when nothing answers; off unless asked. */
     ping?: { idleMs?: number; timeoutMs?: number };
+    /* werift's peer connection unless a test says otherwise. */
+    createPeer?(configuration: ConstructorParameters<typeof RTCPeerConnection>[0]): RTCPeerConnection;
+    /* The clock of the way to a direct route (`preferDirect`); the real one unless a test runs a faster one. */
+    routeTimers?: Timers;
 }
 
 interface Pending {
@@ -64,12 +74,12 @@ interface Pending {
 
 /*
  * The client side of a direct connection outside a browser, on werift: the link of one daemon to
- * another (`remote/peer-connection.ts`), the Docker bench, the probe and the tests. The app uses the
- * browser's own `RTCPeerConnection` (`WebRtcLink` in the client), which speaks the same frames.
+ * another (`peer/giver/peer-connection.ts`), the Docker bench, the latency measurement
+ * (`scripts/measure-latency.ts`) and the tests. The app uses the browser's own `RTCPeerConnection`
+ * (`WebRtcLink` in the client), which speaks the same frames.
  */
 export class DirectClient {
     readonly connectionId = randomBytes(12).toString('base64url');
-    readonly timings = { channelOpenMs: 0, authenticatedMs: 0 };
     private readonly options: DirectClientOptions;
     private readonly peer: RTCPeerConnection;
     private readonly pending = new Map<string, Pending>();
@@ -78,6 +88,7 @@ export class DirectClient {
     private channel: DirectChannel | null = null;
     private raw: RTCDataChannel | null = null;
     private closing = false;
+    private settleRoute: () => void = () => undefined;
     private offerSdp: string | null = null;
     private pendingCandidates: RTCIceCandidateInit[] | null = [];
     private answered: (sdp: string) => void = () => undefined;
@@ -90,8 +101,10 @@ export class DirectClient {
     constructor(options: DirectClientOptions) {
         this.options = options;
 
-        this.peer = new RTCPeerConnection({
-            iceServers: options.iceServers ?? options.stunServers.map((urls) => ({ urls })),
+        const createPeer = options.createPeer ?? ((configuration) => new RTCPeerConnection(configuration));
+
+        this.peer = createPeer({
+            iceServers: options.iceServers ?? [],
             iceUseDefaultStunServer: false
         });
     }
@@ -121,8 +134,9 @@ export class DirectClient {
 
     /* Offers, waits for the channel and runs the handshake; rejects with what the daemon or ICE said. */
     async open(): Promise<{ ticket: string | null }> {
-        const started = Date.now();
         const raw = this.peer.createDataChannel(DIRECT_CHANNEL_LABEL, { ordered: true });
+        readTheLine(this.peer);
+        checkWhenHeard(this.peer);
         const channel = directChannel(fromWerift(raw));
         this.raw = raw;
         this.channel = channel;
@@ -131,11 +145,10 @@ export class DirectClient {
             // A machine that refuses the offer says so at once, so a refused attempt does not wait out the timeout.
             this.refused = (reason) => reject(new CodedError(reason, `The machine closed the attempt: ${reason}`));
         });
-        await this.peer.setLocalDescription(await this.peer.createOffer());
-        await bestEffort(
-            'waitFor',
-            waitFor(() => this.peer.iceGatheringState === 'complete', ICE_GATHER_TIMEOUT_MS)
-        );
+        const created = await this.peer.createOffer();
+        await gatherFirstRoutes(this.peer, BROKER_GATHER_MS);
+        await this.peer.setLocalDescription(created);
+        const sendLaterRoutes = this.keepLaterRoutes();
         this.offerSdp = this.peer.localDescription!.sdp;
         const offer = this.options.access
             ? { kind: 'offer' as const, sdp: this.offerSdp, access: this.options.access }
@@ -151,6 +164,7 @@ export class DirectClient {
         }
 
         this.pendingCandidates = null;
+        sendLaterRoutes();
         const binding = channelBinding(this.offerSdp, answerSdp);
         // Listening before the channel opens, since the daemon speaks first the moment it does.
         const handshake = this.handshake(channel, binding);
@@ -161,9 +175,12 @@ export class DirectClient {
             timeoutMs,
             'The channel did not open'
         );
-        this.timings.channelOpenMs = Date.now() - started;
         const verdict = await withTimeout(handshake, timeoutMs, 'The handshake did not finish');
-        this.timings.authenticatedMs = Date.now() - started;
+
+        if (!this.closing) {
+            this.settleRoute = preferDirect(this.peer, { timers: this.options.routeTimers });
+        }
+
         if (this.options.ping) {
             this.liveness = new ChannelLiveness({
                 ping: (id) => void this.send(directPingFrame(id)),
@@ -180,12 +197,44 @@ export class DirectClient {
         return verdict;
     }
 
-    get isOpen(): boolean {
-        return this.channel?.isOpen === true;
+    /*
+     * Holds the routes found after the offer left until the returned function runs, since a machine has no use for
+     * one before it answered. Its own addresses were in the offer, so only the routes a server gives follow.
+     */
+    private keepLaterRoutes(): () => void {
+        const waiting: RTCIceCandidateInit[] = [];
+        let sent = 0;
+        let answered = false;
+
+        const send = ({ candidate = '', sdpMid = null, sdpMLineIndex = null }: RTCIceCandidateInit): void => {
+            if (this.closing || this.channel?.isOpen === true || sent >= MAX_LATE_ROUTES || candidate.includes(' typ host')) {
+                return;
+            }
+
+            sent += 1;
+            this.options.signal({ connectionId: this.connectionId, signal: { kind: 'candidate', candidate, sdpMid, sdpMLineIndex } });
+        };
+
+        this.peer.onIceCandidate.subscribe((candidate) => {
+            if (!candidate) {
+                return;
+            }
+
+            if (answered) {
+                send(candidate);
+            } else {
+                waiting.push(candidate);
+            }
+        });
+
+        return () => {
+            answered = true;
+            waiting.forEach(send);
+        };
     }
 
-    get compression(): DirectCompression | null {
-        return this.channel?.compression ?? null;
+    get isOpen(): boolean {
+        return this.channel?.isOpen === true;
     }
 
     send(frame: string): number {
@@ -245,6 +294,8 @@ export class DirectClient {
             return;
         }
         this.closing = true;
+        this.settleRoute();
+
         if (this.livenessTimer !== null) {
             clearInterval(this.livenessTimer);
             this.livenessTimer = null;
@@ -259,7 +310,7 @@ export class DirectClient {
            stream reset the channel close starts is the only word the daemon gets. Taking the peer down
            before the reset is answered races it, and a daemon that loses that race waits 30 s for ICE consent. */
         const released = raw === null || raw.readyState === 'closed' ? Promise.resolve() : waitFor(() => raw.readyState === 'closed', CLOSE_GRACE_MS);
-        void released.catch(() => undefined).then(() => bestEffort('peer.close', this.peer.close()));
+        void released.catch(() => undefined).then(() => bestEffort('peer.close', closePeer(this.peer)));
     }
 
     private handshake(channel: DirectChannel, binding: string): Promise<{ ticket: string | null }> {
@@ -268,7 +319,8 @@ export class DirectClient {
         return new Promise((resolve, reject) => {
             channel.onClose(() => reject(new Error('The channel closed during the handshake')));
             channel.receiveWith((raw) => {
-                const frame = parseHandshakeFrame(parsedFrame(raw));
+                // Never `JSON.parse` in a channel callback: what it throws is uncaught, which ends the daemon.
+                const frame = parseHandshakeFrame(jsonOrNull(raw));
                 if (frame === null) {
                     reject(new Error(`The machine sent something other than a handshake: ${raw.slice(0, 120)}`));
                     return;
@@ -322,7 +374,8 @@ export class DirectClient {
         for (const listener of this.frameListeners) {
             listener(raw);
         }
-        const frame = parsedFrame(raw) as { id?: string | null; ok?: boolean; result?: unknown; error?: { code: string; message: string } } | null;
+        // As in the handshake, a throw here would end the daemon.
+        const frame = jsonOrNull(raw) as { id?: string | null; ok?: boolean; result?: unknown; error?: { code: string; message: string } } | null;
         if (frame === null || typeof frame !== 'object' || typeof frame.id !== 'string' || frame.ok === undefined) {
             return;
         }
@@ -372,15 +425,6 @@ export class DirectClient {
 }
 
 /* The answer to a challenge, or null when the machine that sent it is not the one this credential pinned. */
-/* Null for a frame that is no JSON: a throw in a channel callback is uncaught, which ends the daemon. */
-function parsedFrame(raw: string): unknown {
-    try {
-        return JSON.parse(raw);
-    } catch {
-        return null;
-    }
-}
-
 async function proofFor(
     credential: Exclude<DirectCredential, { kind: 'none' }>,
     frame: DirectChallengeFrame,
@@ -393,9 +437,7 @@ async function proofFor(
     if (!(await daemonProvedItself(pinned, frame, binding, verifySignature))) {
         return null;
     }
-    const signer =
-        credential.kind === 'key' ? { publicKey: credential.publicKey, sign: (message: string) => signMessage(credential.privateKey, message) } : credential;
-    return keyProofFrame(signer, credential.daemonId, frame.challenge, binding);
+    return keyProofFrame(credential, credential.daemonId, frame.challenge, binding);
 }
 
 async function waitFor(ready: () => boolean, timeoutMs: number): Promise<void> {

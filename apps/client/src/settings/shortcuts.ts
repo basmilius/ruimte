@@ -4,7 +4,7 @@ import type { KeymapId } from '@adecore/editor/keymap';
 import { KEY_SHORTCUTS, shortcut, shortcutParts, type Shortcut } from '@adecore/ui';
 import i18next from 'i18next';
 import { desktop } from '@/desktop/bridge';
-import { DRAWING_SHORTCUTS } from '@/drawing/shortcuts';
+import { DRAWING_SHORTCUTS, DRAWING_TOOL_KEYS } from '@/drawing/shortcuts';
 import { sameKey } from '@/settings/shortcut-refusal';
 import { WORKSPACE_SHORTCUTS, VIEW_SHORTCUTS } from '@/surface/canvas/shortcuts';
 import { shortcutFor } from '@/surface/editor-keymap';
@@ -97,9 +97,9 @@ function shellRows(shell: string | null, snapshot: OverrideSnapshot): ShortcutRo
 }
 
 /*
- * The shortcuts the handlers bind directly and that no command in `commands.ts` names, per platform, in
- * the category of their area. The list is by hand on purpose: the handlers are chains of conditions, not
- * one table. The categories of the editor are not here: `keyboard-groups.ts` builds them from its keymap.
+ * The keys the handlers bind directly and the command rows placed by hand among them, per platform, in the
+ * category of their area; `arrangeShortcuts` adds the other commands and builds the editor's categories from
+ * its keymap. The list is by hand on purpose: the handlers are chains of conditions, not one table.
  */
 export function shortcutGroups(apple: boolean, snapshot: OverrideSnapshot = overridesSnapshot(), shell: string | null = shellPlatform()): ShortcutGroup[] {
     return [
@@ -165,16 +165,17 @@ export function shortcutGroups(apple: boolean, snapshot: OverrideSnapshot = over
             id: 'drawing',
             title: areaTitle('drawing'),
             shortcuts: [
-                { keys: shortcut('V'), label: say('drawing.select') },
-                { keys: shortcut('H'), label: say('drawing.hand') },
-                { keys: shortcut('R'), label: say('drawing.rectangle') },
-                { keys: shortcut('D'), label: say('drawing.diamond') },
-                { keys: shortcut('O'), label: say('drawing.ellipse') },
-                { keys: shortcut('A'), label: say('drawing.arrow') },
-                { keys: shortcut('L'), label: say('drawing.line') },
-                { keys: shortcut('P'), label: say('drawing.freehand') },
-                { keys: shortcut('T'), label: say('drawing.text') },
-                { keys: shortcut('E'), label: say('drawing.eraser') },
+                { keys: shortcut(DRAWING_TOOL_KEYS.select), label: say('drawing.select') },
+                { keys: shortcut(DRAWING_TOOL_KEYS.hand), label: say('drawing.hand') },
+                { keys: shortcut(DRAWING_TOOL_KEYS.rect), label: say('drawing.rectangle') },
+                { keys: shortcut(DRAWING_TOOL_KEYS.diamond), label: say('drawing.diamond') },
+                { keys: shortcut(DRAWING_TOOL_KEYS.ellipse), label: say('drawing.ellipse') },
+                { keys: shortcut(DRAWING_TOOL_KEYS.arrow), label: say('drawing.arrow') },
+                { keys: shortcut(DRAWING_TOOL_KEYS.line), label: say('drawing.line') },
+                { keys: shortcut(DRAWING_TOOL_KEYS.freehand), label: say('drawing.freehand') },
+                { keys: shortcut(DRAWING_TOOL_KEYS.text), label: say('drawing.text') },
+                { keys: shortcut(DRAWING_TOOL_KEYS.note), label: say('drawing.note') },
+                { keys: shortcut(DRAWING_TOOL_KEYS.eraser), label: say('drawing.eraser') },
                 { keys: shortcut('Q'), label: say('drawing.keepTool') },
                 { keys: DRAWING_SHORTCUTS.lock, label: say('drawing.lock') },
                 { keys: DRAWING_SHORTCUTS.duplicate, label: say('drawing.duplicate') },

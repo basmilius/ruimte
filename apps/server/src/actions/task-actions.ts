@@ -1,6 +1,16 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import { MAX_CHAT_PROMPT_LENGTH, type ActionHandlers } from '@ruimte/actions';
-import { deriveNodeTitle, isAgentKind, isCanvasView, isDesignView, type ProjectContent, type ProjectNode, type Task } from '@ruimte/contracts';
+import {
+    deriveNodeTitle,
+    designNodeChats,
+    isAgentKind,
+    isCanvasView,
+    isDesignNode,
+    viewChats,
+    type ProjectContent,
+    type ProjectNode,
+    type Task
+} from '@ruimte/contracts';
 import { field, orNote } from '../agent-calls/host.ts';
 import { readPromptFile, readResultFile } from '../agent-calls/project-paths.ts';
 import { MAX_RESULT_LENGTH, requireChatParent, taskLine } from '../agent-calls/tasks.ts';
@@ -20,29 +30,22 @@ function isCurrentTask(task: Task, nodeId: string): boolean {
     return task.status === 'open' || (task.parentId === nodeId && task.wake === 'pending');
 }
 
-/* A node of this project, on whatever canvas it sits: a task travels by lineage, not over a canvas. */
-function nodeOf(content: ProjectContent, id: string): ProjectNode | undefined {
-    for (const view of content.views) {
-        if (isCanvasView(view)) {
-            const node = view.nodes.find((candidate) => candidate.id === id);
-            if (node) {
-                return node;
-            }
-        }
-    }
-    return undefined;
+type TaskTarget = Pick<ProjectNode, 'id' | 'kind' | 'title'>;
+
+function chatTarget({ id, name }: { id: string; name: string }): TaskTarget {
+    return { id, kind: 'chat', title: name };
 }
 
-/* The first chat of a design view, which a design agent is once a person kept its design; it goes on taking work from its opener. */
-function keptDesigner(content: ProjectContent, id: string): Pick<ProjectNode, 'id' | 'kind' | 'title'> | undefined {
-    const view = content.views.find((candidate) => candidate.id === id);
-
-    return view !== undefined && isDesignView(view) ? { id, kind: 'chat', title: view.name } : undefined;
-}
-
-/* The agent nodes this caller opened itself, which is the whole of what it may set to work. */
-function openedAgents(content: ProjectContent, caller: string, madeBy: (nodeId: string) => string | null): ProjectNode[] {
-    return content.views.flatMap((view) => (isCanvasView(view) ? view.nodes.filter((node) => isAgentKind(node.kind) && madeBy(node.id) === caller) : []));
+/* Every node of the project, and every chat it keeps as a view of its own or in a design: a task travels by lineage, wherever the agent stands. */
+function targetsIn(content: ProjectContent): TaskTarget[] {
+    return content.views.flatMap((view) =>
+        isCanvasView(view)
+            ? view.nodes.flatMap((node) => [
+                  isDesignNode(node) ? chatTarget({ id: node.id, name: node.title }) : node,
+                  ...designNodeChats(node).map(chatTarget)
+              ])
+            : viewChats(view).map(chatTarget)
+    );
 }
 
 export const taskActions: ActionHandlers<ServerActionContext> = {
@@ -61,22 +64,16 @@ export const taskActions: ActionHandlers<ServerActionContext> = {
         // The caller is judged in its own project, which `project` may have left for another.
         const callerContent = context.origin === undefined ? content : await host.projects.read(context.origin.projectId);
         requireChatParent(callerContent, caller, host.hiddenAgents?.get(caller)?.node.kind);
+        const targets: TaskTarget[] = [...targetsIn(content), ...(host.hiddenAgents?.inProject(place.projectId).map((agent) => agent.node) ?? [])];
         // Only the nodes this same call would accept, so a refusal answers with what can be asked instead.
         const lines = (): string[] =>
             orNote(
-                [
-                    ...openedAgents(content, caller, (id) => host.lineage.madeBy(id)),
-                    ...(host.hiddenAgents
-                        ?.inProject(place.projectId)
-                        .filter((agent) => host.lineage.madeBy(agent.node.id) === caller)
-                        .map((agent) => agent.node) ?? [])
-                ].map((node) => `node\t${node.id}\t${node.kind}\t${field(node.title)}`),
+                targets
+                    .filter((node) => isAgentKind(node.kind) && host.lineage.madeBy(node.id) === caller)
+                    .map((node) => `node\t${node.id}\t${node.kind}\t${field(node.title)}`),
                 'You have opened no agent that is still in this project; agent_start task opens one with a task of its own'
             );
-        const hidden = host.hiddenAgents?.get(nodeId);
-        const target =
-            nodeOf(content, nodeId) ??
-            (hidden?.projectId === place.projectId ? hidden.node : host.lineage.madeBy(nodeId) === caller ? keptDesigner(content, nodeId) : undefined);
+        const target = targets.find((candidate) => candidate.id === nodeId);
         if (!target) {
             const own = ownViewOf(content, nodeId);
             if (own) {

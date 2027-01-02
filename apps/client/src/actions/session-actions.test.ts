@@ -2,36 +2,29 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { ChatState } from '@adecore/agents-react/state';
 import { applyPlanOps } from '@adecore/plan';
 import { ActionRegistry } from '@ruimte/actions';
-import type { ChatForkResult, ChatInfo, ChatItem, ChatRequestSummary, Plan, PlanPersonOp, ProviderInfo, RequestMap, RequestType } from '@ruimte/contracts';
+import type { ChatForkResult, ChatInfo, ChatItem, ChatRequestSummary, Plan, PlanPersonOp, ProviderInfo, RequestType } from '@ruimte/contracts';
 import { PERSON_ACTION_CALL, VOICE_ACTION_CALL } from '@/action-port/perform';
 import { useDocument } from '@/state/document';
 import type { SessionState } from '@/state/sessions';
-import { TransportError, type Transport } from '@/transport-api/transport';
+import { TransportError } from '@/transport-api/transport';
+import { answeringTransport, type Answers } from '../../testing/answering-transport';
+import { chatInfoOf } from '../../testing/chat-info';
 import { fakeProvider } from '../../testing/fake-provider';
 import { confirmed, questionOf } from './action-support';
 import { createClientActionRegistry } from './client-actions';
 import { sessionActions, sessionTitle, type SessionMachine } from './session-actions';
 
-type Answers = { [Type in RequestType]?: (payload: RequestMap[Type]['payload']) => RequestMap[Type]['result'] | Promise<RequestMap[Type]['result']> };
-
 function info(patch: Partial<ChatInfo> = {}): ChatInfo {
-    return {
-        chatId: 'chat',
-        provider: 'claude',
+    return chatInfoOf('chat', {
         cwd: '/work',
         agentSessionId: 'session-1',
-        model: null,
         selection: { model: 'sonnet', options: { effort: 'medium' } },
-        runtimeMode: 'supervised',
         status: 'running',
         running: true,
         activeTurnId: 'turn-2',
-        slashCommands: [],
-        usage: { contextTokens: 0, contextWindow: null, costUsd: 0, turns: 2 },
-        createdAt: 0,
         requests: REQUESTS,
         ...patch
-    };
+    });
 }
 
 const question: ChatItem = {
@@ -187,11 +180,10 @@ interface Fake {
 }
 
 function fake(answers: Answers = {}, machine: Partial<SessionMachine> = {}): Fake {
-    const asked: { type: RequestType; payload: Record<string, unknown> }[] = [];
     const applied: Fake['applied'] = [];
     const retargeted: string[] = [];
     const revealed: Fake['revealed'] = [];
-    const defaults: Answers = {
+    const { transport, asked } = answeringTransport({
         'agent.children': () => ({ nodeIds: ['child-1', 'child-2'] }),
         'chat.cancel': () => ({}),
         'chat.answer': () => ({}),
@@ -220,18 +212,9 @@ function fake(answers: Answers = {}, machine: Partial<SessionMachine> = {}): Fak
             history: { cursor: null },
             source: 'claude-transcript',
             live: true
-        })
-    };
-    const transport = {
-        request: (async (type: RequestType, payload: Record<string, unknown>) => {
-            asked.push({ type, payload });
-            const answer = (answers[type] ?? defaults[type]) as ((payload: unknown) => unknown) | undefined;
-            if (!answer) {
-                throw new Error(`No answer for ${type}`);
-            }
-            return answer(payload);
-        }) as unknown as Transport['request']
-    };
+        }),
+        ...answers
+    });
     let current = plan();
     const registry = new ActionRegistry<void>(
         sessionActions(useDocument, {
@@ -517,6 +500,21 @@ describe('answering', () => {
         const { registry, of } = fake();
         await registry.execute('chat.approve', { chatId: 'chat', requestId: 'perm-1', decision: 'deny', message: 'too broad' }, PERSON_ACTION_CALL);
         expect(of('chat.approve')).toEqual([{ chatId: 'chat', requestId: 'perm-1', decision: 'deny', message: 'too broad' }]);
+    });
+});
+
+describe('answering a computer use card', () => {
+    const answer = (answers: Answers) =>
+        fake(answers).registry.execute('computer.answerApproval', { requestId: 'computer-1', choice: 'once' }, PERSON_ACTION_CALL);
+
+    test('a link that drops is a failure to try again after, never a card that is gone', async () => {
+        const dropped = await answer({
+            'computer.answer': () => {
+                throw new TransportError('timeout', 'The machine did not answer.');
+            }
+        });
+        expect(dropped).toMatchObject({ status: 'failed', error: { code: 'timeout' } });
+        expect(await answer({ 'computer.answer': () => ({ accepted: false }) })).toMatchObject({ status: 'completed', output: { accepted: false } });
     });
 });
 

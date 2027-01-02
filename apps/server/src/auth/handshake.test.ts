@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { AuthTicketPayload } from '@ruimte/contracts';
-import { clientAuthMessage, clientChannelMessage, daemonChallengeMessage, daemonChannelMessage } from '@ruimte/pulsar';
+import { SIGNING_PURPOSES, clientChannelMessage, daemonChannelMessage } from '@ruimte/pulsar';
 import { verifySignature } from '@ruimte/pulsar/verify-node';
 import { tempHomes } from '../temp-home-test-helpers.ts';
 import { AuthStore } from './auth-store.ts';
@@ -67,8 +67,9 @@ describe('Handshake', () => {
         expect(answer.daemon.id).toBe(DAEMON_ID);
         expect(answer.daemon.publicKey).toBe(daemon.publicKey);
         expect(verifySignature(daemon.publicKey, daemonChannelMessage(DAEMON_ID, answer.challenge, BINDING), answer.daemon.signature)).toBe(true);
-        // It signs the binding with the challenge, and not the message the HTTP handshake signs.
-        expect(verifySignature(daemon.publicKey, daemonChallengeMessage(DAEMON_ID, answer.challenge), answer.daemon.signature)).toBe(false);
+        // It signs the binding with the challenge, and not the message without a binding.
+        const unbound = [SIGNING_PURPOSES.daemonChallenge, DAEMON_ID, answer.challenge].join('\n');
+        expect(verifySignature(daemon.publicKey, unbound, answer.daemon.signature)).toBe(false);
         // Another machine's key does not open this, which is the whole of the pinning.
         expect(verifySignature(generateKeyPair().publicKey, daemonChannelMessage(DAEMON_ID, answer.challenge, BINDING), answer.daemon.signature)).toBe(false);
         expect(handshake.challenge(BINDING).challenge).not.toBe(answer.challenge);
@@ -210,7 +211,7 @@ describe('Handshake', () => {
         };
         handshake = new Handshake(racing, identity, () => clock);
         expect(await signIn(key)).toBeNull();
-        expect(await store.hasSession(sessionId)).toBe(false);
+        expect(await store.standing(sessionId)).toBeNull();
     });
 
     test.each([
@@ -228,7 +229,7 @@ describe('Handshake', () => {
         };
         handshake = new Handshake(racing, identity, () => clock);
         expect(await handshake.redeemChannel(proof(key), BINDING)).toBeNull();
-        expect(await store.hasSession(sessionId)).toBe(false);
+        expect(await store.standing(sessionId)).toBeNull();
     });
 
     test('a grant revoked before its channel is registered is no longer granted', async () => {
@@ -259,8 +260,8 @@ describe('Handshake on a direct channel', () => {
         expect(await redeem({ publicKey: key.publicKey, challenge: other, signature: elsewhere })).toBeNull();
 
         const plain = handshake.challenge(BINDING).challenge;
-        const http = signMessage(key.privateKey, clientAuthMessage(DAEMON_ID, plain, key.publicKey));
-        expect(await redeem({ publicKey: key.publicKey, challenge: plain, signature: http })).toBeNull();
+        const unbound = signMessage(key.privateKey, [SIGNING_PURPOSES.clientAuth, DAEMON_ID, plain, key.publicKey].join('\n'));
+        expect(await redeem({ publicKey: key.publicKey, challenge: plain, signature: unbound })).toBeNull();
     });
 
     test('a challenge from one channel cannot be spent on another', () => {

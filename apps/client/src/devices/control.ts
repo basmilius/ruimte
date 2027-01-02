@@ -1,7 +1,6 @@
-import { messageOf } from '@adecore/ui';
 import type { DeviceAction, DeviceInfo } from '@ruimte/contracts';
 import i18next from 'i18next';
-import { useToasts } from '@/state/toasts';
+import { toastFailure } from '@/state/toasts';
 import { deviceClientFor } from '@/workspace/connections';
 
 export interface DeviceControl {
@@ -11,11 +10,6 @@ export interface DeviceControl {
 
 interface DeviceEraser extends DeviceControl {
     action(action: DeviceAction): Promise<unknown>;
-}
-
-/* A refusal of the machine as a toast, for a button that has nowhere else to say it. */
-export function toastDeviceFailure(title: string, error: unknown): void {
-    useToasts.getState().show({ kind: 'error', title, description: messageOf(error) });
 }
 
 export type DeviceActionBody = DeviceAction extends infer Action
@@ -33,11 +27,11 @@ export function runDeviceAction(
 ): void {
     void deviceClientFor(endpointId)
         ?.action({ backendId: device.backendId, platform: device.platform, deviceId: device.deviceId, ...body } as DeviceAction)
-        .catch((error: unknown) => toastDeviceFailure(title, error));
+        .catch((error: unknown) => toastFailure(title, error));
 }
 
 /* Starts or shuts down a device; the answer says whether it went through. */
-export async function controlDevice(client: DeviceControl | null | undefined, device: DeviceInfo, action: 'boot' | 'shutdown'): Promise<boolean> {
+export async function controlDevice(client: DeviceControl | null, device: DeviceInfo, action: 'boot' | 'shutdown'): Promise<boolean> {
     if (!client) {
         return false;
     }
@@ -45,13 +39,13 @@ export async function controlDevice(client: DeviceControl | null | undefined, de
         await client[action](device);
         return true;
     } catch (error: unknown) {
-        toastDeviceFailure(i18next.t(action === 'boot' ? 'panels:devices.startFailed' : 'panels:devices.shutdownFailed', { name: device.name }), error);
+        toastFailure(i18next.t(action === 'boot' ? 'panels:devices.startFailed' : 'panels:devices.shutdownFailed', { name: device.name }), error);
         return false;
     }
 }
 
 /* Shuts the device down and starts it again; a refusal goes to a toast like a start or a stop of its own. */
-export async function restartDevice(client: DeviceControl | null | undefined, device: DeviceInfo): Promise<boolean> {
+export async function restartDevice(client: DeviceControl | null, device: DeviceInfo): Promise<boolean> {
     return (await controlDevice(client, device, 'shutdown')) && (await controlDevice(client, device, 'boot'));
 }
 

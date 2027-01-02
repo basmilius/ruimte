@@ -2,18 +2,14 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { act } from 'react';
 import { useUi } from '@/state/ui';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
-import { everything, typeInto } from '../../testing/dom-helpers';
+import { everything, tabNamed, typeInto } from '../../testing/dom-helpers';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 
 let page: Mounted;
 let release: () => void;
 
-function tab(label: string): HTMLElement | null {
-    return [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((candidate) => candidate.textContent?.trim() === label) ?? null;
-}
-
 function picked(label: string): boolean {
-    return tab(label)?.getAttribute('aria-selected') === 'true';
+    return tabNamed(label)?.getAttribute('aria-selected') === 'true';
 }
 
 beforeEach(async () => {
@@ -31,8 +27,8 @@ afterEach(async () => {
 describe('a section drawn as a tab', () => {
     test('shows the pane of the tab a person picks', async () => {
         await act(async () => useUi.getState().setSettings({ open: true, section: 'general' }));
-        await until(() => tab('Notifications') !== null);
-        await clickOn(tab('Notifications'));
+        await until(() => tabNamed('Notifications') !== null);
+        await clickOn(tabNamed('Notifications'));
         await until(() => everything().includes('Sound pack'));
         expect(useUi.getState().settings.section).toBe('notifications');
         expect(picked('General')).toBe(true);

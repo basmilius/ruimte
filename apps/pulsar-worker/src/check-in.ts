@@ -3,7 +3,7 @@
  * The format is Sentry's: https://develop.sentry.dev/sdk/telemetry/check-ins/
  */
 
-export type CheckInStatus = 'in_progress' | 'ok' | 'error';
+type CheckInStatus = 'in_progress' | 'ok' | 'error';
 
 export interface CheckInMonitor {
     slug: string;

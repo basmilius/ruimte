@@ -1,3 +1,7 @@
+/* The partitions a `<webview>` may name: a browser node's, a sealed HTML preview's, and beside these only one the shell made for another machine. */
+export const BROWSER_PARTITION = 'persist:ruimte';
+export const PREVIEW_PARTITION = 'preview';
+
 export interface BrowserRouteBinding {
     webContentsId: number;
     endpointId: string;

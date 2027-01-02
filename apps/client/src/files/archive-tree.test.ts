@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ArchiveEntry } from '@ruimte/contracts';
-import { archiveTotals, archiveTreePaths, entryPathOf, extractFolderName, freeFolderName, hasArchiveName, isFolderName } from './archive-tree';
+import { archiveTotals, archiveTreePaths, entryPathOf, extractFolderName, hasArchiveName, isFolderName } from './archive-tree';
 
 function file(path: string, size = 1, compressedSize?: number): ArchiveEntry {
     return { path, kind: 'file', size, readable: true, ...(compressedSize === undefined ? {} : { compressedSize }) };
@@ -30,11 +30,6 @@ describe('extracting into a folder', () => {
         expect(extractFolderName('notes.md.gz')).toBe('notes.md');
         expect(extractFolderName('archive')).toBe('archive folder');
         expect(extractFolderName('.zip')).toBe('.zip folder');
-    });
-
-    test('takes the next free name', () => {
-        expect(freeFolderName('site', new Set())).toBe('site');
-        expect(freeFolderName('site', new Set(['site', 'site 2']))).toBe('site 3');
     });
 
     test('takes one name and never a path', () => {

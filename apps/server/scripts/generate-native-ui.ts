@@ -1,11 +1,10 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import { readFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
-import * as intelligentUi from '@adecore/intelligent-ui';
-import { compileUiBlock, type UiBlock, type UiViewNode } from '@adecore/intelligent-ui';
+import { compileUiBlock, UI_CATALOG, UI_CATALOG_VERSION, uiChoiceLabel, type UiBlock, type UiViewNode } from '@adecore/intelligent-ui';
 import { z } from 'zod';
+import { packageDirectory, writeGenerated } from '../../ios/Scripts/generated.ts';
 import { evaluateNativeUi, type NativeUiRequest } from '../src/chat/native-ui';
 
 interface ParityCase {
@@ -95,11 +94,26 @@ const cases: ParityCase[] = [
         name: 'select input',
         source: '$mode = "a"\n<Select value={$mode}><Option value="a">Alpha</Option><Option value="b">Beta</Option>Mode</Select><Summary>Mode {$mode}</Summary>'
     },
-    {
-        name: 'map',
-        source: '$picked = "dom"\n<Map value={$picked}><Place lat={52.0907} lon={5.1214} value="dom" detail="Cathedral tower">Domtoren</Place><Place lat={52.3676} lon={4.9041} value="ams">Amsterdam</Place><Place address="Oudegracht 1, Utrecht" value="gracht">Canal house</Place></Map>'
-    },
     { name: 'model', source: '<Model attachment="att-bracket" alt="Bracket">A printed bracket</Model>' },
+    {
+        name: 'marked table',
+        source: '<Table note="why" total={{name:"All"}} rows={[{name:"a", has:"yes", why:"x"}, {name:"b", has:"Partly: half"}, {name:"c", has:false}, {name:"d", has:"unknown"}, {name:"e", has:"no, never"}]}><Column key="name"/><Column key="has" check={true}/></Table>'
+    },
+    { name: 'noted table', source: '<Table note="why" rows={[{name:"a", why:"x"}]}/>' },
+    { name: 'chart to a target', source: '<Chart kind="bar" target={12} targetLabel="Budget" data={[{label:"a", x:3}]}/>' },
+    {
+        name: 'findings and choices',
+        source: '<Findings><Finding title="Lost" state="unexplained" path="src/a.ts" line={3}/></Findings><Callout tone="info">Look</Callout><Choices><Choice>Go</Choice></Choices>'
+    },
+    {
+        name: 'loose words',
+        source: 'See <Ref url="https://github.com/a/b/pull/3"/> and <Tag>new</Tag>.<Callout tone="info">Look</Callout><Choices><Choice>Go</Choice></Choices>'
+    },
+    { name: 'two components', source: '<Steps><Step state="done">A</Step></Steps><Checks><Check done={true}>B</Check></Checks>' },
+    {
+        name: 'controls and buttons',
+        source: '$on = true\n$n = 1\n<Summary badge="Draft">Head</Summary><Switch value={$on}>On</Switch><NumberField value={$n}>N</NumberField><Button action={@Reset()}>Reset</Button> <Button action={@Reset($n)}>One</Button><Stats><Stat label="N" value={$n}/></Stats>'
+    },
     { name: 'segmented input', source: '$mode = "a"\n<Segmented value={$mode}><Option value="a">A</Option><Option value="b">B</Option></Segmented>' }
 ];
 
@@ -137,27 +151,36 @@ const fixtures = cases.map((fixture, index) => {
 
 const ruimte = resolve(import.meta.dir, '../../..');
 
-function packageDirectory(name: string, from = import.meta.url, entry = name): string {
-    let folder = dirname(createRequire(from).resolve(entry));
-    while (true) {
-        const manifest = resolve(folder, 'package.json');
-        if (existsSync(manifest) && JSON.parse(readFileSync(manifest, 'utf8')).name === name) {
-            return folder;
-        }
-        const parent = dirname(folder);
-        if (parent === folder) {
-            throw new Error(`Could not find the package folder of ${name}`);
-        }
-        folder = parent;
-    }
-}
-
 // The desktop's own table, chart and label rules, which the hand-ported Swift in the app is checked against.
 const agentsReact = packageDirectory('@adecore/agents-react', resolve(ruimte, 'apps/client/package.json'), '@adecore/agents-react/chat/ui');
 const exportsOf = JSON.parse(readFileSync(resolve(agentsReact, 'package.json'), 'utf8')).exports as Record<string, { source: string }>;
 const { uiChartData, uiNodeLabel, uiTableColumns } = await import(resolve(agentsReact, exportsOf['./chat/ui']!.source));
-// Which choices a page may offer; the expectation exists once the shared package has the rule, so an older one only leaves the fixture stale.
-const uiChoiceLabel = (intelligentUi as Record<string, unknown>).uiChoiceLabel as ((choice: UiViewNode) => string | null) | undefined;
+const { uiBlockLayout } = await import(resolve(agentsReact, 'src/chat/ui/intelligent-ui/block-parts.ts'));
+const { uiTableCell } = await import(resolve(agentsReact, 'src/chat/ui/intelligent-ui/table-data.ts'));
+
+// Where the parts of a block stand in its card, by node id.
+function layoutOf(nodes: readonly UiViewNode[]) {
+    const { summary, main, named, loose, parts } = uiBlockLayout(nodes);
+
+    return {
+        summary: summary?.id ?? null,
+        main: main?.id ?? null,
+        named,
+        loose,
+        parts: parts.map((part: { nodes: UiViewNode[]; kind: string; flush: boolean }) => ({
+            nodes: part.nodes.map((node) => node.id),
+            kind: part.kind,
+            flush: part.flush
+        }))
+    };
+}
+
+function marksOf(node: UiViewNode) {
+    const column = uiTableColumns(node).find((entry: { check?: boolean }) => entry.check === true);
+
+    return column === undefined ? {} : { marks: (node.props.rows as Record<string, unknown>[]).map((row) => uiTableCell(row[column.key], column)) };
+}
+
 const presentation = fixtures
     .filter((fixture) => {
         const block = fixture.request.block as ReturnType<typeof compileUiBlock>;
@@ -170,16 +193,16 @@ const presentation = fixtures
                 if (!node.error && node.type !== '$text') {
                     expected[node.id] = {
                         label: uiNodeLabel(node),
-                        ...(node.type === 'Table' ? { columns: uiTableColumns(node) } : {}),
-                        ...(node.type === 'Chart' ? { chart: uiChartData(node.props.data, node.props.kind) } : {}),
-                        ...(node.type === 'Choice' && uiChoiceLabel !== undefined ? { choiceLabel: uiChoiceLabel(node) } : {})
+                        ...(node.type === 'Table' ? { columns: uiTableColumns(node), ...marksOf(node) } : {}),
+                        ...(node.type === 'Chart' ? { chart: uiChartData(node.props.data, node.props.kind, node.props.target) } : {}),
+                        ...(node.type === 'Choice' ? { choiceLabel: uiChoiceLabel(node) } : {})
                     };
                 }
                 visit(node.children);
             }
         };
         visit(result.nodes as UiViewNode[]);
-        return { name, nodes: result.nodes, expected };
+        return { name, nodes: result.nodes, layout: layoutOf(result.nodes as UiViewNode[]), expected };
     });
 
 const bundle = await Bun.build({
@@ -225,10 +248,10 @@ for (const [name, contents] of sources) {
 const header = `// Generated from the shared bounded interpreter by apps/server/scripts/generate-native-ui.ts.\n// Sources: ${digest.digest('hex')}\n`;
 const root = resolve(ruimte, 'apps/ios/Packages/RuimteIntelligentUI');
 const licenses = await Promise.all(
-    ['@adecore/intelligent-ui', 'zod'].map(async (name) => `${name}\n\n${await readFile(resolve(packageDirectory(name), 'LICENSE'), 'utf8')}`)
+    ['@adecore/intelligent-ui', 'zod'].map(async (name) => `${name}\n\n${await readFile(resolve(packageDirectory(name, import.meta.url), 'LICENSE'), 'utf8')}`)
 );
 const bundlePath = resolve(root, 'Sources/RuimteIntelligentUI/Resources/intelligent-ui.js');
-const catalogEntries = Object.entries(intelligentUi.UI_CATALOG) as [string, { group: string }][];
+const catalogEntries = Object.entries(UI_CATALOG) as [string, { group: string }][];
 
 function swiftWords(names: string[]): string {
     return `[${names.map((name) => JSON.stringify(name)).join(', ')}]`;
@@ -238,7 +261,7 @@ function swiftWords(names: string[]): string {
 const catalogSource = `// Generated by apps/server/scripts/generate-native-ui.ts from \`UI_CATALOG\` in \`@adecore/intelligent-ui\`.
 
 public enum UiCatalogData {
-    public static let version = ${intelligentUi.UI_CATALOG_VERSION}
+    public static let version = ${UI_CATALOG_VERSION}
     public static let components: Set<String> = ${swiftWords(catalogEntries.map(([name]) => name))}
     /// The components of the \`links\` group, which the host resolves.
     public static let links: Set<String> = ${swiftWords(catalogEntries.filter(([, entry]) => entry.group === 'links').map(([name]) => name))}
@@ -255,16 +278,7 @@ if (process.argv.includes('--check')) {
     if (!current.startsWith(header)) {
         throw new Error(`Stale generated file: ${bundlePath}`);
     }
-    for (const [destination, contents] of outputs) {
-        if ((await readFile(destination, 'utf8').catch(() => '')) !== contents) {
-            throw new Error(`Stale generated file: ${destination}`);
-        }
-    }
 } else {
     outputs.set(bundlePath, header + (await bundle.outputs[0]!.text()));
-    for (const [destination, contents] of outputs) {
-        await mkdir(dirname(destination), { recursive: true });
-        await writeFile(destination, contents);
-    }
 }
-console.log(`${process.argv.includes('--check') ? 'Checked' : 'Generated'} native UI interpreter and parity fixtures.`);
+await writeGenerated(outputs, 'native UI interpreter and parity fixtures');

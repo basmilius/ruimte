@@ -30,6 +30,8 @@ export const PushSubscribePayloadSchema = z.object({
     approvals: z.boolean(),
     readSync: z.boolean().optional(),
     followAll: z.boolean().optional(),
+    // Whether its widgets take what the machine is doing, beside an alert or in a background push of its own.
+    widgets: z.boolean().optional(),
     activityScope: z.literal('machine').optional(),
     activities: z.boolean().optional(),
     activityNodeId: z.string().min(1).max(256).nullable().optional(),
@@ -59,7 +61,9 @@ export const PushAttentionEntrySchema = z.object({
     issuedAt: z.number().int().nonnegative(),
     readThrough: z.number().int().nonnegative(),
     // When the node's last turn ended, which later alerts leave alone. Absent before a turn ended and from an older machine.
-    finishedAt: z.number().int().nonnegative().optional()
+    finishedAt: z.number().int().nonnegative().optional(),
+    // When a person last read it. Absent before that and from an older machine.
+    readAt: z.number().int().nonnegative().optional()
 });
 export type PushAttentionEntry = z.infer<typeof PushAttentionEntrySchema>;
 export const PushAttentionResultSchema = z.object({

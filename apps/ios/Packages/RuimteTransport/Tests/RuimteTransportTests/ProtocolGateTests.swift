@@ -32,6 +32,13 @@ private func event(_ name: String) -> String {
         #expect(frame["payload"]?["client"]?.stringValue == "ios")
     }
 
+    @Test func aQuestionThatTraveledWithTheProofIsNotAskedAgain() {
+        let probe = GateProbe()
+        probe.gate.start()
+        probe.gate.start()
+        #expect(probe.sent.count == 1)
+    }
+
     @Test func startTellsTheMachineWhatThisAppRunsOn() throws {
         var sent: [String] = []
         let gate = ProtocolGate(
@@ -45,8 +52,19 @@ private func event(_ name: String) -> String {
                 == .object([
                     "client": .string("ios"), "clientVersion": .string("0.31.0"), "clientOs": .string("ipados"),
                     "clientOsVersion": .string("27.1"), "clientDevice": .string("tablet"),
-                    "clientFeatures": .array([.string("tolerantWire")]),
+                    "clientFeatures": .array([.string("tolerantWire"), .string("leanChats")]),
                 ]))
+    }
+
+    @Test func startSaysThatNobodyLooksAtTheApp() throws {
+        var sent: [String] = []
+        let gate = ProtocolGate(
+            send: { sent.append($0) }, open: { _ in }, message: { _ in }, refuse: { _ in },
+            identity: ClientIdentity(inBackground: true))
+        gate.start()
+        let text = try #require(sent.first)
+        let payload = try JSONValue.decode(Data(text.utf8))["payload"]
+        #expect(payload?["clientInBackground"] == .bool(true))
     }
 
     @Test func startLeavesOutWhatIsUnknown() throws {
@@ -57,7 +75,11 @@ private func event(_ name: String) -> String {
         let text = try #require(sent.first)
         let payload = try JSONValue.decode(Data(text.utf8))["payload"]
         #expect(
-            payload == .object(["client": .string("ios"), "clientFeatures": .array([.string("tolerantWire")])]))
+            payload
+                == .object([
+                    "client": .string("ios"),
+                    "clientFeatures": .array([.string("tolerantWire"), .string("leanChats")]),
+                ]))
     }
 
     @Test func aMachineWithoutFeaturesIsRefusedAsOlder() throws {
@@ -94,7 +116,7 @@ private func event(_ name: String) -> String {
     @Test func aLinkThatReportsFeaturesHandsThemToEveryMemberBeforeItOpens() {
         let connections = MachineConnections(scheduler: TaskTransportScheduler(), monitorPaths: false)
         connections.setScene("scene", foreground: true)
-        defer { connections.shutdown() }
+        defer { connections.disconnectAll() }
         let links = FakeLinks()
         var order: [String] = []
         let member = LinkEvents(

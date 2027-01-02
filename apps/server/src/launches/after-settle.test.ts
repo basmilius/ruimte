@@ -1,10 +1,12 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { join, resolve } from 'node:path';
+import { OutboxWorker } from '@adecore/agents/coordination';
 import type { ChatItem, LaunchStatus } from '@ruimte/contracts';
-import type { OutboxEntry, OutboxWork, RunAfterSettleEntry } from '../outbox/outbox.ts';
+import { OutboxStore, type OutboxEntry, type OutboxWork, type RunAfterSettleEntry } from '../outbox/outbox.ts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
+import { settle as flush, turnOver } from '../testing/settle.ts';
 import { AfterSettleLaunches, AfterSettleStore, type AfterSettleDeps } from './after-settle.ts';
-import type { ResolvedLaunch } from './store.ts';
+import { LaunchError, type ResolvedLaunch } from './store.ts';
 
 const WORKTREE = resolve('/worktrees/repo-fix');
 
@@ -17,6 +19,7 @@ let home: string;
 let now: number;
 let store: AfterSettleStore;
 let chats: Map<string, FakeChat>;
+let stored: Map<string, FakeChat>;
 let entries: OutboxEntry[];
 let notes: Array<{ chatId: string; noteId: string; note: string; preamble: string }>;
 let started: Array<{ cwd: string; worktree: string }>;
@@ -25,6 +28,9 @@ let running: boolean;
 let worktrees: string[];
 let peerChats: Set<string>;
 let finish: (status: Partial<LaunchStatus>) => void;
+let ended: Promise<LaunchStatus> | null;
+let woken: string[];
+let tested: string[];
 let settle: AfterSettleLaunches;
 
 function turn(id: string, state: 'running' | 'done' | 'aborted' | 'error', endedAt: number | null = 2_000): ChatItem {
@@ -35,15 +41,44 @@ function chat(overrides: Record<string, unknown> = {}, items: ChatItem[] = [turn
     return { info: { cwd: join(WORKTREE, 'src'), activeTurnId: null, status: 'idle', ...overrides }, items };
 }
 
+/* The launch runs from now on until `finish`. */
+function take(): Promise<LaunchStatus> {
+    running = true;
+    ended = new Promise<LaunchStatus>((resolve) => {
+        finish = (status) => {
+            running = false;
+            ended = null;
+            resolve({ stopped: false, exitCode: 0, ...status } as LaunchStatus);
+        };
+    });
+
+    return ended;
+}
+
 function deps(): AfterSettleDeps {
     return {
         store,
+        tests: {
+            filesOf: async () => {
+                tested.push(`files, ${started.length} started`);
+
+                return { commit: 'c1', tree: 't1' };
+            },
+            running: (path, { name }) => void tested.push(`running ${path} ${name}`),
+            waiting: (path) => void tested.push(`waiting ${path}`),
+            held: (path) => void tested.push(`held ${path}`),
+            lapsed: (path) => void tested.push(`lapsed ${path}`),
+            ended: (path, _launch, files, { exitCode }) => void tested.push(`ended ${path} ${files?.tree} ${exitCode}`)
+        },
         chats: {
             get: (chatId: string) => {
                 const found = chats.get(chatId);
                 return found === undefined ? undefined : { info: found.info, thread: { list: () => found.items } };
             },
             isLoading: () => false,
+            loaded: async () => undefined,
+            hasStored: async (chatId: string) => stored.has(chatId),
+            create: async ({ chatId }: { chatId: string }) => chats.set(chatId, stored.get(chatId)!),
             deliverNote: async (chatId: string, delivery: { noteId: string; note: string; preamble: string }) => {
                 if (notes.some((note) => note.chatId === chatId && note.noteId === delivery.noteId)) {
                     return false;
@@ -62,13 +97,9 @@ function deps(): AfterSettleDeps {
                     return { outcome: 'running' };
                 }
                 started.push({ cwd: resolved.cwd, worktree });
-                return {
-                    outcome: 'started',
-                    ended: new Promise<LaunchStatus>((resolve) => {
-                        finish = (status) => resolve({ stopped: false, exitCode: 0, ...status } as LaunchStatus);
-                    })
-                };
-            }
+                return { outcome: 'started', ended: take() };
+            },
+            ended: () => ended
         },
         projectOf: (chatId) => (chats.has(chatId) ? 'p1' : null),
         isPeerChat: (chatId) => peerChats.has(chatId),
@@ -78,7 +109,8 @@ function deps(): AfterSettleDeps {
         ofKind: () => entries as RunAfterSettleEntry[],
         enqueue: async (projectId: string, target: string, work: OutboxWork) => {
             entries.push({ ...work, id: `entry-${entries.length}`, projectId, target, createdAt: now, attempts: 0, notBefore: now } as OutboxEntry);
-        }
+        },
+        wake: (chatId) => void woken.push(chatId)
     };
 }
 
@@ -86,9 +118,10 @@ function tell(chatId: string): void {
     settle.chatEvent({ event: 'chat.event', payload: { chatId, event: { type: 'info' } } } as never);
 }
 
-async function flush(): Promise<void> {
-    for (let i = 0; i < 10; i++) {
-        await Promise.resolve();
+/* The outbox writes its entries to disk, so this lets the event loop turn until it got there. */
+async function until(check: () => boolean): Promise<void> {
+    while (!check()) {
+        await turnOver();
     }
 }
 
@@ -104,6 +137,7 @@ beforeEach(async () => {
     now = 0;
     store = new AfterSettleStore({ path: join(home, 'launch-after-settle.json'), now: () => now });
     chats = new Map();
+    stored = new Map();
     entries = [];
     notes = [];
     started = [];
@@ -112,6 +146,9 @@ beforeEach(async () => {
     worktrees = [WORKTREE];
     peerChats = new Set();
     finish = () => undefined;
+    ended = null;
+    woken = [];
+    tested = [];
     settle = new AfterSettleLaunches(deps());
 });
 
@@ -194,6 +231,38 @@ describe('owing a run when a worktree chat settles', () => {
     });
 });
 
+describe('worktrees that cannot be read', () => {
+    test('the next event of the turn asks again', async () => {
+        const error = spyOn(console, 'error').mockImplementation(() => undefined);
+        let broken = true;
+
+        settle = new AfterSettleLaunches({
+            ...deps(),
+            worktreesOf: async () => {
+                if (broken) {
+                    throw new Error('git was killed');
+                }
+                return worktrees;
+            }
+        });
+
+        try {
+            await choose('run-tests');
+            chats.set('chat-1', chat());
+            tell('chat-1');
+            await flush();
+            expect(entries).toEqual([]);
+            expect(error).toHaveBeenCalledTimes(1);
+            broken = false;
+            tell('chat-1');
+            await flush();
+            expect(entries).toHaveLength(1);
+        } finally {
+            error.mockRestore();
+        }
+    });
+});
+
 describe('a chat another machine gave its task', () => {
     test('owes nothing when it settles in a worktree', async () => {
         await choose('run-tests');
@@ -239,6 +308,25 @@ describe('running it', () => {
         });
     });
 
+    test('the worktree hears what ran on the files from before the start, and how it ended', async () => {
+        await settle.handle(await owed());
+        finish({ exitCode: 1 });
+        await flush();
+
+        expect(tested).toEqual([`lapsed ${WORKTREE}`, 'files, 0 started', `running ${WORKTREE} Run tests`, `ended ${WORKTREE} t1 1`]);
+    });
+
+    test('the worktree hears that its run waits for its turn, and once that no longer comes', async () => {
+        void take();
+        const entry = await owed();
+        await settle.handle(entry);
+        expect(tested.at(-1)).toBe(`waiting ${WORKTREE}`);
+
+        await choose(null);
+        await settle.handle(entry);
+        expect(tested.at(-1)).toBe(`lapsed ${WORKTREE}`);
+    });
+
     test('runs once per settled turn, across a restart too', async () => {
         const entry = await owed();
         await settle.handle(entry);
@@ -256,6 +344,7 @@ describe('running it', () => {
 
     test('a later turn that settles runs it again', async () => {
         await settle.handle(await owed());
+        finish({ exitCode: 0 });
         chats.set('chat-1', chat({}, [turn('turn-1', 'done'), turn('turn-2', 'done', 3_000)]));
         tell('chat-1');
         await flush();
@@ -268,22 +357,128 @@ describe('running it', () => {
         await settle.handle(await owed());
         expect(started).toEqual([]);
         expect(notes.map((note) => note.noteId)).toEqual(['after-settle-turn-1-held']);
+        expect(tested.at(-1)).toBe(`held ${WORKTREE}`);
     });
 
     test('a task that will not start leaves the chat a note saying why', async () => {
         const entry = await owed();
         settle = new AfterSettleLaunches({
             ...deps(),
-            runner: { startIn: () => Promise.reject(new Error('backend is not a folder')) }
+            runner: { startIn: () => Promise.reject(new Error('backend is not a folder')), ended: () => null }
         });
         await settle.handle(entry);
         expect(notes).toMatchObject([{ noteId: 'after-settle-turn-1-failed', note: expect.stringContaining('backend is not a folder') }]);
     });
 
-    test('a launch that already runs is left alone', async () => {
-        running = true;
-        await settle.handle(await owed());
-        expect(notes.map((note) => note.noteId)).toEqual(['after-settle-turn-1-busy']);
+    test('a launch that already runs is waited for, and the chat is told once', async () => {
+        void take();
+        const entry = await owed();
+
+        expect(await settle.handle(entry)).toBe('wait');
+        expect(await settle.handle(entry)).toBe('wait');
+        expect(started).toEqual([]);
+        expect(notes.map((note) => note.noteId)).toEqual(['after-settle-turn-1-waits']);
+        expect(woken).toEqual([]);
+
+        finish({});
+        await flush();
+        expect(woken).toContain('chat-1');
+
+        await settle.handle(entry);
+        expect(started).toHaveLength(1);
+    });
+
+    test('a run that waits lapses once its chat takes another turn', async () => {
+        void take();
+        const entry = await owed();
+        await settle.handle(entry);
+        chats.set('chat-1', chat({ activeTurnId: 'turn-2' }, [turn('turn-1', 'done'), turn('turn-2', 'running', null)]));
+        finish({});
+
+        expect(await settle.handle(entry)).toBeUndefined();
+        expect(started).toEqual([]);
+    });
+
+    test('a run that waits lapses when its worktree went or another task was chosen', async () => {
+        void take();
+        const entry = await owed();
+        await settle.handle(entry);
+        finish({});
+        worktrees = [];
+        expect(await settle.handle(entry)).toBeUndefined();
+
+        worktrees = [WORKTREE];
+        await choose('run-build');
+        expect(await settle.handle(entry)).toBeUndefined();
+        expect(started).toEqual([]);
+    });
+
+    test('a start that meets a closing project stays owed', async () => {
+        const entry = await owed();
+        settle = new AfterSettleLaunches({
+            ...deps(),
+            runner: { startIn: () => Promise.reject(new LaunchError('launch-closed', 'The project is closing')), ended: () => null }
+        });
+
+        expect(await settle.handle(entry)).toBe('wait');
+        expect(notes).toEqual([]);
+        expect(store.handledTurn('chat-1')).toBeNull();
+    });
+
+    test('worktrees that settle together run in turn, across a restart of the machine', async () => {
+        const second = resolve('/worktrees/repo-docs');
+        const third = resolve('/worktrees/repo-ios');
+        worktrees = [WORKTREE, second, third];
+        const everyChat = [
+            ['chat-1', chat()],
+            ['chat-2', chat({ cwd: second })],
+            ['chat-3', chat({ cwd: third })]
+        ] as const;
+
+        const boot = async (): Promise<OutboxWorker<OutboxWork>> => {
+            const outbox = new OutboxStore(home);
+            await outbox.load();
+            const worker = new OutboxWorker<OutboxWork>({ store: outbox });
+            settle = new AfterSettleLaunches({
+                ...deps(),
+                ofKind: (kind) => outbox.ofKind(kind),
+                enqueue: (projectId, target, work) => worker.enqueue(projectId, target, work),
+                wake: (chatId) => worker.wake(chatId)
+            });
+            worker.handle('run-after-settle', (entry) => settle.handle(entry));
+            worker.start();
+
+            return worker;
+        };
+
+        await choose('run-tests');
+        let worker = await boot();
+
+        for (const [chatId, settled] of everyChat) {
+            chats.set(chatId, settled);
+            tell(chatId);
+            await flush();
+            await worker.settled();
+        }
+
+        await until(() => notes.filter((note) => note.noteId.endsWith('-waits')).length === 2);
+        expect(started.map((run) => run.worktree)).toEqual([WORKTREE]);
+
+        finish({ exitCode: 1 });
+        await until(() => started.length === 2);
+
+        // The machine goes down with the second run under way and nobody opened the chats again yet.
+        await worker.settled();
+        worker.stop();
+        finish({ exitCode: null });
+        chats = new Map();
+        stored = new Map(everyChat);
+        worker = await boot();
+        await until(() => started.length === 3);
+        await worker.settled();
+        worker.stop();
+
+        expect(started.map((run) => run.worktree).toSorted()).toEqual([WORKTREE, second, third].toSorted());
     });
 
     test('a pending run lapses when the worktree went or a person chose another task or none', async () => {

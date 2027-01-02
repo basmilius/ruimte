@@ -29,25 +29,49 @@
     },
     "approve": {
         "title": "Run a command from the project file?",
-        "description": "This launch runs on this machine only after you approve it.",
+        "description": "It runs on this machine only after you approve it.",
         "confirm": "Launch"
     },
     "busy": {
         "title": "Port {{port}} is in use",
         "description": "Stop {{other}} and launch {{name}}?",
-        "confirm": "Stop and launch"
+        "otherProject": "Stop {{other}} in the project {{project}} and launch {{name}}?",
+        "confirm": "Stop and launch",
+        "elsewhere": "Port {{port}} is in use. Open the project and launch again to choose which one runs."
     },
     "failed": {
         "title": "{{name}} stopped",
         "description": "Exit code {{code}} after {{duration}}",
+        "descriptionInWorktree": "Exit code {{code}} after {{duration}} in the worktree {{worktree}}",
         "again": "Restart"
+    },
+    "toChat": {
+        "origin": "Launch \"{{name}}\", {{lines}}",
+        "ended": "Launch \"{{name}}\", exit code {{code}} after {{duration}}, {{lines}}",
+        "lastLines_one": "last {{formatted}} line",
+        "lastLines_other": "last {{formatted}} lines",
+        "noOutput": "no output",
+        "silent": "the exit code of {{name}} (no output)",
+        "failed": "Could not read the output of {{name}}"
+    },
+    "page": {
+        "start": "Launch",
+        "review": "Review…",
+        "status": "{{address}}, {{status}}",
+        "idle": "{{name}} is not running",
+        "serves": "It serves {{address}}.",
+        "starting": "{{name}} is starting",
+        "stopping": "{{name}} is stopping",
+        "loadsAgain": "The page loads once it answers.",
+        "held": "{{name}} needs approval",
+        "heldHint": "Starts the server for this page. It runs only after you approve it."
     },
     "startFailed": "Could not launch {{name}}",
     "stopFailed": "Could not stop {{name}}",
     "panel": {
         "reading": "Reading launches…",
         "emptyTitle": "No launches yet",
-        "empty": "A launch starts a command you run often, like a dev server, with one click. Its output stays here.",
+        "empty": "Start a command you run often, like a dev server, with one click. Its output stays here.",
         "notRun": "{{name}} has not run since the machine started.",
         "stopped": "stopped",
         "attachFailed": "Could not show the output."
@@ -71,7 +95,7 @@
         "title": "Launches",
         "drift": "Changed in {{path}} since import",
         "takeOver": "Take over from file",
-        "description": "Saving a launch approves its command on this machine.",
+        "description": "Saving also approves the command on this machine.",
         "new": "New launch",
         "untitled": "Untitled",
         "find": "Find in project…",
@@ -83,7 +107,7 @@
             "group": "Group"
         },
         "kindHint": {
-            "service": "Keeps running, like a web server. With an address, it counts as running once the port answers.",
+            "service": "Keeps running, like a web server. With an address, Ruimte waits until it answers.",
             "task": "Runs until done, like tests or a build.",
             "group": "Starts the checked launches together."
         },
@@ -103,10 +127,10 @@
         "autostart": "Launch when the project opens",
         "autostartHint": "Once approved on this machine.",
         "share": "Share with team",
-        "shareHint": "Shared launches are committed with the project. Keep secrets out of the environment above.",
+        "shareHint": "Your team gets shared launches with the next commit. Keep secrets out of the environment above.",
         "shared": "Shared with team",
         "private": "Only on this machine",
-        "overlay": "This machine uses its own folder or variables for this launch. They stay as they are.",
+        "overlay": "This machine has its own folder or variables for this launch. They stay as they are.",
         "empty": "No launches yet.",
         "delete": "Delete",
         "cancel": "Cancel",
@@ -122,13 +146,13 @@
     },
     "import": {
         "title": "Import launches",
-        "description": "Imported launches ask for approval on their first run.",
-        "descriptionInEditor": "Imports join the list until you save. They ask for approval on their first run.",
+        "description": "You approve an imported launch the first time it runs.",
+        "descriptionInEditor": "Save to keep them. You approve each one the first time it runs.",
         "searching": "Looking for run configurations and scripts…",
         "nothing": "Nothing to import.",
         "failed": "Could not search the project.",
         "unsupported": "Not supported: {{reason}}",
-        "private": "Stays on this machine. Its path is outside the project.",
+        "private": "Stays on this machine, because its path is outside the project.",
         "pick": "Import {{name}}",
         "share": "Share with team",
         "cancel": "Cancel",
@@ -147,17 +171,27 @@
     "beforeStart": {
         "title": "Before a worktree chat starts",
         "none": "Run nothing",
-        "description": "Runs in a new worktree before the first chat in it starts, and the chat waits until it ends. Choosing a task approves its command and environment for this project's worktrees.",
+        "description": "Runs once in a new worktree, before the first chat starts. Choosing a task approves its command and environment for this project's worktrees.",
         "approve": "Approve {{name}} for worktrees again",
         "failed": "Could not choose what runs before a worktree chat starts"
     },
     "afterSettle": {
         "title": "After a worktree chat finishes",
         "none": "Run nothing",
-        "description": "Runs in that chat's worktree each time its turn ends with nothing left running. Choosing a task approves its command and environment for this project's worktrees.",
+        "description": "Runs in the chat's worktree each time it finishes. Choosing a task approves its command and environment for this project's worktrees.",
         "approve": "Approve {{name}} for worktrees again",
         "inWorktree": "in {{name}}",
         "failed": "Could not choose what runs after a worktree chat finishes"
+    },
+    "worktreePort": "the port of this worktree",
+    "worktreePortInstead": "the port of this worktree, instead of {{value}}",
+    "worktrees": {
+        "running": "In worktrees",
+        "run": "{{name}} in {{worktree}}",
+        "approve": "Approve for worktrees",
+        "approved": "approved",
+        "description": "Agents may start an approved launch in their own worktree. After a change you approve it again.",
+        "failed": "Could not approve {{name}} for worktrees"
     },
     "device": {
         "show": "Show device",

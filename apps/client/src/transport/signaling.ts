@@ -7,7 +7,7 @@ import type { ClientKey } from '@/endpoint/client-key';
 export type Signal = DirectSignalPayload['envelope']['signal'];
 
 export interface SignalingEvents {
-    /* Signals can go out from here; `iceServers` are what the route hands out for this attempt (TURN credentials from the broker), none over a socket. */
+    /* Signals can go out from here; `iceServers` are what the broker hands out for this attempt (TURN credentials), and nothing on a route that ends at the machine itself. */
     ready(iceServers?: IceServer[]): void;
     signal(signal: Signal): void;
     /* The way the signals travel is gone, with a sentence for the machine's row. `absent` when the route knows the machine itself is away. */
@@ -24,7 +24,11 @@ export interface Signaling {
  * The way one attempt's offer and answer travel. A direct connection only needs them delivered and
  * knows nothing else about the route: a socket to the machine itself, or the broker.
  */
-export type SignalingOpener = (connectionId: string, events: SignalingEvents) => Signaling;
+export interface SignalingOpener {
+    (connectionId: string, events: SignalingEvents): Signaling;
+    /* Makes the route ready for an attempt that may still need it, without signing in. Answers what lets go of it. */
+    warm?(): () => void;
+}
 
 /* Closes a socket without its handlers firing, so a close this side chose is never reported as a loss. */
 export function closeQuietly(socket: WebSocket): void {
@@ -110,7 +114,6 @@ export function socketSignaling(url: string, createSocket: (url: string) => WebS
         socket.onopen = () => events.ready();
         socket.onmessage = (message) => onFrame(String(message.data));
         socket.onclose = () => fail(i18next.t('machines:direct.unreachable'));
-        socket.onerror = () => {};
 
         return {
             send: (signal) => {

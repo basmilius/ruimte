@@ -94,10 +94,11 @@ export class SessionClient {
         }
     }
 
-    async ensure(nodeId: string, options: OpenOptions, grid: Grid | null): Promise<void> {
+    /* Answers whether the session is new; false for one that was there already or that is only followed. */
+    private async ensure(nodeId: string, options: OpenOptions, grid: Grid | null): Promise<boolean> {
         this.opens.set(nodeId, options);
         if (options.follow === true) {
-            return;
+            return false;
         }
         try {
             const info = await this.transport.request('session.create', {
@@ -112,11 +113,13 @@ export class SessionClient {
             this.sink.setAccount(nodeId, info.account);
             this.sink.setShell(nodeId, info.shell);
             this.setHeld(nodeId, info.heldCommand);
+            return true;
         } catch (e) {
             // The shell of a previous mount (or a previous tab) is still running; that is the whole point.
             if (!(e instanceof TransportError && e.code === 'session-exists')) {
                 throw e;
             }
+            return false;
         }
     }
 
@@ -133,31 +136,14 @@ export class SessionClient {
         if (this.disposed) {
             return null;
         }
-        const registered: Mounted = { ...options, grid, attached: false };
-        const attachment = this.register(nodeId, registered);
         try {
-            await this.ensure(nodeId, options, grid);
-            // The node may have left the canvas while the create was on the wire.
-            if (!this.isCurrent(nodeId, registered, attachment)) {
-                return null;
-            }
-            // A resize meanwhile updated the entry; the attach claims the PTY, so the grid of the mount would undo it.
-            return await this.attach(nodeId, registered.grid);
+            return await this.attachWith(nodeId, options, grid, () => this.listSessions());
         } catch (e) {
             if (isConnectionError(e)) {
                 return null;
             }
-            this.unregister(nodeId, registered, attachment);
             throw e;
         }
-    }
-
-    /*
-     * Answers with the screen as soon as the daemon does: it streams from that moment, and output
-     * written before the screen would be wiped by it. What the list says about the session follows.
-     */
-    attach(nodeId: string, grid: Grid | null): Promise<SessionAttachResult | null> {
-        return this.attachWith(nodeId, grid, () => this.listSessions());
     }
 
     /* A preview shares the stream, never another snapshot that could consume a renderer's pending output. */
@@ -194,6 +180,27 @@ export class SessionClient {
         } catch (error) {
             release();
             throw error;
+        }
+    }
+
+    /*
+     * The screen of a session that has ended, without staying attached. A renderer may be drawing the same session: a
+     * running one would lose the output this snapshot takes along, and one that ended has none left.
+     */
+    async readEnded(nodeId: string): Promise<SessionAttachResult> {
+        if (this.disposed || this.transport.status !== 'open') {
+            throw disconnected();
+        }
+
+        const attachment = this.attachment(nodeId);
+        const holder = Symbol();
+        attachment.followers.add(holder);
+
+        try {
+            return await this.requestAttachment(nodeId, attachment, { sessionId: nodeId, follow: true });
+        } finally {
+            attachment.followers.delete(holder);
+            void this.releaseUnused(nodeId, attachment);
         }
     }
 
@@ -244,7 +251,7 @@ export class SessionClient {
         this.setHeld(nodeId, undefined);
     }
 
-    async resumeAgent(nodeId: string): Promise<void> {
+    private async resumeAgent(nodeId: string): Promise<void> {
         try {
             await this.transport.request('agent.resume', { sessionId: nodeId });
         } catch {
@@ -320,7 +327,11 @@ export class SessionClient {
                 void sessions();
                 return;
             }
-            void this.mounted.reattachAll((nodeId, entry) => this.reattach(nodeId, entry, sessions)).finally(() => void sessions());
+            // A list asked for before a session was created does not have it, and would read as one without an agent or a held command.
+            const created = (): void => {
+                listed = null;
+            };
+            void this.mounted.reattachAll((nodeId, entry) => this.reattach(nodeId, entry, sessions, created)).finally(() => void sessions());
             return;
         }
         // The server drops every attachment with the connection; old replies and releases belong to that connection only.
@@ -331,14 +342,9 @@ export class SessionClient {
         this.mounted.detachAll((nodeId) => this.sink.setAttached(nodeId, false));
     }
 
-    private async reattach(nodeId: string, entry: Mounted, sessions: () => Promise<MachineSession[] | null>): Promise<void> {
-        const attachment = this.register(nodeId, entry);
-        await this.ensure(nodeId, { cwd: entry.cwd, command: entry.command, agent: entry.agent, follow: entry.follow }, entry.grid);
-        // The node may have left the canvas while the create was on the wire, or mounted again with an open of its own.
-        if (!this.isCurrent(nodeId, entry, attachment)) {
-            return;
-        }
-        const result = await this.attachWith(nodeId, entry.grid, sessions);
+    private async reattach(nodeId: string, entry: Mounted, sessions: () => Promise<MachineSession[] | null>, created: () => void): Promise<void> {
+        const options = { cwd: entry.cwd, command: entry.command, agent: entry.agent, follow: entry.follow };
+        const result = await this.attachWith(nodeId, options, entry.grid, sessions, created);
         if (result === null) {
             return;
         }
@@ -346,13 +352,44 @@ export class SessionClient {
         this.screenHandlers.fanOut(nodeId, result);
     }
 
-    /* Null when the node left while the attach was on the wire. */
-    private async attachWith(nodeId: string, grid: Grid | null, sessions: () => Promise<MachineSession[] | null>): Promise<SessionAttachResult | null> {
+    /*
+     * Answers with the screen as soon as the daemon does: it streams from that moment, and output
+     * written before the screen would be wiped by it. What the list says about the session follows.
+     * Null when the node left while the attach was on the wire.
+     *
+     * The create and the attach leave together. The session is mostly there already, and then the screen takes one
+     * round trip; one that had to be created is attached to once more.
+     */
+    private async attachWith(
+        nodeId: string,
+        options: OpenOptions,
+        grid: Grid | null,
+        sessions: () => Promise<MachineSession[] | null>,
+        created?: () => void
+    ): Promise<SessionAttachResult | null> {
         if (this.disposed) {
             return null;
         }
-        const entry: Mounted = { ...this.opens.get(nodeId), grid, attached: false };
+        const entry: Mounted = { ...options, grid, attached: false };
         const attachment = this.register(nodeId, entry);
+        let createFailed = false;
+        const creating = this.ensure(nodeId, options, grid).then(
+            (isNew) => {
+                if (isNew) {
+                    created?.();
+                }
+                return isNew;
+            },
+            (e: unknown) => {
+                createFailed = true;
+                throw e;
+            }
+        );
+        // Awaited below, after the attach; without this a refusal that comes first counts as unhandled.
+        const settled = creating.then(
+            () => undefined,
+            () => undefined
+        );
         try {
             // A hidden follow's unused snapshot must finish before the renderer takes its current screen.
             if (attachment.following) {
@@ -361,16 +398,33 @@ export class SessionClient {
                     return null;
                 }
             }
-            const payload: SessionAttachPayload = entry.grid === null ? { sessionId: nodeId, follow: true } : { sessionId: nodeId, ...entry.grid };
-            const result = await this.requestAttachment(nodeId, attachment, payload);
+            // A resize meanwhile updated the entry; the attach claims the PTY, so the grid of the mount would undo it.
+            const attach = (): Promise<SessionAttachResult> =>
+                this.requestAttachment(nodeId, attachment, entry.grid === null ? { sessionId: nodeId, follow: true } : { sessionId: nodeId, ...entry.grid });
+            let result = await attach().catch((e: unknown) => {
+                if (!isSessionGone(e)) {
+                    throw e;
+                }
+                return e;
+            });
+            // The output of a running session follows its screen at once, so nothing is waited for in between.
+            if ((isSessionGone(result) || result.exited) && (await creating) && this.isCurrent(nodeId, entry, attachment)) {
+                result = await attach();
+            }
             if (!this.isCurrent(nodeId, entry, attachment)) {
                 return null;
             }
+            if (isSessionGone(result)) {
+                throw result;
+            }
             entry.attached = true;
-            void this.settle(nodeId, result, sessions);
+            // The attach may have found a session this create only just made, which an older list does not have.
+            void this.settle(nodeId, result, () => settled.then(sessions));
             return result;
         } catch (e) {
-            if (!isConnectionError(e)) {
+            // A terminal that was on screen stays registered when its shell cannot start now, so the next reconnect tries again.
+            const triesAgain = created !== undefined && createFailed;
+            if (!isConnectionError(e) && !triesAgain) {
                 this.unregister(nodeId, entry, attachment);
             }
             throw e;
@@ -491,6 +545,10 @@ export class SessionClient {
             return null;
         }
     }
+}
+
+function isSessionGone(e: unknown): e is TransportError {
+    return e instanceof TransportError && e.code === 'session-not-found';
 }
 
 function disconnected(): TransportError {

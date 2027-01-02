@@ -74,6 +74,28 @@ beforeEach(async () => {
 });
 
 describe('Worktrees', () => {
+    test('chooses the port of a new worktree before anyone hears of it, and tells who keeps it that the worktree went', async () => {
+        const asked: unknown[] = [];
+        const heard: string[] = [];
+        worktrees.providePorts(async (...ask) => {
+            asked.push(ask);
+            heard.push('port');
+
+            return 4310;
+        });
+        worktrees.onRemoved((path) => heard.push(path));
+        worktrees.subscribe('c1', () => heard.push('announced'));
+
+        const { worktree } = await worktrees.add(repo, 'ports', { madeBy: 'client', projectId: 'p1' }, { port: 4310 });
+
+        expect(worktree.port).toBe(4310);
+        expect(asked).toEqual([['p1', worktree.path, 4310]]);
+        expect(heard).toEqual(['port', 'announced']);
+
+        await worktrees.remove(repo, worktree.path, { force: true });
+        expect(heard).toContain(worktree.path);
+    });
+
     test('adds a worktree for a new branch under the app data dir, lists it, answers the same one again, removes it', async () => {
         const added = await worktrees.add(repo, 'feature/x');
         expect(added.created).toBe(true);
@@ -166,7 +188,7 @@ describe('Worktrees', () => {
     });
 
     test('two fresh worktrees asked for at once under one name get a branch and a folder each', async () => {
-        const [first, second] = await Promise.all([
+        const [{ worktree: first }, { worktree: second }] = await Promise.all([
             worktrees.addFresh(repo, 'claude', { madeBy: 'verb', nodeId: 'chat-a' }),
             worktrees.addFresh(repo, 'claude', { madeBy: 'verb', nodeId: 'chat-b' })
         ]);
@@ -199,7 +221,7 @@ describe('Worktrees', () => {
     test('the worktrees of agents are those made for a node; one a person made, or one with no node yet, is not', async () => {
         const agent = await worktrees.add(repo, 'agent-work', { madeBy: 'verb' });
         await worktrees.claim(repo, agent.worktree.path, 'chat-a');
-        const forked = await worktrees.addFresh(repo, 'forked', { madeBy: 'fork', nodeId: 'chat-b' });
+        const { worktree: forked } = await worktrees.addFresh(repo, 'forked', { madeBy: 'fork', nodeId: 'chat-b' });
         const person = await worktrees.add(repo, 'by-hand', { madeBy: 'client', projectId: 'project-1' });
         await worktrees.claim(repo, person.worktree.path, 'chat-c');
         await worktrees.add(repo, 'unclaimed', { madeBy: 'verb' });
@@ -209,6 +231,62 @@ describe('Worktrees', () => {
         expect(found?.main).toBe(await realpath(repo));
         expect(found?.paths.sort()).toEqual([agent.worktree.path, forked.path].sort());
         expect(await worktrees.agentWorktrees(root)).toBeNull();
+    });
+
+    test('two worktrees claimed at once each keep their node', async () => {
+        const first = await worktrees.add(repo, 'first', { madeBy: 'verb' });
+        const second = await worktrees.add(repo, 'second', { madeBy: 'verb' });
+
+        await Promise.all([
+            worktrees.registerOf(repo).update((records) => {
+                records.set(first.worktree.path, { ...records.get(first.worktree.path)!, nodeId: 'chat-a' });
+            }),
+            worktrees.registerOf(repo).update((records) => {
+                records.set(second.worktree.path, { ...records.get(second.worktree.path)!, nodeId: 'chat-b' });
+            })
+        ]);
+
+        expect((await worktrees.list(repo)).map((entry) => entry.nodeId).sort()).toEqual(['chat-a', 'chat-b']);
+    });
+
+    test('a branch cut without a base from a checkout of work another machine sent is untrusted, and one cut from the project is not', async () => {
+        const recorded = new Map<string, string>();
+        const guarded = new Worktrees(
+            home,
+            NO_WORKTREE_AGENTS,
+            () => 1,
+            () => null,
+            {
+                branches: () => [...recorded.values()],
+                folders: () => [...recorded.keys()],
+                untrust: async (path, branch) => void recorded.set(path, branch)
+            }
+        );
+        const sent = (await guarded.add(repo, 'ruimte/sent')).worktree;
+        recorded.set(sent.path, sent.branch);
+        await writeFile(join(sent.path, 'sent.md'), 'sent');
+        await gitIn(sent.path, ['add', '.']);
+        await gitIn(sent.path, ['commit', '-q', '-m', 'sent']);
+
+        const { worktree: own } = await guarded.addFresh(repo, 'own', { madeBy: 'verb' });
+        const { worktree: fresh } = await guarded.addFresh(sent.path, 'child', { madeBy: 'verb' });
+        const named = await guarded.add(sent.path, 'fork', { madeBy: 'fork', nodeId: 'chat-a' });
+        await gitIn(sent.path, ['checkout', '-q', '-b', 'elsewhere']);
+        await gitIn(sent.path, ['commit', '-q', '--allow-empty', '-m', 'on a branch nobody wrote down']);
+        const { worktree: switched } = await guarded.addFresh(sent.path, 'late', { madeBy: 'verb' });
+        expect([...recorded.keys()]).toEqual([sent.path, fresh.path, named.worktree.path, switched.path]);
+
+        // The person took the work in, so their own branch stands on the very commit the foreign one ends at.
+        await git(['merge', '-q', '--ff-only', 'ruimte/sent']);
+        await gitIn(own.path, ['merge', '-q', '--ff-only', 'main']);
+        const { worktree: later } = await guarded.addFresh(repo, 'later', { madeBy: 'verb' });
+        const { worktree: nested } = await guarded.addFresh(own.path, 'nested', { madeBy: 'verb' });
+        expect(recorded.has(later.path)).toBe(false);
+        expect(recorded.has(nested.path)).toBe(false);
+
+        await git(['checkout', '-q', '--detach']);
+        const { worktree: detached } = await guarded.addFresh(repo, 'detached', { madeBy: 'verb' });
+        expect(recorded.has(detached.path)).toBe(true);
     });
 
     test('an existing branch gets a worktree without a new branch, and removing it leaves that branch alone', async () => {
@@ -525,6 +603,33 @@ describe('Worktrees', () => {
         await expect(worktrees.add(repo, 'taken', { madeBy: 'verb' }, { path })).rejects.toMatchObject({ code: 'git-failed' });
         expect(await branchList()).toEqual(['main']);
         expect(await readFile(join(path, 'mine.md'), 'utf8')).toBe('mine');
+    });
+
+    test.each(['theirs', 'mine'])('a checkout of %s another git put at the path in the meantime stays, with what is in it', async (branch) => {
+        const path = join(root, 'home', 'raced');
+        const race = async (): Promise<void> => {
+            await git(['worktree', 'add', '--quiet', '--lock', '-b', branch, path]);
+            await writeFile(join(path, 'unsaved.md'), 'unsaved');
+        };
+
+        await expect(worktrees.add(repo, 'mine', { madeBy: 'verb' }, { path, beforeAdd: race })).rejects.toMatchObject({
+            code: 'git-failed',
+            message: expect.stringContaining('already exists')
+        });
+        expect(await readFile(join(path, 'unsaved.md'), 'utf8')).toBe('unsaved');
+        expect(await branchList()).toEqual(['main', branch].sort());
+    });
+
+    test('commits only this branch has are counted in a repository without a default branch', async () => {
+        await git(['branch', '-m', 'main', 'trunk']);
+        const path = join(root, 'home', 'by-hand');
+        await git(['worktree', 'add', '--quiet', '-b', 'work', path]);
+        await gitIn(path, ['commit', '--quiet', '--allow-empty', '--message', 'work']);
+        forgetBase();
+
+        expect((await worktrees.list(repo, { inspect: true }))[0]?.work?.ahead).toBe(1);
+        await expect(worktrees.remove(repo, path, { keepBranch: false })).rejects.toMatchObject({ code: 'worktree-has-work' });
+        expect(await branchList()).toEqual(['trunk', 'work']);
     });
 
     test('two branches whose names make one folder name get a folder each', async () => {

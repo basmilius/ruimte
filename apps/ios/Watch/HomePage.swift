@@ -33,11 +33,8 @@ struct HomePage: View {
                 case .list: WaitingList()
                 case .request(let id): RequestPage(id: id)
                 case .confirm(let id): ConfirmPage(id: id)
-                case .reply(let target): ReplyPage(target: target)
+                case .reply(let agent): ReplyPage(agent: agent)
                 case .compose(let target, let text): ComposePage(target: target, text: text)
-                #if DEBUG
-                    case .timings: WatchTimingList()
-                #endif
                 }
             }
         }
@@ -99,6 +96,7 @@ private struct WaitingPage: View {
         }
         switch request.kind {
         case .terminal: return "Answer it on \(model.machineName(request.machineID) ?? request.project)."
+        case .phone where request.line != nil: return "Answer it on your iPhone."
         case .phone where request.questions != nil: return "Answer them one by one in the chat."
         default: return nil
         }
@@ -157,7 +155,7 @@ private struct NothingPage: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            WatchIcon(name: "RuimteMark", size: 46).padding(.bottom, 4)
+            WatchIcon(name: "RuimteMarkLarge", size: 46).padding(.bottom, 4)
             Text(model.checking ? "Checking" : "Nothing needs you")
                 .font(.title3.weight(.semibold)).minimumScaleFactor(0.8).lineLimit(2)
             if model.stale {
@@ -171,7 +169,6 @@ private struct NothingPage: View {
         .modifier(StaleBar())
         .containerBackground(.black, for: .tabView)
         .navigationTitle(Text(verbatim: model.stale ? model.oldest(now: now) : ""))
-        .timingsButton()
     }
 }
 
@@ -204,9 +201,8 @@ private struct AgentsPage: View {
             VStack(spacing: 4) {
                 if model.stale { StaleBanner() }
                 ForEach(agents) { agent in
-                    if let chatID = agent.chatID {
-                        NavigationLink(value: WatchRoute.reply(WatchTarget(agent, chatID: chatID))) { row(agent) }
-                            .buttonStyle(.plain)
+                    if agent.chatID != nil {
+                        NavigationLink(value: WatchRoute.reply(agent)) { row(agent) }.buttonStyle(.plain)
                     } else {
                         row(agent)
                     }
@@ -216,7 +212,6 @@ private struct AgentsPage: View {
         }
         .containerBackground(.black, for: .tabView)
         .navigationTitle(model.stale ? Text(verbatim: model.oldest(now: now)) : Text(title))
-        .timingsButton()
     }
 
     private func row(_ agent: WatchAgent) -> some View {
@@ -224,7 +219,9 @@ private struct AgentsPage: View {
             if !ended {
                 Spinner(size: 14, label: String(localized: "Working")).foregroundStyle(WatchStyle.running)
             } else if agent.failed == true {
-                RowDot(color: WatchStyle.error)
+                Image(systemName: "xmark.circle").foregroundStyle(WatchStyle.error).accessibilityHidden(true)
+            } else if agent.paused == true {
+                Image(systemName: "pause.circle").foregroundStyle(WatchStyle.muted).accessibilityHidden(true)
             } else if agent.unseen == true {
                 RowDot(color: WatchStyle.accent).accessibilityLabel(Text("Unread"))
             }
@@ -233,6 +230,10 @@ private struct AgentsPage: View {
 
     private func line(_ agent: WatchAgent) -> String {
         if agent.failed == true { return String(localized: "Stopped with an error") }
+        if agent.paused == true {
+            return agent.resumesAt.map { String(localized: "Paused until \($0.formatted(.dateTime.hour().minute()))") }
+                ?? String(localized: "Paused")
+        }
         guard let since = agent.since else { return agent.project }
         return "\(agent.project) · \(ended ? WatchAge.ago(since, now: now) : WatchAge.short(since, now: now))"
     }
@@ -259,8 +260,8 @@ struct WatchRow<End: View>: View {
         }
         .padding(.horizontal, WatchStyle.margin).padding(.vertical, 7)
         .frame(minHeight: 54)
-        .background(WatchStyle.row, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
+        .background(WatchStyle.row, in: WatchStyle.rowShape)
+        .contentShape(WatchStyle.rowShape)
         .accessibilityElement(children: .combine)
     }
 }
@@ -290,9 +291,6 @@ private struct WaitingList: View {
                     }
                     .buttonStyle(.plain)
                 }
-                #if DEBUG
-                    NavigationLink(value: WatchRoute.timings) { Text(verbatim: "Timings") }.buttonStyle(.watch())
-                #endif
             }
             .padding(.horizontal, 3)
         }
@@ -328,7 +326,8 @@ extension WatchRequest {
         case .question: question?.text ?? String(localized: "Asks a question")
         case .terminal: String(localized: "Needs you in the terminal")
         case .phone, .unknown:
-            questions.map { String(localized: "\($0) questions") } ?? String(localized: "Needs you on your iPhone")
+            line ?? questions.map { String(localized: "\($0) questions") }
+                ?? String(localized: "Needs you on your iPhone")
         }
     }
 
@@ -337,7 +336,7 @@ extension WatchRequest {
         case .approval: approval.map(\.act) ?? String(localized: "Needs you")
         case .question: String(localized: "Asks a question")
         case .terminal: String(localized: "In the terminal")
-        case .phone, .unknown: String(localized: "On your iPhone")
+        case .phone, .unknown: line ?? String(localized: "On your iPhone")
         }
     }
 }
@@ -353,21 +352,5 @@ extension WatchApproval {
         }
         if command != nil { return String(localized: "Run a command") }
         return tool
-    }
-}
-
-extension View {
-    /// The way to the timing log, which only a debug build has.
-    @ViewBuilder func timingsButton() -> some View {
-        #if DEBUG
-            toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink(value: WatchRoute.timings) { Image(systemName: "stopwatch") }
-                        .accessibilityLabel(Text(verbatim: "Timings"))
-                }
-            }
-        #else
-            self
-        #endif
     }
 }

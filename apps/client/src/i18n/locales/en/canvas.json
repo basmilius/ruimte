@@ -1,4 +1,9 @@
 {
+    "agentChat": {
+        "gone": "This agent is no longer here",
+        "openedBy": "Opened by {{chat}}",
+        "showOpener": "Go to that chat"
+    },
     "accents": {
         "red": "Red",
         "orange": "Orange",
@@ -92,6 +97,11 @@
         "startAgentFromNote": "Start agent from note",
         "color": "Color",
         "noAccent": "None",
+        "accentStrength": {
+            "label": "Color strength",
+            "quiet": "Quiet",
+            "bold": "Bold"
+        },
         "stopWaiting": "Stop waiting",
         "showRuns": "Show runs",
         "makeDefaultSize": "Set as default size",
@@ -113,7 +123,6 @@
         "text": "Text"
     },
     "canvasMenu": {
-        "addHere": "Add here",
         "newNode": "New node",
         "file": "File…",
         "routine": "Routine…",
@@ -179,11 +188,11 @@
     "drop": {
         "controlCharacter": {
             "title": "Ruimte cannot type that file name",
-            "description": "The name contains a hidden character that could run a command, so Ruimte typed nothing."
+            "description": "The name contains a hidden character that could run a command. Nothing was typed."
         },
         "unquotable": {
             "title": "Ruimte cannot type that file name in this shell",
-            "description": "This shell would read a character in the name as part of a command, so Ruimte typed nothing."
+            "description": "This shell could run part of the name as a command. Nothing was typed."
         },
         "noBridge": {
             "title": "Files from {{app}} only drop in the desktop app",
@@ -209,10 +218,12 @@
     },
     "drawing": {
         "gone": "This drawing was removed.",
+        "failed": "This drawing could not be read.",
         "empty": "Nothing drawn yet. Double-click to draw."
     },
     "diagram": {
         "gone": "This diagram was removed.",
+        "failed": "This diagram could not be read.",
         "empty": "Empty diagram. Double-click to open.",
         "label": "Diagram"
     },
@@ -236,7 +247,8 @@
             "openInRuimte": "{{modifier}}+click to open in Ruimte",
             "remoteLoopback": "This address only works on {{machine}}.",
             "unavailable": "Cannot open this link here",
-            "thisMachine": "the terminal's machine"
+            "thisMachine": "the terminal's machine",
+            "copy": "Copy link"
         },
         "startFailed": "Could not start the session",
         "sessionEnded": "[session ended]",
@@ -245,13 +257,14 @@
         "restart": "Restart",
         "held": "Run {{command}}?",
         "run": "Run",
+        "runFailed": "Could not run the command",
         "ports": {
             "label": "Session ports",
             "open": "Open :{{port}}",
             "openHint": "Open in a linked browser",
             "remote": "Opens in Ruimte on the session's machine.",
             "unknown": "Session ports unknown",
-            "unavailable": "Showing ports needs macOS and a current Ruimte on the machine.",
+            "unavailable": "Needs macOS and the latest Ruimte on the machine.",
             "openFailed": "Could not open the port",
             "retry": "Could not verify the port. Try again in a moment."
         }
@@ -263,7 +276,7 @@
         "conversationFailed": "Could not show this conversation"
     },
     "browser": {
-        "routeUnavailable": "This address is on the project's machine, which this browser cannot reach.",
+        "routeUnavailable": "This address is on the project's machine. This browser cannot reach it.",
         "ownerUnavailable": "Could not reach the project's machine",
         "back": "Back",
         "forward": "Forward",
@@ -282,7 +295,7 @@
         "signIn": {
             "title": "Sign in to {{address}}",
             "again": "The user name or password is incorrect.",
-            "insecure": "The connection is not encrypted. Others on the network can read your password.",
+            "insecure": "Not encrypted. Others on the network can read your password.",
             "username": "User name",
             "password": "Password",
             "submit": "Sign in"
@@ -295,7 +308,7 @@
         "openExternalMachine": "A site on {{machine}} opens only in Ruimte",
         "localServersOff": {
             "title": "{{machine}} does not let your devices open its sites",
-            "hint": "In Ruimte on {{machine}}, go to Settings, Account, pick the machine and turn on Let your devices open sites here."
+            "hint": "On {{machine}}, go to Settings › Account, pick the machine and turn on Let your devices open sites here."
         }
     },
     "gaps": {
@@ -304,7 +317,7 @@
     },
     "defaultSize": {
         "saved": "{{kind}} nodes now start at {{size}}",
-        "savedDescription": "On {{machine}}, also for nodes agents add. Change it in Settings, under Views.",
+        "savedDescription": "For new nodes on {{machine}}. Change it under Settings › Views.",
         "failed": "Could not change the default size of {{kind}} nodes",
         "resetFailed": "Could not reset the size of {{kind}} nodes"
     },
@@ -312,12 +325,12 @@
         "offline": "{{machine}} is not answering. It may be asleep.",
         "retrying": "Trying to reach {{machine}} again…",
         "unlinked": "This project is no longer linked on {{machine}}.",
-        "unstarted": "Not started yet. It starts once {{machine}} answers.",
+        "unstarted": "Starts once {{machine}} answers.",
         "taskNotStarted": "Task: {{title}} · not started",
         "linkAgain": "Link again",
-        "tooOld": "{{machine}} runs an older Ruimte. Update it to use this node.",
+        "tooOld": "Update Ruimte on {{machine}} to use this node.",
         "pill": "This node runs on {{machine}}",
-        "pillLapsed": "This node runs on {{machine}}. Agents there cannot give tasks until you link it again.",
+        "pillLapsed": "Runs on {{machine}}. Link it again so agents there can give tasks.",
         "linkAgainFailed": "Could not link {{machine}} again",
         "waiting": "Waiting for {{machine}}",
         "waitTooltip_one": "The task waits until {{machine}} answers.",
@@ -404,18 +417,18 @@
         "confirmTitle_other": "Move {{count}} items to \"{{view}}\"?",
         "confirm": "Move",
         "lines": {
-            "context_one": "{{count}} line into an agent is removed: the agent no longer reads the node at the other end.",
-            "context_other": "{{count}} lines into an agent are removed: the agent no longer reads the nodes at the other end.",
-            "target_one": "{{count}} line between an agent and a browser or device is removed: the agent no longer drives the page or operates the device.",
-            "target_other": "{{count}} lines between an agent and a browser or device are removed: the agents no longer drive the pages or operate the devices.",
-            "origin_one": "{{count}} line to an agent opened with a task is removed. Only the line goes: the task keeps running and its result still arrives.",
-            "origin_other": "{{count}} lines to agents opened with a task are removed. Only the lines go: the tasks keep running and their results still arrive.",
+            "context_one": "{{count}} line into an agent goes. The agent no longer reads the node at the other end.",
+            "context_other": "{{count}} lines into an agent go. The agent no longer reads the nodes at the other end.",
+            "target_one": "{{count}} line between an agent and a browser or device goes. The agent can no longer use it.",
+            "target_other": "{{count}} lines between agents and browsers or devices go. The agents can no longer use them.",
+            "origin_one": "{{count}} line to an agent with a task goes. The task keeps running and its result still arrives.",
+            "origin_other": "{{count}} lines to agents with a task go. The tasks keep running and their results still arrive.",
             "other_one": "{{count}} other line is removed.",
             "other_other": "{{count}} other lines are removed."
         },
-        "toPrivate": "The canvas is private: your teammates no longer see what moves.",
-        "toShared": "The canvas is shared: what moves goes into the part of .ruimte your team commits.",
-        "designFolder": "The folder of the design \"{{design}}\" moves from {{from}} to {{to}}.",
+        "toPrivate": "The canvas is private. Teammates no longer see what you move there.",
+        "toShared": "The canvas is shared. Teammates get what you move there once you commit it.",
+        "designFolder": "The files of the design \"{{design}}\" move from {{from}} to {{to}}.",
         "moved_one": "Moved {{count}} item to \"{{view}}\"",
         "moved_other": "Moved {{count}} items to \"{{view}}\"",
         "openCanvas": "Open canvas",

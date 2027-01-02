@@ -93,7 +93,7 @@ describe('reading a file whole over HTTP', () => {
         useEndpoints.getState().add(studio);
         const body = serve(64, false);
 
-        await expect(readMachineFile(studio.id, file, 4 * MB)).rejects.toThrow('too large');
+        await expect(readMachineFile(studio.id, file, 4 * MB)).rejects.toThrow('Files over 4 MB do not open here');
         expect(body.pulled()).toBeLessThan(8);
     });
 
@@ -101,7 +101,7 @@ describe('reading a file whole over HTTP', () => {
         useEndpoints.getState().add(studio);
         const body = serve(64, true);
 
-        await expect(readMachineFile(studio.id, file, 4 * MB)).rejects.toThrow('too large');
+        await expect(readMachineFile(studio.id, file, 4 * MB)).rejects.toThrow('Files over 4 MB do not open here');
         expect(body.pulled()).toBeLessThan(2);
     });
 

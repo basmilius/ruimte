@@ -122,6 +122,7 @@ export function chatIsWorking(info: Parameters<typeof chatActivity>[0] | null | 
 }
 
 export const CHAT_MOVE_REQUEST_SCHEMAS = {
+    // Errors: `move-refused`, `files-conflict` and `move-failed`; each leaves the chat where it was.
     'chat.move': { payload: ChatMovePayloadSchema, result: ChatMoveResultSchema },
     'chat.moveInfo': { payload: ChatMoveInfoPayloadSchema, result: ChatMoveInfoResultSchema },
     // The suggestions of agents in Chats that a person has not answered yet, and a person's no to one.

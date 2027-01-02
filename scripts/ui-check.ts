@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DEV_PORT, devRuimteHome } from '../packages/service/src/runtime.ts';
 import { staleChecks, type CheckProject } from './ui-check-stale.ts';
 
 /*
@@ -10,10 +11,9 @@ import { staleChecks, type CheckProject } from './ui-check-stale.ts';
  * Usage: bun run ui-check
  */
 
-const DEV_PORT = 4211;
 const REQUEST_TIMEOUT_MS = 10_000;
 
-const home = process.env.RUIMTE_DEV_HOME ?? join(homedir(), '.ruimte-dev');
+const home = devRuimteHome();
 
 interface Reply {
     id: string;

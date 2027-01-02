@@ -5,9 +5,8 @@ import { STRIP_PADDING_PX, desktop, hasOverlayControls } from '@/desktop/bridge'
 import { MachineGlyph } from '@/machines/MachineGlyph';
 import { ProjectGlyph } from '@/project/ProjectGlyph';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
-import { useProject } from '@/state/project';
+import { currentProjectKey, useProject } from '@/state/project';
 import { useServers } from '@/state/server';
-import { projectKey } from './messages';
 
 /*
  * An auxiliary window stays open while the window that has its project goes on to another one, so it
@@ -35,7 +34,7 @@ export function AuxTopRow() {
                         variant="ghost"
                         className="min-w-0 shrink-0"
                         onClick={() => {
-                            const key = projectKey();
+                            const key = currentProjectKey();
                             if (key !== null) {
                                 desktop()?.openWindow?.(key);
                             }

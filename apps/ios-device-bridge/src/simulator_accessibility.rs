@@ -124,6 +124,13 @@ struct Node {
     children: Vec<Node>,
 }
 
+/// What one walk of a tree has read, and whether it left out a child for the depth or element limit.
+#[derive(Default)]
+struct Walk {
+    count: usize,
+    truncated: bool,
+}
+
 #[derive(Debug, Serialize, PartialEq)]
 #[serde(
     tag = "type",
@@ -601,13 +608,14 @@ impl Reader {
                 "the frontmost app has no accessibility element",
             )
         })?;
-        let mut count = 0;
-        let node = self.node(&root, 0, &mut count);
-        Ok((node, count >= MAX_ELEMENTS))
+        let mut walk = Walk::default();
+        let node = self.node(&root, 0, &mut walk);
+
+        Ok((node, walk.truncated))
     }
 
-    fn node(&self, element: &AnyObject, depth: usize, count: &mut usize) -> Node {
-        *count += 1;
+    fn node(&self, element: &AnyObject, depth: usize, walk: &mut Walk) -> Node {
+        walk.count += 1;
         self.stamp(element);
 
         // Every `AXPMacPlatformElement` selector in this function was checked when the reader opened, with the
@@ -636,7 +644,7 @@ impl Reader {
             enabled: enabled.as_bool(),
             children: Vec::new(),
         };
-        if depth >= MAX_DEPTH || self.session.timed_out.get() {
+        if self.session.timed_out.get() {
             return node;
         }
         // SAFETY: checked selector.
@@ -649,14 +657,20 @@ impl Reader {
         // SAFETY: `children` is an NSArray, checked just above.
         let length: usize = unsafe { msg_send![&*children, count] };
         for index in 0..length {
-            if *count >= MAX_ELEMENTS || self.session.timed_out.get() {
+            if self.session.timed_out.get() {
                 break;
             }
+
+            if depth >= MAX_DEPTH || walk.count >= MAX_ELEMENTS {
+                walk.truncated = true;
+                break;
+            }
+
             // SAFETY: an NSArray, and `index` is below its count.
             let child: Option<Retained<AnyObject>> =
                 unsafe { msg_send![&*children, objectAtIndex: index] };
             if let Some(child) = child {
-                node.children.push(self.node(&child, depth + 1, count));
+                node.children.push(self.node(&child, depth + 1, walk));
             }
         }
         node

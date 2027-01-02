@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { isCanvasView, type ProjectCanvasView, type ProjectNode, type ProjectSavePayload, type ProjectView } from '@ruimte/contracts';
+import { isCanvasView, type ProjectNode, type ProjectView, type RequestMap } from '@ruimte/contracts';
 import { act } from 'react';
 import { setViewShared } from '@/project/views';
 import { useDocument } from '@/state/document';
@@ -10,6 +10,9 @@ import { chatInfoOf } from '../../../testing/chat-info';
 import { layOutChat, mount, until, type Mounted } from '../../../testing/dom';
 import { FakeMachine } from '../../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../../testing/fake-workspace';
+import { canvasOf } from '../../../testing/project-fixtures';
+
+type SavePayload = RequestMap['project.save']['payload'];
 
 const TAKEN = '"Pricing" cannot move its pages to .ruimte/designs/pricing, because another design already has a folder there. Nothing was saved.';
 
@@ -17,14 +20,10 @@ function design(id: string, path: string): ProjectNode {
     return { id, kind: 'design', title: 'Pricing', titleSource: 'user', x: 0, y: 0, w: 480, h: 640, provider: 'claude', path };
 }
 
-function canvas(id: string, nodes: ProjectNode[]): ProjectCanvasView {
-    return { kind: 'canvas', id, name: id, nodes, texts: [], edges: [], layouts: [] };
-}
-
 // One person's canvas and the team's, each with a design in a folder named `pricing`, and the same for two design views.
 const VIEWS: ProjectView[] = [
-    canvas('main', [design('board', 'pricing')]),
-    canvas('team', [design('team-board', 'pricing')]),
+    canvasOf('main', [design('board', 'pricing')]),
+    canvasOf('team', [design('team-board', 'pricing')]),
     { kind: 'design', id: 'landing', name: 'Landing', path: 'landing', node: { provider: 'claude' } },
     { kind: 'design', id: 'team-landing', name: 'Team landing', path: 'landing', node: { provider: 'claude' } }
 ];
@@ -61,7 +60,7 @@ afterEach(async () => {
     restoreLayout();
 });
 
-async function saved(): Promise<ProjectSavePayload> {
+async function saved(): Promise<SavePayload> {
     await act(async () =>
         windowWorkspace()!
             .connection.projects.flush()
@@ -73,7 +72,7 @@ async function saved(): Promise<ProjectSavePayload> {
 }
 
 /* The design is back where the file has it, which leaves nothing to write, so the next save is the one of a person's next edit. */
-async function savedAfterEdit(): Promise<ProjectSavePayload> {
+async function savedAfterEdit(): Promise<SavePayload> {
     const before = machine.requests('project.save').length;
 
     await act(async () => useDocument.getState().renameView('main', 'Mine'));
@@ -87,7 +86,7 @@ async function savedAfterEdit(): Promise<ProjectSavePayload> {
     return machine.requests('project.save').at(-1)!;
 }
 
-function nodesOn(payload: ProjectSavePayload, canvasId: string): string[] {
+function nodesOn(payload: SavePayload, canvasId: string): string[] {
     const view = payload.content.views.find((candidate) => candidate.id === canvasId);
 
     return view !== undefined && isCanvasView(view) ? view.nodes.map((node) => node.id) : [];

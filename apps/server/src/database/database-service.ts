@@ -5,6 +5,7 @@ import type { ConnectionConfig, DatabaseResponse } from '@adecore/database/proto
 import { bestEffort } from '../best-effort.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
 import { reportHelperExit, StderrTail } from '../telemetry/reporter.ts';
+import { WriteTracker, type DatabaseWrite } from './database-writes.ts';
 
 /* The database helper this daemon starts: the override, the one packaged beside the daemon, or what ADE CORE finds (its own override, the installed package's, a linked checkout's build). Null without one. */
 export function databaseHelperPath(): string | null {
@@ -54,6 +55,9 @@ interface DatabaseServiceOptions {
     start?: () => HelperProcess;
 }
 
+/* Hears what an owner wrote, before that owner has its answer. */
+type WriteListener = (writes: readonly DatabaseWrite[], owner: string) => Promise<void>;
+
 /*
  * The one database host of the daemon, between the clients and the helper. An owner is a socket's
  * client id, or a name of the caller's own for an owner that is no socket. A session belongs to the
@@ -64,6 +68,8 @@ export class DatabaseService {
     private readonly machineHome: Pick<MachineHome, 'refuse'>;
     // The owners whose socket presented the local secret: only a person on this machine picks a file to export to or import from.
     private readonly localOwners = new Set<string>();
+    private readonly writes = new WriteTracker();
+    private onWrite: WriteListener = () => Promise.resolve();
 
     constructor(options: DatabaseServiceOptions) {
         this.machineHome = options.machineHome;
@@ -77,15 +83,28 @@ export class DatabaseService {
     }
 
     /* `local` is only ever true for a socket that presented the local secret; every other owner is refused a file. */
-    handle(request: unknown, owner: string, local = false): Promise<DatabaseResponse> {
+    async handle(request: unknown, owner: string, local = false): Promise<DatabaseResponse> {
         if (local) {
             this.localOwners.add(owner);
         }
-        return this.host.handle(request, owner);
+
+        const response = await this.host.handle(request, owner);
+        const writes = this.writes.observe(request, response, owner);
+
+        if (writes.length > 0) {
+            await bestEffort('onWrite', this.onWrite(writes, owner));
+        }
+
+        return response;
+    }
+
+    followWrites(listener: WriteListener): void {
+        this.onWrite = listener;
     }
 
     release(owner: string): Promise<void> {
         this.localOwners.delete(owner);
+        this.writes.release(owner);
         return bestEffort('host.release', this.host.release(owner));
     }
 

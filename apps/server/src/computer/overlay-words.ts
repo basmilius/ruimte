@@ -11,6 +11,11 @@ interface OverlayWords {
     resume: string;
     takeOver: string;
     stop: string;
+    pauseAll: string;
+    resumeAll: string;
+    stopAll: string;
+    // The row of an agent that came without a name.
+    agent: string;
     // While the agent works behind the person's work; `{app}` is the app it works in.
     backgroundMenuTitle: string;
     // `{target}` is the element or app an action is aimed at; the helper drops it when there is none.
@@ -29,6 +34,10 @@ const ENGLISH: OverlayWords = {
     resume: 'Resume',
     takeOver: 'Take over',
     stop: 'Stop session',
+    pauseAll: 'Pause all',
+    resumeAll: 'Resume all',
+    stopAll: 'Stop all',
+    agent: 'Agent',
     backgroundMenuTitle: 'Ruimte is using {app} in the background',
     steps: {
         idle: 'Ready',
@@ -45,8 +54,7 @@ const ENGLISH: OverlayWords = {
         error: 'Something went wrong',
         done: 'Done',
         takeover: 'You have control',
-        paused: 'Paused',
-        tap: 'Tapping {target}'
+        paused: 'Paused'
     }
 };
 
@@ -57,6 +65,10 @@ const DUTCH: OverlayWords = {
     resume: 'Hervatten',
     takeOver: 'Overnemen',
     stop: 'Sessie stoppen',
+    pauseAll: 'Alles pauzeren',
+    resumeAll: 'Alles hervatten',
+    stopAll: 'Alles stoppen',
+    agent: 'Agent',
     backgroundMenuTitle: 'Ruimte gebruikt {app} op de achtergrond',
     steps: {
         idle: 'Gereed',
@@ -73,8 +85,7 @@ const DUTCH: OverlayWords = {
         error: 'Er ging iets mis',
         done: 'Klaar',
         takeover: 'Jij hebt de controle',
-        paused: 'Gepauzeerd',
-        tap: 'Tikt op {target}'
+        paused: 'Gepauzeerd'
     }
 };
 

@@ -6,12 +6,12 @@ import {
     ContextSourceSchema,
     ChatAttachmentUploadsSchema,
     ChatDeliverySchema,
-    ChatQuoteSourceSchema,
+    ChatQuoteSchema,
     ChatSendResultSchema,
     ChatUiChoicePayloadSchema
 } from '@ruimte/contracts';
 import { z } from 'zod';
-import { MAX_TERMINAL_READ_LINES } from '../limits.ts';
+import { MAX_ALERT_LENGTH, MAX_TERMINAL_READ_LINES } from '../limits.ts';
 import {
     PERSON_AND_VOICE,
     AGENT,
@@ -22,6 +22,7 @@ import {
     CLIENT_ACTORS,
     operatedView,
     chatReadUsage,
+    recentMessages,
     terminalTarget,
     terminalNamed
 } from './fields.ts';
@@ -51,9 +52,11 @@ export const COMMUNICATE_ACTIONS = {
             mentions: forActors(PERSON, z.array(z.string().min(1)).max(64)).describe('Paths picked with @'),
             skills: forActors(PERSON, z.array(z.string().min(1)).max(16)).describe('Skills picked with $'),
             chats: forActors(PERSON, z.array(z.string().min(1)).max(16)).describe('Chats of this project picked with #'),
-            quoteSource: forActors(PERSON, ChatQuoteSourceSchema).describe('The reply a quote at the head of the prompt was taken from'),
+            quotes: forActors(PERSON, z.array(ChatQuoteSchema)).describe('Where the prompt quotes a reply, and which part of it answers that'),
+            listed: forActors(PERSON, z.boolean()).describe('Put the prompt on the list of tasks, also while that waits for the person'),
             attachments: forActors(PERSON, ChatAttachmentUploadsSchema).describe('Files dropped or pasted into the composer'),
-            references: forActors(PERSON, z.array(z.string().min(1)).max(16)).describe('Views and nodes of this project picked with #')
+            references: forActors(PERSON, z.array(z.string().min(1)).max(16)).describe('Views and nodes of this project picked with #'),
+            referenceNames: forActors(PERSON, z.record(z.string(), z.string())).describe('The name the text spells each of those by, by id')
         }),
         output: z.object({
             chatId: z.string().min(1),
@@ -87,7 +90,7 @@ export const COMMUNICATE_ACTIONS = {
     'chat.read': {
         title: 'Read recent AI Chat messages',
         description:
-            'Reads a limited recent excerpt of an AI Chat of this project, also one nobody opened in this window, without including reasoning or tool output. A null limit reads the last 20 messages.',
+            'Reads a limited recent excerpt of an AI Chat of this project or, for Voice, one outside any project, also one nobody opened in this window, without including reasoning or tool output. A null limit reads the last 20 messages.',
         effect: 'read',
         domain: 'communicate',
         actors: CLIENT_ACTORS,
@@ -95,13 +98,7 @@ export const COMMUNICATE_ACTIONS = {
         output: z.object({
             chatId: z.string().min(1),
             chat: z.string(),
-            messages: z.array(
-                z.object({
-                    role: z.enum(['user', 'assistant']),
-                    text: z.string(),
-                    createdAt: z.number()
-                })
-            ),
+            messages: recentMessages,
             truncated: z.boolean()
         })
     },
@@ -120,7 +117,7 @@ export const COMMUNICATE_ACTIONS = {
         effect: 'external',
         domain: 'communicate',
         actors: AGENT,
-        input: z.object({ text: z.string().trim().min(1).max(500).describe('The notification message') }),
+        input: z.object({ text: z.string().trim().min(1).max(MAX_ALERT_LENGTH).describe('The notification message') }),
         output: z.object({ nodeId })
     },
     'agent.notify': {
@@ -242,6 +239,27 @@ export const COMMUNICATE_ACTIONS = {
                     snoozedUntil: z.iso.datetime().optional().describe('When the snooze a person put on the node ends; absent for none')
                 })
             )
+        })
+    },
+    'context.find': {
+        title: 'Search the other chats of the project',
+        description: 'Finds a word or phrase in the messages of the other chats of the project, newest first.',
+        effect: 'read',
+        domain: 'communicate',
+        actors: AGENT,
+        input: z.object({ query: z.string().trim().min(1).max(256).describe('The text to find, in any case') }),
+        output: z.object({
+            found: z.array(
+                z.object({
+                    chatId: z.string(),
+                    title: z.string(),
+                    author: z.enum(['person', 'agent']),
+                    snippet: z.string(),
+                    createdAt: z.number()
+                })
+            ),
+            more: z.boolean().describe('Whether hits were left out'),
+            unread: z.number().int().nonnegative().describe('How many chats could not be read')
         })
     },
     'context.read': {

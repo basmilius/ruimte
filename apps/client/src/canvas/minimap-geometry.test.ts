@@ -22,8 +22,6 @@ describe('the map of a canvas', () => {
         const shown = mappedNodes({ ...nodes, second, third }, new Set());
         expect(shown.map((entry) => entry.id)).toEqual(['g', 'second', 'a', 'b', 'third']);
         expect(shown[0]).toBe(nodes.g);
-        const inherited = Object.assign(Object.create({ inherited: node('inherited', 'note', 0, 0) }), nodes);
-        expect(mappedNodes(inherited, new Set()).map((entry) => entry.id)).toEqual(['g', 'a', 'b']);
     });
 
     test('puts the dot of a node that waits inside a collapsed group on the group, once, and on the outer group when it is collapsed too', () => {

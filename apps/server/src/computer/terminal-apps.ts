@@ -23,7 +23,11 @@ export function parseProcessTable(text: string): ProcessRow[] {
 export async function readProcessTable(): Promise<ProcessRow[]> {
     const child = Bun.spawn(['ps', '-A', '-o', 'pid=,ppid=,tty='], { stdout: 'pipe', stderr: 'ignore' });
     const text = await new Response(child.stdout).text();
-    await child.exited;
+    const code = await child.exited;
+    // Without the table an app that runs shells would pass for one that does not.
+    if (code !== 0) {
+        throw new Error(`The processes of this Mac could not be read: ps exited with ${code}`);
+    }
     return parseProcessTable(text);
 }
 
@@ -58,10 +62,10 @@ const SHELL_DEPTH = 3;
  * controlling terminal that the app itself does not share. An app started from a shell passes that
  * shell's terminal on to what it starts, which then shares it and does not count.
  */
-export function runsShells(pid: number, rows: readonly ProcessRow[], depth: number = SHELL_DEPTH): boolean {
+export function runsShells(pid: number, rows: readonly ProcessRow[]): boolean {
     const own = rows.find((row) => row.pid === pid)?.tty ?? null;
     let level = [pid];
-    for (let step = 0; step < depth && level.length > 0; step++) {
+    for (let step = 0; step < SHELL_DEPTH && level.length > 0; step++) {
         const parents = new Set(level);
         const below = rows.filter((row) => parents.has(row.ppid));
         if (below.some((row) => row.tty !== null && row.tty !== own)) {

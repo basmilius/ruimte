@@ -1,5 +1,4 @@
 import { RemoteNode } from '@/components/docs/guide/RemoteNode.tsx';
-import { Note } from '@/components/docs/guide/ui.tsx';
 
 export const metadata = { title: 'Work on another machine' };
 
@@ -34,7 +33,7 @@ The node shows on your canvas with a pill that names its machine. It keeps runni
 
 <Note>A shared canvas cannot hold nodes on another machine.</Note>
 
-To fork a chat onto another machine, choose the machine in **Fork conversation…**. The new chat starts from a transcript of the original.
+To fork a chat onto another machine, choose the machine in **Fork conversation…**. The new chat starts from a transcript of the original and takes the folder that chat works in along, a worktree included, with its branch and what is not committed yet. The dialog names the folder it sends.
 
 ## Bring the work back
 
@@ -53,4 +52,4 @@ On the machine that does the work, open Settings, Account, that machine's page, 
 - **Highest mode for agents from** sets the widest permission mode their agents get. It starts at Supervised.
 - **Unlink** stops their tasks and ends the link. The checkout and its worktrees stay.
 
-Work from another machine counts as untrusted. Its agents do not load the CLI configuration in the project folder, and launches still need your approval on that machine.
+Work from another machine counts as untrusted. Its agents do not load the CLI configuration in the project folder, and launches still need your approval on that machine. A worktree made for its work does not get the [ignored files you chose for the project](/docs/guide/git#ignored-files-in-a-new-worktree), so your keys stay out of it. To copy them there too, open **Project settings…**, **Worktrees** on that machine and turn on **Copy for agents of other machines**.

@@ -86,7 +86,7 @@ struct DesignPlace: Equatable {
 enum DesignFiles {
     static let folders = [".ruimte/private/designs", ".ruimte/designs"]
     static let pageMaxBytes = DesignLimits.pageMaxBytes
-    static let assetMaxBytes = 10 * 1024 * 1024
+    static let assetMaxBytes = DesignLimits.assetMaxBytes
 
     /// The pages of a design, the HTML files right in its folder, the most recently changed first; a tie keeps the
     /// order of their names. A name that starts with `_` or `.` is a file an agent keeps for itself, as `isDesignPage`
@@ -148,35 +148,21 @@ enum DesignFiles {
     }
 
     static func freeName(_ views: [JSONValue]) -> String {
-        let taken = Set(DesignPlace.all(in: views).map(\.name))
-        var name = "Design"
-        var number = 2
-        while taken.contains(name) {
-            name = "Design \(number)"
-            number += 1
-        }
-        return name
+        NewViewFactory.freeName(taken: Set(DesignPlace.all(in: views).map(\.name)), base: "Design")
     }
 
     static func view(agent: String, name: String, path: String, account: String? = nil) -> JSONValue {
         .object([
             "id": .string("design-" + UUID().uuidString), "kind": .string("design"), "name": .string(name),
-            "node": node(agent: agent, account: account), "path": .string(path),
+            "node": .object(NewViewFactory.chatNode(provider: agent, account: account)), "path": .string(path),
         ])
     }
 
     static func chat(agent: (kind: String, name: String), count: Int, account: String? = nil) -> JSONValue {
         .object([
             "id": .string("chat-" + UUID().uuidString), "name": .string("\(agent.name) \(count + 1)"),
-            "node": node(agent: agent.kind, account: account),
+            "node": .object(NewViewFactory.chatNode(provider: agent.kind, account: account)),
         ])
-    }
-
-    /// The chat of a design runs one CLI, on `account` where one is named, as a chat view's node does.
-    private static func node(agent: String, account: String?) -> JSONValue {
-        var node: [String: JSONValue] = ["provider": .string(agent), "providerFixed": .bool(true)]
-        if let account { node["account"] = .string(account) }
-        return .object(node)
     }
 
     static func adding(_ chat: JSONValue, to design: DesignPlace, in document: JSONValue) -> JSONValue {
@@ -194,10 +180,12 @@ enum DesignFiles {
     }
 
     // A reference with a scheme, `//`, `/` or `#` loads as it is; only a path into the folder rides along.
-    private static let loadsAsItIs = try! NSRegularExpression(pattern: #"^(?:[a-z][a-z0-9+.-]*:|//|/|#)"#, options: .caseInsensitive)
+    private static let loadsAsItIs = try! NSRegularExpression(
+        pattern: #"^(?:[a-z][a-z0-9+.-]*:|//|/|#)"#, options: .caseInsensitive)
     private static let attributeReference = try! NSRegularExpression(
         pattern: #"\b(src|href|poster)\s*=\s*(["'])([^"']*)\2"#, options: .caseInsensitive)
-    private static let cssReference = try! NSRegularExpression(pattern: #"url\(\s*(["']?)([^"')]+)\1\s*\)"#, options: .caseInsensitive)
+    private static let cssReference = try! NSRegularExpression(
+        pattern: #"url\(\s*(["']?)([^"')]+)\1\s*\)"#, options: .caseInsensitive)
     private static let pageURLPrefix = "data:text/html;charset=utf-8,"
 
     /// The file a relative reference of a page names, relative to the design folder, or nil when it leaves the folder
@@ -356,10 +344,9 @@ enum DesignFiles {
     /// link to another page keeps its path: no browser opens an inline page from a link, so the copy would only weigh.
     /// A file named in many places is in every one of them, so each place takes what it adds from `room`, and one that
     /// does not fit stays the path it was.
-    static func withAssets(_ html: String, inline: [String: String], room: Room? = nil) -> String {
+    static func withAssets(_ html: String, inline: [String: String], room: Room) -> String {
         func grows(_ reference: String, _ url: String) -> Bool {
-            guard let room else { return true }
-            return room.take(max(0, url.utf8.count - reference.utf8.count))
+            room.take(max(0, url.utf8.count - reference.utf8.count))
         }
         var page = replacing(attributeReference, in: html) { match, text in
             guard let reference = Range(match.range(at: 3), in: text).map({ String(text[$0]) }),
@@ -420,7 +407,9 @@ enum DesignFiles {
     private static func atHeadStart(_ html: String, _ element: String) -> String {
         let range = NSRange(html.startIndex..., in: html)
         let opening = [#"<head(?:\s[^>]*)?>"#, #"<html(?:\s[^>]*)?>"#, #"<!doctype[^>]*>"#].lazy
-            .compactMap { try? NSRegularExpression(pattern: $0, options: .caseInsensitive).firstMatch(in: html, range: range) }
+            .compactMap {
+                try? NSRegularExpression(pattern: $0, options: .caseInsensitive).firstMatch(in: html, range: range)
+            }
             .first
         guard let opening, let end = Range(opening.range, in: html)?.upperBound else { return element + html }
         return html[..<end] + element + html[end...]
@@ -444,7 +433,8 @@ enum DesignFiles {
     }
 
     private static func runtimeAssetsElement(from: String) -> String {
-        let script = DesignScripts.runtimeAssets.replacingOccurrences(of: DesignScripts.fromToken, with: inlineJSON(from))
+        let script = DesignScripts.runtimeAssets.replacingOccurrences(
+            of: DesignScripts.fromToken, with: inlineJSON(from))
         return "<script data-ruimte-assets>\(script)</script>"
     }
 
@@ -500,7 +490,7 @@ enum DesignFiles {
         _ file: String, folder: String, design: String, project: String, client: any MachineRequesting,
         read: @escaping @Sendable (String, Int) async throws -> MachineResource
     ) async throws -> Data {
-        guard !project.isEmpty, (client as? MachineFeatures)?.answers(.designPage) == true else {
+        guard !project.isEmpty, client.machineAnswers(.designPage) else {
             return try await standalonePage(file, folder: folder, read: read)
         }
         return try await builtPage(file, design: design, project: project, client: client)
@@ -604,9 +594,7 @@ enum DesignFiles {
                 guard let path = DesignFiles.assetPath(mention, from: from),
                     let url = try await pageURL(path, chain: chain)
                 else { continue }
-                if let at = framed.firstIndex(where: { $0.path == path }) {
-                    framed[at].url = url
-                } else {
+                if !framed.contains(where: { $0.path == path }) {
                     framed.append((path, url))
                 }
             }

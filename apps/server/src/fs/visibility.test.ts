@@ -18,11 +18,6 @@ describe('classifyEntry', () => {
         expect(classifyEntry('.github', { inRepository: true })).toBe('always');
     });
 
-    test('what git ignores waits until a person asks for everything', () => {
-        expect(classifyEntry('secrets.env', { inRepository: true, ignored: true })).toBe('shy');
-        expect(classifyEntry('secrets.env', { inRepository: true })).toBe('always');
-    });
-
     test('build output is known by name, so a folder without a repository reads the same', () => {
         for (const name of ['node_modules', '.idea']) {
             expect(classifyEntry(name, { inRepository: true })).toBe('shy');

@@ -36,6 +36,11 @@ export class HostedPty implements PtyProcess {
         this.send({ type: 'kill', id: this.id, signal });
     }
 
+    /* A kill is the host's work, which goes on without this daemon; on Windows, where one can be cut off, there is no host. */
+    killSettled(): Promise<void> {
+        return Promise.resolve();
+    }
+
     remember(note: string): void {
         this.send({ type: 'remember', id: this.id, note });
     }

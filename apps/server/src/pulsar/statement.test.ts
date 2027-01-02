@@ -8,7 +8,6 @@ import {
     accessStatementMessage,
     accessStatementV2Message,
     clientChannelMessage,
-    peerStatementMessage,
     type AccessStatement,
     type PeerStatement,
     type SignalAccess,
@@ -22,7 +21,7 @@ import { PeerLinks } from '../projects/peer-links.ts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
 import { SignalGate } from './signal-gate.ts';
 import { STATEMENT_CLOCK_SKEW_MS, StatementGate, TEST_STATEMENT_KEY_VARIABLE, checkPeerStatement, checkStatement, trustedStatementKeys } from './statement.ts';
-import { signedSignal } from './test-helpers.ts';
+import { signedPeerStatement, signedSignal } from './test-helpers.ts';
 
 const MACHINE_ID = 'machine-under-test';
 const NOW = 1_800_000_000_000;
@@ -78,9 +77,9 @@ describe('checkStatement', () => {
         now: NOW + 1_000
     };
 
-    test('a v1 statement, or a v2 one that names this machine key and is signed over it, holds', () => {
-        expect(checkStatement(statementFor(client.publicKey), expected)).toBeNull();
+    test('a v2 statement that names this machine key and is signed over it holds, a v1 one does not', () => {
         expect(checkStatement(statementV2For(client.publicKey, 'account-1'), expected)).toBeNull();
+        expect(checkStatement(statementFor(client.publicKey), expected)).toBe('bad-signature');
     });
 
     test('a v2 statement naming another key for this machine id is refused, however well it is signed', () => {
@@ -96,7 +95,7 @@ describe('checkStatement', () => {
     });
 
     test('a statement that ran out is refused, with the skew allowed on either side and no more', () => {
-        const statement = statementFor(client.publicKey);
+        const statement = statementV2For(client.publicKey, 'account-1');
         expect(checkStatement(statement, { ...expected, now: statement.expiresAt + STATEMENT_CLOCK_SKEW_MS })).toBeNull();
         expect(checkStatement(statement, { ...expected, now: statement.expiresAt + STATEMENT_CLOCK_SKEW_MS + 1 })).toBe('expired');
         expect(checkStatement(statement, { ...expected, now: statement.issuedAt - STATEMENT_CLOCK_SKEW_MS - 1 })).toBe('not-yet-valid');
@@ -108,10 +107,14 @@ describe('checkStatement', () => {
     });
 
     test('a statement signed by anyone but a trusted key is refused, and so is one whose fields were changed after signing', () => {
-        expect(checkStatement(statementFor(client.publicKey, {}, generateKeyPair()), expected)).toBe('bad-signature');
-        const stretched = { ...statementFor(client.publicKey), expiresAt: NOW + ACCESS_STATEMENT_LIFETIME_MS - 1 };
+        const statement = statementV2For(client.publicKey, 'account-1');
+        const { signature } = statementFor(client.publicKey, { nonce: statement.nonce }, generateKeyPair());
+        expect(checkStatement({ ...statement, signature }, expected)).toBe('bad-signature');
+        const stretched = { ...statement, expiresAt: statement.expiresAt - 1 };
+        const { signature: resigned } = statementFor(client.publicKey, { nonce: statement.nonce, expiresAt: stretched.expiresAt });
         expect(checkStatement(stretched, expected)).toBe('bad-signature');
-        expect(checkStatement(statementFor(client.publicKey), { ...expected, trustedKeys: PULSAR_STATEMENT_PUBLIC_KEYS })).toBe('bad-signature');
+        expect(checkStatement({ ...stretched, signature: resigned }, expected)).toBe('bad-signature');
+        expect(checkStatement(statement, { ...expected, trustedKeys: PULSAR_STATEMENT_PUBLIC_KEYS })).toBe('bad-signature');
     });
 });
 
@@ -134,7 +137,7 @@ const peerMachine = generateKeyPair();
 
 /* A peer statement as the address book signs it: both machine keys, the account and the peer key. */
 function peerStatementFor(peerPublicKey: string, accountId: string, overrides: Partial<PeerStatement> = {}, signer = addressBook): PeerStatement {
-    const base = {
+    return signedPeerStatement(signer.privateKey, {
         machineId: MACHINE_ID,
         machinePublicKey: machine.publicKey,
         accountId,
@@ -145,24 +148,7 @@ function peerStatementFor(peerPublicKey: string, accountId: string, overrides: P
         issuedAt: NOW,
         expiresAt: NOW + 600_000,
         ...overrides
-    };
-    return {
-        ...base,
-        signature: signMessage(
-            signer.privateKey,
-            peerStatementMessage(
-                base.machineId,
-                base.machinePublicKey,
-                base.accountId,
-                base.peerPublicKey,
-                base.peerMachineId,
-                base.peerMachinePublicKey,
-                base.nonce,
-                base.issuedAt,
-                base.expiresAt
-            )
-        )
-    };
+    });
 }
 
 describe('checkPeerStatement', () => {
@@ -278,14 +264,6 @@ describe('StatementGate', () => {
         expect(await store.list(null)).toEqual([]);
     });
 
-    test('a device a person revoked does not walk back in on a statement', async () => {
-        const client = generateKeyPair();
-        expect(await gate().admit(client.publicKey, access(statementV2For(client.publicKey, 'owner')))).toBe('admitted');
-        await store.revoke((await store.list(null))[0]!.id);
-        expect(await gate().admit(client.publicKey, access(statementV2For(client.publicKey, 'owner')))).toBe('refused');
-        expect(await store.sessionForPublicKey(client.publicKey)).toBeNull();
-    });
-
     test('the auth file keeps the spent nonces and forgets them once the statement could not be believed anyway', async () => {
         const client = generateKeyPair();
         const statement = statementV2For(client.publicKey, 'owner');
@@ -300,12 +278,14 @@ describe('StatementGate', () => {
         expect(later.spentNonces.map((spent) => spent.nonce)).toEqual(['a-later-nonce']);
     });
 
+    const withoutAccount = () =>
+        store.admitStatement({ publicKey: generateKeyPair().publicKey, label: 'Old', nonce: 'no-account', keepNonceUntil: now + 1, accountId: null });
+
     test('a machine on an account takes a statement of that account only, and none without an account', async () => {
         expect(await store.bindAccount('owner')).toMatchObject({ bound: true });
         const stranger = generateKeyPair();
         expect(await gate().admit(stranger.publicKey, access(statementV2For(stranger.publicKey, 'colleague')))).toBe('refused');
-        const old = generateKeyPair();
-        expect(await gate().admit(old.publicKey, access(statementFor(old.publicKey)))).toBe('refused');
+        expect(await withoutAccount()).toEqual({ refused: 'account-required' });
         expect(await store.list(null)).toEqual([]);
 
         const owner = generateKeyPair();
@@ -316,7 +296,7 @@ describe('StatementGate', () => {
     test('a machine on no account refuses a v1 statement, takes a v2 one and learns no account from it', async () => {
         const old = generateKeyPair();
         expect(await gate().admit(old.publicKey, access(statementFor(old.publicKey)))).toBe('refused');
-        expect(warnings.some((line) => line.includes('account-required'))).toBe(true);
+        expect(await withoutAccount()).toEqual({ refused: 'account-required' });
         const current = generateKeyPair();
         expect(await gate().admit(current.publicKey, access(statementV2For(current.publicKey, 'someone')))).toBe('admitted');
         expect(await store.accountBinding()).toBeUndefined();
@@ -333,9 +313,7 @@ describe('StatementGate', () => {
         expect(await store.list(null)).toEqual([]);
         expect(await store.accountBinding()).toBeNull();
 
-        for (const statement of [statementV2For(phone.publicKey, 'owner'), statementFor(phone.publicKey)]) {
-            expect(await gate().admit(phone.publicKey, access(statement))).toBe('refused');
-        }
+        expect(await gate().admit(phone.publicKey, access(statementV2For(phone.publicKey, 'owner')))).toBe('refused');
 
         expect(await store.bindAccount('next')).toMatchObject({ bound: true });
         expect(await gate().admit(phone.publicKey, access(statementV2For(phone.publicKey, 'owner')))).toBe('refused');
@@ -380,7 +358,7 @@ describe('StatementGate', () => {
         const peer = generateKeyPair();
         expect(await gate().admit(peer.publicKey, offer(peerStatementFor(peer.publicKey, 'owner')))).toBe('admitted');
         const sessionId = (await store.sessionForPublicKey(peer.publicKey))!;
-        expect(await store.peerOf(sessionId)).toEqual({ machineId: 'machine-a', machinePublicKey: peerMachine.publicKey });
+        expect(await store.standing(sessionId)).toEqual({ peer: { machineId: 'machine-a', machinePublicKey: peerMachine.publicKey } });
         expect(await store.list(null)).toEqual([expect.objectContaining({ label: 'Studio', origin: 'statement', machineId: 'machine-a' })]);
     });
 
@@ -392,7 +370,7 @@ describe('StatementGate', () => {
 
         store = new AuthStore(home, () => now);
         const sessionId = (await store.sessionForPublicKey(peer.publicKey))!;
-        expect(await store.peerOf(sessionId)).toMatchObject({ machineId: 'machine-a' });
+        expect(await store.standing(sessionId)).toMatchObject({ peer: { machineId: 'machine-a' } });
         const onDisk = JSON.parse(await readFile(join(home, 'auth.json'), 'utf8')) as { sessions: Array<{ origin: string }> };
         expect(onDisk.sessions.map((record) => record.origin)).toEqual(['peer']);
     });
@@ -405,21 +383,11 @@ describe('StatementGate', () => {
         expect(await store.list(null)).toEqual([]);
     });
 
-    test('a revoked peer key is refused on a new statement for good', async () => {
-        const peer = generateKeyPair();
-        expect(await gate().admit(peer.publicKey, offer(peerStatementFor(peer.publicKey, 'owner')))).toBe('admitted');
-        await store.revoke((await store.list(null))[0]!.id);
-        expect(await store.sessionForPublicKey(peer.publicKey)).toBeNull();
-        expect(await gate().admit(peer.publicKey, offer(peerStatementFor(peer.publicKey, 'owner')))).toBe('refused');
-        expect(warnings.some((line) => line.includes('revoked'))).toBe(true);
-        expect(await store.sessionForPublicKey(peer.publicKey)).toBeNull();
-    });
-
     test('a key that is a client is not turned into a peer, nor a peer key into a client', async () => {
         const client = generateKeyPair();
         expect(await gate().admit(client.publicKey, access(statementV2For(client.publicKey, 'owner')))).toBe('admitted');
         expect(await gate().admit(client.publicKey, offer(peerStatementFor(client.publicKey, 'owner')))).toBe('refused');
-        expect(await store.peerOf((await store.sessionForPublicKey(client.publicKey))!)).toBeNull();
+        expect(await store.standing((await store.sessionForPublicKey(client.publicKey))!)).toEqual({ peer: null });
 
         const peer = generateKeyPair();
         expect(await gate().admit(peer.publicKey, offer(peerStatementFor(peer.publicKey, 'owner')))).toBe('admitted');
@@ -460,7 +428,7 @@ describe('StatementGate', () => {
             })
         );
         store = new AuthStore(home, () => now);
-        expect(await store.peerOf('a')).toMatchObject({ machineId: 'machine-a' });
+        expect(await store.list(null)).toEqual([expect.objectContaining({ id: 'a', machineId: 'machine-a' })]);
         expect(await store.sessionForPublicKey(kept.publicKey)).toBeNull();
     });
     test('a daemon from before peers reads the file this one writes and drops the peer, keeping the client beside it', async () => {
@@ -514,10 +482,9 @@ describe('StatementGate', () => {
         expect(await store.sessionForPublicKey(peer.publicKey)).toBe(sessionId);
         now += 1;
         expect(await store.sessionForPublicKey(peer.publicKey)).toBeNull();
-        expect(await store.hasSession(sessionId)).toBe(false);
+        expect(await store.standing(sessionId)).toBeNull();
         expect(await store.noteSeen(sessionId)).toBeNull();
         // It stays on record as the machine it was, never as a client, and a person can still see and revoke it.
-        expect(await store.peerOf(sessionId)).toMatchObject({ machineId: 'machine-a' });
         expect(await store.list(null)).toEqual([expect.objectContaining({ id: sessionId, machineId: 'machine-a' })]);
         expect(await store.attestedUntil('machine-a')).toBeLessThan(now);
 

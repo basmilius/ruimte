@@ -1,14 +1,14 @@
 import { copyText, cameThroughPortal, Button, Icon, IconButton, Input, Menu, Tooltip, ContextMenu } from '@adecore/ui';
 import { formatNumber } from '@adecore/ui/format';
 import type { GitRef, Worktree, WorktreeSet } from '@ruimte/contracts';
-import { ChevronDown, Copy, Eye, Folders, GitBranch, GitCompare, GitFork, GitMerge, Plus, Search } from 'lucide-react';
+import { ChevronDown, Copy, Eye, Folders, GitBranch, GitCompare, GitFork, Plus, Search } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { WorktreeNode } from '@/controllers/worktrees';
 import { basenameOf } from '@/paths/file-path';
-import type { GitTarget } from '@/state/git-target';
+import type { CheckoutTarget, GitTarget } from '@/state/git-target';
 import { withoutSetMembers } from '@/worktree-rules/worktree-sets';
-import { WorktreeRows, WorktreeSetRows, type WorktreeActions, type WorktreeSetActions } from '@/worktrees/WorktreeMenu';
+import { WorktreeRows, WorktreeSetRows } from '@/worktrees/WorktreeMenu';
 
 // The keys the menu itself owns while the field has focus; every other key is the field's.
 const MENU_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Escape', 'Tab', 'Enter']);
@@ -18,8 +18,8 @@ const NO_SETS: readonly WorktreeSet[] = [];
 export interface CheckoutRefs {
     refs: readonly GitRef[];
     loading: boolean;
-    error?: string | null;
-    retry?(): void;
+    error: string | null;
+    retry(): void;
     /* The branch that checkout's HEAD is on, for the hint on its row before its branches are in. */
     branch: string | null;
 }
@@ -32,20 +32,20 @@ interface BranchActions {
     onOpen(cwd: string): void;
     onCheckout(cwd: string, ref: GitRef): void;
     onCreate(cwd: string): void;
-    onCompare?(cwd: string, ref?: GitRef): void;
+    onCompare(cwd: string, ref?: GitRef): void;
 }
 
 interface BranchMenuProps {
     /* The checkout a panel of one checkout is on; over several repositories, the project folder. */
     target: GitTarget;
-    targets: readonly GitTarget[];
+    targets: readonly CheckoutTarget[];
     branch: string | null;
     detached: boolean;
     /* True while the panel shows more than one repository. The branches then sit one level further
        in, per checkout, because `main` says nothing about which of a folder's repositories is on it. */
     nested: boolean;
     /* The repositories the panel shows while nested, when they are not the folder's own: a worktree set's. */
-    levels?: readonly GitTarget[];
+    levels?: readonly CheckoutTarget[];
     /* The worktree the panel is in, or null while it shows the project. */
     worktree: GitTarget | null;
     worktrees: readonly Worktree[];
@@ -60,10 +60,6 @@ interface BranchMenuProps {
     worktreeRepo: string | null;
     /* How many repositories of the folder a person folded away. */
     hidden?: number;
-    busy: boolean;
-    /* Without these a worktree's row only enters it. */
-    worktreeActions?: WorktreeActions;
-    setActions?: WorktreeSetActions;
     /* Without these the picker only chooses where the panel stands. */
     branches?: BranchActions;
     /* The chip was opened; the worktrees beside the repositories are read again then. */
@@ -72,7 +68,6 @@ interface BranchMenuProps {
     onEnterSet?(set: WorktreeSet): void;
     onLeaveWorktree(): void;
     onShowRepos?(): void;
-    onMergeWorktrees?(): void;
 }
 
 /* Which worktree the branch is in, named after the group that binds it since that says more than its path does. */
@@ -104,16 +99,12 @@ export function BranchMenu({
     projectChanges,
     worktreeRepo,
     hidden = 0,
-    busy,
-    worktreeActions,
-    setActions,
     branches,
     onOpenMenu,
     onEnterWorktree,
     onEnterSet,
     onLeaveWorktree,
-    onShowRepos,
-    onMergeWorktrees
+    onShowRepos
 }: BranchMenuProps) {
     const { t } = useTranslation('panels');
     const [open, setOpen] = useState(false);
@@ -125,9 +116,7 @@ export function BranchMenu({
     const several = repos.length > 1;
     const checkouts = levels ?? repos;
     const chipCount = checkouts.length;
-    const mergeable = worktrees.filter((entry) => entry.missing !== true);
     const showRepos = several && hidden > 0 && onShowRepos !== undefined;
-    const mergeWorktrees = !several && mergeable.length > 0 && onMergeWorktrees !== undefined;
 
     /* A row of the list cannot close the menu by itself, since it belongs to its own context menu, and an open menu stands on top of the question a switch may ask. */
     const checkout = (cwd: string, ref: GitRef): void => {
@@ -206,21 +195,12 @@ export function BranchMenu({
                                 <Menu.Separator />
                                 <Menu.Group>
                                     <Menu.GroupLabel>{t('git.branchMenu.worktrees')}</Menu.GroupLabel>
-                                    <WorktreeSetRows
-                                        sets={sets}
-                                        nodes={nodes}
-                                        current={worktree?.cwd ?? null}
-                                        busy={busy}
-                                        actions={setActions}
-                                        onEnter={(set) => onEnterSet?.(set)}
-                                    />
+                                    <WorktreeSetRows sets={sets} nodes={nodes} current={worktree?.cwd ?? null} onEnter={(set) => onEnterSet?.(set)} />
                                     <WorktreeRows
                                         worktrees={worktrees}
                                         nodes={nodes}
                                         current={worktree?.cwd ?? null}
                                         repo={worktreeRepo}
-                                        busy={busy}
-                                        actions={worktreeActions}
                                         onEnter={onEnterWorktree}
                                     />
                                 </Menu.Group>
@@ -233,9 +213,9 @@ export function BranchMenu({
                                     <Menu.GroupLabel>{t('git.branchMenu.repositories')}</Menu.GroupLabel>
                                     {checkouts.map((entry) => (
                                         <CheckoutLevel
-                                            key={entry.cwd ?? entry.label}
+                                            key={entry.cwd}
                                             entry={entry}
-                                            refs={entry.cwd === null ? { refs: [], loading: false, branch: null } : branches.refsOf(entry.cwd)}
+                                            refs={branches.refsOf(entry.cwd)}
                                             renderActions={branches.renderActions}
                                             onOpen={branches.onOpen}
                                             onCheckout={checkout}
@@ -246,31 +226,26 @@ export function BranchMenu({
                                 </Menu.Group>
                             </>
                         )}
-                        {((branches !== undefined && !nested) || showRepos || mergeWorktrees) && <Menu.Separator />}
+                        {((branches !== undefined && !nested) || showRepos) && <Menu.Separator />}
                         {branches !== undefined && !nested && target.cwd !== null && (
-                            <BranchLevel
-                                cwd={target.cwd}
-                                refs={branches.refsOf(target.cwd)}
-                                branch={branch}
-                                onOpen={branches.onOpen}
-                                onCheckout={checkout}
-                                onCreate={branches.onCreate}
-                                onCompare={branches.onCompare}
-                            />
-                        )}
-                        {branches?.onCompare !== undefined && !nested && target.cwd !== null && (
-                            <Menu.Item onClick={() => branches.onCompare?.(target.cwd!)}>
-                                <Icon icon={GitCompare} size={14} /> {t('git.compare.menu')}
-                            </Menu.Item>
+                            <>
+                                <BranchLevel
+                                    cwd={target.cwd}
+                                    refs={branches.refsOf(target.cwd)}
+                                    branch={branch}
+                                    onOpen={branches.onOpen}
+                                    onCheckout={checkout}
+                                    onCreate={branches.onCreate}
+                                    onCompare={branches.onCompare}
+                                />
+                                <Menu.Item onClick={() => branches.onCompare(target.cwd!)}>
+                                    <Icon icon={GitCompare} size={14} /> {t('git.compare.menu')}
+                                </Menu.Item>
+                            </>
                         )}
                         {showRepos && (
                             <Menu.Item onClick={onShowRepos}>
                                 <Icon icon={Eye} size={14} /> {t('git.repo.showAll', { count: hidden })}
-                            </Menu.Item>
-                        )}
-                        {mergeWorktrees && (
-                            <Menu.Item disabled={busy} onClick={onMergeWorktrees}>
-                                <Icon icon={GitMerge} size={14} /> {t('git.branchMenu.mergeWorktrees')}
                             </Menu.Item>
                         )}
                     </Menu.Popup>
@@ -292,7 +267,7 @@ interface BranchLevelProps {
     onOpen(cwd: string): void;
     onCheckout(cwd: string, ref: GitRef): void;
     onCreate(cwd: string): void;
-    onCompare?(cwd: string, ref?: GitRef): void;
+    onCompare(cwd: string, ref?: GitRef): void;
 }
 
 function BranchLevel({ cwd, refs, branch, onOpen, onCheckout, onCreate, onCompare }: BranchLevelProps) {
@@ -310,13 +285,13 @@ function BranchLevel({ cwd, refs, branch, onOpen, onCheckout, onCreate, onCompar
 }
 
 interface LevelProps {
-    entry: GitTarget;
+    entry: CheckoutTarget;
     refs: CheckoutRefs;
     renderActions(cwd: string): ReactNode;
     onOpen(cwd: string): void;
     onCheckout(cwd: string, ref: GitRef): void;
     onCreate(cwd: string): void;
-    onCompare?(cwd: string, ref?: GitRef): void;
+    onCompare(cwd: string, ref?: GitRef): void;
 }
 
 /*
@@ -327,9 +302,6 @@ interface LevelProps {
 function CheckoutLevel({ entry, refs, renderActions, onOpen, onCheckout, onCreate, onCompare }: LevelProps) {
     const { t } = useTranslation('panels');
     const cwd = entry.cwd;
-    if (cwd === null) {
-        return null;
-    }
     return (
         <Menu.SubmenuRoot onOpenChange={(open) => open && onOpen(cwd)}>
             <Menu.SubmenuTrigger>
@@ -342,11 +314,9 @@ function CheckoutLevel({ entry, refs, renderActions, onOpen, onCheckout, onCreat
             </Menu.SubmenuTrigger>
             <Menu.Popup className="max-h-[28rem] w-80 overflow-y-auto">
                 {renderActions(cwd)}
-                {onCompare !== undefined && (
-                    <Menu.Item onClick={() => onCompare(cwd)}>
-                        <Icon icon={GitCompare} size={14} /> {t('git.compare.menu')}
-                    </Menu.Item>
-                )}
+                <Menu.Item onClick={() => onCompare(cwd)}>
+                    <Icon icon={GitCompare} size={14} /> {t('git.compare.menu')}
+                </Menu.Item>
                 <Menu.Separator />
                 <BranchList cwd={cwd} state={refs} branch={refs.branch} onCheckout={onCheckout} onCreate={onCreate} onCompare={onCompare} />
             </Menu.Popup>
@@ -361,7 +331,7 @@ interface BranchListProps {
     branch: string | null;
     onCheckout(cwd: string, ref: GitRef): void;
     onCreate(cwd: string): void;
-    onCompare?(cwd: string, ref?: GitRef): void;
+    onCompare(cwd: string, ref?: GitRef): void;
 }
 
 /* The branches of one checkout, with the one that is out marked, the field that finds one among
@@ -436,11 +406,9 @@ function BranchList({ cwd, state, branch, onCheckout, onCreate, onCompare }: Bra
                                 <ContextMenu.Item onClick={() => copyText(ref.name)}>
                                     <Icon icon={Copy} size={14} /> {t('git.branchMenu.copyName')}
                                 </ContextMenu.Item>
-                                {onCompare !== undefined && (
-                                    <ContextMenu.Item onClick={() => onCompare(cwd, ref)}>
-                                        <Icon icon={GitCompare} size={14} /> {t('git.compare.withBranch')}
-                                    </ContextMenu.Item>
-                                )}
+                                <ContextMenu.Item onClick={() => onCompare(cwd, ref)}>
+                                    <Icon icon={GitCompare} size={14} /> {t('git.compare.withBranch')}
+                                </ContextMenu.Item>
                             </ContextMenu.Popup>
                         </ContextMenu.Root>
                     );

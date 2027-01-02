@@ -7,19 +7,20 @@ import type { Signaling, SignalingOpener } from './signaling';
 /*
  * How long the doors on the local network have to themselves before the broker is asked as well. Away from
  * that network every attempt waits this out, and a door slower than this costs nothing: the route only carries
- * the signals, and ICE finds the local path whichever one that was.
+ * the signals, and ICE finds the local path whichever one that was. The broker's socket opens meanwhile, without
+ * signing in, since the broker counts how often a key does.
  */
-export const LAN_HEAD_START_MS = 300;
+export const LAN_HEAD_START_MS = 150;
 
 /* How long a machine's doors are left alone after an attempt through one of them came to nothing. */
 const LAN_SKIP_MS = 5 * 60_000;
 
-/* The one timer a race needs, so a test moves it by hand. Returns what cancels it. */
+/* The one timer signaling needs, so a test moves it by hand. Returns what cancels it. */
 export interface RaceClock {
     after(ms: number, run: () => void): () => void;
 }
 
-const systemClock: RaceClock = {
+export const systemClock: RaceClock = {
     after: (ms, run) => {
         const timer = setTimeout(run, ms);
         return () => clearTimeout(timer);
@@ -33,7 +34,6 @@ interface RaceOptions {
     /* The route that carries the attempt, once one is ready. */
     onRoute?(route: SignalRoute): void;
     clock?: RaceClock;
-    headStartMs?: number;
 }
 
 interface Candidate {
@@ -60,6 +60,7 @@ export function raceSignaling(options: RaceOptions): SignalingOpener {
         let brokerFailure: string | null = null;
         let absent = false;
         let cancelHeadStart: (() => void) | null = null;
+        let coolBroker: (() => void) | null = null;
 
         const stopHeadStart = (): void => {
             cancelHeadStart?.();
@@ -67,6 +68,9 @@ export function raceSignaling(options: RaceOptions): SignalingOpener {
         };
 
         const closeAll = (keep: Candidate | null): void => {
+            coolBroker?.();
+            coolBroker = null;
+
             for (const candidate of candidates) {
                 if (candidate !== keep && !candidate.done) {
                     candidate.done = true;
@@ -167,7 +171,8 @@ export function raceSignaling(options: RaceOptions): SignalingOpener {
         if (options.lan.length === 0) {
             openBroker();
         } else if (options.broker !== null && winner === null && !finished) {
-            cancelHeadStart = clock.after(options.headStartMs ?? LAN_HEAD_START_MS, openBroker);
+            coolBroker = options.broker.warm?.() ?? null;
+            cancelHeadStart = clock.after(LAN_HEAD_START_MS, openBroker);
         }
         afterLoss();
 
@@ -197,6 +202,15 @@ export class LanSkips {
 
     note(machineId: string): void {
         this.until.set(machineId, this.now() + LAN_SKIP_MS);
+    }
+
+    forget(machineId: string): void {
+        this.until.delete(machineId);
+    }
+
+    /* Another network may well have a door that works. */
+    clear(): void {
+        this.until.clear();
     }
 
     skips(machineId: string): boolean {
@@ -231,14 +245,14 @@ interface RoutedLinkOptions {
     /* The link that runs on the race's signals: a WebRTC link in the app, a fake in a test. */
     link(signaling: SignalingOpener): LinkOpener;
     clock?: RaceClock;
-    headStartMs?: number;
 }
 
 /*
  * A link to a machine reached through a route rather than its own address. The open link says which
  * route its signals took. An attempt the door carried that never opened is most likely a door this
  * network cannot use (a guest network, ICE that does not cross a VPN), so the next attempts go
- * straight to the broker for a while instead of failing the same way again.
+ * straight to the broker for a while instead of failing the same way again. That holds only while the
+ * broker gets through: without internet, or for a machine that lost it, the door is the only way left.
  */
 export function routedLink(options: RoutedLinkOptions): LinkOpener {
     return (url, events) => {
@@ -252,10 +266,10 @@ export function routedLink(options: RoutedLinkOptions): LinkOpener {
             onRoute: (winner) => {
                 route = winner;
             },
-            ...(options.clock ? { clock: options.clock } : {}),
-            ...(options.headStartMs === undefined ? {} : { headStartMs: options.headStartMs })
+            ...(options.clock ? { clock: options.clock } : {})
         });
         return options.link(signaling)(url, {
+            firstFrame: () => events.firstFrame?.() ?? null,
             message: (data) => events.message(data),
             route: (relayed) => events.route?.(relayed),
             open: () => {
@@ -263,8 +277,12 @@ export function routedLink(options: RoutedLinkOptions): LinkOpener {
                 events.open(route ?? undefined);
             },
             close: (failure, code, absent) => {
-                if (!opened && failure !== null && route === 'lan') {
-                    options.skips.note(options.machineId);
+                if (!opened && failure !== null) {
+                    if (route === 'lan') {
+                        options.skips.note(options.machineId);
+                    } else {
+                        options.skips.forget(options.machineId);
+                    }
                 }
                 events.close(failure, code, absent);
             }

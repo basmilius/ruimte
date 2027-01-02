@@ -7,7 +7,6 @@ import { daemonServiceSpec } from '@ruimte/service/host';
 import {
     decideMachineMode,
     hasInstallTraces,
-    INSTALL_TRACES,
     machineModeFile,
     parseModeOverride,
     parseStoredMode,
@@ -51,7 +50,6 @@ describe('decideMachineMode', () => {
 describe('parseStoredMode and parseModeOverride', () => {
     test('read the three modes, ask included, and nothing else', () => {
         expect(parseStoredMode('{ "mode": "ask" }')).toBe('ask');
-        expect(parseStoredMode(null)).toBeNull();
         expect(parseStoredMode('garbage')).toBeNull();
         expect(parseStoredMode('null')).toBeNull();
         expect(parseStoredMode('{ "mode": "maybe" }')).toBeNull();
@@ -68,7 +66,7 @@ describe('hasInstallTraces', () => {
     });
 
     test('the local key is no trace', () => {
-        expect(INSTALL_TRACES).not.toContain('local.key');
+        expect(hasInstallTraces((name) => name === 'local.key')).toBe(false);
     });
 });
 

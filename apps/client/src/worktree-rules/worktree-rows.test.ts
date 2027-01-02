@@ -41,9 +41,7 @@ describe('removeQuestion', () => {
 
     test('a worktree whose folder is gone only has commits to lose', () => {
         const question = removeQuestion({ ...lexer, missing: true, work: { changed: 0, untracked: 0, ahead: 2 } });
-        expect(question.description).toBe(
-            'Its folder is already gone, and the branch holds 2 commits that main lacks. Those commits are lost with the branch.'
-        );
+        expect(question.description).toBe('Its folder is already gone. The branch holds 2 commits that main lacks, and you lose those commits with it.');
         expect(question.force).toBe(true);
         expect(question.note).toBeUndefined();
     });
@@ -142,8 +140,8 @@ describe('what deleting a node says about its worktree', () => {
 
     test('names the work of one that holds some and says it stays', () => {
         expect(leftBehindLine({ ...lexer, work: { changed: 0, untracked: 2, ahead: 0 } })).toBe(
-            'Works in worktree lexer, which holds 2 new files. It stays until you merge or remove it in the git panel.'
+            'Worktree lexer holds 2 new files. It stays until you merge or remove it in the Git panel.'
         );
-        expect(leftBehindLine({ ...lexer, work: { changed: 0, untracked: 0, ahead: 0 } })).toBe('Works in worktree lexer, which holds no work.');
+        expect(leftBehindLine({ ...lexer, work: { changed: 0, untracked: 0, ahead: 0 } })).toBe('Worktree lexer holds no work.');
     });
 });

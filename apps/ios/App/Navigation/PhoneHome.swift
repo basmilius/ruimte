@@ -3,13 +3,10 @@ import RuimteShared
 import SwiftUI
 import UIKit
 
-/// The iPhone: Inbox, Projects, Routines and Machines with Search beside them, each tab with a stack of its own and
-/// Settings behind the avatar. A page pushed on a stack covers the tab bar, so the bar leaves with the push and comes
-/// back with the pop, a swipe back included. Every pushed page has the amber button into Needs you while something
-/// waits elsewhere. The iPad keeps its split view in `AppHome`.
-///
-/// The tab view is the root, since only there does `.searchable` become the field in place of the tab bar that Search
-/// opens with. The router keeps a path for each tab's stack.
+/// The iPhone's tabs, each with a stack of its own. A page pushed on a stack covers the tab bar, so the bar leaves with
+/// the push and comes back with the pop, a swipe back included; a project keeps the bar under its list of views. The
+/// tab view is the root, since only there does `.searchable` become the field in place of the tab bar that Search opens
+/// with.
 struct PhoneHome: View {
     let runtime: AppRuntime
     let projects: UnifiedProjects
@@ -17,39 +14,54 @@ struct PhoneHome: View {
     @Bindable var router: PhoneRouter
     let showSettings: () -> Void
     let addMachine: () -> Void
-    @State private var newChat = false
     @State private var openingProject = false
     @State private var gitLines = ProjectGitLines()
     @State private var scheduled = ScheduledModel()
-    @Environment(\.voiceScene) private var voiceScene
+    @State private var home = HomeModel()
+    @State private var waiting = 0
+    @State private var showsField = false
+    /// Whether another tab took the line away last.
+    @State private var leftForTab = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.movedOn) private var movedOn
 
     var body: some View {
-        TabView(selection: $router.tab) {
-            Tab(value: PhoneTab.inbox) {
-                stack(.inbox) {
-                    InboxPage(
-                        runtime: runtime, now: now, scheduled: scheduled,
-                        open: { router.show($0, from: .inbox) },
-                        openProject: { target in
-                            guard let workspace = workspace(for: target) else { return }
-                            router.openProject(workspace, view: target.viewID)
-                        },
-                        addMachine: addMachine
+        TabView(selection: $router.tab.pressed(movedOn)) {
+            Tab(value: PhoneTab.home) {
+                stack(.home) {
+                    HomePage(
+                        runtime: runtime, projects: projects, now: now, scheduled: scheduled, home: home,
+                        doors: HomeDoors(
+                            open: { open($0, from: .home) }, openRoutine: { router.show($0) },
+                            openProject: { target in
+                                guard let workspace = workspace(for: target) else { return }
+                                router.openProject(workspace, view: target.isLaunch ? nil : target.viewID)
+                            },
+                            openSheet: { router.openProject($0).pendingSheet = $1 }, addMachine: addMachine)
                     )
+                    .modifier(
+                        HomeAnswerSheet(home: home, shows: router.tab == .home && router.path(of: .home).isEmpty) {
+                            movedOn()
+                            open($0, from: .home)
+                        }
+                    )
+                    .environment(\.homeFieldInTabBar, true)
+                    .environment(\.homeFieldStands, showsField)
                 }
             } label: {
-                Label(String(localized: "Inbox"), lucideIcon: "inbox")
+                Label(String(localized: "Home"), lucideIcon: "house")
             }
-            .badge(now.waiting(with: scheduled))
+            .badge(waiting)
 
             Tab(value: PhoneTab.projects) {
                 stack(.projects) {
                     PhoneProjectsPage(
                         runtime: runtime, projects: projects, now: now, gitLines: gitLines,
                         openProject: { workspace, sheet in
+                            movedOn()
                             router.openProject(workspace).pendingSheet = sheet
                         },
-                        openView: { router.show($0, from: .projects) }
+                        openView: movedOn.then { open($0, from: .projects) }
                     )
                 }
             } label: {
@@ -59,7 +71,7 @@ struct PhoneHome: View {
             Tab(value: PhoneTab.routines) {
                 stack(.routines) {
                     ScheduledPage(
-                        runtime: runtime, now: now, model: scheduled, open: { router.show($0) },
+                        runtime: runtime, model: scheduled, open: movedOn.then { router.show($0) },
                         addMachine: addMachine
                     )
                 }
@@ -70,10 +82,10 @@ struct PhoneHome: View {
             Tab(value: PhoneTab.machines) {
                 stack(.machines) {
                     MachinesPage(
-                        runtime: runtime, addMachine: addMachine, open: router.showMachine,
+                        runtime: runtime, addMachine: addMachine, open: movedOn.then(router.showMachine),
                         counts: { [projects, now] machineID in
                             let open = projects.open.filter { $0.machine.id == machineID && !$0.summary.isChats }
-                            let working = now.board.working.filter { $0.target.machineID == machineID }
+                            let working = now.board.atWork.filter { $0.target.machineID == machineID }
                             return (open.count, working.count)
                         })
                 }
@@ -96,22 +108,53 @@ struct PhoneHome: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        .tabViewBottomAccessory(isEnabled: showsField) { HomeTabBarField(runtime: runtime, home: home) }
+        .onChange(of: router.tab) { _, _ in home.typing = false }
+        .task(id: homeRests) { await followRest() }
         .tabViewSearchActivation(.searchTabSelection)
-        .mobileSheet(isPresented: $newChat) {
-            NowNewChatSheet(runtime: runtime, now: now) { router.show($0, from: .inbox) }
-        }
         .sheet(isPresented: $router.needsYou) {
-            NeedsYouSheet(now: now, focus: router.needsYouFocus) { router.show($0, from: router.tab) }
+            NeedsYouSheet(now: now, home: home, focus: router.needsYouFocus) {
+                movedOn()
+                open($0, from: router.tab)
+            }
         }
         .mobileSheet(isPresented: $openingProject) {
             OpenProjectSheet(runtime: runtime, projects: projects) { router.openProject($0) }
         }
         .environment(\.needsYou, needsYou)
         .environment(\.showRoutines, { router.showRoutines($0) })
+        .background { HomeWaitingReader(now: now, scheduled: scheduled, home: home, waiting: $waiting) }
         .modifier(
-            HomeWatch(runtime: runtime, now: now, scheduled: scheduled) { [router] in
+            HomeKeeper(
+                runtime: runtime, home: home, asked: router.homeAsked, landings: router.landings,
+                machine: Bindable(router).homeMachine)
+        )
+        .modifier(
+            HomeWatch(runtime: runtime, now: now, scheduled: scheduled, home: home) { [router] in
                 router.project.map { (VoiceTarget($0.workspace, shown: $0.openedViewID), $0.workspace.session) }
             })
+    }
+
+    /// Whether Home shows with its composer at rest, or with no machine to ask yet, so its line stands in the tab bar.
+    private var homeRests: Bool {
+        guard router.tab == .home, router.path(of: .home).isEmpty else { return false }
+        if home.asksMachine(runtime) { return true }
+        return home.takesQuestions && home.store?.resting == true
+    }
+
+    /// The bar comes back only after a page over Home is gone, and a line that is there before it lies across the tabs.
+    private func followRest() async {
+        if homeRests { await TabBarPushes.barReturned() }
+        guard !Task.isCancelled else { return }
+        // Behind the picture of the bar and from another tab it stands there at once. Leaving Home it goes at once too,
+        // since the next page gets its first layout in the same transaction and would grow out of the top left corner.
+        let animates = homeRests && !reduceMotion && !TabBarPushes.lineComes && !leftForTab
+        leftForTab = router.tab != .home
+        if showsField != homeRests { withAnimation(animates ? .smooth(duration: 0.3) : nil) { showsField = homeRests } }
+        guard homeRests else { return }
+        // It is drawn in the frames after this one.
+        try? await Task.sleep(for: .milliseconds(50))
+        TabBarPushes.lineReturned()
     }
 
     /// A tab's stack: its page under the tab's title and items, and over it what the router pushed on this tab.
@@ -122,11 +165,15 @@ struct PhoneHome: View {
         return NavigationStack(
             path: Binding(
                 get: { router.path(of: tab) },
-                set: { router.setPath($0, of: tab) })
+                set: { path in
+                    // The way back, and a page a link pushed. The stack also writes what stands there already.
+                    if path != router.path(of: tab) { movedOn() }
+                    router.setPath(path, of: tab)
+                })
         ) {
             page()
                 .navigationTitle(tab.title)
-                .navigationBarTitleDisplayMode(.large)
+                .navigationBarTitleDisplayMode(tab == .home ? .inline : .large)
                 .toolbar { tabToolbar(tab) }
                 .navigationDestination(for: PhoneRoute.self) { route in
                     // A project keeps the tab bar under its list of views; `TabBarPushes` slides it out with the push.
@@ -142,8 +189,11 @@ struct PhoneHome: View {
 
     private var needsYou: NeedsYouPresenter {
         NeedsYouPresenter(
-            waiting: { [now] in now.board.needsYou.map(\.target.itemID) },
-            present: { [router] in router.needsYou = true })
+            waiting: { [now, home] in now.board(of: home.standing).needsYou.map(\.target.itemID) },
+            present: { [router, movedOn] in
+                movedOn()
+                router.needsYou = true
+            })
     }
 
     /// The node a pushed page answers itself, whose own request its amber button leaves out.
@@ -157,24 +207,14 @@ struct PhoneHome: View {
     }
 
     @ToolbarContentBuilder private func tabToolbar(_ tab: PhoneTab) -> some ToolbarContent {
-        if tab == .inbox, runtime.showsVoice(in: voiceScene), let voiceScene {
-            ToolbarItem(id: "now.voice", placement: .topBarTrailing) {
-                VoiceMicButton(voice: runtime.voice, scene: voiceScene, target: runtime.voiceStartingPoint(now: now))
-            }
-        }
-        if tab == .inbox && !runtime.machines.isEmpty {
-            ToolbarItem(id: "now.newChat", placement: .topBarTrailing) {
-                Button {
-                    newChat = true
-                } label: {
-                    Image(lucide: "message-square-plus").accessibilityLabel("New chat")
-                }
-                .accessibilityIdentifier("now.newChat")
-            }
+        if tab == .home {
+            HomeWordmark()
+            HomeTitleItem(home: home)
         }
         if tab == .projects && !runtime.machines.isEmpty {
             ToolbarItem(id: "projects.open", placement: .topBarTrailing) {
                 Button {
+                    movedOn()
                     openingProject = true
                 } label: {
                     Image(lucide: "folder-plus").accessibilityLabel("Open a project")
@@ -199,8 +239,7 @@ struct PhoneHome: View {
         switch route {
         case .project(let navigation):
             WorkspacePage(
-                navigation: navigation, navigator: router, settingsLink: settingsLink, gitLines: gitLines,
-                runtime: runtime)
+                navigation: navigation, navigator: router, gitLines: gitLines, runtime: runtime)
         case .view(let target):
             ProjectViewPage(runtime: runtime, target: target, preview: now.preview(of: target)).id(target.id)
         case .notification(let notification):
@@ -208,16 +247,27 @@ struct PhoneHome: View {
         case .recentProjects:
             RecentProjectsPage(runtime: runtime, projects: projects)
         case .machine(let id):
-            MachineRoutePage(runtime: runtime, machineID: id, settingsLink: settingsLink)
+            MachineRoutePage(runtime: runtime, machineID: id)
         case .file(let target):
             ProjectFilePage(runtime: runtime, target: target) { router.openProject($0, view: $1) }.id(target)
         case .routines(let filter):
             ScheduledPage(
-                runtime: runtime, now: now, model: scheduled, open: { router.show($0) }, addMachine: addMachine,
+                runtime: runtime, model: scheduled, open: movedOn.then { router.show($0) },
+                addMachine: addMachine,
                 filter: filter)
         case .scheduled(let route):
-            ScheduledDestination(runtime: runtime, model: scheduled, route: route, open: { router.show($0) })
+            ScheduledDestination(
+                runtime: runtime, model: scheduled, route: route, open: movedOn.then { router.show($0) })
         }
+    }
+
+    private func open(_ target: ProjectViewTarget, from tab: PhoneTab) {
+        guard target.isLaunch else {
+            router.show(target, from: tab)
+            return
+        }
+        guard let workspace = workspace(for: target) else { return }
+        router.openProject(workspace).pendingSheet = .launches
     }
 
     private func workspace(for target: ProjectViewTarget) -> MobileWorkspace? {
@@ -228,8 +278,7 @@ struct PhoneHome: View {
     }
 }
 
-/// What the avatar needs to open Settings. Only the iPhone hands it to a page, through the page's route, so the bar
-/// has the avatar from the first pass of the push; the iPad keeps Settings in its sidebar.
+/// What the avatar needs to open Settings.
 struct SettingsLink {
     let account: Account?
     /// Nil while it loads, and for an account no provider hands a picture out for.
@@ -249,14 +298,43 @@ struct HomeWatch: ViewModifier {
     let runtime: AppRuntime
     let now: NowModel
     let scheduled: ScheduledModel
+    let home: HomeModel
     let openTarget: () -> VoiceScene.Place?
     @Environment(\.voiceScene) private var voiceScene
 
     func body(content: Content) -> some View {
         content
             .modifier(ScheduledWatch(runtime: runtime, model: scheduled))
+            .background { NeedsYouWidgetFollower(now: now, scheduled: scheduled, home: home) }
             .task(id: runtime.account?.id) { await AccountPictures.shared.load(for: runtime.account) }
             .onAppear { voiceScene?.openTarget = openTarget }
+    }
+}
+
+/// Hands the needs-you widgets what Home lists. In a view of its own, as `HomeWaitingReader` is.
+private struct NeedsYouWidgetFollower: View {
+    let now: NowModel
+    let scheduled: ScheduledModel
+    let home: HomeModel
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        Color.clear
+            .onChange(of: now.board(with: scheduled.board(now: .now), of: home.standing)) { record() }
+            // A machine may answer without changing the board.
+            .onChange(of: now.unheard) { record() }
+            .onChange(of: now.unreadRoutines(scheduled)) { record() }
+            .onChange(of: now.lost) { record() }
+            // A quiet board changes nothing, and its widget would look older than it is.
+            .onChange(of: phase, initial: true) { _, current in
+                if current == .active { record() }
+            }
+            .accessibilityHidden(true)
+    }
+
+    private func record() {
+        guard now.loaded else { return }
+        NeedsYouWidgetRecorder.record(now, scheduled: scheduled, home: home.standing)
     }
 }
 
@@ -276,5 +354,22 @@ struct SettingsToolbarItem: ToolbarContent {
             .accessibilityLabel("Settings")
             .accessibilityIdentifier("home.settings")
         }
+    }
+}
+
+/// Counts what waits on Home for the badge of its tab. In a view of its own, since the count is made again on every
+/// event of a machine and would draw all tabs along with it.
+private struct HomeWaitingReader: View {
+    let now: NowModel
+    let scheduled: ScheduledModel
+    let home: HomeModel
+    @Binding var waiting: Int
+
+    var body: some View {
+        Color.clear
+            .onChange(
+                of: now.attention(with: scheduled.board(now: .now), of: home.standing), initial: true
+            ) { _, count in waiting = count }
+            .accessibilityHidden(true)
     }
 }

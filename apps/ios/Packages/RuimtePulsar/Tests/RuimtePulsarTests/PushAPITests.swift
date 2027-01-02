@@ -23,42 +23,7 @@ struct PushAPITests {
         #expect(body["scope"] == .string("machines"))
         #expect(body["machineId"] == .null)
         #expect(body["collapseId"] == .null)
-    }
-
-    @Test func anIdleAgentProcessDoesNotKeepAnActivityRunning() {
-        #expect(PushActivityContentPhase.chat(.object(["status": .string("idle"), "running": .bool(true)])) == .done)
-        #expect(PushActivityContentPhase.chat(.object(["status": .string("running")])) == .running)
-        #expect(PushActivityContentPhase.chat(.object(["status": .string("needs-you")])) == .needsYou)
-    }
-
-    @Test func startRoutingAndForegroundReservationsUseTheSameConversation() async throws {
-        let requests = PushRequests()
-        let handle = String(repeating: "A", count: 43)
-        let api = PushAPI(fetch: { request in
-            await requests.append(request)
-            return answer(request, body: #"{"reserved":true}"#)
-        })
-        try await api.startActivity(
-            handle: handle, token: String(repeating: "ab", count: 32), machineID: "machine", collapseID: handle,
-            accessToken: "access")
-        #expect(
-            try await api.reserveActivity(
-                handle: handle, machineID: "machine", collapseID: handle, accessToken: "access"))
-        let sent = await requests.values
-        try #require(sent.count == 2)
-        #expect(sent.map(\.httpMethod) == ["PUT", "PUT"])
-        #expect(
-            sent.map { $0.url?.path } == [
-                "/v1/push/devices/\(handle)/start-activity", "/v1/push/devices/\(handle)/activities",
-            ])
-        let route = try JSONValue.decode(#require(sent[0].httpBody))
-        let reserve = try JSONValue.decode(#require(sent[1].httpBody))
-        #expect(route["machineId"] == .string("machine"))
-        #expect(route["collapseId"] == .string(handle))
-        #expect(route["token"] == .string(String(repeating: "ab", count: 32)))
-        #expect(reserve["machineId"] == .string("machine"))
-        #expect(reserve["collapseId"] == .string(handle))
-        #expect(reserve["reserve"] == .bool(true))
+        #expect(body["token"] == .string(String(repeating: "ab", count: 32)))
     }
 
     @Test func registersAndRoutesActivityTokensToTheMachine() async throws {
@@ -115,7 +80,8 @@ struct PushAPITests {
     }
 
     @Test func aLimitAlertDecodesWithAndWithoutItsFields() throws {
-        let base = #""kind":"attention","target":"chat","nodeId":"chat","title":"Chat","body":"Codex: weekly limit reached.","expiresAt":1"#
+        let base =
+            #""kind":"attention","target":"chat","nodeId":"chat","title":"Chat","body":"Codex: weekly limit reached.","expiresAt":1"#
         let limit = try JSONDecoder().decode(
             PushAlertContent.self, from: Data("{\(base),\"timeSensitive\":true,\"resetsAt\":1900000000000}".utf8))
         #expect(limit.timeSensitive == true)

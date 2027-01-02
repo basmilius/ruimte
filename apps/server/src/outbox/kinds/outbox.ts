@@ -35,22 +35,22 @@ const DeliverSummarySchema = z.object({
 /* Never retried: the create takes the node's first prompt before it spawns, so a second attempt would start the agent without its task. */
 export const startAgentKind = defineOutboxKind(StartAgentSchema, {
     retries: 0,
-    parked: { text: (entry, title, reason) => `The machine could not start the agent in ${title} (${entry.target}): ${reason}` }
+    parked: { text: (_entry, title, reason) => `Could not start the agent in ${title}: ${reason}` }
 });
 
 export const resumeRunKind = defineOutboxKind(ResumeRunWorkSchema, {
-    parked: { text: (entry, title, reason) => `The machine could not resume the turn of ${title} (${entry.target}) after a restart: ${reason}` }
+    parked: { text: (_entry, title, reason) => `Could not resume ${title} after a restart: ${reason}` }
 });
 
 export const resumeLimitKind = defineOutboxKind(ResumeLimitSchema, {
-    parked: { text: (entry, title, reason) => `The machine could not take up ${title} (${entry.target}) again after its limit: ${reason}` }
+    parked: { text: (_entry, title, reason) => `Could not resume ${title} after its limit: ${reason}` }
 });
 
 /* A message is nobody's to answer for but the chat it was left for, which has no opener in this. */
 export const deliverMessageKind = defineOutboxKind(DeliverMessageWorkSchema, {
     parked: {
         chat: 'target',
-        text: (entry, title, reason) => `The machine could not give ${title} (${entry.target}) a turn on the message it was sent: ${reason}`
+        text: (_entry, title, reason) => `Could not give ${title} the message it was sent: ${reason}`
     }
 });
 
@@ -58,11 +58,11 @@ export const deliverMessageKind = defineOutboxKind(DeliverMessageWorkSchema, {
 export const endChildrenKind = defineOutboxKind(EndChildrenWorkSchema, {
     outlivesTarget: true,
     lanes: (entry) => [entry.target, ...entry.payload.nodeIds],
-    parked: { text: (entry, title, reason) => `The machine could not end the agents ${title} (${entry.target}) opened: ${reason}` }
+    parked: { text: (_entry, title, reason) => `Could not stop the agents ${title} started: ${reason}` }
 });
 
-/* A summary that was not delivered is said in its fork, by its own handler. */
-export const deliverSummaryKind = defineOutboxKind(DeliverSummarySchema);
+/* A summary that was not delivered is said in its fork, by its own handler, also when the chat it was for is gone. */
+export const deliverSummaryKind = defineOutboxKind(DeliverSummarySchema, { outlivesTarget: true });
 
 const DeliverAnswerSchema = z.object({
     kind: z.literal('deliver-answer'),
@@ -72,7 +72,7 @@ const DeliverAnswerSchema = z.object({
 
 /* A person's answer on a card the chat raised; one turn that wakes nobody, owed only through `OutboxLink.oweAnswer`. */
 export const deliverAnswerKind = defineOutboxKind(DeliverAnswerSchema, {
-    parked: { text: (entry, title, reason) => `The machine could not hand ${title} (${entry.target}) the answer a person gave on its card: ${reason}` }
+    parked: { text: (_entry, title, reason) => `Could not give ${title} the answer on its card: ${reason}` }
 });
 
 const DeliverLostWorkSchema = z.object({
@@ -83,5 +83,5 @@ const DeliverLostWorkSchema = z.object({
 
 /* One turn that tells an idle chat what a restart took, owed only through `OutboxLink.oweLostWork`. */
 export const deliverLostWorkKind = defineOutboxKind(DeliverLostWorkSchema, {
-    parked: { text: (entry, title, reason) => `The machine could not tell ${title} (${entry.target}) what a restart took: ${reason}` }
+    parked: { text: (_entry, title, reason) => `Could not tell ${title} which commands a restart stopped: ${reason}` }
 });

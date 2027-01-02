@@ -10,16 +10,16 @@ options:
 packages:
   LucideSwift:
     url: https://github.com/ajaxjiang96/lucide-swift.git
-    exactVersion: 0.9.5
+    exactVersion: 0.9.52
   Highlightr:
     url: https://github.com/raspu/Highlightr.git
     exactVersion: 2.3.0
   SwiftTerm:
     url: https://github.com/migueldeicaza/SwiftTerm.git
-    exactVersion: 1.15.0
+    exactVersion: 1.99.6
   Sentry:
     url: https://github.com/getsentry/sentry-cocoa.git
-    exactVersion: 9.30.2
+    exactVersion: 9.38.0
   RuimtePulsar:
     path: Packages/RuimtePulsar
   RuimteShared:
@@ -86,7 +86,6 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_ENTITLEMENTS: App/Ruimte.entitlements
         INFOPLIST_KEY_CFBundleDisplayName: Ruimte
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
       configs:
         Debug:
           PUSH_ENVIRONMENT: development
@@ -102,8 +101,14 @@ targets:
         BGTaskSchedulerPermittedIdentifiers: [app.ruimte.mobile.usage-widget]
         NSSupportsLiveActivities: true
         ITSAppUsesNonExemptEncryption: false
+        # Without it an iPhone draws no animation faster than 60 frames a second.
+        CADisableMinimumFrameDurationOnPhone: true
+        # The ground the splash screen starts on (`App/Splash`), so it follows without a jump.
+        UILaunchScreen:
+          UIColorName: SplashGround
         NSCameraUsageDescription: Ruimte uses the camera when you take a photo to attach to a message.
         NSMicrophoneUsageDescription: Ruimte uses the microphone while you talk to Voice. The audio goes to OpenAI only during the conversation.
+        NSPhotoLibraryAddUsageDescription: Ruimte adds a picture or video to Photos when you save it from a machine.
         NSLocalNetworkUsageDescription: Connect directly to your machines on the same Wi-Fi network.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoadsInWebContent: true
@@ -126,8 +131,6 @@ targets:
           UIApplicationSupportsMultipleScenes: true
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-          - UIInterfaceOrientationLandscapeLeft
-          - UIInterfaceOrientationLandscapeRight
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationPortraitUpsideDown
@@ -222,7 +225,7 @@ targets:
     sources:
       - path: Watch
       - path: App/Assets.xcassets
-      - path: App/Design/Spinner.swift
+      - path: App/Design/SpinnerMotion.swift
       - path: App/PrivacyInfo.xcprivacy
       - path: ../../assets/AppIcon.icon
         type: file
@@ -263,6 +266,8 @@ targets:
       # The design harness draws the Live Activity and the widgets as views, which only the extension builds.
       - path: Extensions/ActivityWidget/RuimteActivityWidget.swift
       - path: Extensions/ActivityWidget/NeedsYouWidget.swift
+      - path: Extensions/ActivityWidget/GlassWidgets.swift
+      - path: Shared/Widgets/WaitingAnswerIntents.swift
     dependencies:
       - target: Ruimte
       - package: LucideSwift

@@ -26,8 +26,7 @@ function capped(points: readonly ProcessPoint[], point: ProcessPoint | null, cap
 interface ProcessesStore {
     byEndpoint: Record<string, ProcessesRow>;
     receive(endpointId: string, result: ProcessesSubscribeResult): void;
-    /* `current` is false for a sample of a scope the panel does not list. Its points count, its rows do not. */
-    applySample(endpointId: string, sample: ProcessesSampleEvent, current: boolean): void;
+    applySample(endpointId: string, sample: ProcessesSampleEvent): void;
     forget(endpointId: string): void;
 }
 
@@ -41,9 +40,9 @@ export const useProcesses = create<ProcessesStore>((set, get) => {
         receive(endpointId, { supported, fine, coarse, sample }) {
             patch(endpointId, () => ({ supported, fine, coarse, sample }));
         },
-        applySample(endpointId, sample, current) {
+        applySample(endpointId, sample) {
             patch(endpointId, (row) => ({
-                sample: current ? sample : row.sample,
+                sample,
                 // A sleep started the series over on the daemon; what is here is from before it.
                 fine: capped(sample.reset ? [] : row.fine, sample.fine, FINE_POINTS),
                 coarse: capped(sample.reset ? [] : row.coarse, sample.coarse, COARSE_POINTS)

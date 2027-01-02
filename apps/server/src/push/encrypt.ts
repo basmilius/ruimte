@@ -5,7 +5,9 @@ import {
     PUSH_PLAINTEXT_MAX_BYTES,
     PushAlertContentSchema,
     PushReadContentSchema,
+    PushWidgetContentSchema,
     type PushReadContent,
+    type PushWidgetContent,
     PushEnvelopeSchema,
     pushEncryptionInfo,
     pushMessage,
@@ -15,10 +17,18 @@ import {
     type PushRouting
 } from '@ruimte/pulsar';
 
+function parsed(content: PushAlertContent | PushReadContent | PushWidgetContent): PushAlertContent | PushReadContent | PushWidgetContent {
+    if ('through' in content) {
+        return PushReadContentSchema.parse(content);
+    }
+
+    return 'body' in content ? PushAlertContentSchema.parse(content) : PushWidgetContentSchema.parse(content);
+}
+
 export function encryptPush(
     routing: PushRouting,
     publicKey: string,
-    content: PushAlertContent | PushReadContent,
+    content: PushAlertContent | PushReadContent | PushWidgetContent,
     sign: (message: string) => string
 ): PushEnvelope {
     const ephemeral = generateKeyPairSync('x25519');
@@ -27,7 +37,7 @@ export function encryptPush(
     const key = Buffer.from(hkdfSync('sha256', shared, Buffer.from(PUSH_HKDF_SALT), Buffer.from(pushEncryptionInfo(routing.machineId, routing.handle)), 32));
     const nonce = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', key, nonce, { authTagLength: 16 });
-    const fitted = 'through' in content ? PushReadContentSchema.parse(content) : PushAlertContentSchema.parse(content);
+    const fitted = parsed(content);
     let bytes = Buffer.from(JSON.stringify(fitted));
     // APNs counts UTF-8 bytes, so a short emoji-rich command can exceed the envelope budget.
     while (bytes.length > PUSH_PLAINTEXT_MAX_BYTES && 'body' in fitted && fitted.body.length > 0) {
@@ -38,7 +48,7 @@ export function encryptPush(
     const ciphertext = Buffer.concat([cipher.update(bytes), cipher.final(), cipher.getAuthTag()]).toString('base64url');
     const push: PushEnvelope = {
         ...routing,
-        pushType: 'through' in content ? 'background' : 'alert',
+        pushType: 'body' in content ? 'alert' : 'background',
         ephemeralKey: ephemeral.publicKey.export({ format: 'jwk' }).x!,
         nonce: nonce.toString('base64url'),
         ciphertext,

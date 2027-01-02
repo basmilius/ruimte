@@ -1,7 +1,6 @@
 import { deviceMatches, type DeviceInfo, type DeviceReference, type DeviceUnavailable } from '@ruimte/contracts';
-import { z } from 'zod';
 import { create } from 'zustand';
-import { storedJson } from '@/state/stored-json';
+import { storedJson, stringList } from '@/state/stored-json';
 
 interface DeviceListState {
     devices: DeviceInfo[];
@@ -11,12 +10,9 @@ interface DeviceListState {
     error: string | null;
 }
 
-export const EMPTY_DEVICE_LIST: DeviceListState = { devices: [], unavailable: [], loaded: false, loading: false, error: null };
+const EMPTY_DEVICE_LIST: DeviceListState = { devices: [], unavailable: [], loaded: false, loading: false, error: null };
 
-const storedCollapsedGroups = storedJson<string[], readonly string[]>(
-    'ruimte.devices.collapsed',
-    z.array(z.unknown()).transform((items) => items.filter((item): item is string => typeof item === 'string'))
-);
+const storedCollapsedGroups = storedJson<string[], readonly string[]>('ruimte.devices.collapsed', stringList);
 
 interface EraseRequest {
     endpointId: string;

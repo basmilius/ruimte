@@ -8,7 +8,7 @@ import UIKit
     var photos = false
     var camera = false
     var files = false
-    /// The trigger of the context picker: `@`, `$` or `/`.
+    /// The trigger of the context picker: `@`, `#`, `$` or `/`.
     var picker: String?
     var settings = false
     var queue = false
@@ -20,6 +20,10 @@ struct ChatComposerPills: View {
     @Bindable var model: ChatModel
     let sheets: ChatComposerSheets
     @Binding var focused: Bool
+    /// Moves the conversation to a model of another agent. Nil where the chat keeps its own.
+    var switchAgent: ((ProviderInfo, ProviderModel) -> Void)?
+
+    @Environment(\.movedOn) private var movedOn
 
     private var effort: ProviderSelectOption? { model.selectedModel?.selectOption("effort") }
 
@@ -49,11 +53,13 @@ struct ChatComposerPills: View {
     private var addMenu: some View {
         Menu {
             if model.canAttach {
-                Button(String(localized: "Photos"), lucideIcon: "image") { open { sheets.photos = true } }
-                if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                    Button(String(localized: "Camera"), lucideIcon: "camera") { open { sheets.camera = true } }
+                ControlGroup {
+                    Button(String(localized: "Photos"), lucideIcon: "image") { open { sheets.photos = true } }
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                        Button(String(localized: "Camera"), lucideIcon: "camera") { open { sheets.camera = true } }
+                    }
+                    Button(String(localized: "File"), lucideIcon: "paperclip") { open { sheets.files = true } }
                 }
-                Button(String(localized: "File"), lucideIcon: "paperclip") { open { sheets.files = true } }
             }
             Section {
                 Button(String(localized: "Mention file"), lucideIcon: "at-sign") {
@@ -66,6 +72,7 @@ struct ChatComposerPills: View {
                 Button(String(localized: "Command"), lucideIcon: "square-slash") { open { sheets.picker = "/" } }
             }
             .disabled(!model.connected)
+            ChatPromptMenus(model: model, stash: .shared) { focused = true }
         } label: {
             Image(lucide: "plus", size: 18).foregroundStyle(MobileStyle.text)
                 .frame(width: 38, height: 38)
@@ -74,21 +81,28 @@ struct ChatComposerPills: View {
         .accessibilityLabel("Add context")
     }
 
+    /// A message the agent did not get waits for the person, so it takes the place of the count.
     private var queuePill: some View {
-        Button {
+        let undelivered = model.undelivered
+        return Button {
+            movedOn()
             focused = false
             sheets.queue = true
         } label: {
             HStack(spacing: 6) {
-                Text("\(model.queue.count)").font(.caption.weight(.semibold)).monospacedDigit()
+                Text("\(undelivered > 0 ? undelivered : model.queue.count)").font(.caption.weight(.semibold))
+                    .monospacedDigit()
                     .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18)
                     .background(MobileStyle.text.opacity(0.14), in: Capsule())
-                Text("In queue")
+                Text(undelivered > 0 ? String(localized: "Not sent") : String(localized: "In queue"))
             }
             .modifier(ChatComposerPill())
         }
         .buttonStyle(MobileGlassButtonStyle(shape: .capsule))
-        .accessibilityLabel("\(model.queue.count) messages in queue")
+        .accessibilityLabel(
+            undelivered > 0
+                ? String(localized: "\(undelivered) messages not sent to the agent")
+                : String(localized: "\(model.queue.count) messages in queue"))
     }
 
     private var modelMenu: some View {
@@ -96,7 +110,7 @@ struct ChatComposerPills: View {
         let name = slug.isEmpty ? String(localized: "Choose model") : ModelName.of(slug, in: model.models)
         let live = model.models.filter { !$0.legacy }
         let legacy = model.models.filter(\.legacy)
-        let choice = Binding(get: { slug }, set: { if $0 != slug { model.chooseModel($0) } })
+        let choice = Binding(get: { slug }, set: { if $0 != slug { movedOn.then(model.chooseModel)($0) } })
         return Menu {
             Picker("Model", selection: choice) { modelRows(live) }.pickerStyle(.inline)
             if !legacy.isEmpty {
@@ -106,6 +120,17 @@ struct ChatComposerPills: View {
                     Text("Legacy models")
                     if let current = legacy.first(where: { $0.slug == slug }) {
                         Text(current.name)
+                    }
+                }
+            }
+            if let switchAgent, !others.isEmpty {
+                Section("Other agents") {
+                    ForEach(others, id: \.kind) { agent in
+                        Menu(agent.name) {
+                            ForEach(agent.models.filter { !$0.legacy }, id: \.slug) { option in
+                                Button(option.name, action: movedOn.then { switchAgent(agent, option) })
+                            }
+                        }
                     }
                 }
             }
@@ -120,7 +145,7 @@ struct ChatComposerPills: View {
                     if model.provider.isEmpty {
                         Image(lucide: "settings", size: 14)
                     } else {
-                        ChatProviderMark(provider: model.provider, size: 14, tint: model.accountTint)
+                        ProviderMark(provider: model.provider, size: 14, tint: model.accountTint)
                     }
                 }
                 .foregroundStyle(model.accountTint ?? MobileStyle.muted)
@@ -133,6 +158,12 @@ struct ChatComposerPills: View {
         .accessibilityLabel("Model, \(name)")
         .accessibilityValue(model.accountChoice?.name(provider: usageProviderName(model.provider)) ?? "")
         .accessibilityAction(named: "Run settings") { open { sheets.settings = true } }
+    }
+
+    private var others: [ProviderInfo] {
+        AgentCatalog.installedChats(model.providers).filter {
+            $0.kind != model.provider && ChatTagSuggestions.signedIn(model.accounts, kind: $0.kind)
+        }
     }
 
     private func modelRows(_ models: [ProviderModel]) -> some View {
@@ -233,7 +264,7 @@ struct ChatComposerPills: View {
             .pickerStyle(.inline)
         } label: {
             HStack(spacing: 6) {
-                AccountDot(color: model.accountChoice?.color, size: 8)
+                AccountDot(color: model.accountChoice?.color)
                 Text(name).lineLimit(1)
             }
             .modifier(ChatComposerPill())
@@ -246,6 +277,7 @@ struct ChatComposerPills: View {
 
     /// Lets the keyboard go before a picker comes up, so the two do not animate over each other.
     private func open(_ presentation: () -> Void) {
+        movedOn()
         focused = false
         presentation()
     }

@@ -1,5 +1,6 @@
 import { CodedError } from '@adecore/agents';
 import type {
+    HostBranchChange,
     HostChange,
     HostChangesPayload,
     HostChangeSummary,
@@ -11,7 +12,7 @@ import type {
     HostRepoStatus
 } from '@ruimte/contracts';
 
-export type HostErrorCode =
+type HostErrorCode =
     | 'gh-missing'
     | 'gh-unauthenticated'
     | 'gh-failed'
@@ -68,6 +69,8 @@ export interface HostProvider {
     change(repo: HostCheckout, number: number): Promise<HostChange>;
     /* The change whose head is this branch, an open one before a closed one; null when there is none. */
     changeOfBranch(repo: HostCheckout, branch: string): Promise<number | null>;
+    /* The same for many branches in as few calls as the host allows, with what a row shows; a branch without a change is left out. */
+    changesOfBranches(repo: HostCheckout, branches: readonly string[]): Promise<ReadonlyMap<string, HostBranchChange>>;
     /* The log of a check `change` read, its last `tail` lines when given; a `HostError` with `no-log` for a check without one. */
     checkLog(repo: HostCheckout, check: HostCheck, tail?: number): Promise<HostCheckLog>;
 }

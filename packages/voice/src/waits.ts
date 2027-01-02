@@ -1,16 +1,13 @@
 import type { ChatRequestSummary, FromMachine } from '@ruimte/contracts';
+import { approvalLine } from './session-watch.ts';
 
 type Requests = readonly FromMachine<ChatRequestSummary>[] | undefined;
 
-/*
- * What a chat Voice did not set to work waits on. An approval goes by its tool and the agent's own
- * description; the command itself goes to the model only once the person asks about it or decides on it.
- */
+/* What a chat Voice did not set to work waits on. */
 export function requestLines(requests: Requests): string[] {
     return (requests ?? []).flatMap((request) => {
         if (request.approval !== undefined) {
-            const { toolName, description } = request.approval;
-            return [`approval for ${toolName}${description ? `: ${description}` : ''}`];
+            return [approvalLine(request.approval.toolName, request.approval.description)];
         }
         return request.question?.questions.map((question) => `question: ${question.question}`) ?? [];
     });

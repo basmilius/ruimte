@@ -34,7 +34,7 @@ export function breakStretchFrom(value: unknown): number {
 }
 
 /* The hours as the machine wants them, on this computer's clock; null while they are off. */
-export function quietHoursOf(settings: QuietSettings): QuietHours | null {
+function quietHoursOf(settings: QuietSettings): QuietHours | null {
     if (!settings.quietHoursOn) {
         return null;
     }

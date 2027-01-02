@@ -1,4 +1,4 @@
-import { FileIcon, Icon } from '@adecore/ui';
+import { FileIcon, Icon, messageOf } from '@adecore/ui';
 import { absoluteOf } from '@ruimte/contracts';
 import { FileText } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -28,7 +28,7 @@ export function usePaletteFiles(context: PaletteContext, { skip, picking }: { sk
     const { query, close } = context;
     const folder = useProject((s) => shownFolderOf(s.current));
     const filePick = useUi((s) => s.filePick);
-    const [fileMatches, setFileMatches] = useState<readonly string[]>([]);
+    const [found, setFound] = useState<{ files: readonly string[]; failure: string | null }>({ files: [], failure: null });
     const fileGeneration = useRef(0);
     const located = WITH_LINE.exec(query.trim());
     const search = located?.[1] ?? query.trim();
@@ -44,12 +44,12 @@ export function usePaletteFiles(context: PaletteContext, { skip, picking }: { sk
             perform('file.search', { query: search, limit: FILE_RESULTS })
                 .then((result) => {
                     if (mine === fileGeneration.current) {
-                        setFileMatches(result.files);
+                        setFound({ files: result.files, failure: null });
                     }
                 })
-                .catch(() => {
+                .catch((e: unknown) => {
                     if (mine === fileGeneration.current) {
-                        setFileMatches([]);
+                        setFound({ files: [], failure: messageOf(e) });
                     }
                 });
         }, FILE_DEBOUNCE_MS);
@@ -76,7 +76,7 @@ export function usePaletteFiles(context: PaletteContext, { skip, picking }: { sk
 
     /* What the last answer held stays out of a list it no longer belongs to; the effect above
        only fills it, so an empty query or a folder browse never shows yesterday's files. */
-    const files: Entry[] = (query.trim() === '' && !picking ? [] : fileMatches).map((path) => {
+    const files: Entry[] = (query.trim() === '' && !picking ? [] : found.files).map((path) => {
         const name = basenameOf(path);
         return {
             id: `file-${path}`,
@@ -99,7 +99,16 @@ export function usePaletteFiles(context: PaletteContext, { skip, picking }: { sk
         groups: groupBySection(files, (section) => t(`palette.sections.${section}`)),
         item: (entry) => <PaletteEntryItem key={entry.id} entry={entry} onRun={run} />,
         leading: <Icon icon={FileText} size={14} className="shrink-0 text-accent" />,
-        empty: folder === null ? t('palette.noProjectFolder') : t('palette.noFileMatch')
+        empty:
+            folder === null ? (
+                t('palette.noProjectFolder')
+            ) : found.failure !== null ? (
+                <span className="text-status-error" role="alert">
+                    {found.failure}
+                </span>
+            ) : (
+                t('palette.noFileMatch')
+            )
     };
 
     return { folder, files, openFile, view };

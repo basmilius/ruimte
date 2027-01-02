@@ -85,6 +85,14 @@ describe('parseResolution', () => {
         expect(parseResolution(output)).toEqual([{ index: 2, lines: ['fine'] }]);
     });
 
+    test('keeps one answer for a conflict the model answered twice', () => {
+        const output = '{"blocks": [{"index": 1, "lines": ["first"]}, {"index": 1, "lines": ["second"]}, {"index": 3, "lines": []}]}';
+        expect(parseResolution(output)).toEqual([
+            { index: 1, lines: ['first'] },
+            { index: 3, lines: [] }
+        ]);
+    });
+
     test('answers nothing for output that holds no object', () => {
         expect(parseResolution('I could not do it.')).toEqual([]);
     });

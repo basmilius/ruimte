@@ -27,7 +27,7 @@ const FADE_SECONDS = 0.012;
 // The note a mode's ring time is written for; a shorter note of a motif rings shorter.
 const REFERENCE_DECAY = 0.12;
 
-const NOTES = { A3: 220, C4: 261.63, D4: 293.66, G4: 392, A4: 440, C5: 523.25, D5: 587.33, E5: 659.25, G5: 783.99, A5: 880 };
+const NOTES = { A3: 220, D4: 293.66, G4: 392, A4: 440, C5: 523.25, E5: 659.25, G5: 783.99, A5: 880 };
 
 interface Note {
     hertz: number;
@@ -313,7 +313,7 @@ function peakOf(samples: Float64Array): number {
 
 /* The contact itself: noise under half a sine, rolled off above `hertz`, at a peak of one. */
 function burst(strike: Strike, random: () => number): Float64Array {
-    const samples = new Float64Array(Math.max(2, Math.round((strike.milliseconds / 1000) * SAMPLE_RATE)));
+    const samples = new Float64Array(Math.round((strike.milliseconds / 1000) * SAMPLE_RATE));
     const keep = Math.exp((-2 * Math.PI * strike.hertz) / SAMPLE_RATE);
     let last = 0;
 
@@ -340,7 +340,7 @@ function ring(input: Float64Array, hertz: number, seconds: number, length: numbe
     let twoBefore = 0;
 
     for (let i = 0; i < length; i++) {
-        const now = (i < input.length ? input[i]! : 0) + first * before - second * twoBefore;
+        const now = (i < input.length ? input[i] : 0) + first * before - second * twoBefore;
 
         out[i] = now;
         twoBefore = before;
@@ -349,12 +349,12 @@ function ring(input: Float64Array, hertz: number, seconds: number, length: numbe
 
     const peak = peakOf(out);
 
-    return peak === 0 ? out : out.map((sample) => sample / peak);
+    return out.map((sample) => sample / peak);
 }
 
 function addAt(mix: Float64Array, start: number, part: Float64Array, loudness: number): void {
     for (let i = 0; i < part.length && start + i < mix.length; i++) {
-        mix[start + i]! += part[i]! * loudness;
+        mix[start + i] += part[i] * loudness;
     }
 }
 
@@ -385,7 +385,7 @@ function summed(voice: Summed, note: Note, mix: Float64Array): void {
         for (const partial of voice.partials) {
             const fade = Math.exp(-seconds / (note.decay * voice.sustain * partial.decay));
 
-            mix[i]! += note.loudness * partial.loudness * attack * fade * Math.sin(2 * Math.PI * note.hertz * voice.pitch * partial.multiple * seconds);
+            mix[i] += note.loudness * partial.loudness * attack * fade * Math.sin(2 * Math.PI * note.hertz * voice.pitch * partial.multiple * seconds);
         }
     }
 }
@@ -405,12 +405,12 @@ function room(dry: Float64Array, amount: number): Float64Array {
         let dull = 0;
 
         for (let i = 0; i < dry.length; i++) {
-            const back = i >= delay ? line[i - delay]! : 0;
+            const back = i >= delay ? line[i - delay] : 0;
 
             // Each round loses highs, as a wall takes them.
             dull = 0.6 * back + 0.4 * dull;
-            line[i] = dry[i]! + feedback * dull;
-            wet[i]! += back * 0.25;
+            line[i] = dry[i] + feedback * dull;
+            wet[i] += back * 0.25;
         }
     }
 
@@ -419,14 +419,14 @@ function room(dry: Float64Array, amount: number): Float64Array {
         const input = Float64Array.from(wet);
 
         for (let i = 0; i < wet.length; i++) {
-            const delayedIn = i >= delay ? input[i - delay]! : 0;
-            const delayedOut = i >= delay ? wet[i - delay]! : 0;
+            const delayedIn = i >= delay ? input[i - delay] : 0;
+            const delayedOut = i >= delay ? wet[i - delay] : 0;
 
-            wet[i] = -0.5 * input[i]! + delayedIn + 0.5 * delayedOut;
+            wet[i] = -0.5 * input[i] + delayedIn + 0.5 * delayedOut;
         }
     }
 
-    return dry.map((sample, i) => sample + amount * wet[i]!);
+    return dry.map((sample, i) => sample + amount * wet[i]);
 }
 
 /* The sound faded to nothing at its end and brought to the one peak every sound has. */
@@ -434,7 +434,7 @@ function finished(samples: Float64Array): Float64Array {
     const tail = Math.round(FADE_SECONDS * SAMPLE_RATE);
 
     for (let i = 0; i < tail; i++) {
-        samples[samples.length - 1 - i]! *= i / tail;
+        samples[samples.length - 1 - i] *= i / tail;
     }
 
     const loudest = peakOf(samples);

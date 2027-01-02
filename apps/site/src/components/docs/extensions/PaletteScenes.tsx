@@ -57,7 +57,7 @@ export function PaletteCommands() {
     );
 }
 
-/* Rows a palette source found for what a person typed, each with the source as its hint. */
+/* Rows a palette source found for what a person typed, each with its detail as the hint. */
 export function PaletteSource() {
     const issue = <Icon icon={Blocks} size={14} />;
 

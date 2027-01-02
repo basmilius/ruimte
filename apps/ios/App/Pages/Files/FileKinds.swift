@@ -4,19 +4,16 @@ import UniformTypeIdentifiers
 
 enum FileKinds {
     private static let codeExtensions: Set<String> = [
-        "astro", "c", "cc", "cjs", "cpp", "cs", "css", "cts", "dart", "ex", "exs", "go", "graphql", "h", "hpp", "htm",
-        "html", "java", "js", "jsx", "kt", "kts", "less", "lua", "m", "mjs", "mm", "mts", "php", "pl", "prisma", "py",
-        "r", "rb", "rs", "scala", "scss", "sql", "svelte", "swift", "ts", "tsx", "vue", "zig",
+        "astro", "c", "cc", "cjs", "comp", "cpp", "cs", "css", "cts", "dart", "ex", "exs", "frag", "fsh", "fx", "geom",
+        "glsl", "go", "graphql", "h", "hlsl", "hpp", "htm", "html", "java", "js", "jsx", "kt", "kts", "less", "lua",
+        "m", "metal", "mjs", "mm", "mts", "php", "pl", "prisma", "py", "r", "rb", "rs", "scala", "scss", "sql",
+        "svelte", "swift", "tesc", "tese", "ts", "tsx", "vert", "vsh", "vue", "wesl", "wgsl", "zig",
     ]
 
-    /// The Lucide mark of a row in a folder listing. A listing carries no mime, so the extension decides; the system's
-    /// type table knows the media formats, and the code table goes first because it claims `ts` as a video stream.
-    static func icon(name: String, kind: String) -> String {
-        switch kind {
-        case "directory": return "folder"
-        case "symlink": return "file-symlink"
-        default: break
-        }
+    /// The Lucide mark of a file or folder known by its name alone. The system's type table knows the media formats,
+    /// and the code table goes first because the system claims `ts` as a video stream.
+    static func icon(name: String, directory: Bool = false) -> String {
+        if directory { return "folder" }
         let ext = (name as NSString).pathExtension.lowercased()
         if codeExtensions.contains(ext) { return "file-code" }
         switch ext {
@@ -51,8 +48,19 @@ enum FileKinds {
         case "json5": return "json"
         case "mdx": return "markdown"
         case "ignore": return "plaintext"
+        case "wgsl", "wesl": return "rust"
+        case "hlsl", "fx", "metal": return "cpp"
+        case "vert", "frag", "comp", "geom", "tesc", "tese", "vsh", "fsh": return "glsl"
         default: return language
         }
+    }
+
+    /// The highlight.js name for a file known by its name alone, which goes by most extensions itself.
+    static func codeLanguage(name: String) -> String {
+        let ext = (name as NSString).pathExtension.lowercased()
+        return codeExtensions.contains(ext)
+            || ["json", "yaml", "yml", "xml", "toml", "sh", "diff", "patch"].contains(ext)
+            ? highlightLanguage(ext) : "plaintext"
     }
 
     /// The bytes `bytes.read` hands over for a file: the daemon serves images, video, sound, PDF and 3D models only.
@@ -63,6 +71,11 @@ enum FileKinds {
 
     static func isModel(mime: String) -> Bool {
         ["model/stl", "model/vnd.usdz+zip", UiModelWebView.mime].contains(mime)
+    }
+
+    /// The files the photo library holds; it refuses a drawing in SVG.
+    static func photosTakes(mime: String) -> Bool {
+        mime.hasPrefix("video/") || (mime.hasPrefix("image/") && mime != "image/svg+xml")
     }
 
     static func fitsInMemory(size: Double?) -> Bool {

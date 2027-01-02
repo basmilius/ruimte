@@ -48,6 +48,10 @@ import XCTest
         XCTAssertEqual(ChatBookmarks.naming(" Plan ", previous: nil)?.name, "Plan")
         XCTAssertEqual(ChatBookmarks.naming(" ", previous: "Plan")?.request, .chatRenameBookmark)
         XCTAssertEqual(ChatBookmarks.naming(String(repeating: "x", count: 200), previous: nil)?.name.count, 120)
+        // A family is one character of eleven UTF-16 units, and is never cut in half.
+        XCTAssertEqual(
+            ChatBookmarks.naming(String(repeating: "👨‍👩‍👧‍👦", count: 18), previous: nil)?.name,
+            String(repeating: "👨‍👩‍👧‍👦", count: 10))
     }
 
     func testPlacingNamingAndRemovingKeepWhatTheMachineAnswers() async {

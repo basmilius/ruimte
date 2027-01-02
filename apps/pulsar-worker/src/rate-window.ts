@@ -5,8 +5,8 @@ export const PERIOD_SECONDS = 60;
 
 /*
  * Requests per minute for the routes that sign, mint or verify something. A person signs in once and
- * asks for a statement per connection attempt, and the daemon's reconnect loop tops out at one attempt
- * per 10 seconds, so these are only ever met by a script.
+ * asks for a statement per connection attempt, and a client's reconnect loop slows down to one attempt
+ * every 5 to 10 seconds, so these are only ever met by a script.
  */
 export const LIMITS = {
     loginIp: 20,
@@ -27,9 +27,6 @@ export const LIMITS = {
     devicePollIp: 60,
     deviceCodeAccount: 20,
     deviceCodeIp: 30,
-    // A ticket lasts an hour and a client asks again a few minutes before it ends, so only a script meets these.
-    mapsTicketAccount: 10,
-    mapsTicketIp: 30,
     // A machine pushes per turn and a Live Activity per update; a session registers its device on every launch.
     pushRegisterSession: 20,
     pushDeviceSession: 60,

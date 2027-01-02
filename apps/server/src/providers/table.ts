@@ -89,8 +89,6 @@ export function modelFeedKinds(): AgentKind[] {
 
 interface ProviderTableOptions {
     home?: string;
-    nanogpt?: NanoGptService;
-    claudeApi?: AnthropicClaudeApiService;
     commands?: ProviderCommands;
 }
 
@@ -103,8 +101,8 @@ interface ProviderSet {
 /* Every row made once, in table order, with the services the API rows keep their key and models in. */
 export function createProviders(options: ProviderTableOptions = {}): ProviderSet {
     const made = new Map<AgentKind, ChatProvider>();
-    const nanogpt = options.nanogpt ?? new NanoGptService();
-    let claudeApi = options.claudeApi;
+    const nanogpt = new NanoGptService();
+    let claudeApi: AnthropicClaudeApiService | undefined;
 
     const context: ProviderContext = {
         home: options.home,

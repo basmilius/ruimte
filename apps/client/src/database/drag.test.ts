@@ -1,19 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { ProjectView } from '@ruimte/contracts';
-import { cellViewIds } from '@/layout/split';
 import { useDocument } from '@/state/document';
 import { isDatabaseTab, useFiles } from '@/state/files';
 import { dragging, setDragging } from '@/surface/view-drag';
+import { tabsOfCells } from '../../testing/document-layout';
+import { canvasOf } from '../../testing/project-fixtures';
 import { DATABASE_DRAG_TYPE, droppedDatabase, startDatabaseDrag } from './drag';
 import { dropDatabaseTab } from './open';
 
 const ref = { connectionId: 'shop', schema: 'main', table: 'orders' };
 const action = { kind: 'open-table', ref, view: 'data', tableKind: 'table' } as const;
 const at = { column: 0, cell: 0 };
-
-function canvas(id: string): ProjectView {
-    return { kind: 'canvas', id, name: id, nodes: [], texts: [], edges: [], layouts: [] };
-}
 
 function transfer(): Pick<DataTransfer, 'types' | 'getData' | 'setData' | 'effectAllowed'> {
     const data = new Map<string, string>();
@@ -29,13 +25,9 @@ function transfer(): Pick<DataTransfer, 'types' | 'getData' | 'setData' | 'effec
     };
 }
 
-function cells(): string[][] {
-    return useDocument.getState().layout!.columns.flatMap((column) => column.cells.map(cellViewIds));
-}
-
 beforeEach(() => {
-    useDocument.getState().load({ version: 3, rev: 1, name: 'p', color: '#000', views: [canvas('a'), canvas('b'), canvas('c')] }, null);
-    useFiles.setState({ tabs: [], unsubmitted: {}, discarding: null, recent: [] });
+    useDocument.getState().load({ version: 3, rev: 1, name: 'p', color: '#000', views: [canvasOf('a'), canvasOf('b'), canvasOf('c')] }, null);
+    useFiles.setState({ tabs: [], unsubmitted: {}, discarding: null });
 });
 
 afterEach(() => setDragging(null));
@@ -57,13 +49,13 @@ describe('dragging database tables from the explorer', () => {
         expect(dropDatabaseTab(action, at, 'center')).toBe(true);
         const tab = useFiles.getState().tabs[0]!;
         expect(tab).toMatchObject({ kind: 'table', ...ref });
-        expect(cells()).toEqual([['a', tab.key]]);
+        expect(tabsOfCells()).toEqual([['a', tab.key]]);
         expect(useDocument.getState().views.map((view) => view.id)).toEqual(['a', 'b', 'c']);
     });
 
     test('a drop at an edge splits the cell', () => {
         expect(dropDatabaseTab(action, at, 'right')).toBe(true);
-        expect(cells()).toEqual([['a'], [useFiles.getState().tabs[0]!.key]]);
+        expect(tabsOfCells()).toEqual([['a'], [useFiles.getState().tabs[0]!.key]]);
     });
 
     test('an already open table moves to the requested host with its unsubmitted edits', () => {
@@ -74,7 +66,7 @@ describe('dragging database tables from the explorer', () => {
         startDatabaseDrag(data, ref, 'table');
         expect(dragging()).toBe(tab.key);
         expect(dropDatabaseTab(droppedDatabase(data)!, at, 'center', 0)).toBe(true);
-        expect(cells()).toEqual([[tab.key, 'a']]);
+        expect(tabsOfCells()).toEqual([[tab.key, 'a']]);
         expect(useFiles.getState().tabs).toEqual([tab]);
         expect(useFiles.getState().unsubmitted[tab.key]).toBe(true);
     });
@@ -85,7 +77,7 @@ describe('dragging database tables from the explorer', () => {
         startDatabaseDrag(data, ref, 'table');
         expect(dragging()).toBe(id);
         expect(dropDatabaseTab(action, at, 'center')).toBe(true);
-        expect(cells()).toEqual([['a', id]]);
+        expect(tabsOfCells()).toEqual([['a', id]]);
         expect(useFiles.getState().tabs).toEqual([]);
     });
 
@@ -94,7 +86,7 @@ describe('dragging database tables from the explorer', () => {
         useDocument.getState().splitFocused('right', 'c');
         expect(dropDatabaseTab(action, at, 'right')).toBe(false);
         expect(useFiles.getState().tabs).toEqual([]);
-        expect(cells()).toEqual([['a'], ['b'], ['c']]);
+        expect(tabsOfCells()).toEqual([['a'], ['b'], ['c']]);
         expect(dropDatabaseTab(action, at, 'center')).toBe(true);
         expect(useFiles.getState().tabs.filter(isDatabaseTab)).toHaveLength(1);
     });

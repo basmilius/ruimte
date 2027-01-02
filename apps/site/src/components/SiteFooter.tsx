@@ -1,4 +1,4 @@
-import { AppIcon } from '@/components/AppIcon.tsx';
+import { Wordmark } from '@/components/Wordmark.tsx';
 import { REPOSITORY_URL, SPONSOR_URL } from '@/lib/release.ts';
 
 const LINKS = [
@@ -13,7 +13,7 @@ export function SiteFooter() {
     return (
         <footer className="border-t border-border">
             <div className="mx-auto flex max-w-[1240px] flex-wrap items-center gap-x-6 gap-y-3 px-5 py-10 text-sm text-text-muted sm:px-8">
-                <AppIcon size={22} />
+                <Wordmark className="h-auto w-[76px] text-text" />
                 <span>
                     Made by{' '}
                     <a href="https://bas.dev" className="text-text hover:underline">

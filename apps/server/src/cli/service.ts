@@ -43,7 +43,6 @@ export interface ServiceFacts {
 }
 
 interface ServicePlan {
-    kind: 'launchd' | 'systemd' | 'task-scheduler';
     binDir: string;
     program: string;
     definition: string;
@@ -53,7 +52,7 @@ interface ServicePlan {
  * `npx` and `bunx` put their own `node_modules/.bin` folders in front of PATH, and those are gone
  * once the cache is cleared; a service that kept them would look for tools in folders that are not there.
  */
-export function servicePath(path: string | undefined, platform: NodeJS.Platform = process.platform): string {
+export function servicePath(path: string | undefined, platform: NodeJS.Platform): string {
     const windows = platform === 'win32';
     const delimiter = windows ? ';' : ':';
     const kept = (path ?? '').split(delimiter).filter((entry) => {
@@ -67,15 +66,7 @@ export function servicePath(path: string | undefined, platform: NodeJS.Platform 
     return windows ? 'C:\\Windows\\System32;C:\\Windows' : '/usr/local/bin:/usr/bin:/bin';
 }
 
-const UNSUPPORTED_PLATFORM = 'The background service runs on macOS, Linux and Windows only.';
-
-const SERVICE_KINDS: Partial<Record<NodeJS.Platform, ServicePlan['kind']>> = { darwin: 'launchd', linux: 'systemd', win32: 'task-scheduler' };
-
-export function servicePlan(facts: ServiceFacts): ServicePlan | string {
-    const kind = SERVICE_KINDS[facts.platform];
-    if (kind === undefined) {
-        return UNSUPPORTED_PLATFORM;
-    }
+export function servicePlan(facts: ServiceFacts): ServicePlan {
     const program = commandLineServiceProgram(facts.ruimteHome, facts.platform);
     const binDir = pathsOf(facts.platform).dirname(program);
     const spec = daemonServiceSpec({
@@ -87,7 +78,7 @@ export function servicePlan(facts: ServiceFacts): ServicePlan | string {
         path: servicePath(facts.path, facts.platform),
         env: facts.env
     });
-    return { kind, binDir, program, definition: serviceDefinition(facts.platform, spec) };
+    return { binDir, program, definition: serviceDefinition(facts.platform, spec) };
 }
 
 export interface ServiceDeps {
@@ -144,7 +135,7 @@ async function install(facts: ServiceFacts, plan: ServicePlan, deps: ServiceDeps
         await deps.manager.restart();
         deps.out('The service now runs with the new definition.');
     } else {
-        deps.manager.start();
+        await deps.manager.start();
     }
     deps.out(`Installed the background service: ${deps.manager.path}`);
     deps.out(`It runs ${plan.program} and starts with your session.`);
@@ -206,10 +197,6 @@ async function status(facts: ServiceFacts, plan: ServicePlan, deps: ServiceDeps)
 
 export async function runServiceAction(action: string, facts: ServiceFacts, deps: ServiceDeps): Promise<number> {
     const plan = servicePlan(facts);
-    if (typeof plan === 'string') {
-        deps.err(plan);
-        return 1;
-    }
     try {
         switch (action) {
             case 'install':
@@ -291,7 +278,7 @@ export function removeServiceBinaries(dir: string, platform: NodeJS.Platform = p
 export async function runService(args: string[], options: { port: number; ruimteHome: string; compiled: boolean }): Promise<number> {
     const manager = platformServiceManager(process.platform);
     if (manager === null) {
-        console.error(UNSUPPORTED_PLATFORM);
+        console.error('The background service runs on macOS, Linux and Windows only.');
         return 1;
     }
     return runServiceAction(

@@ -2,9 +2,11 @@ import ActivityKit
 import CryptoKit
 import Observation
 import RuimtePulsar
+import RuimteShared
 import RuimteTransport
 import UIKit
 @preconcurrency import UserNotifications
+import WidgetKit
 
 @MainActor final class NotificationAppDelegate: NSObject, UIApplicationDelegate {
     static let runtime = AppRuntime()
@@ -24,7 +26,12 @@ import UIKit
                 Self.latestToken = Data(repeating: 0xA5, count: 32)
             }
         #endif
-        let background = NotificationBackgroundLease(name: "Restore notification delivery")
+        WaitingAnswers.handler = { answer in
+            await Self.runtime.start()
+            await Self.runtime.notifications.restore()
+            await Self.runtime.notifications.answer(answer)
+        }
+        let background = BackgroundTaskLease(name: "Restore notification delivery")
         Task { @MainActor in
             defer { background.end() }
             // Push-to-start wakes the application without creating a SwiftUI screen.
@@ -52,29 +59,38 @@ import UIKit
                 }
                 let store = try SharedPushStore()
                 guard let context = try store.context() else { throw PushCryptoError.wrongDevice }
-                let content = try store.key().decryptRead(
+                let content = try store.key().decryptBackground(
                     envelope, handle: context.handle, machinePublicKeys: context.machinePublicKeys)
                 guard let machineID = envelope["machineId"]?.stringValue,
                     let id = envelope["id"]?.stringValue, let expires = envelope["expiresAt"]?.numberValue
                 else {
                     throw PushCryptoError.invalid
                 }
+                if let widgets = content.widgets {
+                    for kind in WidgetPush.apply(widgets, machineID: machineID) {
+                        WidgetCenter.shared.reloadTimelines(ofKind: kind)
+                    }
+                }
+                guard let read = content.read else {
+                    completionHandler(.newData)
+                    return
+                }
                 let receipt = try PushReplayLedger.nodeKey(machineID: machineID, nodeID: id)
                 try store.claim(id: receipt, expiresAt: expires, now: Date().timeIntervalSince1970 * 1000)
                 try await NotificationReadSync.apply(
-                    machineID: machineID, nodeID: content.nodeId, through: Double(content.through), store: store)
+                    machineID: machineID, nodeID: read.nodeId, through: Double(read.through), store: store)
                 await Self.coordinator?.updateBadge()
                 completionHandler(.newData)
             } catch { completionHandler(.failed) }
         }
     }
 
-    static func receive(_ data: Data, response: NotificationResponse) async {
-        await hand { await $0.respond(data: data, response: response) }
+    static func receive(_ data: Data, response: NotificationResponse, tap: OutsideTap) async {
+        await hand { await $0.respond(data: data, response: response, tap: tap) }
     }
 
-    static func open(_ route: NotificationDestination) async {
-        await hand { $0.destination = route }
+    static func open(_ route: NotificationDestination, tap: OutsideTap) async {
+        await hand { $0.ask(for: route, tap: tap) }
     }
 
     private static func hand(_ response: @escaping @MainActor (NotificationCoordinator) async -> Void) async {
@@ -136,13 +152,40 @@ private final class NotificationDeliveryBridge: NSObject, UNUserNotificationCent
             // UIKit's notification completion updates scene snapshots and must run on the main thread.
             defer { completionHandler() }
             guard let answer else { return }
+            // An answer opens nothing, unless it fails.
+            let tap = NotificationAppDelegate.runtime.notifications.tap(leads: route != nil || answer == .open)
             if let route {
-                await NotificationAppDelegate.open(route)
+                await NotificationAppDelegate.open(route, tap: tap)
             } else if let data {
-                await NotificationAppDelegate.receive(data, response: answer)
+                await NotificationAppDelegate.receive(data, response: answer, tap: tap)
             }
         }
     }
+}
+
+/// A tap outside the app as it was made, before anything that takes time. Every step hands on this one, so what is
+/// heard late keeps the moment the person made it.
+struct OutsideTap {
+    /// Longer than a start with a slow network takes, and short enough that the person still expects the page.
+    static let life: TimeInterval = 30
+
+    /// Tells two taps of one moment apart.
+    let order: Int
+    let at: Date
+    let until: Date
+    /// The sign-in it was made under.
+    let session: Int
+    /// The window that got it. Without one, the active window takes it.
+    let scene: String?
+    /// Whether it means to open something. The answer to a notification only does once it failed.
+    let leads: Bool
+    /// Where it leads, once that is read.
+    var destination: NotificationDestination?
+
+    func concerns(_ scene: String) -> Bool { self.scene ?? scene == scene }
+
+    /// The one rule for which tap came first.
+    static func < (lhs: Self, rhs: Self) -> Bool { (lhs.at, lhs.order) < (rhs.at, rhs.order) }
 }
 
 struct NotificationDestination: Identifiable, Hashable {
@@ -151,8 +194,9 @@ struct NotificationDestination: Identifiable, Hashable {
     let nodeID: String
     let target: String
 
-    /// A notification about the machine itself, or one without a node, opens on Now rather than in a project.
-    var opensMachine: Bool { target == "machine" || nodeID.isEmpty }
+    /// A notification about the machine itself, or one without a node to open, opens on Now rather than in a project. A
+    /// launch card is no node, and a widget or the Watch may still name one that is answered.
+    var opensMachine: Bool { target == "machine" || nodeID.isEmpty || ProjectViewTarget.namesLaunch(nodeID) }
 
     /// Where the node is answered: its own place in a project, or for an agent another agent opened outside every
     /// view, the first chat above it a project shows, whose composer holds its requests. Nil when none is found.
@@ -184,8 +228,12 @@ struct NotificationDestination: Identifiable, Hashable {
     var supportsActivities: Bool { UIDevice.current.userInterfaceIdiom == .phone }
     var problem: String?
     var busy = false
-    var destination: NotificationDestination?
-    private var tokenObservers: [NSObjectProtocol] = []
+    /// The taps that may still lead somewhere. One leaves once a window took it or a later one, or the person went on.
+    private var taps: [OutsideTap] = []
+    /// When the person last went on in a window, or the tap it landed on was made. What is older comes too late.
+    @ObservationIgnored private var wentOn: [String: Date] = [:]
+    @ObservationIgnored private var issued = 0
+    @ObservationIgnored var clock: () -> Date = { .now }
     private var activityTasks: [String: Task<Void, Never>] = [:]
     private var activityDiscoveryTask: Task<Void, Never>?
     private var startTokenTask: Task<Void, Never>?
@@ -202,7 +250,6 @@ struct NotificationDestination: Identifiable, Hashable {
 
     private var restored = false
     private var revision = 0
-    private var follows: [String: [String]]
     var machines: [Machine] { runtime?.machines ?? [] }
 
     init(
@@ -217,7 +264,6 @@ struct NotificationDestination: Identifiable, Hashable {
         approvals = defaults.object(forKey: "ruimte.push.approvals") as? Bool ?? true
         activities = defaults.object(forKey: "ruimte.push.activities") as? Bool ?? true
         preferences = NotificationPreferences.load(defaults) ?? NotificationPreferences()
-        follows = (defaults.dictionary(forKey: "ruimte.push.follows") as? [String: [String]]) ?? [:]
         super.init()
         observePreferences()
     }
@@ -243,20 +289,18 @@ struct NotificationDestination: Identifiable, Hashable {
         restored = true
         UNUserNotificationCenter.current().setNotificationCategories(NotificationActions.categories())
         await NotificationAppDelegate.attach(self)
-        tokenObservers.append(
-            NotificationCenter.default.addObserver(
-                forName: NotificationAppDelegate.tokenChanged, object: nil, queue: .main
-            ) { [weak self] event in
-                guard let token = event.object as? Data else { return }
-                Task { @MainActor in await self?.register(token) }
-            })
-        tokenObservers.append(
-            NotificationCenter.default.addObserver(
-                forName: NotificationAppDelegate.tokenFailed, object: nil, queue: .main
-            ) { [weak self] event in
-                let message = event.object as? String
-                Task { @MainActor in self?.problem = message }
-            })
+        NotificationCenter.default.addObserver(
+            forName: NotificationAppDelegate.tokenChanged, object: nil, queue: .main
+        ) { [weak self] event in
+            guard let token = event.object as? Data else { return }
+            Task { @MainActor in await self?.register(token) }
+        }
+        NotificationCenter.default.addObserver(
+            forName: NotificationAppDelegate.tokenFailed, object: nil, queue: .main
+        ) { [weak self] event in
+            let message = event.object as? String
+            Task { @MainActor in self?.problem = message }
+        }
         do { try await removeRetiredDevices() } catch { problem = error.localizedDescription }
         guard enabled else { return }
         startActivityObservers()
@@ -342,10 +386,11 @@ struct NotificationDestination: Identifiable, Hashable {
             }
             context.machinePublicKeys = Self.publicKeys(of: runtime)
             try store.save(context)
+            let widgets = await Self.showsAgentsOnWidgets()
             for machine in runtime.machines {
                 try Task.checkCancellation()
                 guard enabled else { return }
-                do { try await subscribe(machine, context: context) } catch {
+                do { try await subscribe(machine, context: context, widgets: widgets) } catch {
                     if Task.isCancelled { return }
                     problem = "\(machine.name): \(error.localizedDescription)"
                 }
@@ -359,7 +404,18 @@ struct NotificationDestination: Identifiable, Hashable {
         Dictionary(uniqueKeysWithValues: runtime.machines.map { ($0.id, $0.publicKey) })
     }
 
-    private func subscribe(_ machine: Machine, context: PushDeviceContext) async throws {
+    /// Whether a widget stands on this device that says what agents do. Without one a machine has nothing to keep level.
+    private static func showsAgentsOnWidgets() async -> Bool {
+        let kinds = [NeedsYouWidgetStore.countKind, NeedsYouWidgetStore.listKind, ProjectWidgetStore.kind]
+        return await withCheckedContinuation { continuation in
+            WidgetCenter.shared.getCurrentConfigurations { result in
+                let placed = (try? result.get()) ?? []
+                continuation.resume(returning: placed.contains { kinds.contains($0.kind) })
+            }
+        }
+    }
+
+    private func subscribe(_ machine: Machine, context: PushDeviceContext, widgets: Bool) async throws {
         guard let runtime else { return }
         let current = revision
         let session = runtime.session(for: machine)
@@ -370,19 +426,21 @@ struct NotificationDestination: Identifiable, Hashable {
         let key = try store().key()
         let payload = Self.subscription(
             handle: context.handle, publicKey: key.publicKey, approvals: approvals,
-            activities: activities && supportsActivities, preferences: preferences, machineID: machine.id)
+            activities: activities && supportsActivities, widgets: widgets, preferences: preferences,
+            machineID: machine.id)
         _ = try await session.rpc.request(.pushSubscribe, payload: payload)
     }
 
     /// What this phone sends a machine. It follows every node with `followAll`, so no node ids ride along.
     static func subscription(
-        handle: String, publicKey: String, approvals: Bool, activities: Bool, preferences: NotificationPreferences,
-        machineID: String
+        handle: String, publicKey: String, approvals: Bool, activities: Bool, widgets: Bool,
+        preferences: NotificationPreferences, machineID: String
     ) -> JSONValue {
         let payload: [String: JSONValue] = [
             "handle": .string(handle), "publicKey": .string(publicKey),
             "follow": .array([]), "followAll": .bool(true), "approvals": .bool(approvals),
             "readSync": .bool(true),
+            "widgets": .bool(widgets),
             "activities": .bool(activities),
             "activityScope": .string("machine"),
         ]
@@ -395,7 +453,8 @@ struct NotificationDestination: Identifiable, Hashable {
         guard let runtime else { return }
         let chosen = NotificationPreferences.load(defaults) != nil
         var adoptKinds = !chosen
-        var next = preferences
+        let before = preferences
+        var next = before
         var outdated = Set<String>()
         for machine in runtime.machines {
             let session = runtime.session(for: machine)
@@ -407,13 +466,22 @@ struct NotificationDestination: Identifiable, Hashable {
             next.adopt(result, machineID: machine.id, kinds: adoptKinds)
             if result["subscribed"] == .bool(true) { adoptKinds = false }
         }
-        if next != preferences { preferences = next }
+        // A cancelled read got no answer from the machines it had not asked yet.
+        guard !Task.isCancelled else { return }
+        // What a person chose while the machines answered goes before what they do.
+        if preferences == before, next != before { preferences = next }
         if outdated != machinesWithoutQuietHours { machinesWithoutQuietHours = outdated }
+    }
+
+    /// Asks one machine to send no more notifications to this device.
+    func unsubscribe(_ session: SharedMachineSession) async {
+        guard let context = try? store().context() else { return }
+        _ = try? await session.rpc.request(
+            .pushUnsubscribe, payload: .object(["handle": .string(context.handle)]))
     }
 
     func disable(accountDeleted: Bool = false) async {
         revision += 1
-        defaults.removeObject(forKey: "ruimte.push.activity-target")
         enabled = false
         defaults.set(false, forKey: "ruimte.push.enabled")
         stopActivityObservers()
@@ -468,8 +536,6 @@ struct NotificationDestination: Identifiable, Hashable {
         if preferences.quietHours?.on == true { await readPreferences() }
     }
 
-    func startBackgroundActivityDelivery() { startActivityObservers() }
-
     private func stopActivityObservers() {
         startTokenTask?.cancel()
         startTokenTask = nil
@@ -479,7 +545,7 @@ struct NotificationDestination: Identifiable, Hashable {
         activityTasks.removeAll()
     }
 
-    private func startActivityObservers() {
+    func startActivityObservers() {
         guard enabled, activities, supportsActivities else { return }
         for activity in Activity<RuimteActivityAttributes>.activities { observe(activity) }
         if activityDiscoveryTask == nil {
@@ -550,8 +616,7 @@ struct NotificationDestination: Identifiable, Hashable {
             activity.activityState == .active || activity.activityState == .stale
         else { return }
         guard knowsMachine(activity.attributes.machineId),
-            activity.attributes.collapseId
-                == Self.collapseID(machineID: activity.attributes.machineId, nodeID: Self.machineActivityNode),
+            activity.attributes.collapseId == Self.collapseID(machineID: activity.attributes.machineId),
             !Activity<RuimteActivityAttributes>.activities.contains(where: {
                 $0.id != activity.id && activityTasks[$0.id] != nil && $0.attributes == activity.attributes
                     && ($0.activityState == .active || $0.activityState == .stale)
@@ -600,7 +665,7 @@ struct NotificationDestination: Identifiable, Hashable {
     private func uploadActivityToken(_ token: Data, activity: Activity<RuimteActivityAttributes>) async -> Bool {
         let machineID = activity.attributes.machineId
         let collapseID = activity.attributes.collapseId
-        let background = NotificationBackgroundLease(name: "Register activity updates")
+        let background = BackgroundTaskLease(name: "Register activity updates")
         defer { background.end() }
         for attempt in 0..<3 {
             do {
@@ -608,7 +673,7 @@ struct NotificationDestination: Identifiable, Hashable {
                     let access = try await runtime?.vault?.accessToken(),
                     !Task.isCancelled, enabled, activities, supportsActivities, knowsMachine(machineID),
                     activity.activityState == .active || activity.activityState == .stale,
-                    Self.collapseID(machineID: machineID, nodeID: Self.machineActivityNode) == collapseID
+                    Self.collapseID(machineID: machineID) == collapseID
                 else { return false }
                 try await api.activity(
                     handle: context.handle, machineID: machineID, collapseID: collapseID, token: Self.hex(token),
@@ -657,40 +722,130 @@ struct NotificationDestination: Identifiable, Hashable {
         await updateBadge()
     }
 
-    func openActivityURL(_ url: URL) {
+    /// Notes a tap, so what is read before `ask` cannot change its place or its account. `moment` is for one that is
+    /// heard later than the person made it.
+    func tap(
+        in scene: String? = nil, at moment: Date? = nil, for life: TimeInterval = OutsideTap.life, leads: Bool = true
+    ) -> OutsideTap {
+        let at = moment ?? clock()
+        issued += 1
+        let tap = OutsideTap(
+            order: issued, at: at, until: at.addingTimeInterval(life), session: runtime?.sessionRevision ?? 0,
+            scene: scene, leads: leads)
+        taps.removeAll { !stands($0) }
+        // Heard after the person already went on, or after a later tap landed.
+        if !wentOn.contains(where: { tap.concerns($0) && at < $1 }) { taps.append(tap) }
+        return tap
+    }
+
+    /// Leads a window to a place, at once or when the start has read the account, unless the tap is over by now.
+    func ask(for destination: NotificationDestination, tap: OutsideTap) {
+        guard let runtime, !runtime.signingOut,
+            runtime.starting || (runtime.account != nil && knows(destination)),
+            let index = taps.firstIndex(where: { $0.order == tap.order }), stands(tap)
+        else { return }
+        taps[index].destination = destination
+        // The person asked the same windows for something else since.
+        taps.removeAll { $0.scene == tap.scene && $0 < tap }
+    }
+
+    /// Whether a tap may still lead somewhere.
+    private func stands(_ tap: OutsideTap) -> Bool {
+        tap.session == runtime?.sessionRevision && clock() < tap.until
+    }
+
+    /// The tap a window can go to now: its newest, once the account and the machine are there. The machines this phone
+    /// kept may miss one the account has, so what they do not name waits for the start to end, and one the account no
+    /// longer has is never reached.
+    private func reachable(in scene: String, active: Bool) -> OutsideTap? {
+        guard runtime?.account != nil,
+            let tap = taps.filter({ $0.destination != nil && ($0.scene.map { $0 == scene } ?? active) && stands($0) })
+                .max(by: <),
+            let destination = tap.destination, knows(destination)
+        else { return nil }
+        return tap
+    }
+
+    /// Where a window should go now.
+    func destination(in scene: String, active: Bool) -> NotificationDestination? {
+        reachable(in: scene, active: active)?.destination
+    }
+
+    /// Hands a window its destination, once.
+    func take(in scene: String, active: Bool) -> NotificationDestination? {
+        guard let tap = reachable(in: scene, active: active) else { return nil }
+        settle(tap, in: scene)
+        return tap.destination
+    }
+
+    /// Whether a tap is the last thing a person asked its window for. One that lost is over.
+    func wins(_ tap: OutsideTap) -> Bool {
+        let outrun = taps.contains { other in
+            other.leads && tap < other && stands(other) && (tap.scene.map(other.concerns) ?? true)
+        }
+        guard !outrun, stands(tap) else {
+            taps.removeAll { $0.order == tap.order }
+            return false
+        }
+        return taps.contains { $0.order == tap.order }
+    }
+
+    /// A tap got what it asked for, and nothing the person asked that window for before may follow.
+    func settle(_ tap: OutsideTap, in scene: String? = nil) {
+        let scene = scene ?? tap.scene
+        taps.removeAll { other in
+            other.order == tap.order || (other < tap && (scene.map(other.concerns) ?? true))
+        }
+        if let scene { wentOn[scene] = max(wentOn[scene] ?? tap.at, tap.at) }
+    }
+
+    /// The person went on in a window, so a tap that still waits no longer takes them away. One that can land already
+    /// is left to its window.
+    func movedOn(in scene: String) {
+        wentOn[scene] = clock()
+        let landing = reachable(in: scene, active: true)?.order
+        taps.removeAll { $0.concerns(scene) && $0.order != landing }
+    }
+
+    /// Forgets what the start that just ended brought no account or machine for.
+    func dropUnreachable() {
+        taps.removeAll { tap in tap.destination.map { runtime?.account == nil || !knows($0) } ?? false }
+    }
+
+    private func knows(_ destination: NotificationDestination) -> Bool {
+        destination.machineID.isEmpty || runtime?.machines.contains { $0.id == destination.machineID } == true
+    }
+
+    func openActivityURL(_ url: URL, in scene: String) {
+        let tap = tap(in: scene)
         if url.scheme == "ruimte", url.host == "now" {
-            destination = NotificationDestination(machineID: "", nodeID: "", target: "machine")
+            ask(for: NotificationDestination(machineID: "", nodeID: "", target: "machine"), tap: tap)
             return
         }
         if url.scheme == "ruimte", url.host == "node" {
-            openWidgetURL(url)
+            openWidgetURL(url, tap: tap)
             return
         }
         guard url.scheme == "ruimte", url.host == "activity",
             let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
             let machine = parts.queryItems?.first(where: { $0.name == "machine" })?.value,
             let collapse = parts.queryItems?.first(where: { $0.name == "collapse" })?.value,
-            runtime?.machines.contains(where: { $0.id == machine }) == true
+            !machine.isEmpty,
+            collapse == Self.collapseID(machineID: machine)
         else { return }
-        if collapse == Self.collapseID(machineID: machine, nodeID: Self.machineActivityNode) {
-            if let node = parts.queryItems?.first(where: { $0.name == "node" })?.value,
-                !node.isEmpty, node.count <= 256,
-                let target = parts.queryItems?.first(where: { $0.name == "target" })?.value,
-                target == "terminal" || target == "chat"
-            {
-                destination = NotificationDestination(machineID: machine, nodeID: node, target: target)
-            } else {
-                destination = NotificationDestination(machineID: machine, nodeID: "", target: "machine")
-            }
-        } else if let node = follows[machine]?.first(where: {
-            Self.collapseID(machineID: machine, nodeID: $0) == collapse
-        }) {
-            destination = NotificationDestination(machineID: machine, nodeID: node, target: "unknown")
+        if let node = parts.queryItems?.first(where: { $0.name == "node" })?.value,
+            !node.isEmpty, node.count <= 256,
+            let target = parts.queryItems?.first(where: { $0.name == "target" })?.value,
+            target == "terminal" || target == "chat"
+        {
+            ask(for: NotificationDestination(machineID: machine, nodeID: node, target: target), tap: tap)
+        } else {
+            ask(for: NotificationDestination(machineID: machine, nodeID: "", target: "machine"), tap: tap)
         }
     }
 
     /// A needs-you widget's row: the node it names, on a machine this phone still knows.
-    private func openWidgetURL(_ url: URL) {
+    private func openWidgetURL(_ url: URL, tap: OutsideTap) {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let value = { (name: String) in items.first { $0.name == name }?.value ?? "" }
         let machine = value("machine")
@@ -698,9 +853,9 @@ struct NotificationDestination: Identifiable, Hashable {
         let target = value("target")
         // A view comes from the project widget, which lists every kind; the needs-you widgets name a session.
         guard !node.isEmpty, node.count <= 256, ["chat", "terminal", "view"].contains(target),
-            runtime?.machines.contains(where: { $0.id == machine }) == true
+            !machine.isEmpty
         else { return }
-        destination = NotificationDestination(machineID: machine, nodeID: node, target: target)
+        ask(for: NotificationDestination(machineID: machine, nodeID: node, target: target), tap: tap)
     }
 
     private struct OpenedPush {
@@ -729,29 +884,58 @@ struct NotificationDestination: Identifiable, Hashable {
             route: NotificationDestination(machineID: machineID, nodeID: alert.nodeId, target: alert.target.rawValue))
     }
 
-    fileprivate func respond(data: Data, response: NotificationResponse) async {
-        let background = NotificationBackgroundLease(name: "Answer a notification")
+    fileprivate func respond(data: Data, response: NotificationResponse, tap: OutsideTap) async {
+        let background = BackgroundTaskLease(name: "Answer a notification")
         defer { background.end() }
         let push: OpenedPush
         do { push = try open(data) } catch {
             if response == .open {
                 problem = error.localizedDescription
             } else {
-                await post(.unsent, for: response, push: nil)
+                await post(.unsent, for: response, push: nil, tap: tap)
             }
             return
         }
         guard response != .open else {
             await markSeen(machineID: push.route.machineID, nodeID: push.route.nodeID)
-            destination = push.route
+            ask(for: push.route, tap: tap)
             return
         }
         // An answer leaves the open project where it was; the notice about one that did not land opens the chat.
         await NotificationAnswerDelivery(
             send: { attempt in try await self.send(response, to: push, attempt: attempt) },
             landed: { await self.markSeen(machineID: push.route.machineID, nodeID: push.route.nodeID) },
-            failed: { problem in await self.post(problem, for: response, push: push) }
+            failed: { problem in await self.post(problem, for: response, push: push, tap: tap) }
         ).run()
+    }
+
+    /// An answer from the Needs you widget, sent and followed up as one from a notification.
+    func answer(_ answer: WaitingAnswers.Answer) async {
+        let item = NeedsYouWidgetStore.answering(answer.requestID)
+        WidgetCenter.shared.reloadTimelines(ofKind: NeedsYouWidgetStore.listKind)
+        let push = OpenedPush(
+            alert: PushAlertContent(
+                kind: .approval, target: .chat, nodeId: answer.chatID, title: item?.title ?? "Ruimte",
+                body: item?.approval?.text ?? "", requestId: answer.requestID,
+                expiresAt: Int64(Date().timeIntervalSince1970 * 1000 + WireConstants.pushMaxAgeMs)),
+            id: answer.requestID,
+            route: NotificationDestination(machineID: answer.machineID, nodeID: answer.chatID, target: "chat"))
+        let response = NotificationResponse.decision(answer.allow ? .allow : .deny)
+        let tap = tap(leads: false)
+        await NotificationAnswerDelivery(
+            send: { attempt in try await self.send(response, to: push, attempt: attempt) },
+            landed: {
+                await self.markSeen(machineID: push.route.machineID, nodeID: push.route.nodeID)
+                if let item {
+                    NeedsYouWidgetStore.answered(answer.requestID, item: item)
+                    ProjectWidgetStore.answered(item)
+                }
+            },
+            failed: { problem in await self.post(problem, for: response, push: push, tap: tap) }
+        ).run()
+        for kind in [NeedsYouWidgetStore.countKind, NeedsYouWidgetStore.listKind, ProjectWidgetStore.kind] {
+            WidgetCenter.shared.reloadTimelines(ofKind: kind)
+        }
     }
 
     private func send(_ response: NotificationResponse, to push: OpenedPush, attempt: NotificationAnswerAttempt)
@@ -791,9 +975,9 @@ struct NotificationDestination: Identifiable, Hashable {
             id: key, expiresAt: max(Double(push.alert.expiresAt), now + 24 * 60 * 60 * 1000), now: now)
     }
 
-    private func post(_ problem: NotificationAnswerProblem, for response: NotificationResponse, push: OpenedPush?)
-        async
-    {
+    private func post(
+        _ problem: NotificationAnswerProblem, for response: NotificationResponse, push: OpenedPush?, tap: OutsideTap
+    ) async {
         var drafted = false
         if case .reply(let text) = response, let push, push.alert.target == .chat,
             let session = runtime?.session(machineID: push.route.machineID)
@@ -819,7 +1003,7 @@ struct NotificationDestination: Identifiable, Hashable {
                 UNNotificationRequest(identifier: "ruimte.answer.\(UUID().uuidString)", content: content, trigger: nil))
         } catch {
             self.problem = message
-            destination = route
+            ask(for: route, tap: tap)
         }
     }
 
@@ -861,7 +1045,7 @@ struct NotificationDestination: Identifiable, Hashable {
     }
 
     private func answer(
-        _ alert: PushAlertContent, machineID: String, decision: NotificationDecision,
+        _ alert: PushAlertContent, machineID: String, decision: ApprovalDecision,
         attempt: NotificationAnswerAttempt
     ) async throws {
         // Only a chat's request is answered from a notification; a terminal's stays in its TUI.
@@ -894,8 +1078,8 @@ struct NotificationDestination: Identifiable, Hashable {
 
     private static let machineActivityNode = "__ruimte_machine_activity__"
     private static func hex(_ data: Data) -> String { data.map { String(format: "%02x", $0) }.joined() }
-    private static func collapseID(machineID: String, nodeID: String) -> String {
-        let bytes = try! JSONValue.array([.string(machineID), .string(nodeID)]).encoded()
+    private static func collapseID(machineID: String) -> String {
+        let bytes = try! JSONValue.array([.string(machineID), .string(machineActivityNode)]).encoded()
         return Base64URL.encode(Data(SHA256.hash(data: bytes)))
     }
 }
@@ -918,22 +1102,5 @@ struct NotificationDestination: Identifiable, Hashable {
         }.map { $0.request.identifier }
         center.removeDeliveredNotifications(withIdentifiers: identifiers)
         try await center.setBadgeCount(store.attentionKeys().count)
-    }
-}
-
-@MainActor private final class NotificationBackgroundLease {
-    private var identifier: UIBackgroundTaskIdentifier = .invalid
-
-    init(name: String) {
-        identifier = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
-            Task { @MainActor in self?.end() }
-        }
-    }
-
-    func end() {
-        guard identifier != .invalid else { return }
-        let current = identifier
-        identifier = .invalid
-        UIApplication.shared.endBackgroundTask(current)
     }
 }

@@ -1,4 +1,5 @@
 import type { CaptureAim, CaptureRecorder, SavedCapture, SourceOpener } from '@/capture/types';
+import { createListeners } from '@/listeners';
 
 /*
  * What the controls take from the rest of the capture: the recorder, the sources behind the picker and
@@ -38,14 +39,11 @@ export interface CaptureServices {
 }
 
 let services: CaptureServices | null = null;
-const listeners = new Set<() => void>();
+const listeners = createListeners();
 
 export function provideCaptureServices(next: CaptureServices | null): void {
     services = next;
-
-    for (const listener of listeners) {
-        listener();
-    }
+    listeners.notify();
 }
 
 export function captureServices(): CaptureServices | null {
@@ -53,10 +51,4 @@ export function captureServices(): CaptureServices | null {
 }
 
 /* For `useSyncExternalStore`, so a control that showed nothing before the wiring ran shows up after it. */
-export function subscribeCaptureServices(listener: () => void): () => void {
-    listeners.add(listener);
-
-    return () => {
-        listeners.delete(listener);
-    };
-}
+export const subscribeCaptureServices = listeners.subscribe;

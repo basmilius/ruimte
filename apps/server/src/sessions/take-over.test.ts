@@ -21,7 +21,7 @@ afterEach(async () => {
 });
 
 async function snapshot({ manager, snapshots }: Harness): Promise<void> {
-    const schedule = scheduleSnapshots(manager, snapshots, 60_000);
+    const schedule = scheduleSnapshots(manager, snapshots);
     await schedule.flush();
     schedule.stop();
 }
@@ -42,7 +42,7 @@ describe('a daemon that takes over from the last one', () => {
         const created = await first.create('s1');
         const pty = first.adapter.forSession('s1');
         pty.emit('before\r\n');
-        first.manager.resize('s1', 100, 30);
+        first.manager.resize('s1', 100, 30, 'c0');
         await snapshot(first);
         first.manager.handOver();
         await first.manager.leave();
@@ -75,6 +75,7 @@ describe('a daemon that takes over from the last one', () => {
 
         const { harness: next } = await restart(first);
         expect(next.manager.list()[0]?.agent).toMatchObject({ kind: 'claude', agentSessionId: 'a1', status: 'running', live: true });
+        expect(next.manager.processTargets()[0]?.heardAt).toBeNumber();
         expect(await next.manager.applyHook('claude', token, { hook_event_name: 'Stop', session_id: 'a1' })).toBe('applied');
         expect(next.manager.list()[0]?.agent?.status).toBe('idle');
     });

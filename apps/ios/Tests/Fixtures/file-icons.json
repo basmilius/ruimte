@@ -53,6 +53,18 @@
       "symbol": "gray-git"
     },
     {
+      "path": "apps/compiling",
+      "symbol": "orange-license"
+    },
+    {
+      "path": "apps/contributing",
+      "symbol": "red-license"
+    },
+    {
+      "path": "apps/copying",
+      "symbol": "yellow-license"
+    },
+    {
       "path": "apps/eslint.config.js",
       "symbol": "purple-eslint"
     },
@@ -105,12 +117,36 @@
       "symbol": "green-karma"
     },
     {
+      "path": "apps/licence",
+      "symbol": "yellow-license"
+    },
+    {
+      "path": "apps/license",
+      "symbol": "yellow-license"
+    },
+    {
+      "path": "apps/license-apache",
+      "symbol": "yellow-license"
+    },
+    {
+      "path": "apps/license-mit",
+      "symbol": "yellow-license"
+    },
+    {
       "path": "apps/merge_msg",
       "symbol": "gray-git"
     },
     {
       "path": "apps/mime.types",
       "symbol": "gray-config"
+    },
+    {
+      "path": "apps/mix.exs",
+      "symbol": "red-hex"
+    },
+    {
+      "path": "apps/mix.lock",
+      "symbol": "red-hex"
     },
     {
       "path": "apps/mvnw",
@@ -171,6 +207,10 @@
     {
       "path": "apps/swagger.yml",
       "symbol": "green-json"
+    },
+    {
+      "path": "apps/todo",
+      "symbol": "blue-todo"
     },
     {
       "path": "apps/tsconfig.json",
@@ -489,6 +529,10 @@
       "symbol": "yellow-coffee"
     },
     {
+      "path": "src/file.comp",
+      "symbol": "purple-shader"
+    },
+    {
       "path": "src/file.component",
       "symbol": "orange-html"
     },
@@ -689,16 +733,32 @@
       "symbol": "purple-audio"
     },
     {
+      "path": "src/file.frag",
+      "symbol": "purple-shader"
+    },
+    {
       "path": "src/file.fs",
       "symbol": "blue-f-sharp"
+    },
+    {
+      "path": "src/file.fsh",
+      "symbol": "purple-shader"
     },
     {
       "path": "src/file.fsx",
       "symbol": "blue-f-sharp"
     },
     {
+      "path": "src/file.fx",
+      "symbol": "purple-shader"
+    },
+    {
       "path": "src/file.gd",
       "symbol": "blue-godot"
+    },
+    {
+      "path": "src/file.geom",
+      "symbol": "purple-shader"
     },
     {
       "path": "src/file.gif",
@@ -731,6 +791,10 @@
     {
       "path": "src/file.gitmodules",
       "symbol": "gray-git"
+    },
+    {
+      "path": "src/file.glsl",
+      "symbol": "purple-shader"
     },
     {
       "path": "src/file.go",
@@ -799,6 +863,10 @@
     {
       "path": "src/file.hjs",
       "symbol": "orange-mustache"
+    },
+    {
+      "path": "src/file.hlsl",
+      "symbol": "purple-shader"
     },
     {
       "path": "src/file.hpp",
@@ -967,6 +1035,10 @@
     {
       "path": "src/file.mdo",
       "symbol": "red-mdo"
+    },
+    {
+      "path": "src/file.metal",
+      "symbol": "purple-shader"
     },
     {
       "path": "src/file.mjs",
@@ -1341,6 +1413,14 @@
       "symbol": "orange-swift"
     },
     {
+      "path": "src/file.tesc",
+      "symbol": "purple-shader"
+    },
+    {
+      "path": "src/file.tese",
+      "symbol": "purple-shader"
+    },
+    {
       "path": "src/file.test.cjs",
       "symbol": "orange-javascript"
     },
@@ -1437,6 +1517,14 @@
       "symbol": "gray-vala"
     },
     {
+      "path": "src/file.vert",
+      "symbol": "purple-shader"
+    },
+    {
+      "path": "src/file.vsh",
+      "symbol": "purple-shader"
+    },
+    {
       "path": "src/file.vue",
       "symbol": "green-vue"
     },
@@ -1459,6 +1547,14 @@
     {
       "path": "src/file.webp",
       "symbol": "purple-image"
+    },
+    {
+      "path": "src/file.wesl",
+      "symbol": "purple-shader"
+    },
+    {
+      "path": "src/file.wgsl",
+      "symbol": "purple-shader"
     },
     {
       "path": "src/file.wgt",
@@ -1521,10 +1617,6 @@
       "symbol": "blue-makefile"
     },
     {
-      "path": "xcompilingy",
-      "symbol": "orange-license"
-    },
-    {
       "path": "xcompiling.mdy",
       "symbol": "orange-license"
     },
@@ -1533,20 +1625,12 @@
       "symbol": "orange-license"
     },
     {
-      "path": "xcontributingy",
-      "symbol": "red-license"
-    },
-    {
       "path": "xcontributing.mdy",
       "symbol": "red-license"
     },
     {
       "path": "xcontributing.txty",
       "symbol": "red-license"
-    },
-    {
-      "path": "xcopyingy",
-      "symbol": "yellow-license"
     },
     {
       "path": "xcopying.mdy",
@@ -1593,19 +1677,11 @@
       "symbol": "red-gulp"
     },
     {
-      "path": "xlicencey",
-      "symbol": "yellow-license"
-    },
-    {
       "path": "xlicence.mdy",
       "symbol": "yellow-license"
     },
     {
       "path": "xlicence.txty",
-      "symbol": "yellow-license"
-    },
-    {
-      "path": "xlicensey",
       "symbol": "yellow-license"
     },
     {
@@ -1621,10 +1697,6 @@
       "symbol": "orange-makefile"
     },
     {
-      "path": "xmixy",
-      "symbol": "red-hex"
-    },
-    {
       "path": "xomakefiley",
       "symbol": "orange-makefile"
     },
@@ -1635,10 +1707,6 @@
     {
       "path": "xqmakefiley",
       "symbol": "orange-makefile"
-    },
-    {
-      "path": "xtodoy",
-      "symbol": "blue-todo"
     },
     {
       "path": "xtodo.mdy",

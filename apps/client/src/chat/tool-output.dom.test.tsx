@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { ChatInfo, ChatItem } from '@ruimte/contracts';
-import { clickOn, layOutChat, mount, openToolCall, until, type Mounted } from '../../testing/dom';
+import type { ChatItem } from '@ruimte/contracts';
+import { chatInfoOf } from '../../testing/chat-info';
+import { openChatPage } from '../../testing/chat-page';
+import { clickOn, layOutChat, openToolCall, until, type Mounted } from '../../testing/dom';
+import { buttonWithText } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { claudeProvider } from '../../testing/fake-provider';
-import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { chatView } from '../../testing/project-fixtures';
 
 const CLAUDE = claudeProvider({ chat: true, terminal: true, hooks: true, diffs: 'before-after', slashCommands: true });
 
@@ -14,28 +17,9 @@ const REST = 'the line the thread did not keep\n';
 let views = 0;
 let chatId: string;
 let machine: FakeMachine;
-let workspace: FakeWorkspace;
 let page: Mounted;
+let close: () => Promise<void>;
 let restoreLayout: () => void;
-
-function infoOf(id: string): ChatInfo {
-    return {
-        chatId: id,
-        createdAt: 0,
-        provider: 'claude',
-        cwd: '/work/atlas',
-        agentSessionId: null,
-        model: null,
-        selection: { model: 'model', options: {} },
-        runtimeMode: 'supervised',
-        status: 'idle',
-        running: false,
-        activeTurnId: null,
-        slashCommands: [],
-        usage: { turns: 1, contextTokens: 0, contextWindow: 200_000, costUsd: 0 },
-        background: []
-    } as unknown as ChatInfo;
-}
 
 function storedBuild(): ChatItem {
     return {
@@ -53,15 +37,8 @@ function storedBuild(): ChatItem {
     } as ChatItem;
 }
 
-function buttonWithText(label: string): HTMLElement | null {
-    return ([...page.host.querySelectorAll('button')] as HTMLElement[]).find((button) => button.textContent?.trim() === label) ?? null;
-}
-
 async function openChat(): Promise<void> {
-    const chat = { kind: 'chat', id: chatId, name: 'Agent', node: { provider: 'claude' } };
-    workspace = await openFakeWorkspace(machine, { views: [chat] } as never, { activeViewId: chatId, views: {} });
-    page = mount();
-    await page.renderApp();
+    ({ page, close } = await openChatPage(machine, [chatView(chatId)]));
     await openToolCall(page.host, 'build');
 }
 
@@ -80,13 +57,12 @@ beforeEach(() => {
     chatId = `chat-output-whole${views}`;
     machine = new FakeMachine();
     machine.answer('provider.list', () => ({ providers: [CLAUDE] }));
-    machine.answer('chat.attach', ({ chatId: attached }) => ({ info: infoOf(attached), items: [storedBuild()], seq: 1 }) as never);
+    machine.answer('chat.attach', ({ chatId: attached }) => ({ info: chatInfoOf(attached), items: [storedBuild()], seq: 1 }) as never);
     machine.answer('chat.toolOutput', () => ({ output: `${PREVIEW}${REST}` }));
 });
 
 afterEach(async () => {
-    await page.unmount();
-    workspace.close();
+    await close();
     restoreLayout();
 });
 
@@ -96,9 +72,9 @@ describe('a tool output the thread keeps only the beginning of', () => {
         await showOutput();
         expect(page.host.textContent).not.toContain(REST.trim());
 
-        await clickOn(buttonWithText('Show full output'));
+        await clickOn(buttonWithText('Show full output', page.host));
         await until(() => page.host.textContent?.includes(REST.trim()) === true);
         expect(machine.requests('chat.toolOutput')).toEqual([{ chatId, itemId: 'build' }]);
-        expect(buttonWithText('Show full output')).toBeNull();
+        expect(buttonWithText('Show full output', page.host)).toBeNull();
     });
 });

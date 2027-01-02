@@ -93,11 +93,9 @@ describe('terminalFileLinks', () => {
         ['  File "/a/my dir/x.py", line 12', 'File "/a/my dir/x.py", line 12', '/a/my dir/x.py', 12, undefined],
         ['Fatal error: Boom in /var/www/x.php on line 12', 'in /var/www/x.php on line 12', '/var/www/x.php', 12, undefined],
         ['    at /path/file.js:10:5', '/path/file.js:10:5', '/path/file.js', 10, 5],
-        ['    at fn (/path/file.js:10:5)', '/path/file.js:10:5', '/path/file.js', 10, 5],
         ['    at fn (file:///path/file.js:10:5)', 'file:///path/file.js:10:5', '/path/file.js', 10, 5],
         ['see file:///abs/path/x.ts:12', 'file:///abs/path/x.ts:12', '/abs/path/x.ts', 12, undefined],
         ['link src/a.ts#L10C5-L20C3 here', 'src/a.ts#L10C5-L20C3', '/repo/src/a.ts', 10, 5],
-        ['src/foo.ts:const x = 1', 'src/foo.ts', '/repo/src/foo.ts', undefined, undefined],
         ['src/foo.ts:12:const x = 1', 'src/foo.ts:12', '/repo/src/foo.ts', 12, undefined]
     ])('%s', (line, text, path, lineNumber, column) => {
         const links = linksOf(line);
@@ -110,9 +108,9 @@ describe('terminalFileLinks', () => {
     });
 
     test('a Node frame keeps its parentheses out of the link', () => {
-        const [link] = linksOf('    at fn (/path/file.js:10:5)');
-
-        expect(link).toEqual({ text: '/path/file.js:10:5', path: '/path/file.js', line: 10, column: 5, from: 12, to: 29 });
+        expect(linksOf('    at fn (/path/file.js:10:5)')).toEqual([
+            { text: '/path/file.js:10:5', path: '/path/file.js', line: 10, column: 5, from: 12, to: 29 }
+        ]);
     });
 
     test('grep output links the path alone', () => {

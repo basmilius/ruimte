@@ -6,7 +6,6 @@ import Testing
 @Suite struct VoiceWaveformBandsTests {
     private struct IdleCase: Decodable {
         let atMs: Double
-        let count: Int
         let input: [Double]
         let output: [Double]
     }
@@ -19,9 +18,9 @@ import Testing
         let cases = try JSONDecoder().decode([IdleCase].self, from: Data(contentsOf: url))
         #expect(cases.count == 15)
         for fixture in cases {
-            let bands = VoiceWaveformBands.idle(atMs: fixture.atMs, count: fixture.count)
-            #expect(bands.input.count == fixture.count)
-            for index in 0..<fixture.count {
+            let bands = VoiceWaveformBands.idle(atMs: fixture.atMs)
+            #expect(bands.input.count == fixture.input.count)
+            for index in fixture.input.indices {
                 #expect(abs(bands.input[index] - fixture.input[index]) < 1e-12, "input \(index) at \(fixture.atMs) ms")
                 #expect(
                     abs(bands.output[index] - fixture.output[index]) < 1e-12, "output \(index) at \(fixture.atMs) ms")
@@ -45,8 +44,6 @@ import Testing
         let half = VoiceWaveformBands.silent.eased(toward: target, response: 0.5)
         #expect(half.input.allSatisfy { $0 == 0.5 })
         #expect(half.output.allSatisfy { $0 == 0.25 })
-        let fresh = VoiceWaveformBands(input: [], output: []).eased(toward: target, response: 0.1)
-        #expect(fresh == target, "A column with nothing drawn yet starts at its target")
     }
 
     @Test func theLabelsSpeakPastTheDesktopsThresholds() {

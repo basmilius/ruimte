@@ -1,5 +1,7 @@
 import type { MachineWork } from '@ruimte/contracts';
 import type { AgentActivity } from '@ruimte/desktop-bridge';
+import type { DialogQuestion } from './dialog-question';
+import { isDutch } from './is-dutch';
 
 interface QuitFacts {
     /* Whether what runs on the machine outlives this quit: the service keeps it, or the app never ran it. */
@@ -11,15 +13,6 @@ interface QuitFacts {
     windows: AgentActivity;
     /* What the daemon says runs on it, asked only when the quit ends it; null when it cannot say. */
     machine: MachineWork | null;
-}
-
-interface QuitQuestion {
-    type: 'question';
-    buttons: string[];
-    defaultId: number;
-    cancelId: number;
-    message: string;
-    detail: string;
 }
 
 function agentsWorking(agents: number, dutch: boolean): string {
@@ -46,20 +39,18 @@ function bothRunning(agents: number, terminals: number, dutch: boolean): string 
 function detailWhenSurviving(elsewhere: boolean, dutch: boolean): string {
     if (elsewhere) {
         return dutch
-            ? 'Ze blijven op hun eigen machines draaien nadat Ruimte sluit. Je kunt op elk apparaat verdergaan.'
-            : 'They keep running on their own machines after Ruimte quits, and you can pick them up from any device.';
+            ? 'Ze blijven op hun eigen machines draaien. Ga verder op elk apparaat.'
+            : 'They keep running on their own machines. Continue on any device.';
     }
-    return dutch
-        ? 'Ze blijven op deze machine draaien nadat Ruimte sluit. Je kunt op elk apparaat verdergaan.'
-        : 'They keep running on this machine after Ruimte quits, and you can pick them up from any device.';
+    return dutch ? 'Ze blijven op deze machine draaien. Ga verder op elk apparaat.' : 'They keep running on this machine. Continue on any device.';
 }
 
 /*
  * The question before a quit, or null when there is nothing to ask. When the quit ends the machine,
  * the machine itself says what runs on it, since a window that closed took its count with it.
  */
-export function quitQuestion(facts: QuitFacts): QuitQuestion | null {
-    const dutch = facts.language?.split('-')[0] === 'nl';
+export function quitQuestion(facts: QuitFacts): DialogQuestion | null {
+    const dutch = isDutch(facts.language);
     if (facts.survives) {
         if (facts.windows.working === 0) {
             return null;

@@ -1,9 +1,26 @@
 import type { TimelineFind, TimelineFindOptions } from '@adecore/agents-react';
 import type { FindReveal } from '@adecore/agents-react/chat/ui';
+import type { ChatThreadItem } from '@adecore/agents-react/state';
 import { compileFind, stepIndex } from '@adecore/editor-react/models';
 import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { cardLines } from '@/chat/card-lines';
 import { useContextNames } from '@/chat/ruimte-command-look';
-import { hitKey, hitRow, indexRows, NOTHING, placeOfHit, searchChat, type ChatHit } from '@/chat/search';
+import {
+    chatText,
+    gatheredHit,
+    hitKey,
+    indexRows,
+    NOTHING,
+    placeHits,
+    placeOfHit,
+    refusalsOf,
+    searchChat,
+    type ChatHit,
+    type ChatText,
+    type PlacedHit,
+    type PlainOutputs
+} from '@/chat/search';
 import { findRanges } from '@/find/dom-text';
 import { FindBar } from '@/find/FindBar';
 import { clearFindHighlights, setFindHighlights } from '@/find/highlights';
@@ -17,9 +34,16 @@ const MAX_SEEK_STEPS = 4;
 const MAX_SCROLL_TRIES = 5;
 
 const EMPTY_ROW_INDEX: ReturnType<typeof indexRows> = { rows: new Map(), folds: new Map() };
-const NO_ORDERED: readonly { hit: ChatHit; row: number }[] = [];
+const NO_ITEMS: readonly ChatThreadItem[] = [];
+const NO_TEXT: ChatText = [];
+const NO_ORDERED: readonly PlacedHit[] = [];
 const NO_HITS: ReadonlySet<string> = new Set();
 const NO_HIT_ROWS: readonly number[] = [];
+
+/* A part of a row, since only the parts that count have their matches marked. */
+function fieldKey(itemId: string, field: string | undefined): string {
+    return `${itemId}:${field}`;
+}
 
 interface ChatFind {
     find: FindState;
@@ -40,35 +64,37 @@ interface ChatFind {
  */
 function useChatFind(options: TimelineFindOptions): ChatFind {
     const { chatId, rows, structure, order } = options;
+    const { t: computer } = useTranslation('computer');
+    const { t: browser } = useTranslation('browser-runs');
     const find = useFind(options.frame, options.enabled);
     // The thread of a workspace is a chat of the machine this window works on.
     const endpointId = useEndpointId();
     const nameOf = useContextNames(endpointId, chatId, find.open);
     const hideTools = useDesignHidesToolCalls(endpointId, chatId);
     // The structure and not the items, so a streamed word does not search the whole thread again; a reply is searched once it settles. Kept by hand: an effect depends on it, through `ordered` and `withHits`.
-    const search = useMemo(() => {
-        if (!find.open || structure === undefined || order === undefined) {
-            return NOTHING;
-        }
-        return searchChat(
-            order.flatMap((id) => structure[id] ?? []),
-            find.query,
-            nameOf,
-            hideTools
-        );
-    }, [find.open, find.query, structure, order, nameOf, hideTools]);
+    const items = useMemo(
+        () => (!find.open || structure === undefined || order === undefined ? NO_ITEMS : order.flatMap((id) => structure[id] ?? [])),
+        [find.open, structure, order]
+    );
+    // Apart from the search, since it takes the rows of the whole thread and no letter typed changes it.
+    const refusals = useMemo(() => refusalsOf(items), [items]);
+    const typed = find.query.text !== '';
+    // Both go with the bar, since together they are a second copy of what the tools of the thread wrote.
+    const plain = useMemo<PlainOutputs | null>(() => (find.open ? new WeakMap() : null), [find.open]);
+    const text = useMemo(
+        () =>
+            items === NO_ITEMS || plain === null || !typed
+                ? NO_TEXT
+                : chatText(items, { nameOf, hideTools, cardLines: cardLines(items, { computer, browser }), refusals }, plain),
+        [items, plain, typed, nameOf, hideTools, computer, browser, refusals]
+    );
+    const search = useMemo(() => (items === NO_ITEMS ? NOTHING : searchChat(text, find.query)), [items, text, find.query]);
     // Kept by hand: an effect depends on it.
     const rowIndex = useMemo(() => (find.open ? indexRows(rows) : EMPTY_ROW_INDEX), [find.open, rows]);
     // In the order the thread shows them, which is not always the order the items came in. Kept by hand: an effect depends on it.
     const ordered = useMemo(
-        () =>
-            search.hits.length === 0
-                ? NO_ORDERED
-                : search.hits
-                      .map((hit) => ({ hit, row: hitRow(rowIndex, structure?.[hit.itemId]) }))
-                      .filter((entry) => entry.row !== -1)
-                      .sort((left, right) => left.row - right.row),
-        [search, rowIndex, structure]
+        () => (search.hits.length === 0 || structure === undefined ? NO_ORDERED : placeHits(search.hits, find.query, structure, rows, rowIndex, refusals)),
+        [search, find.query, structure, rows, rowIndex, refusals]
     );
     const [currentKey, setCurrentKey] = useState<string | null>(null);
     const [seeking, setSeeking] = useState<{ key: string; steps: number } | null>(null);
@@ -78,6 +104,8 @@ function useChatFind(options: TimelineFindOptions): ChatFind {
     // Waiting for its row to be drawn, to be scrolled to where the match itself is.
     const pendingScroll = useRef<{ key: string; tries: number } | null>(null);
     const queryRef = useRef(find.query);
+    // The hit the bar is on, and the row it was last drawn in.
+    const held = useRef<{ hit: ChatHit; rowId: string } | null>(null);
     const optionsRef = useRef(options);
     useLayoutEffect(() => {
         optionsRef.current = options;
@@ -94,8 +122,25 @@ function useChatFind(options: TimelineFindOptions): ChatFind {
             setCurrentKey(null);
             return;
         }
-        if (currentEntry !== null && !fresh) {
-            return;
+        if (!fresh) {
+            const before = held.current;
+            const same = before !== null && hitKey(before.hit) === currentKey;
+            const entry = currentEntry ?? (same ? gatheredHit(before.hit, ordered, rows) : undefined);
+
+            if (entry !== undefined) {
+                const key = hitKey(entry.hit);
+                const row = rows[entry.row]!;
+
+                // Another line gathers it now, which starts closed. One a person closed keeps its id, and stays closed.
+                if (same && row.kind === 'limit' && !row.expanded && row.id !== before.rowId) {
+                    setSeeking({ key, steps: 0 });
+                }
+                if (row.kind !== 'turn-fold') {
+                    held.current = { hit: entry.hit, rowId: row.id };
+                }
+                setCurrentKey(key);
+                return;
+            }
         }
         const anchor = currentEntry?.row ?? optionsRef.current.firstRowInView();
         const index = Math.max(
@@ -107,7 +152,7 @@ function useChatFind(options: TimelineFindOptions): ChatFind {
         if (fresh) {
             setSeeking({ key, steps: 0 });
         }
-    }, [ordered, find.query, currentEntry]);
+    }, [ordered, rows, find.query, currentEntry, currentKey]);
 
     const step = (direction: 1 | -1): void => {
         const index = stepIndex(currentIndex === -1 ? null : currentIndex, ordered.length, direction);
@@ -157,7 +202,8 @@ function useChatFind(options: TimelineFindOptions): ChatFind {
     const compiled = find.open ? compileFind(find.query) : null;
     const pattern = compiled?.kind === 'pattern' ? compiled.pattern : null;
     // Kept by hand: an effect depends on it.
-    const withHits = useMemo(() => (search.hits.length === 0 ? NO_HITS : new Set(search.hits.map((hit) => hit.itemId))), [search]);
+    const withHits = useMemo(() => (ordered.length === 0 ? NO_HITS : new Set(ordered.map(({ mark }) => fieldKey(mark.itemId, mark.field)))), [ordered]);
+    const mark = currentEntry?.mark ?? null;
     const paintRef = useRef<() => void>(() => undefined);
 
     /* True when the match already stands clear of the edges and of the composer; otherwise it is centered. */
@@ -195,20 +241,22 @@ function useChatFind(options: TimelineFindOptions): ChatFind {
                 return;
             }
             const matches: Range[] = [];
-            let currentRange: Range | null = null;
+            // A thought has its title and its body in two elements of one field, and the hits count on from one to the other.
+            const ofCurrent: Range[] = [];
             for (const field of thread.querySelectorAll<HTMLElement>('[data-find-field]')) {
                 // The nearest owner, so a sub-agent's own step inside its row never counts as the row.
                 const itemId = field.closest<HTMLElement>('[data-find-item]')?.dataset.findItem;
-                if (itemId === undefined || !withHits.has(itemId)) {
+                if (itemId === undefined || !withHits.has(fieldKey(itemId, field.dataset.findField))) {
                     continue;
                 }
                 const ranges = findRanges(field, pattern);
                 matches.push(...ranges);
-                if (current !== null && current.itemId === itemId && current.field === field.dataset.findField && ranges.length > 0) {
-                    // Rendered markdown can drop a match the source has; the last one on screen is the nearest.
-                    currentRange = ranges[Math.min(current.occurrence, ranges.length - 1)]!;
+                if (mark?.itemId === itemId && mark.field === field.dataset.findField) {
+                    ofCurrent.push(...ranges);
                 }
             }
+            // Rendered markdown can drop a match the source has; the last one on screen is the nearest.
+            const currentRange = mark === null ? null : (ofCurrent[Math.min(mark.occurrence, ofCurrent.length - 1)] ?? null);
             setFindHighlights(chatId, matches, currentRange);
             const pending = pendingScroll.current;
             if (currentRange === null || pending === null || pending.key !== currentKey) {

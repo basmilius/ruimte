@@ -1,4 +1,4 @@
-import { EmptyState, messageOf } from '@adecore/ui';
+import { EDIT_SHORTCUTS, EmptyState, isApplePlatform, matchesShortcut, messageOf } from '@adecore/ui';
 import { LIVE_STREAM_CONTENT_TYPE, type BrowserInput } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { CircleAlert } from 'lucide-react';
@@ -11,6 +11,8 @@ import { followLiveStream } from '@/transport/live-stream-fetch';
 import { browserClientFor } from '@/workspace/connections';
 import { initialStreamUrl, useBrowserRow } from '../clients/browser/registry';
 import { keyText } from './key-text';
+import { countPress } from './press-count';
+import { streamKeyFor, unlessWindowTakes } from './stream-keys';
 import { browserStreamScaleLimit, clampBrowserStreamScale, useBrowserStreamQuality } from './stream-quality';
 
 function modifiersOf(event: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): number {
@@ -21,8 +23,9 @@ function buttonOf(button: number): 'left' | 'middle' | 'right' {
     return button === 1 ? 'middle' : button === 2 ? 'right' : 'left';
 }
 
+/* The left, right and middle button; the wire has no word for the side buttons of a mouse. */
 function buttonsOf(buttons: number): number {
-    return (buttons & 1 ? 1 : 0) | (buttons & 2 ? 4 : 0) | (buttons & 4 ? 2 : 0);
+    return buttons & 7;
 }
 
 export function BrowserStream({ id, initialUrl: savedUrl, className }: { id: string; initialUrl: string; className?: string }) {
@@ -35,6 +38,9 @@ export function BrowserStream({ id, initialUrl: savedUrl, className }: { id: str
     const viewportSize = useRef({ width: 1, height: 1 });
     const moveFrame = useRef<number | null>(null);
     const pendingMove = useRef<BrowserInput | null>(null);
+    /* The keys the page saw go down, so it hears no release of one the window took. */
+    const keysDown = useRef(new Set<string>());
+    const lastPress = useRef<ReturnType<typeof countPress> | null>(null);
     const initialUrl = useRef(initialStreamUrl(savedUrl, row?.url));
     const preferredScale = useBrowserStreamQuality((state) => state.scale);
     const scale = clampBrowserStreamScale(preferredScale, browserStreamScaleLimit());
@@ -157,8 +163,37 @@ export function BrowserStream({ id, initialUrl: savedUrl, className }: { id: str
         ...position(event),
         button: buttonOf(event.button),
         buttons,
+        clickCount: lastPress.current?.count,
         modifiers: modifiersOf(event)
     });
+
+    const sendPendingMove = (): void => {
+        if (moveFrame.current !== null) {
+            cancelAnimationFrame(moveFrame.current);
+            moveFrame.current = null;
+        }
+
+        if (pendingMove.current !== null) {
+            send(pendingMove.current);
+            pendingMove.current = null;
+        }
+    };
+
+    const pressInPage = (event: KeyboardEvent): void => {
+        event.preventDefault();
+        keysDown.current.add(event.code);
+
+        const text = keyText(event.key);
+
+        send({
+            kind: 'key',
+            phase: 'down',
+            key: event.key,
+            code: event.code,
+            ...(text === null ? {} : { text }),
+            modifiers: modifiersOf(event)
+        });
+    };
 
     const visibleError = row?.streamError ?? streamError;
     return (
@@ -172,6 +207,13 @@ export function BrowserStream({ id, initialUrl: savedUrl, className }: { id: str
                 onPointerDown={(event) => {
                     event.currentTarget.focus();
                     event.currentTarget.setPointerCapture(event.pointerId);
+                    sendPendingMove();
+                    lastPress.current = countPress(lastPress.current, {
+                        at: event.timeStamp,
+                        x: event.clientX,
+                        y: event.clientY,
+                        button: event.button
+                    });
                     send(pointer(event, 'down'));
                 }}
                 onPointerMove={(event) => {
@@ -182,41 +224,50 @@ export function BrowserStream({ id, initialUrl: savedUrl, className }: { id: str
                         buttons: buttonsOf(event.buttons),
                         modifiers: modifiersOf(event)
                     };
-                    if (moveFrame.current === null) {
-                        moveFrame.current = requestAnimationFrame(() => {
-                            moveFrame.current = null;
-                            if (pendingMove.current) {
-                                send(pendingMove.current);
-                                pendingMove.current = null;
-                            }
-                        });
-                    }
+                    moveFrame.current ??= requestAnimationFrame(sendPendingMove);
                 }}
                 onPointerUp={(event) => {
+                    sendPendingMove();
                     send(pointer(event, 'up'));
                     event.currentTarget.releasePointerCapture(event.pointerId);
                 }}
-                onPointerCancel={(event) => send(pointer(event, 'up', 0))}
+                onPointerCancel={(event) => {
+                    sendPendingMove();
+                    send(pointer(event, 'up', 0));
+                }}
                 onWheel={(event) => {
                     event.preventDefault();
                     send({ kind: 'wheel', ...position(event), deltaX: event.deltaX, deltaY: event.deltaY, modifiers: modifiersOf(event) });
                 }}
                 onKeyDown={(event) => {
-                    event.preventDefault();
+                    const key = event.nativeEvent;
+                    const takes = streamKeyFor(key, isApplePlatform());
+                    keysDown.current.delete(key.code);
+
+                    if (takes === 'window') {
+                        return;
+                    }
+
+                    if (takes === 'offered') {
+                        unlessWindowTakes(key, pressInPage);
+
+                        return;
+                    }
+
                     event.stopPropagation();
 
-                    const text = keyText(event.key);
+                    // Left to the browser, which answers it with the `paste` below: only that has this person's clipboard.
+                    if (matchesShortcut(EDIT_SHORTCUTS.paste, key, isApplePlatform())) {
+                        return;
+                    }
 
-                    send({
-                        kind: 'key',
-                        phase: 'down',
-                        key: event.key,
-                        code: event.code,
-                        ...(text === null ? {} : { text }),
-                        modifiers: modifiersOf(event)
-                    });
+                    pressInPage(key);
                 }}
                 onKeyUp={(event) => {
+                    if (!keysDown.current.delete(event.code)) {
+                        return;
+                    }
+
                     event.preventDefault();
                     event.stopPropagation();
                     send({ kind: 'key', phase: 'up', key: event.key, code: event.code, modifiers: modifiersOf(event) });

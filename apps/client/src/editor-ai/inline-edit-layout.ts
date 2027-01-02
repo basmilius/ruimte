@@ -13,9 +13,9 @@ interface ProblemChips {
 }
 
 /* The worst problems first, and among equals the first line, so the chips are what most needs a look. */
-export function problemChips(problems: readonly InlineProblem[], max = MAX_PROBLEM_CHIPS): ProblemChips {
+export function problemChips(problems: readonly InlineProblem[]): ProblemChips {
     const ranked = [...problems].sort((left, right) => SEVERITY_RANK[left.severity] - SEVERITY_RANK[right.severity] || left.line - right.line);
-    return { shown: ranked.slice(0, max), hidden: ranked.slice(max) };
+    return { shown: ranked.slice(0, MAX_PROBLEM_CHIPS), hidden: ranked.slice(MAX_PROBLEM_CHIPS) };
 }
 
 /* The chip's text: the line and the first line of the message, cut to `PROBLEM_CHIP_CHARS` with an ellipsis. */

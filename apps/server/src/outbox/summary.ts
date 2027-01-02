@@ -4,6 +4,7 @@ import { isCanvasView, type ChatInfo, type ChatItem, type ChatSummarizeResult, t
 import type { ProjectHost } from '../agent-calls/host.ts';
 import type { ChatManager } from '../chat/chat-manager.ts';
 import { ChatError } from '../chat/errors.ts';
+import { loadStoredChat } from '../chat/stored-chat.ts';
 import { errorText } from '../error-text.ts';
 import { newId } from '../projects/ids.ts';
 import { standingWord, type IndexedPlace } from '../projects/project-index.ts';
@@ -44,13 +45,13 @@ export function summaryPrompt(original: { id: string; kind: 'node' | 'view' | 'a
     ].join(' ');
 }
 
-const FORK_BUSY = 'The fork is working on a turn; ask for the summary once it ends';
+const FORK_BUSY = 'The fork is working. Ask for the summary when this turn ends';
 
 interface SummarizeDeps {
     source(chatId: string): Promise<{ info: ChatInfo; items: ChatItem[] } | null>;
     locate(id: string): IndexedPlace | null;
     titleFor(id: string): string | null;
-    relocating?(chatId: string): boolean;
+    relocating(chatId: string): boolean;
     /* Opens the turn in the fork, loading it when nobody has; null while a turn is in the way. */
     openTurn(chatId: string, wake: { text: string; label: string; note: string; summaryFor: string }): Promise<string | null>;
 }
@@ -60,8 +61,8 @@ interface SummarizeDeps {
  * stop. The turn carries the chat it is for; the coordinator takes its last answer from there.
  */
 async function summarizeFork(deps: SummarizeDeps, chatId: string): Promise<ChatSummarizeResult> {
-    if (deps.relocating?.(chatId) === true) {
-        throw new ChatError('chat-busy', 'The fork is being moved to a project; ask for the summary once that is done');
+    if (deps.relocating(chatId)) {
+        throw new ChatError('chat-busy', 'The fork is moving to a project. Ask for the summary when that is done');
     }
     const fork = await deps.source(chatId);
     if (fork === null) {
@@ -95,18 +96,23 @@ interface SummaryCoordinatorDeps {
     chatItems(chatId: string): readonly ChatItem[] | null;
     projectOf(chatId: string): string | null;
     enqueue(projectId: string, target: string, work: OutboxWork): Promise<void>;
-    log?(message: string): void;
+    /* A warning in a chat's thread, never before the caller is done. */
+    note(chatId: string, text: string): Promise<void>;
 }
+
+const ORIGINAL_GONE = 'The summary could not be delivered: the chat it was for is no longer in the project.';
 
 /*
  * Notes that a fork finished the turn it wrote a summary in, and owes the original its delivery in
- * the outbox. It never delivers itself: it runs inside the broadcast of the fork it heard.
+ * the outbox. It never delivers itself: it runs inside the broadcast of the fork it heard. Without an
+ * original there is nobody to owe it to, which the fork hears here.
  */
 class SummaryCoordinator {
     private readonly deps: SummaryCoordinatorDeps;
     // A settled turn is upserted again (its diff, its tree); one entry per turn is enough, and the handler is idempotent after a restart.
     private readonly owed = new Set<string>();
-    private stopped = false;
+    /* Whether the daemon stops, from the moment the chats are written. */
+    stopped = false;
 
     constructor(deps: SummaryCoordinatorDeps) {
         this.deps = deps;
@@ -130,14 +136,16 @@ class SummaryCoordinator {
             return;
         }
         const text = answerOf(this.deps.chatItems(chatId) ?? [], turn.id);
-        const projectId = this.deps.projectOf(turn.summaryFor);
-        if (text === null || projectId === null) {
+        if (text === null) {
             return;
         }
         this.owed.add(turn.id);
-        void this.deps
-            .enqueue(projectId, turn.summaryFor, { kind: 'deliver-summary', payload: { forkId: chatId, turnId: turn.id, text } })
-            .catch((e: unknown) => (this.deps.log ?? console.error)(`Owing the summary of ${chatId} failed: ${errorText(e)}`));
+        const projectId = this.deps.projectOf(turn.summaryFor);
+        const said =
+            projectId === null
+                ? this.deps.note(chatId, ORIGINAL_GONE)
+                : this.deps.enqueue(projectId, turn.summaryFor, { kind: 'deliver-summary', payload: { forkId: chatId, turnId: turn.id, text } });
+        void said.catch((e: unknown) => console.error(`Owing the summary of ${chatId} failed: ${errorText(e)}`));
     }
 }
 
@@ -176,8 +184,8 @@ interface DeliverSummaryDeps {
     locate(id: string): IndexedPlace | null;
     titleFor(id: string): string | null;
     mutate: ProjectHost['mutate'];
-    /* Leaves the note and the preamble in the original; false when it was there already. */
-    deliver(chatId: string, summary: { noteId: string; note: string; from: string; preamble: string }): Promise<boolean>;
+    /* Leaves the note and the preamble in the original, once; `wait` when the daemon stops first. */
+    deliver(chatId: string, summary: { noteId: string; note: string; from: string; preamble: string }): Promise<OutboxOutcome>;
     /* A warning in a chat's thread, loading it when nobody has. */
     note(chatId: string, text: string): Promise<void>;
 }
@@ -217,7 +225,7 @@ function deliverSummaryHandler(deps: DeliverSummaryDeps) {
         const place = deps.locate(originalId);
         const original = place === null ? null : await deps.source(originalId);
         if (place === null || original === null) {
-            await deps.note(forkId, `The summary could not be delivered: the chat it was for is no longer in the project.`);
+            await deps.note(forkId, ORIGINAL_GONE);
             return;
         }
         const forkPlace = deps.locate(forkId);
@@ -228,7 +236,7 @@ function deliverSummaryHandler(deps: DeliverSummaryDeps) {
         const fork = await deps.source(forkId);
         const after = fork?.info.forkOf === undefined ? null : turnNumber(original.items, fork.info.forkOf.turnId);
         const texts = summaryTexts(text, { id: forkId, title: deps.titleFor(forkId) ?? forkId, kind: standingWord(forkPlace) }, after);
-        await deps.deliver(originalId, { noteId: summaryNoteId(turnId), note: texts.note, from: forkId, preamble: texts.preamble });
+        return deps.deliver(originalId, { noteId: summaryNoteId(turnId), note: texts.note, from: forkId, preamble: texts.preamble });
     };
 }
 
@@ -258,10 +266,12 @@ export function wireSummaries(wiring: {
     titleFor(id: string): string | null;
     enqueue(projectId: string, target: string, work: OutboxWork): Promise<void>;
 }): SummaryWiring {
+    const note = (chatId: string, text: string): Promise<void> => wiring.chats.core.addNote(chatId, 'warning', text);
     const coordinator = new SummaryCoordinator({
         chatItems: (chatId) => wiring.chats.core.get(chatId)?.thread.list() ?? null,
         projectOf: (chatId) => wiring.projects.locate(chatId)?.projectId ?? null,
-        enqueue: wiring.enqueue
+        enqueue: wiring.enqueue,
+        note
     });
     wiring.chats.core.observe((event) => coordinator.chatEvent(event));
     const deps: DeliverSummaryDeps = {
@@ -269,8 +279,20 @@ export function wireSummaries(wiring: {
         locate: (id) => wiring.projects.locate(id),
         titleFor: wiring.titleFor,
         mutate: (projectId, apply) => wiring.projects.mutate(projectId, apply),
-        deliver: (chatId, summary) => wiring.chats.core.deliverNote(chatId, summary),
-        note: (chatId, text) => wiring.chats.core.addNote(chatId, 'warning', text)
+        deliver: async (chatId, summary) => {
+            await loadStoredChat(wiring.chats.core, chatId);
+
+            // The note goes into the chat's log at once and the preamble only into its record. Past the last
+            // write of that record the preamble would be lost, so no await may come between this and the delivery.
+            if (!coordinator.stopped) {
+                wiring.chats.core.get(chatId)?.deliverNote(summary);
+
+                return;
+            }
+
+            return 'wait';
+        },
+        note
     };
     return {
         coordinator,

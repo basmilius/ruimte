@@ -12,7 +12,8 @@ afterEach(() => {
 });
 
 describe('linking this machine to another', () => {
-    test('joins an attempt that runs for the same machine instead of starting another', async () => {
+    test('joins an attempt that runs for the same machine instead of starting another, and clears its mark', async () => {
+        usePeerLapse.setState({ lapsed: { 'machine-b': true } });
         let attempts = 0;
         const releases: Array<() => void> = [];
         restore = swapPeerLinker(async () => {
@@ -27,8 +28,9 @@ describe('linking this machine to another', () => {
             release();
         }
         await first;
-        expect(await second).toBe(true);
+        await second;
         await other;
+        expect(usePeerLapse.getState().lapsed).toEqual({});
     });
 
     test('starts a new attempt once the last one is over, also after it failed', async () => {
@@ -38,7 +40,7 @@ describe('linking this machine to another', () => {
             throw new Error('Sign in first');
         });
         await expect(linkToPeer('machine-b', SELF)).rejects.toThrow('Sign in first');
-        expect(await linkToPeerOrMark('machine-b', SELF)).toBe(false);
+        await linkToPeerOrMark('machine-b', SELF);
         expect(attempts).toBe(2);
         expect(usePeerLapse.getState().lapsed['machine-b']).toBe(true);
     });

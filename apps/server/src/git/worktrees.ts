@@ -3,7 +3,8 @@ import { availableParallelism } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { KeyedSerializer } from '@adecore/utils/async';
 import { fileExists } from '@adecore/utils/fs';
-import type { GitRepo, GitReposResult, Worktree, WorktreeWork } from '@ruimte/contracts';
+import { isWithin } from '@adecore/utils/path';
+import type { GitRepo, GitReposResult, UncopiedFile, Worktree, WorktreeWork } from '@ruimte/contracts';
 import { homeFolder } from '@ruimte/service/home';
 import { ClientSinks } from '../client-sinks.ts';
 import { errorText } from '../error-text.ts';
@@ -11,11 +12,12 @@ import type { SessionSink } from '../wire.ts';
 import { trustGitFolder } from './bare-repository.ts';
 import { checkpointIndexFile, folderKey } from './checkpoints.ts';
 import { existingGitPaths } from './conflict.ts';
+import type { NewWorktree } from './ignored-copies.ts';
 import { localBranch, parseWorktreeList, withOperationBranches, type Listed } from './refs.ts';
 import { cachedRepos } from './repo-cache.ts';
 import { GitError, READ_ONLY_GIT, git, gitOrThrow as run, runGit, toplevel, verifyRev } from './run.ts';
 import { parsePorcelain, resolveBase } from './status.ts';
-import type { WorktreeAgents } from './worktree-merge.ts';
+import type { WorktreeAgent, WorktreeAgents } from './worktree-merge.ts';
 import { WorktreeRegister, type WorktreeRecord } from './worktree-register.ts';
 import { WorktreeSetRegister } from './worktree-set-register.ts';
 import { clearSubmodules, countOwnSubmoduleCommits, initSubmodules } from './worktree-submodules.ts';
@@ -41,6 +43,19 @@ interface WorktreeOrigin {
     projectId?: string;
     nodeId?: string;
     madeBy: 'verb' | 'client' | 'fork';
+    /* Whether an agent asked for it that works for another machine. */
+    untrusted?: boolean;
+}
+
+/* The worktree of a branch, and what a new one lacks. */
+interface AddedWorktree {
+    worktree: Worktree;
+    /* False when the branch already had one and that one was answered. */
+    created: boolean;
+    /* The submodules left empty. */
+    skipped?: string[];
+    /* The ignored files the project gives every new worktree that did not arrive. */
+    uncopied?: UncopiedFile[];
 }
 
 interface RemoveOptions {
@@ -48,8 +63,8 @@ interface RemoveOptions {
     keepBranch?: boolean;
     /* Stops the agents working in the worktree first instead of refusing while one is in a turn. */
     stopAgent?: boolean;
-    /* The branch a squash just put this worktree's content on; its commits then no longer count as work. */
-    squashedInto?: string;
+    /* The branch this worktree was just merged into. Work counts against it, and commits whose content a squash put there are none. */
+    mergedInto?: string;
 }
 
 export interface WorktreeState {
@@ -119,14 +134,54 @@ export function freeBranch(base: string, taken: ReadonlySet<string>): string {
     }
 }
 
+/* The branch a worktree has out and the one it was made on, once each. */
+function branchesOf(entry: Listed | null, record: WorktreeRecord | undefined): string[] {
+    return [...new Set([entry?.branch, record?.branch].filter((name): name is string => typeof name === 'string'))];
+}
+
 export function hasWork(work: WorktreeWork): boolean {
     return work.changed + work.untracked + work.ahead > 0 || work.operation !== undefined;
 }
+
+/*
+ * Refuses while one of these agents is in a turn, or with `stop` ends every one whose CLI or shell runs. Answers how
+ * many it stopped.
+ */
+export async function stopOrRefuse(
+    host: WorktreeAgents,
+    agents: readonly WorktreeAgent[],
+    label: string,
+    stop: boolean,
+    onStop: (nodeId: string) => void = () => undefined
+): Promise<number> {
+    const working = agents.filter((agent) => agent.working).length;
+
+    if (working > 0 && !stop) {
+        throw new GitError(
+            'agent-working',
+            working === 1 ? `An agent is still working in ${label}. Stop it first.` : `${working} agents are still working in ${label}. Stop them first.`
+        );
+    }
+
+    const live = stop ? agents.filter((agent) => agent.live) : [];
+
+    for (const { nodeId } of live) {
+        onStop(nodeId);
+        await host.stop(nodeId);
+    }
+
+    return live.length;
+}
+
+/* Chooses the port of a new worktree: the one a person typed when it is still free. */
+type ChoosePort = (projectId: string, path: string, wanted?: number) => Promise<number | null>;
 
 /* What the worktrees need to know of work that came from another machine, which a folder cut from it carries along. */
 interface ForeignWork {
     /* The local branches whose work another machine sent. */
     branches(): readonly string[];
+    /* The folders made from such work, whatever branch they are on now. */
+    folders(): readonly string[];
     /* Writes down a folder, and the branch it is on, as one this machine never vouched for. */
     untrust(path: string, branch: string): Promise<void>;
 }
@@ -148,8 +203,13 @@ export class Worktrees {
     private readonly listRepos: (folder: string) => Promise<GitReposResult>;
     readonly sets: WorktreeSetRegister;
     private readonly sinks = new ClientSinks();
+    private readonly removed = new Set<(path: string) => void>();
+    private copyFiles: (worktree: NewWorktree) => Promise<UncopiedFile[]> = async () => [];
+    private choosePort: ChoosePort = async () => null;
     // One removal at a time per repository, so two clients never inspect the same worktree against each other's half-done work.
     private readonly locks = new KeyedSerializer();
+    // One per repository, since a register only makes the writes of its own instance wait for each other.
+    private readonly registers = new Map<string, WorktreeRegister>();
 
     constructor(
         home: string,
@@ -181,6 +241,36 @@ export class Worktrees {
         return this.sinks.subscribe(clientId, sink);
     }
 
+    /* Hears the path of every worktree this daemon removed, for what is kept about it elsewhere. */
+    onRemoved(listener: (path: string) => void): void {
+        this.removed.add(listener);
+    }
+
+    /* Says what puts the ignored files a person chose into every worktree made from here on. */
+    provideFiles(copy: (worktree: NewWorktree) => Promise<UncopiedFile[]>): void {
+        this.copyFiles = copy;
+    }
+
+    /* Says what chooses the port of every worktree made from here on. */
+    providePorts(choose: ChoosePort): void {
+        this.choosePort = choose;
+    }
+
+    /* The port of a worktree or worktree set just made. It stands without one when none could be chosen; a launch there asks again. */
+    async givePort(projectId: string | undefined, path: string, wanted?: number): Promise<number | null> {
+        if (projectId === undefined) {
+            return null;
+        }
+
+        try {
+            return await this.choosePort(projectId, path, wanted);
+        } catch (e) {
+            console.warn(`Choosing a port for ${path} failed:`, errorText(e));
+
+            return null;
+        }
+    }
+
     /* The repositories of a project folder as the git panel lists them; empty when it holds none. */
     async repos(folder: string): Promise<GitRepo[]> {
         return (await this.repoList(folder)).repos;
@@ -188,7 +278,7 @@ export class Worktrees {
 
     /* `repos` with whether the panel's cap left some out, which a worktree set must not do silently. */
     async repoList(folder: string): Promise<GitReposResult> {
-        return await this.listRepos(folder).catch(() => ({ repos: [], truncated: false }));
+        return await this.listRepos(folder);
     }
 
     /*
@@ -268,7 +358,16 @@ export class Worktrees {
     }
 
     registerOf(main: string): WorktreeRegister {
-        return new WorktreeRegister(join(this.root, folderKey(main)));
+        const known = this.registers.get(main);
+
+        if (known !== undefined) {
+            return known;
+        }
+
+        const register = new WorktreeRegister(join(this.root, folderKey(main)));
+        this.registers.set(main, register);
+
+        return register;
     }
 
     /* Every worktree of the repository, or only those at `paths`, each written as this list answered it before. */
@@ -330,20 +429,13 @@ export class Worktrees {
      * branch, and the commit the new branch shares with it. An agent never lands in a worktree the
      * register gives to another node; a person may open any.
      */
-    async add(
-        repo: string,
-        branch: string,
-        origin: WorktreeOrigin = { madeBy: 'client' },
-        options: MakeOptions = {}
-    ): Promise<{ worktree: Worktree; created: boolean; skipped?: string[] }> {
+    async add(repo: string, branch: string, origin: WorktreeOrigin = { madeBy: 'client' }, options: MakeOptions = {}): Promise<AddedWorktree> {
         const { main } = await this.read(repo);
-        return await this.serialize(main, async () => {
+        return await this.locks.run(main, async () => {
             const { entries } = await this.read(repo);
             const existing = entries.find((entry) => entry.path !== main && entry.branch === branch);
             if (existing === undefined) {
-                const { worktree, skipped } = await this.make(repo, main, entries, branch, origin, options);
-
-                return { worktree, created: true, ...(skipped.length === 0 ? {} : { skipped }) };
+                return await this.make(repo, main, entries, branch, origin, options);
             }
             const record = (await this.registerOf(main).read()).get(existing.path);
             if (origin.madeBy !== 'client' && record?.nodeId !== undefined && record.nodeId !== origin.nodeId) {
@@ -357,12 +449,12 @@ export class Worktrees {
      * A worktree on a new branch named `name`, or name-2, name-3 when that is taken. The name is picked
      * and the worktree made under the repository lock, so two agents started at once never share one.
      */
-    async addFresh(repo: string, name: string, origin: WorktreeOrigin, options: MakeOptions = {}): Promise<Worktree> {
+    async addFresh(repo: string, name: string, origin: WorktreeOrigin, options: MakeOptions = {}): Promise<AddedWorktree> {
         const { main } = await this.read(repo);
-        return await this.serialize(main, async () => {
+        return await this.locks.run(main, async () => {
             const { entries } = await this.read(repo);
             const taken = new Set([...(await this.branches(main)), ...entries.map((entry) => basename(entry.path))]);
-            return (await this.make(repo, main, entries, freeBranch(name, taken), origin, options)).worktree;
+            return await this.make(repo, main, entries, freeBranch(name, taken), origin, options);
         });
     }
 
@@ -373,13 +465,13 @@ export class Worktrees {
         branch: string,
         origin: WorktreeOrigin,
         options: MakeOptions
-    ): Promise<{ worktree: Worktree; skipped: string[] }> {
+    ): Promise<AddedWorktree> {
         await this.refuseOtherCapitals(main, branch);
 
         const register = this.registerOf(main);
         const branchExists = await this.branchExists(main, branch);
         const based = options.base === undefined ? null : await this.resolveBase(repo, main, options.base, branchExists);
-        const dir = options.path === undefined ? join(this.checkoutRoot() ?? this.root, folderKey(main)) : dirname(options.path);
+        const dir = options.path === undefined ? join(this.checkoutFolder(), folderKey(main)) : dirname(options.path);
         await mkdir(dir, { recursive: true, mode: 0o700 });
         // Git answers real paths, and the register is keyed on what git answers.
         const realDir = await realpath(dir);
@@ -389,7 +481,12 @@ export class Worktrees {
         const fork = branchExists && head ? (await git(['merge-base', `refs/heads/${branch}`, head], repo))?.trim() : head;
         const hooks = options.hooksOff === true ? ['-c', 'core.hooksPath=/dev/null'] : [];
         // Before the folder exists: a branch cut from work another machine sent holds those files.
-        if (await this.startsFromForeignWork(main, branchExists ? branch : null, based?.commit ?? null)) {
+        const cutFromCheckout = based === null && !branchExists;
+        const foreign = cutFromCheckout
+            ? await this.checkoutIsForeign(repo, main, fromBranch, head)
+            : await this.startsFromForeignWork(main, branchExists ? branch : null, based?.commit ?? null);
+
+        if (foreign) {
             await this.foreign!.untrust(path, branch);
         }
         await options.beforeAdd?.(path, branch);
@@ -404,7 +501,7 @@ export class Worktrees {
         );
 
         if (added.code !== 0) {
-            throw await this.takeBack(main, entries, path, branchExists || !head ? null : { name: branch, commit: head }, added.stderr.trim());
+            throw await this.takeBack(main, path, branchExists || !head ? null : { name: branch, commit: head }, added);
         }
 
         const record: WorktreeRecord | null = fork
@@ -422,23 +519,58 @@ export class Worktrees {
             await register.put(path, record);
         }
         const skipped = await initSubmodules(await toplevel(repo), path, branch);
+        // Before anyone hears of the worktree, so a chat or a task never starts in one that still waits for its files.
+        const uncopied = await this.copyFiles({
+            path,
+            main,
+            repo,
+            ...(origin.projectId === undefined ? {} : { projectId: origin.projectId }),
+            foreign: foreign || origin.untrusted === true || options.beforeAdd !== undefined
+        });
+        // The members of a set share the port of the set's folder.
+        const port = options.path === undefined ? await this.givePort(origin.projectId, path, options.port) : null;
         this.announce(main);
-        return { worktree: { path, branch, ...(record ? recordFields(record) : {}) }, skipped };
+
+        return {
+            worktree: { path, branch, ...(record ? recordFields(record) : {}), ...(port === null ? {} : { port }) },
+            created: true,
+            ...(skipped.length === 0 ? {} : { skipped }),
+            ...(uncopied.length === 0 ? {} : { uncopied })
+        };
+    }
+
+    /* Tells whoever keeps something about a worktree, or the folder of a set, that it is gone. */
+    wasRemoved(path: string): void {
+        this.removed.forEach((listener) => listener(path));
+    }
+
+    /* Tries the ignored files of a worktree this daemon made again; the ones that arrived before stay as they are. */
+    async copyFilesAgain(path: string, projectId: string): Promise<UncopiedFile[]> {
+        const { root, main } = await this.checkoutOf(path);
+
+        if (!(await this.registerOf(main).read()).has(root)) {
+            throw new GitError('worktree-not-found', `${path} is no worktree Ruimte made.`);
+        }
+
+        const foreign = this.foreign?.folders().some((folder) => isWithin(folder, root)) ?? false;
+
+        return await this.locks.run(main, () => this.copyFiles({ path: root, main, repo: main, projectId, foreign }));
     }
 
     /*
      * Takes back what a failed `worktree add` left: a hook that fails after the checkout leaves the whole worktree, and
-     * any other failure the branch it had just made. Answers the error to throw; `before` is what git listed until then.
+     * any other failure the branch it had just made. Answers the error to throw.
      */
     private async takeBack(
         main: string,
-        before: readonly Listed[],
         path: string,
         made: { name: string; commit: string } | null,
-        said: string
+        added: { stdout: string; stderr: string }
     ): Promise<GitError> {
-        const known = before.some((entry) => entry.path === path);
-        const standing = known ? undefined : (await this.read(main)).entries.find((entry) => entry.path === path);
+        const said = added.stderr.trim();
+        // Git names the commit on stdout once it checked out, and sends a hook's own output to stderr. Without that line a checkout at the path is someone else's.
+        const checkedOut = added.stdout.trim() !== '';
+        const standing = checkedOut ? (await this.read(main)).entries.find((entry) => entry.path === path) : undefined;
         let left = '';
 
         if (standing !== undefined) {
@@ -458,6 +590,26 @@ export class Worktrees {
                 ? said || 'git worktree failed'
                 : `A hook of the repository failed, so the new worktree was not kept. Git said: ${said || 'nothing'}${left}`
         );
+    }
+
+    /*
+     * Whether a branch cut from this checkout as it stands holds another machine's work. Its commit alone does not say:
+     * once a person fast-forwarded their own branch onto such work, that branch and the foreign one share a tip.
+     */
+    private async checkoutIsForeign(checkout: string, main: string, branch: string | undefined, head: string | undefined): Promise<boolean> {
+        if (this.foreign === undefined) {
+            return false;
+        }
+
+        const top = await toplevel(checkout);
+
+        if (this.foreign.folders().some((folder) => isWithin(folder, top))) {
+            return true;
+        }
+
+        return branch === undefined || branch === 'HEAD'
+            ? await this.startsFromForeignWork(main, null, head ?? null)
+            : this.foreign.branches().includes(branch);
     }
 
     /*
@@ -526,7 +678,7 @@ export class Worktrees {
      */
     async remove(repo: string, path: string, options: RemoveOptions = {}): Promise<RemoveResult> {
         const { main } = await this.read(repo);
-        return await this.serialize(main, async () => {
+        return await this.locks.run(main, async () => {
             await this.settleAgents(main, path, options.stopAgent === true);
             return await this.removeHeld(main, path, options);
         });
@@ -538,19 +690,7 @@ export class Worktrees {
         if (entry === null) {
             return;
         }
-        const agents = this.agents.in(entry.path, record?.nodeId);
-        const working = agents.filter((agent) => agent.working);
-        if (working.length > 0 && !stop) {
-            throw new GitError(
-                'agent-working',
-                `${working.length === 1 ? 'An agent is' : `${working.length} agents are`} still working in ${label}. Stop ${working.length === 1 ? 'it' : 'them'} first.`
-            );
-        }
-        if (stop) {
-            for (const agent of agents.filter((candidate) => candidate.live)) {
-                await this.agents.stop(agent.nodeId);
-            }
-        }
+        await stopOrRefuse(this.agents, this.agents.in(entry.path, record?.nodeId), label, stop);
     }
 
     /*
@@ -559,14 +699,15 @@ export class Worktrees {
      */
     async exclusive<T>(repo: string, work: (main: string) => Promise<T>): Promise<T> {
         const { main } = await this.read(repo);
-        return await this.serialize(main, () => work(main));
+        return await this.locks.run(main, () => work(main));
     }
 
     /*
      * What the daemon knows about one worktree right now: the entry git lists (null when only the
-     * register still has its branch), its register record, and the work it holds against its target.
+     * register still has its branch), its register record, and the work it holds against its target,
+     * or against the branch `against` names.
      */
-    async describe(main: string, path: string): Promise<WorktreeState> {
+    async describe(main: string, path: string, against?: string): Promise<WorktreeState> {
         const { entries } = await this.read(main);
         const records = await this.registerOf(main).read();
         const wanted = resolve(path);
@@ -580,7 +721,7 @@ export class Worktrees {
             throw new GitError('worktree-not-found', `${path} is not a worktree of ${main}`);
         }
         const missing = entry === null || entry.prunable || !(await fileExists(entry.path));
-        const { work, target } = await this.inspect(main, entries, entry, record, missing);
+        const { work, target } = await this.inspect(main, entries, entry, record, missing, against);
         return { entry, key, record, missing, work, target, label: entry?.branch ?? record?.branch ?? basename(wanted) };
     }
 
@@ -591,7 +732,7 @@ export class Worktrees {
 
     /* `remove` for a caller that already holds the repository through `exclusive`. */
     async removeHeld(main: string, path: string, options: RemoveOptions = {}): Promise<RemoveResult> {
-        const { entry, key, record, missing, work: counted, target, label } = await this.describe(main, path);
+        const { entry, key, record, missing, work: counted, target, label } = await this.describe(main, path, options.mergedInto);
 
         // Before the counts and whatever `force` says: they never cover what a folder git forgot still holds.
         if (entry === null && key !== null && (await fileExists(key))) {
@@ -600,7 +741,11 @@ export class Worktrees {
 
         // A squash leaves the branch's commits off the target while their content is on it; that is not work to lose.
         const squashed =
-            options.squashedInto !== undefined && entry !== null && entry.branch !== null && (await this.contentIn(main, entry.branch, options.squashedInto));
+            options.mergedInto !== undefined &&
+            counted.ahead > 0 &&
+            entry !== null &&
+            entry.branch !== null &&
+            (await this.contentsIn(main, branchesOf(entry, record), options.mergedInto));
         const others = squashed ? (await this.checkouts(main)).map((checkout) => checkout.path).filter((other) => other !== entry.path) : [];
         const work = squashed ? { ...counted, ahead: await countOwnSubmoduleCommits(entry.path, others) } : counted;
         if (!options.force && hasWork(work)) {
@@ -627,6 +772,7 @@ export class Worktrees {
             await this.registerOf(main).delete(key);
         }
         await rm(join(this.checkpointsRoot, checkpointIndexFile(entry?.path ?? resolve(path))), { force: true });
+        this.wasRemoved(entry?.path ?? resolve(path));
         this.announce(main);
         return result;
     }
@@ -640,6 +786,17 @@ export class Worktrees {
         const merged = await runGit(['merge-tree', '--write-tree', `refs/heads/${target}`, `refs/heads/${branch}`], main);
         const tree = (await git(['rev-parse', `refs/heads/${target}^{tree}`], main))?.trim();
         return merged.code === 0 && tree !== undefined && merged.stdout.split('\n')[0]?.trim() === tree;
+    }
+
+    /* `contentIn` for every one of these branches that still exists. */
+    private async contentsIn(main: string, branches: readonly string[], target: string): Promise<boolean> {
+        for (const branch of branches) {
+            if ((await this.branchExists(main, branch)) && !(await this.contentIn(main, branch, target))) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /* The main checkout of the repository a path is in, and every other worktree git lists. */
@@ -713,11 +870,13 @@ export class Worktrees {
         entries: readonly Listed[],
         entry: Listed | null,
         record: WorktreeRecord | undefined,
-        missing: boolean
+        missing: boolean,
+        against?: string
     ): Promise<{ work: WorktreeWork; target: string | null }> {
-        const target = await this.targetOf(main, record);
+        const target = against ?? (await this.targetOf(main, record));
+        const targetRef = against === undefined ? target : `refs/heads/${against}`;
         // HEAD and every branch the worktree is or was on: a rebase that stopped leaves HEAD on the target while the branch still holds the commits.
-        const branches = [...new Set([entry?.branch, record?.branch].filter((name): name is string => typeof name === 'string'))];
+        const branches = branchesOf(entry, record);
         // Git writes zeros for the HEAD of a branch without a commit.
         const tips: string[] = entry?.head && !/^0+$/.test(entry.head) ? [entry.head] : [];
         for (const name of branches) {
@@ -730,9 +889,10 @@ export class Worktrees {
         let ahead = 0;
         let behind = 0;
         if (tips.length > 0) {
-            const not = target === null ? [...branches.map((name) => `--exclude=refs/heads/${name}`), '--branches'] : [target];
+            // `--branches` takes an exclude by its short name and ignores one that starts with `refs/heads/`.
+            const not = targetRef === null ? [...branches.map((name) => `--exclude=${name}`), '--branches'] : [targetRef];
             ahead = await count([...tips, '--not', ...not]);
-            behind = target === null ? 0 : await count([target, '--not', ...tips]);
+            behind = targetRef === null ? 0 : await count([targetRef, '--not', ...tips]);
         }
         const moved = behind > 0 ? { behind } : {};
         if (missing || entry === null) {
@@ -764,8 +924,8 @@ export class Worktrees {
 
     private async removeCheckout(main: string, entry: Listed, missing: boolean, force: boolean): Promise<void> {
         // Git refuses a worktree whose submodules hold a checkout.
-        if (!missing) {
-            await clearSubmodules(entry.path);
+        if (!missing && !(await clearSubmodules(entry.path, force))) {
+            throw await this.refusal(main, entry, '');
         }
         // Without a person's force git does the last check itself, which closes the gap between the count and the removal.
         const flags = !force ? [] : entry.locked ? ['--force', '--force'] : ['--force'];
@@ -783,13 +943,18 @@ export class Worktrees {
             throw folderStays(entry.branch ?? basename(entry.path), entry.path, removed.stderr.trim());
         }
         if (!force) {
-            const fresh = await this.describe(main, entry.path);
-            if (hasWork(fresh.work)) {
-                throw new GitError('worktree-has-work', `${workSentence(fresh.label, fresh.work, fresh.target)}. Remove it with force to lose that.`);
-            }
-            throw new GitError('worktree-refused', removed.stderr.trim() || 'git would not remove the worktree');
+            throw await this.refusal(main, entry, removed.stderr.trim());
         }
         throw new GitError('git-failed', removed.stderr.trim() || 'git worktree remove failed');
+    }
+
+    /* Why a worktree stays that held no work when it was counted: the work it holds now, else what git said. */
+    private async refusal(main: string, entry: Listed, said: string): Promise<GitError> {
+        const { work, target, label } = await this.describe(main, entry.path);
+
+        return hasWork(work)
+            ? new GitError('worktree-has-work', `${workSentence(label, work, target)}. Remove it with force to lose that.`)
+            : new GitError('worktree-refused', said || 'git would not remove the worktree');
     }
 
     /*
@@ -808,10 +973,6 @@ export class Worktrees {
         return keepBranch === false ? (entry?.branch ?? null) : null;
     }
 
-    private serialize<T>(key: string, work: () => Promise<T>): Promise<T> {
-        return this.locks.run(key, work);
-    }
-
     announce(main: string): void {
         this.sinks.emit({ event: 'git.worktrees', payload: { repo: main } });
     }
@@ -826,6 +987,8 @@ interface MakeOptions {
     beforeAdd?: (path: string, branch: string) => Promise<void>;
     /* Where the checkout goes instead of `<worktree folder>/<repo key>/<branch>`, for a member of a worktree set. */
     path?: string;
+    /* The port a person typed for it. */
+    port?: number;
 }
 
 function folderStays(label: string, path: string, reason = ''): GitError {

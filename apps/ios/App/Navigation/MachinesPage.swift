@@ -2,25 +2,39 @@ import RuimtePulsar
 import RuimteShared
 import SwiftUI
 
-/// The page of a person without a machine yet, which offers to add one.
+/// The page of a person without a machine yet, which offers to add one. Only the address book knows there is none, so
+/// until it answered this waits, or says why it did not.
 struct NoMachinesView: View {
+    let runtime: AppRuntime
     let description: Text
     let add: () -> Void
 
     var body: some View {
-        ContentUnavailableView {
-            Label(String(localized: "No machines yet"), lucideIcon: "server", iconSize: 48)
-        } description: {
-            description
-        } actions: {
-            Button("Add machine", action: add)
+        if runtime.machinesLoaded {
+            ContentUnavailableView {
+                Label(String(localized: "No machines yet"), lucideIcon: "server", iconSize: 48)
+            } description: {
+                description
+            } actions: {
+                Button("Add machine", action: add)
+            }
+        } else if let problem = runtime.problem {
+            ContentUnavailableView {
+                Label(String(localized: "Could not load your machines"), lucideIcon: "server", iconSize: 48)
+            } description: {
+                Text(verbatim: problem)
+            } actions: {
+                Button("Try again") { Task { await runtime.refreshMachines() } }
+            }
+        } else {
+            MobileLoadingRow(String(localized: "Connecting to your machines"))
+                .frame(maxWidth: .infinity, minHeight: 120, maxHeight: .infinity)
         }
     }
 }
 
-/// Every machine as a card: how it is reached and how fast, the limits of its CLIs and an update when one is there. A
-/// machine opens its page; one that is away offers Reconnect. Add machine stands under the rows, and on the iPhone's
-/// Machines tab the plus as well.
+/// Every machine as a row, with the plans of the connected machines under them as cards. Whoever holds the page puts
+/// the plus that adds a machine in its bar.
 struct MachinesPage: View {
     let runtime: AppRuntime
     let addMachine: () -> Void
@@ -31,13 +45,15 @@ struct MachinesPage: View {
     /// How many projects a machine has open and how many agents work on it, for the line under its name.
     var counts: (String) -> (projects: Int, working: Int)? = { _ in nil }
     @State private var limits: MachineLimitsTarget?
+    @State private var forgetting: Machine?
 
     var body: some View {
         let sessions = runtime.machines.map { MachineItem(session: runtime.session(for: $0)) }
             .onlineFirst { $0.session.linkState == .offline }
         PageList {
-            if runtime.machines.isEmpty {
+            if runtime.machines.isEmpty && runtime.forgottenMachines.isEmpty {
                 NoMachinesView(
+                    runtime: runtime,
                     description: Text("Add a machine to see its projects, devices and processes."), add: addMachine)
             } else {
                 PageGroup {
@@ -45,42 +61,106 @@ struct MachinesPage: View {
                         MachineSessionRow(
                             session: item.session, selected: selectedID == item.id, counts: counts(item.id)
                         ) { open(item.id) }
+                        .contextMenu {
+                            Button(String(localized: "Reconnect"), lucideIcon: "refresh-cw") {
+                                item.session.tryAgain()
+                            }
+                            Divider()
+                            ForgetMachineButton { forgetting = item.session.machine }
+                        }
+                    }
+                }
+                if !runtime.forgottenMachines.isEmpty {
+                    PageGroup(String(localized: "Forgotten", comment: "The machines this device does not connect to")) {
+                        ForEach(runtime.forgottenMachines, id: \.id) { machine in
+                            ForgottenMachineRow(machine: machine) { runtime.useAgain(machine.id) }
+                        }
                     }
                 }
                 let plans = sessions.filter(\.session.connected).flatMap { item in
-                    MachineLimits.card(item.session.usageWidget).lines.map { (item.session, $0) }
+                    MachineLimits.card(item.session.usageWidget).lines.map {
+                        MachinePlan(session: item.session, line: $0)
+                    }
                 }
                 if !plans.isEmpty {
                     PageSection(String(localized: "Plans"))
-                    ForEach(plans, id: \.1.id) { session, line in
-                        MachinePlanCard(line: line) {
-                            limits = MachineLimitsTarget(session: session, account: line.accountID)
+                    ForEach(plans) { plan in
+                        let session = plan.session
+                        MachinePlanCard(
+                            line: plan.line,
+                            machine: sessions.count > 1 ? session.endpoint.label ?? session.machine.name : nil
+                        ) {
+                            limits = MachineLimitsTarget(session: session, account: plan.line.accountID)
                         }
                     }
                 }
             }
         }
-        .navigationDestination(item: $limits) { target in
+        .contentDestination(item: $limits) { target in
             MachineUsagePage(
                 client: target.session.rpc, machineName: target.session.machine.name, account: target.account)
         }
+        .modifier(MachineForgetting(runtime: runtime, forgetting: $forgetting))
         .navigationTitle("Machines")
-        // On an iPad the list and the machine share one bar, so the title stands at its start, over the list it names.
-        .toolbarTitleDisplayMode(MobileDevice.isPad ? .inlineLarge : .automatic)
         .onAppear { AppUsage.screen(.screenMachines) }
     }
+}
 
-    /// A row of text alone, such as the legend, on the page's margin.
-    static let textInsets = EdgeInsets(
-        top: MobileSpacing.small, leading: MobileSpacing.margin, bottom: MobileSpacing.small,
-        trailing: MobileSpacing.margin)
+struct ForgetMachineButton: View {
+    let action: () -> Void
 
-    private var showsLegend: Bool {
-        runtime.machines.contains { machine in
-            let session = runtime.session(for: machine)
-            return session.connected && !MachineLimits.card(session.usageWidget).lines.isEmpty
+    var body: some View {
+        Button(String(localized: "Forget on this device…"), lucideIcon: "unplug", action: action)
+    }
+}
+
+/// Asks before this device forgets a machine, and does it.
+struct MachineForgetting: ViewModifier {
+    let runtime: AppRuntime
+    @Binding var forgetting: Machine?
+    var forgotten: () -> Void = {}
+
+    func body(content: Content) -> some View {
+        let name = forgetting.map { runtime.session(machineID: $0.id)?.endpoint.label ?? $0.name } ?? ""
+        content.alert(
+            String(localized: "Forget \(name) on this device?"), isPresented: $forgetting.isPresent(),
+            presenting: forgetting
+        ) { machine in
+            Button("Forget", role: .destructive) {
+                runtime.forgetOnThisDevice(machine.id)
+                forgotten()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(
+                "This device no longer connects to it. It stays in your account, and you can connect it again under Machines."
+            )
         }
     }
+}
+
+/// A machine of the account this device does not connect to, with the way to use it again.
+private struct ForgottenMachineRow: View {
+    let machine: Machine
+    let connect: () -> Void
+
+    var body: some View {
+        PageRow(title: machine.name, muted: true) {
+            PageGlyph(icon: machine.icon?.value ?? "server", color: MobileStyle.faint)
+        } trailing: {
+            Button("Connect", action: connect).buttonStyle(.mobileCapsuleSmall)
+        }
+        .accessibilityIdentifier("machines.forgotten.\(machine.id)")
+    }
+}
+
+/// An account's plan on one machine. The default account of a CLI has the same id on every machine, so the machine is
+/// part of the plan's.
+struct MachinePlan: Identifiable {
+    let session: SharedMachineSession
+    let line: MachineLimitLine
+
+    var id: String { "\(session.machine.id):\(line.id)" }
 }
 
 /// The limits of one account on one machine, which a plan's card opens.
@@ -102,7 +182,7 @@ private struct MachineItem: Identifiable {
 
 /// A machine's row as the session it has stands.
 struct MachineSessionRow: View {
-    @Bindable var session: SharedMachineSession
+    let session: SharedMachineSession
     let selected: Bool
     var counts: (projects: Int, working: Int)?
     let open: () -> Void
@@ -111,7 +191,6 @@ struct MachineSessionRow: View {
         MachineRow(
             name: session.endpoint.label ?? session.machine.name, icon: session.icons.icon?.value,
             reach: reach, connected: session.connected, update: session.endpoint.update?.installable == true,
-            limits: session.connected ? MachineLimits.card(session.usageWidget) : MachineLimits(),
             selected: selected, retry: session.lost ? { session.tryAgain() } : nil, open: open
         )
         .accessibilityIdentifier("machines.\(session.machine.id)")
@@ -141,12 +220,9 @@ struct MachineRow: View {
     let reach: String
     let connected: Bool
     var update = false
-    var limits = MachineLimits()
     var selected = false
     var retry: (() -> Void)?
     let open: () -> Void
-    @ScaledMetric(relativeTo: .subheadline) private var height = MobileMetrics.rowHeight
-    @ScaledMetric(relativeTo: .subheadline) private var column = MobileMetrics.statusColumn
 
     var body: some View {
         // Beside the row's own button and not in it, so each has a tap and a name of its own.
@@ -178,50 +254,6 @@ struct MachineRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    /// The card this row was before the row system; the iPad's list of machines keeps it beside a picked machine.
-    var card: some View {
-        HStack(spacing: MobileSpacing.medium) {
-            Button(action: open) {
-                VStack(alignment: .leading, spacing: MobileSpacing.small) {
-                    HStack(spacing: MobileSpacing.medium) {
-                        HStack(alignment: .firstTextBaseline, spacing: MobileSpacing.medium) {
-                            MobileStatusGlyph(tone: .idle, symbol: icon ?? "server")
-                                .centeredOnFirstLine(of: .subheadline)
-                                .accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(verbatim: name).font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(connected ? MobileStyle.text : MobileStyle.muted)
-                                    .lineLimit(1).truncationMode(.tail)
-                                MobileStatus(
-                                    title: reach, color: connected ? MobileStyle.positive : MobileStyle.muted)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        if update {
-                            Text("Update", comment: "Badge on a machine that has a newer version to install")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(MobileStyle.statusRunning)
-                        }
-                    }
-                    if !limits.lines.isEmpty {
-                        MachineLimitList(limits: limits).padding(.leading, column + MobileSpacing.medium)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(selected ? .isSelected : [])
-            if let retry {
-                Button("Reconnect", action: retry).buttonStyle(.mobileCapsuleSmall)
-            }
-        }
-        .padding(.horizontal, MobileSpacing.cardPadding)
-        .padding(.vertical, MobileSpacing.medium)
-        .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
-        .background(selected ? MobileStyle.active : .clear, in: .rect(cornerRadius: MobileMetrics.cardRadius))
     }
 }
 
@@ -279,15 +311,13 @@ struct PlanCard<Windows: View>: View {
         .padding(.horizontal, MobileSpacing.large)
         .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(MobileStyle.panel, in: .rect(cornerRadius: MobileMetrics.cardRadius))
-        .overlay(RoundedRectangle(cornerRadius: MobileMetrics.cardRadius).strokeBorder(MobileStyle.hairline))
+        .cardPanel()
     }
 }
 
 /// The session and the week of an account. An account whose numbers say nothing has its state instead.
 struct MachinePlanWindows: View {
     let content: MachineLimitLine.Content
-    var now: Date = .now
 
     var body: some View {
         switch content {
@@ -302,7 +332,7 @@ struct MachinePlanWindows: View {
     }
 
     private func window(_ name: String, _ bar: MachineLimitLine.Bar) -> some View {
-        PlanWindowRow(name: name, used: bar.used, resetsAt: bar.resetsAt, now: now)
+        PlanWindowRow(name: name, used: bar.used, resetsAt: bar.resetsAt, now: .now)
     }
 }
 
@@ -324,7 +354,7 @@ struct PlanWindowRow: View {
                 Spacer(minLength: MobileSpacing.small)
                 Text(verbatim: Format.percent((used * 100).rounded()))
                     .monospacedDigit()
-                    .foregroundStyle(used >= 0.7 ? MobileMeter.color(used) : MobileStyle.muted)
+                    .foregroundStyle(MobileMeter.color(used, below: MobileStyle.muted))
             }
             .font(.footnote)
             MobileMeter(value: used, pace: Self.pace(resetsAt: resetsAt, duration: duration, now: now))
@@ -338,7 +368,7 @@ struct PlanWindowRow: View {
     }
 
     private func resets(_ date: Date) -> Text {
-        let moment = Self.moment(date, now: now)
+        let moment = Format.weekMoment(date, now: now)
         if countsDown {
             let left = Format.elapsedShort(milliseconds: max(0, date.timeIntervalSince(now)) * 1000)
             return Text("Resets \(moment) · \(left)", comment: "When a limit resets, then how long until then")
@@ -350,12 +380,6 @@ struct PlanWindowRow: View {
     static func pace(resetsAt: Date?, duration: TimeInterval?, now: Date) -> Double? {
         guard let resetsAt, let duration, duration > 0 else { return nil }
         return min(1, max(0, 1 - resetsAt.timeIntervalSince(now) / duration))
-    }
-
-    /// The time alone today, the weekday with it within a week, the date beyond.
-    static func moment(_ date: Date, now: Date) -> String {
-        if Format.isSameDay(date, now) { return Format.clock(date) }
-        return date.timeIntervalSince(now) < 6 * 86_400 ? Format.weekdayClock(date) : Format.dayClock(date)
     }
 }
 
@@ -369,7 +393,8 @@ struct MobileMeter: View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
                 Capsule().fill(MobileStyle.fill)
-                Capsule().fill(color).frame(width: proxy.size.width * min(max(value, 0), 1))
+                Capsule().fill(Self.color(value, below: MobileStyle.text))
+                    .frame(width: proxy.size.width * min(max(value, 0), 1))
             }
             .overlay(alignment: .leading) {
                 if let pace {
@@ -383,10 +408,9 @@ struct MobileMeter: View {
         .accessibilityHidden(true)
     }
 
-    private var color: Color { Self.color(value) }
-
-    static func color(_ value: Double) -> Color {
-        value >= 0.9 ? MobileStyle.statusError : value >= 0.7 ? MobileStyle.statusNeedsYou : MobileStyle.text
+    /// `below` is the color of a window that is not close to full yet.
+    static func color(_ value: Double, below: Color) -> Color {
+        value >= 0.9 ? MobileStyle.statusError : value >= 0.7 ? MobileStyle.statusNeedsYou : below
     }
 }
 
@@ -412,71 +436,10 @@ extension SharedMachineSession {
 struct MachineRoutePage: View {
     let runtime: AppRuntime
     let machineID: String
-    var settingsLink: SettingsLink?
 
     var body: some View {
         if let session = runtime.session(machineID: machineID) {
-            MachinePage(session: session, runtime: runtime, settingsLink: settingsLink)
+            MachinePage(session: session, runtime: runtime)
         }
-    }
-}
-
-/// The machines on an iPad: the cards and the machine picked among them side by side, while the sidebar stays the
-/// project's. In a window with one column the machine is pushed over the cards.
-struct PadMachinesPage: View {
-    let runtime: AppRuntime
-    @Bindable var router: PadRouter
-    let addMachine: () -> Void
-
-    var body: some View {
-        if router.compact {
-            NavigationStack {
-                list(selectedID: nil)
-                    .navigationDestination(item: $router.machineID) {
-                        MachineRoutePage(runtime: runtime, machineID: $0)
-                    }
-            }
-        } else {
-            columns
-        }
-    }
-
-    private func list(selectedID: String?) -> some View {
-        MachinesPage(
-            runtime: runtime, addMachine: addMachine, open: { router.machineID = $0 }, selectedID: selectedID
-        )
-        .toolbar {
-            if !router.sidebarShown && !router.compact {
-                ToolbarItem(placement: .topBarLeading) { SidebarToggle(router: router, hides: false) }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(action: addMachine) {
-                    Image(lucide: "plus").accessibilityLabel("Add machine")
-                }
-            }
-        }
-    }
-
-    private var columns: some View {
-        HStack(spacing: 0) {
-            NavigationStack { list(selectedID: shownID) }
-                .frame(width: 340)
-            MobileStyle.border.frame(width: 1).ignoresSafeArea()
-            NavigationStack {
-                if let shownID {
-                    MachineRoutePage(runtime: runtime, machineID: shownID)
-                } else {
-                    ContentUnavailableView(
-                        String(localized: "No machines yet"), lucideIcon: "server",
-                        description: Text("Add a machine to see its projects, devices and processes."))
-                }
-            }
-            .id(shownID)
-        }
-    }
-
-    private var shownID: String? {
-        if let selected = router.machineID, runtime.machines.contains(where: { $0.id == selected }) { return selected }
-        return runtime.machines.first?.id
     }
 }

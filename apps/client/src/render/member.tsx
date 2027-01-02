@@ -1,7 +1,7 @@
 import type { ExtensionErrorCode } from '@ruimte/contracts';
-import { Component, type ReactNode } from 'react';
+import { Component, createRef, type ReactNode } from 'react';
 import { MemberContext, OMITTED_TEXT, RENDER_OMITTED } from './member-failure';
-import type { Failure } from './sources';
+import { MEMBER_FAILED, RENDER_MEMBER } from './ready';
 
 /*
  * The boundary of one member of a scene. A member that cannot be drawn, a file of a kind the stage does not draw, one
@@ -18,25 +18,36 @@ export function Omitted({ code, reason }: { code: ExtensionErrorCode; reason?: s
     );
 }
 
-export class MemberBoundary extends Component<{ children: ReactNode }, { failure: Failure | null }> {
-    override state: { failure: Failure | null } = { failure: null };
+export class MemberBoundary extends Component<{ children: ReactNode }, { failure: ExtensionErrorCode | null }> {
+    override state: { failure: ExtensionErrorCode | null } = { failure: null };
 
-    private readonly omit: (failure: Failure) => void;
+    private readonly omit: (failure: ExtensionErrorCode) => void;
+    private readonly drawn = createRef<HTMLDivElement>();
 
     constructor(props: { children: ReactNode }) {
         super(props);
         this.omit = (failure) => this.setState((state) => (state.failure === null ? { failure } : state));
     }
 
-    static getDerivedStateFromError(error: unknown) {
-        return { failure: { code: 'failed', message: error instanceof Error ? error.message : String(error) } };
+    static getDerivedStateFromError() {
+        return { failure: 'failed' };
+    }
+
+    override componentDidMount() {
+        this.drawn.current?.addEventListener(MEMBER_FAILED, () => this.omit('failed'));
     }
 
     override render() {
         if (this.state.failure !== null) {
-            return <Omitted code={this.state.failure.code} />;
+            return <Omitted code={this.state.failure} />;
         }
 
-        return <MemberContext.Provider value={this.omit}>{this.props.children}</MemberContext.Provider>;
+        return (
+            <MemberContext.Provider value={this.omit}>
+                <div ref={this.drawn} {...{ [RENDER_MEMBER]: '' }} className="contents">
+                    {this.props.children}
+                </div>
+            </MemberContext.Provider>
+        );
     }
 }

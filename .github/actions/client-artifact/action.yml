@@ -16,15 +16,12 @@ runs:
         GH_TOKEN: ${{ github.token }}
         GH_REPO: ${{ github.repository }}
       run: |
-        uploaded() {
-          count=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/artifacts?name=client" --jq .total_count 2>/dev/null || echo 0)
-          [ "${count:-0}" -gt 0 ]
-        }
         # A composite step takes no `timeout-minutes`, so the wait keeps its own.
         while [ "$SECONDS" -lt 1200 ]; do
           state=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs[] | select(.name == "client") | .status' 2>/dev/null || true)
-          if [ "$state" = completed ]; then
-            if uploaded; then
+          # A listing GitHub did not answer says nothing about the artifact, so the loop asks again.
+          if [ "$state" = completed ] && count=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/artifacts?name=client" --jq .total_count); then
+            if [ "$count" -gt 0 ]; then
               exit 0
             fi
             echo "::error::The client job ended without uploading the client"
@@ -32,7 +29,7 @@ runs:
           fi
           sleep 5
         done
-        echo "::error::The client job did not finish within 20 minutes"
+        echo "::error::The client did not arrive within 20 minutes"
         exit 1
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:

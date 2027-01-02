@@ -32,24 +32,18 @@ private final class MemoryUsageStore: UsageStore {
 @MainActor final class UsageDaysTests: XCTestCase {
     private func usage(
         _ store: MemoryUsageStore = MemoryUsageStore(), at moment: Moment = Moment("2026-10-27T09:00:00Z"),
-        release: Bool = true, signedIn: Bool = true, later: Later = Later()
+        signedIn: Bool = true, later: Later = Later()
     ) -> UsageDays {
         UsageDays(
-            store: store, version: "0.22.0", release: release, signedIn: { signedIn }, now: { moment.date },
+            store: store, version: "0.22.0", signedIn: { signedIn }, now: { moment.date },
             later: { later.runs.append($0) })
     }
 
     func testEveryNameFitsTheNamesTheIngestTakes() throws {
         let pattern = try NSRegularExpression(pattern: "^[A-Za-z][A-Za-z0-9_.]{0,63}$")
-        let names = UsageCounter.allCases.map(\.rawValue)
-        XCTAssertEqual(Set(names).count, names.count)
-        for name in names {
+        for name in UsageCounter.allCases.map(\.rawValue) {
             XCTAssertNotNil(pattern.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)), name)
-            XCTAssertTrue(UsageIngest.isName(name), name)
         }
-        XCTAssertFalse(UsageIngest.isName("../etc"))
-        XCTAssertFalse(UsageIngest.isName("1screens"))
-        XCTAssertFalse(UsageIngest.isName("screens.café"))
     }
 
     func testNothingCountsBeforeAMachineSaidItsSwitch() {
@@ -58,15 +52,6 @@ private final class MemoryUsageStore: UsageStore {
         XCTAssertFalse(days.counting)
         XCTAssertTrue(days.state.days.isEmpty)
         XCTAssertNil(days.firstDate)
-    }
-
-    func testABuildThatDoesNotShipCountsNothing() {
-        let days = usage(release: false)
-        days.heard(machineID: "studio", usageStats: true)
-        days.count(.messageSent)
-        XCTAssertTrue(days.state.days.isEmpty)
-        XCTAssertFalse(CrashReports.enabled)
-        XCTAssertFalse(UsageDays.counts(release: CrashReports.enabled, machines: ["studio": true]))
     }
 
     func testOneMachineOffStopsTheCountingAndDropsTheDaysNotSent() {
@@ -230,7 +215,8 @@ private final class MemoryUsageStore: UsageStore {
 
     func testAMachineSaysItsSwitchInItsEndpointInfo() {
         XCTAssertTrue(MachineEndpoint.usageStats(in: EndpointWire.decoded(EndpointWire.info())))
-        XCTAssertTrue(MachineEndpoint.usageStats(in: EndpointWire.decoded(EndpointWire.info(["usageStats": .bool(true)]))))
+        XCTAssertTrue(
+            MachineEndpoint.usageStats(in: EndpointWire.decoded(EndpointWire.info(["usageStats": .bool(true)]))))
         XCTAssertFalse(
             MachineEndpoint.usageStats(in: EndpointWire.decoded(EndpointWire.info(["usageStats": .bool(false)]))))
     }

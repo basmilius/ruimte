@@ -1,3 +1,4 @@
+import { isRecord } from '@adecore/utils/record';
 import type { AgentKind, AgentRequest, AgentStatus, RuntimeMode } from '@ruimte/contracts';
 
 interface HookOutcome {
@@ -20,16 +21,11 @@ const EVENT_STATUS: Record<string, AgentStatus | 'unchanged' | 'gone'> = {
     PreToolUse: 'running',
     PostToolUse: 'running',
     PostToolUseFailure: 'running',
-    PostToolBatch: 'running',
     PermissionRequest: 'needs-you',
-    PermissionDenied: 'running',
     Elicitation: 'needs-you',
     ElicitationResult: 'running',
-    SubagentStart: 'running',
     // Claude Code 2.1.296 also fires it for the recap it writes on its own after a finished turn.
     SubagentStop: 'unchanged',
-    PreCompact: 'running',
-    PostCompact: 'running',
     Stop: 'idle',
     StopFailure: 'error',
     // Grok's turn that ended without completing: an interrupt, a declined prompt, a limit on turns.
@@ -45,7 +41,7 @@ function optionLabel(option: unknown): string | null {
     if (typeof option === 'string') {
         return option;
     }
-    return typeof option === 'object' && option !== null ? asString((option as Record<string, unknown>).label) : null;
+    return isRecord(option) ? asString(option.label) : null;
 }
 
 function questionsText(questions: unknown): string {
@@ -53,11 +49,10 @@ function questionsText(questions: unknown): string {
         return '';
     }
     return questions
-        .map((entry: unknown) => {
-            if (typeof entry !== 'object' || entry === null) {
+        .map((item: unknown) => {
+            if (!isRecord(item)) {
                 return '';
             }
-            const item = entry as Record<string, unknown>;
             const options = Array.isArray(item.options) ? item.options.map(optionLabel).filter(Boolean) : [];
             return [asString(item.question) ?? asString(item.title), ...options.map((option) => `• ${option}`)].filter(Boolean).join('\n');
         })
@@ -65,18 +60,17 @@ function questionsText(questions: unknown): string {
         .join('\n\n');
 }
 
-export function requestOfHook(body: unknown, createdAt: number): AgentRequest | null {
-    if (typeof body !== 'object' || body === null) {
+export function requestOfHook(hook: unknown, createdAt: number): AgentRequest | null {
+    if (!isRecord(hook)) {
         return null;
     }
-    const hook = body as Record<string, unknown>;
     const toolName = asString(hook.tool_name);
     // In bypass Claude Code still asks for an asking tool's permission after its PreToolUse, and that request takes the question's place.
     const question = (hook.hook_event_name === 'PreToolUse' || hook.hook_event_name === 'PermissionRequest') && toolName !== null && ASKING_TOOLS.has(toolName);
     if (!toolName || (!question && hook.hook_event_name !== 'PermissionRequest')) {
         return null;
     }
-    const input = typeof hook.tool_input === 'object' && hook.tool_input !== null ? (hook.tool_input as Record<string, unknown>) : {};
+    const input = isRecord(hook.tool_input) ? hook.tool_input : {};
     const text = question ? questionsText(input.questions) : (asString(input.command) ?? JSON.stringify(input, null, 2));
     const source = asString(hook.agent_id) ?? '';
     return {
@@ -179,10 +173,10 @@ function antigravityHook(hook: Record<string, unknown>): Record<string, unknown>
 
 /* Turns one hook payload into a status; null when the payload says nothing about status or is not a hook at all. */
 export function normalizeHook(body: unknown, kind: AgentKind = 'claude'): HookOutcome | null {
-    if (typeof body !== 'object' || body === null) {
+    if (!isRecord(body)) {
         return null;
     }
-    const hook = kind === 'antigravity' ? antigravityHook(body as Record<string, unknown>) : (body as Record<string, unknown>);
+    const hook = kind === 'antigravity' ? antigravityHook(body) : body;
     const agentSessionId = asString(hook.session_id);
     const event = asString(hook.hook_event_name);
     if (!agentSessionId || !event) {
@@ -219,17 +213,24 @@ export function normalizeHook(body: unknown, kind: AgentKind = 'claude'): HookOu
 }
 
 /*
+ * Whether the agent the person talks to stopped working. A session that starts reads as idle too, but Claude Code
+ * also starts one when it compacts the conversation in the middle of a turn.
+ */
+export function endsTurn({ event, status, subagentId }: HookOutcome): boolean {
+    return subagentId === null && event !== 'SessionStart' && (status === null || status === 'idle' || status === 'error');
+}
+
+/*
  * Grok and Copilot also run the hooks in Claude Code's settings, so Ruimte's own Claude hook fires inside them
  * and posts to `/hooks/claude`. Such a hook speaks for that CLI, which reports through hooks of its own, and never
  * for Claude Code. Grok's payload says so itself: beside Claude's `hook_event_name` it carries `hookEventName`,
  * which Claude Code never sends (`~/.grok/docs/user-guide/10-hooks.md`). Copilot's reads like Claude's, so it is
  * known by its session, once Copilot's own hook named that session for its kind.
  */
-export function borrowedHook(kind: AgentKind, body: unknown, current: { kind: AgentKind; agentSessionId: string } | null): boolean {
-    if (kind !== 'claude' || typeof body !== 'object' || body === null) {
+export function borrowedHook(kind: AgentKind, hook: unknown, current: { kind: AgentKind; agentSessionId: string } | null): boolean {
+    if (kind !== 'claude' || !isRecord(hook)) {
         return false;
     }
-    const hook = body as Record<string, unknown>;
     if (hook.hookEventName !== undefined) {
         return true;
     }

@@ -4,6 +4,9 @@ export function pathSeparatorOf(root: string): string {
     return /^[a-zA-Z]:\\|^\\\\/.test(root) ? '\\' : '/';
 }
 
+// Without its separator, `/` is an empty path and `C:\` the working folder of that drive.
+const FILESYSTEM_ROOT = /^(?:[a-zA-Z]:)?[\\/]$/;
+
 function withoutTrailingSeparator(path: string): string {
     return path.endsWith('/') || path.endsWith('\\') ? path.slice(0, -1) : path;
 }
@@ -19,7 +22,7 @@ function isUnder(base: string, path: string): boolean {
 /* Whether `path` lies below `base`, the base itself not counted, whichever separator the daemon's machine uses. */
 export function isPathBelow(base: string, path: string): boolean {
     const root = withoutTrailingSeparator(base);
-    return path !== root && isUnder(root, path);
+    return withoutTrailingSeparator(path) !== root && isUnder(root, path);
 }
 
 /* An absolute path from the daemon as a folder-relative one: POSIX and relative to the folder. */
@@ -39,6 +42,9 @@ export function relativeTo(root: string, path: string): string {
 export function absoluteOf(root: string, treePath: string): string {
     const separator = pathSeparatorOf(root);
     const relative = withoutTrailingSeparator(treePath).split('/').join(separator);
+    if (relative === '' && FILESYSTEM_ROOT.test(root)) {
+        return root;
+    }
     return relative === '' ? withoutTrailingSeparator(root) : `${withoutTrailingSeparator(root)}${separator}${relative}`;
 }
 

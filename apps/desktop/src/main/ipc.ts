@@ -1,6 +1,6 @@
 import type { AppIpc } from '@adecore/shell';
 import type { InvokeArgs, InvokeChannel, InvokeResult, SendArgs, SendChannel } from '@ruimte/desktop-bridge/ipc';
-import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron';
+import type { BrowserWindow, IpcMainEvent, IpcMainInvokeEvent } from 'electron';
 
 /*
  * The app's channels with the argument tuples and answers of `@ruimte/desktop-bridge/ipc`. A handler may
@@ -21,4 +21,11 @@ export function desktopIpc(ipc: AppIpc): DesktopIpc {
         on: (channel, listener) => ipc.on(channel, listener),
         senderWindow: (event) => ipc.senderWindow(event)
     };
+}
+
+/* The window's own page asking from its main frame, or null for anything else. */
+export function askingWindow(ipc: DesktopIpc, event: IpcMainInvokeEvent | IpcMainEvent): BrowserWindow | null {
+    const window = ipc.senderWindow(event);
+
+    return window !== null && window.webContents === event.sender && event.senderFrame === event.sender.mainFrame ? window : null;
 }

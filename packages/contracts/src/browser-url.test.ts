@@ -5,6 +5,8 @@ describe('the address of a page', () => {
     test('gets a scheme when it has none: http for a local host, https for the rest', () => {
         expect(normalizeUrl('localhost:3000/demo')).toBe('http://localhost:3000/demo');
         expect(normalizeUrl('192.168.1.5:8080')).toBe('http://192.168.1.5:8080');
+        expect(normalizeUrl('[::1]:5173/demo')).toBe('http://[::1]:5173/demo');
+        expect(normalizeUrl('[FE80::1]')).toBe('http://[FE80::1]');
         expect(normalizeUrl('  example.com/a ')).toBe('https://example.com/a');
         expect(normalizeUrl('')).toBe('about:blank');
     });

@@ -12,8 +12,8 @@ export const SHOWN_LINE =
     'shown\tThe person sees this page above your reply. Do not mention or describe it there: your reply adds only what the page does not say';
 
 /*
- * The page with the local images it names embedded, read only inside the folders of `mcp/files.ts`, and
- * a line per image a preview left as written. A page left out is empty, which the action refuses.
+ * The page with the local images it names embedded, read only inside the folders of `agent-files/files.ts`,
+ * and a line per image a preview left as written. A page left out is empty, which the action refuses.
  */
 async function pageOf(action: 'show' | 'preview', html: string | undefined, call: ToolCall): Promise<{ html: string; lines: string[] }> {
     if (html === undefined) {
@@ -26,7 +26,7 @@ async function pageOf(action: 'show' | 'preview', html: string | undefined, call
         read: async (path, into) => (await call.files()).images().read(path, into)
     };
 
-    return prepareVisualPage(action, html, { files });
+    return prepareVisualPage(action, html, files);
 }
 
 const visualWrite = defineActionTool('visual', {
@@ -149,5 +149,4 @@ const visualRemove = defineActionTool('visual', {
     }
 });
 
-/* Named as the usage counter its calls add to, which the usage report and the client know. */
 export const visualToolkit = defineToolkit('visual', [visualWrite, visualPreview, visualShow, visualList, visualRemove]);

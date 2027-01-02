@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import QuartzCore
 import RuimteIntelligentUI
 import RuimtePulsar
 import RuimteShared
@@ -10,6 +11,8 @@ final class ChatItemState: Identifiable {
     let id: String
     private(set) var item: ChatItem
     @ObservationIgnored private var trees: (key: TreeKey, trees: UiReplyTrees)?
+    @ObservationIgnored private var readSent: ChatAgentSent??
+    @ObservationIgnored private var keptPacer: ChatPacer?
 
     // The tree never reads prose; keeping the whole reply would pin text from an earlier update.
     private struct TreeKey: Equatable {
@@ -24,14 +27,58 @@ final class ChatItemState: Identifiable {
         }
     }
 
+    /// The timelines that have the row on screen, since two windows and a sheet can show one chat. Another may still
+    /// have a cell with its view.
+    private(set) var shownIn: Set<UUID> = []
+
     init(_ item: ChatItem) {
         id = item.id
         self.item = item
     }
 
-    func update(_ item: ChatItem) {
+    /// `missed` for a change a reattach brings, which happened while nobody could see it.
+    func update(_ item: ChatItem, now: Double = 0, missed: Bool = false) {
         self.item = item
+        readSent = nil
         if item.assistantItem?.ui?.isEmpty != false { trees = nil }
+        guard let keptPacer, let reply = item.assistantItem else { return }
+        keptPacer.receive(prose(of: reply), live: reply.streaming, now: now, missed: missed, isCut: replyTrees != nil)
+    }
+
+    /// Marks a reply that came in just now, so the row that shows it writes it.
+    func begin(now: Double) {
+        guard let reply = item.assistantItem else { return }
+        keptPacer = ChatPacer(text: prose(of: reply), live: reply.streaming, began: now)
+    }
+
+    /// How much of a reply is written on screen, without the source of its blocks.
+    var pacer: ChatPacer {
+        if let keptPacer { return keptPacer }
+        let reply = item.assistantItem
+        let pacer = ChatPacer(text: reply.map(prose) ?? "", live: reply?.streaming == true)
+        keptPacer = pacer
+        return pacer
+    }
+
+    /// The row of the reply comes on screen in a timeline, or goes off it.
+    func rowShows(_ shows: Bool, in timeline: UUID) {
+        if shownIn.contains(timeline) != shows {
+            if shows { shownIn.insert(timeline) } else { shownIn.remove(timeline) }
+        }
+        if shows { keptPacer?.enter() } else if shownIn.isEmpty { keptPacer?.leave() }
+    }
+
+    private func prose(of reply: ChatAssistantItem) -> String {
+        guard let replyTrees else { return reply.text }
+        return replyTrees.parts(of: reply).map { if case .text(let text) = $0 { text } else { "" } }.joined()
+    }
+
+    /// The message this call sent another node, read once per update since every rebuild of the rows asks for it.
+    var sent: ChatAgentSent? {
+        if let readSent { return readSent }
+        let sent = item.toolItem.flatMap(RuimteCommandLook.sent(of:))
+        readSent = .some(sent)
+        return sent
     }
 
     /// A reply's blocks as the interpreter takes them, encoded again only when they change and not on every word the
@@ -43,6 +90,27 @@ final class ChatItemState: Identifiable {
         let next = UiReplyTrees(reply)
         trees = (key, next)
         return next
+    }
+}
+
+/// Tells what stands in a row whether the row is on screen. It keeps what it told, since a row that was folded away has
+/// left the entries by the time its cell goes.
+@MainActor struct ChatShownRows {
+    let timeline = UUID()
+    private var records: [String: [ChatItemState]] = [:]
+
+    /// The list also builds the cells of rows it expects next, which may never come on screen.
+    mutating func build(_ entry: ChatTimelineEntry) {
+        if records[entry.id] != nil { enter(entry) }
+    }
+
+    mutating func enter(_ entry: ChatTimelineEntry) {
+        records[entry.id] = entry.items
+        for record in entry.items { record.rowShows(true, in: timeline) }
+    }
+
+    mutating func leave(_ id: String) {
+        for record in records.removeValue(forKey: id) ?? [] { record.rowShows(false, in: timeline) }
     }
 }
 
@@ -58,8 +126,11 @@ struct ChatAgentSources {
 
 struct ChatTimelineEntry: Identifiable, Equatable {
     enum Kind: Equatable {
-        case message, tools, activity, turnFold, turnStart, selectionSwitch, changedFiles, subagent, forks, visual,
-            liveThought, output
+        /// `activity` is the header of a running turn, in the place its `turnFold` takes once it is done. `call` is one
+        /// call and `tools` the line of a run of them.
+        case message, call, tools, activity, turnFold, turnStart, selectionSwitch, changedFiles, subagent, forks,
+            visual,
+            output, todos, computer, browser, limit
     }
     let id: String
     let kind: Kind
@@ -67,16 +138,50 @@ struct ChatTimelineEntry: Identifiable, Equatable {
     var visual: ChatVisual?
     var branch: ChatSubagentBranch?
     var output: ChatOutputCard?
+    var todos: ChatTodoList?
+    var limit: ChatLimitRun?
+    /// What a card that gathers went on over between two of its steps, which are its `items`.
+    var asides: [ChatRunAside] = []
+    /// The step a card that gathers is open from, while a command a person opened after it is all that keeps it open;
+    /// what came before stays folded. Nil while the card is wholly open or closed.
+    var openAfter: String?
+    /// What the agent typed before a card of Computer Use.
+    var typedBefore: [String] = []
     /// What the turn before a `selectionSwitch` ran on; the turn in `items` carries what it switched to.
     var switchedFrom: ChatTurnItemSelection?
     /// Whether a `turnFold` hides anything a person may see; one that does not is a label that opens nothing.
     var expandable = true
+    /// Whether a turn, a run of calls or a call stands open.
+    var expanded = false
+    /// What opens or closes a run of calls.
+    var toggleID: String?
+    /// What the model thought before a run of calls or a running image, which is its title.
+    var thought: ChatItemState?
+    /// Whether a call is listed under the run it belongs to.
+    var nested = false
+    /// The run that is open only because this call is, which folding the call has to leave open.
+    var holds: String?
+    /// What a turn did, or did so far.
+    var counts: ChatTurnCounts?
+    var startedAt: Double?
+    /// The turn an `activity` is of, whose record may not be here.
+    var turnID: String?
+    /// Whether what another node or Ruimte said opened the turn, as a person's message does.
+    var opens = false
+    /// The turn the agent opened by itself, on a `turnFold` or `activity` that took in the `turnStart` right above it,
+    /// so the turn opens on one line.
+    var start: ChatItemState?
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.id == rhs.id && lhs.kind == rhs.kind
             && lhs.items.map(ObjectIdentifier.init) == rhs.items.map(ObjectIdentifier.init) && lhs.visual == rhs.visual
             && lhs.branch == rhs.branch && lhs.output == rhs.output && lhs.switchedFrom == rhs.switchedFrom
-            && lhs.expandable == rhs.expandable
+            && lhs.expandable == rhs.expandable && lhs.todos == rhs.todos && lhs.expanded == rhs.expanded
+            && lhs.toggleID == rhs.toggleID && lhs.thought === rhs.thought && lhs.nested == rhs.nested
+            && lhs.holds == rhs.holds && lhs.counts == rhs.counts && lhs.startedAt == rhs.startedAt
+            && lhs.turnID == rhs.turnID
+            && lhs.opens == rhs.opens && lhs.start === rhs.start && lhs.limit == rhs.limit
+            && lhs.asides == rhs.asides && lhs.openAfter == rhs.openAfter && lhs.typedBefore == rhs.typedBefore
     }
 }
 
@@ -134,65 +239,58 @@ struct ChatQuoteJump: Equatable {
     let nonce = UUID()
 }
 
-/// A message that opens with the blockquote it was sent with, apart from what the person wrote under it.
-enum ChatQuote {
-    static func split(_ text: String) -> (quote: String, rest: String)? {
-        let lines = text.components(separatedBy: "\n")
-        let end = lines.firstIndex { $0 != ">" && !$0.hasPrefix("> ") } ?? lines.count
-        guard end > 0, end == lines.count || lines[end].isEmpty else { return nil }
-        let quote = lines[..<end].map { String($0.dropFirst(2)) }.joined(separator: "\n")
-        return (quote, lines.dropFirst(end + 1).joined(separator: "\n"))
-    }
-}
-
 extension ChatTimelineEntry {
-    /// A line of work (a call, an agent, a question it asked) sits tight against the lines around it, as the desktop's
-    /// list rhythm has them; prose, thoughts and cards keep a block's gap (`BLOCK_KINDS` in `chat/logic/timeline.ts`),
+    /// A line of work (a call, a thought, an agent, a question it asked) sits tight against the lines around it, as the
+    /// desktop's list rhythm has them; prose and cards keep a block's gap (`BLOCK_KINDS` in `chat/logic/timeline.ts`),
     /// so a run of work lines stands apart where it meets them.
     @MainActor var isWorkLine: Bool {
         switch kind {
-        case .tools, .turnFold, .turnStart, .subagent, .liveThought, .activity, .forks: return true
-        case .selectionSwitch, .changedFiles, .visual, .output: return false
+        case .call, .tools, .turnFold, .turnStart, .subagent, .activity, .forks, .limit: return true
+        case .selectionSwitch, .changedFiles, .visual, .output, .todos, .computer, .browser: return false
         case .message:
             switch items.first?.item {
-            case .approval?, .question?, .note?, .secret?: return true
+            case .approval?, .question?, .note?, .secret?, .thinking?: return true
             case .tool(let tool)?:
                 return ChatSubagents.handbackReport(.tool(tool)) == nil && !UiGeneratedImage.isGeneration(tool)
-                    && RuimteCommandLook.sent(of: tool) == nil
+                    && items.first?.sent == nil
             default: return false
             }
         }
     }
 
-    /// Said to the chat as a person's message is: a message another node sent, and what Ruimte said in front of a
-    /// prompt, as `saidToChat` on the desktop reads them.
+    /// Said to the chat as a person's message is: also what another node or Ruimte said before the work of a turn
+    /// began, as `saidToChat` on the desktop reads them.
     @MainActor var isSaidToChat: Bool {
-        guard kind == .message else { return false }
-        switch items.first?.item {
-        case .user?: return true
-        case .note(let note)?: return note.message != nil || note.said == true
-        default: return false
-        }
+        kind == .message && (opens || items.first?.item.userItem != nil)
+    }
+
+    /// A message to or from another node, which sits as tight as a work line so a run of them reads as one stretch.
+    @MainActor private var isNodeMessage: Bool {
+        guard kind == .message, let record = items.first else { return false }
+        if case .note(let note) = record.item { return note.message != nil || note.said == true }
+        return record.sent != nil
     }
 }
 
 extension ChatTimelineEntry {
     @MainActor var rhythm: ChatRowRhythm {
         if isSaidToChat { return .question }
-        if kind == .message, case .tool(let tool)? = items.first?.item, RuimteCommandLook.sent(of: tool) != nil {
-            return .sent
-        }
-        return isWorkLine ? .work : .block
+        if isNodeMessage { return .sent }
+        if kind == .turnFold || kind == .activity { return .header }
+        return isWorkLine ? nested ? .nested : .work : .block
     }
 }
 
 enum ChatRowRhythm: Equatable {
-    case work, block, question, sent
+    case work, nested, block, question, sent, header
+
+    var isWork: Bool { self == .work || self == .nested }
 }
 
 /// The space above and below a row. Work lines sit tight against each other; where a run of them meets prose, either
 /// way, the seam gets the gap two blocks of prose have, the desktop's seam at the phone's larger text. A question
-/// carries the gaps around it itself: the answer's under it and, after the first, the turn's over it.
+/// carries the gaps around it itself: the answer's under it and, after the first, the turn's over it. The header of a
+/// turn stands apart from the work under its hairline.
 struct ChatRowPadding: Equatable {
     static let prose: CGFloat = 10
     static let work: CGFloat = 2
@@ -207,15 +305,22 @@ struct ChatRowPadding: Equatable {
             switch rhythm[index] {
             case .question: return ChatRowPadding(top: index == 0 ? prose : turn, bottom: answer)
             case .block: return ChatRowPadding(top: prose, bottom: prose)
-            // A run of sent messages sits as tight as work lines, so a fan-out reads as one stretch.
+            case .header:
+                let above = index > 0 && rhythm[index - 1] == .question
+                return ChatRowPadding(top: above ? Self.work : prose, bottom: prose)
+            // A run of messages between nodes sits as tight as work lines, so a fan-out reads as one stretch.
             case .sent:
                 let above = index > 0 && rhythm[index - 1] == .sent
                 let below = index + 1 < rhythm.count && rhythm[index + 1] == .sent
                 return ChatRowPadding(top: above ? Self.work : prose, bottom: below ? Self.work : prose)
-            case .work:
-                let above = index > 0 && rhythm[index - 1] != .work
-                let below = index + 1 < rhythm.count && rhythm[index + 1] != .work
-                return ChatRowPadding(top: above ? prose : Self.work, bottom: below ? prose : Self.work)
+            // The lines under a run hang on one hairline, so nothing parts them.
+            case .work, .nested:
+                let own = rhythm[index]
+                let above = index > 0 && !rhythm[index - 1].isWork
+                let below = index + 1 < rhythm.count ? rhythm[index + 1] : nil
+                return ChatRowPadding(
+                    top: above ? prose : own == .nested ? 0 : Self.work,
+                    bottom: below.map { !$0.isWork } == true ? prose : below == .nested ? 0 : Self.work)
             }
         }
     }
@@ -229,14 +334,20 @@ final class ChatPresentation {
     /// Where the thread's paths resolve. A sub-agent's thread has no info of its own and borrows its chat's folder.
     private(set) var cwd = ""
     private(set) var connected = false
+    /// Whether the machine answers what the blocks of this chat ask on the link that is up.
+    var blocksReady = true
+    @ObservationIgnored private var live = false
     private(set) var startedAt: Double?
-    private(set) var activityLabel = String(localized: "Working for", comment: "Followed by a running clock")
     private(set) var isAnimating = false
+    /// Since when the turn waits on an answer of the person; nil while it works.
+    private(set) var waitingSince: Double?
     @ObservationIgnored private var order: [String] = []
     @ObservationIgnored private var records: [String: ChatItemState] = [:]
     private(set) var expandedTurns: Set<String> = []
     /// The runs of calls opened, by entry id, kept here so an open run stays open when its cell is reused.
     private(set) var expandedGroups: Set<String> = []
+    /// The calls opened, by item id, so one stays open as it joins a run and once it settles.
+    private(set) var openCalls: Set<String> = []
     private(set) var expandedSubagents: Set<String> = []
     /// Leaves the tool lines out, as the desktop's "Show what an agent reads and runs" turned off does; a settled turn
     /// still says how long it worked.
@@ -244,12 +355,18 @@ final class ChatPresentation {
     private(set) var requestedItemID: String?
     /// A subagent row asked to open its conversation; the screen that shows this timeline pushes it.
     var conversationRequest: SubagentCrumb?
-    /// Whether this is a chat's own thread, which can fork; a sub-agent's thread in its place cannot.
-    @ObservationIgnored var forkable = false
+    /// Whether this is a chat's own thread, and not a sub-agent's in its place.
+    @ObservationIgnored var ownThread = false
+    /// Set on the conversation behind Home.
+    var home: ChatHome?
+    /// A fork of the conversation behind Home would stand where nobody can open it.
+    var forkable: Bool { ownThread && home == nil }
     /// The machine whose `provider.list` says whether this chat's CLI forks.
     @ObservationIgnored weak var machine: (any MachineRequesting)?
     /// A row asked to fork after this turn; the screen shows the fork sheet.
     var forkRequest: ChatForkRequest?
+    /// A reply asked to be answered point by point; the screen shows its points.
+    var pointsRequest: ChatQuoteRequest?
     /// A row asked to open another chat of the project (a summary's fork); the screen pushes it.
     var openRequest: String?
     /// A note asked for the card of an agent this chat opened outside every view; the screen brings it to the front.
@@ -265,7 +382,21 @@ final class ChatPresentation {
     /// The last turn that ended, which is where a fork from the conversation menu goes on after; kept for the same
     /// reason.
     private(set) var lastSettledTurnID: String?
+    /// What the message index lists, kept apart from the rows so the screen does not read every streamed word.
+    private(set) var marks: [ChatMessageMark] = []
+    /// Counts the messages that came in at the end, not those of a page or a new read.
+    @ObservationIgnored private(set) var messagesAdded = 0
+    @ObservationIgnored var clock: () -> Double = CACurrentMediaTime
     @ObservationIgnored var agentSources: ChatAgentSources?
+    /// Whether this is a sub-agent's conversation rather than the chat's own thread.
+    @ObservationIgnored var isReadBack = false
+    /// The CLI of a conversation read back, which has no info here.
+    var readBackProvider: String?
+    var provider: String? { info?.provider ?? readBackProvider }
+    /// When the chat of a conversation read back was forked, which has no info here.
+    var readBackForkedAt: Double?
+    /// When the chat of these rows was forked, and with that which of them it copied.
+    var forkedAt: Double? { isReadBack ? readBackForkedAt : info?.forkOf?.at }
     /// The catalog of the chat's own CLI, which names the models and efforts a selection switch moved between.
     @ObservationIgnored var chatModels: () -> [ProviderModel] = { [] }
     private(set) var bookmarks: [String: ChatBookmark] = [:]
@@ -279,6 +410,19 @@ final class ChatPresentation {
     private(set) var saved: [ChatSavedVersion] = []
     /// A card asked to open an item of Output; the screen pushes it.
     var outputRequest: ChatOutputOpen?
+    /// The Output of the chat's project, for the `#` of the composer and the chips of a message.
+    var projectOutput: ProjectOutput?
+    let commits = ChatCommitLinks()
+    /// Which agents operate the apps of the chat's machine, for the card of a run of Computer Use.
+    @ObservationIgnored weak var computer: ComputerStore?
+    /// The last run of Computer Use in the thread, the only one that can still be at work, by the id of its row.
+    private(set) var latestComputerRun: String?
+    /// The headless browsers of the chat's machine, for the card of a run in them.
+    @ObservationIgnored weak var browsers: BrowserRunStore?
+    /// The last run in browsers, whose sessions stay with it while the agent is at something else.
+    private(set) var latestBrowserRun: String?
+    /// The last card that gathers, of either kind.
+    private(set) var latestRun: String?
     /// A design agent's card asked to open its design; the screen pushes it.
     var designRequest: ChatDesignOpen?
     @ObservationIgnored let visualPages = ChatVisualPages()
@@ -288,16 +432,25 @@ final class ChatPresentation {
     /// The timeline entries on screen, answered by the timeline while it is there.
     @ObservationIgnored var visibleEntryIDs: () -> [String] = { [] }
     private(set) var scrollRequest = 0
+    /// Counts what takes the thread to its end wherever the reader is: the arrow, and a message they send here now.
+    private(set) var latestRequest = 0
+    /// Whether the thread stays at the entry it was asked for while the turn goes on below.
+    private(set) var revealStays = false
     /// The row a jump landed on, which lights up once.
     private(set) var flash: ChatRowFlash?
+    /// The row inside a card a jump went to, which scrolls into view once the open card drew it.
+    private(set) var revealedInside: ChatRowFlash?
     /// A quote asked to lead back to the reply it quotes; the screen carries it out, since that reply may be on a page
     /// this thread has not read yet.
     private(set) var quoteRequest: ChatQuoteJump?
+    /// The quoted replies a jump found gone, which every message that quotes one says.
     private(set) var goneQuotes: Set<String> = []
     /// The calls that wait on a person's answer to an approval of them, by tool use id.
     private(set) var awaitingApproval: Set<String> = []
     /// The items that show the chat as waiting on a person, by item id; each needs a card in the composer.
     private(set) var holdingTurn: Set<String> = []
+    /// The requests from before the loaded messages that still wait, which have no row here.
+    @ObservationIgnored private var requestsBefore: [ChatItem] = []
     @ObservationIgnored private var activeID: String?
     /// Set while `batch` runs; a rebuild asked for meanwhile happens once at its end.
     @ObservationIgnored private var batching = false
@@ -314,16 +467,27 @@ final class ChatPresentation {
         rebuild()
     }
 
+    /// A reattach may bring the newest page of the thread in place of the events that were missed, so what a person
+    /// opened stays open as far as the page still has it.
     func replace(_ values: [ChatItem], info: ChatInfo?) {
         records = [:]
         order = []
-        expandedTurns = []
-        expandedGroups = []
-        expandedSubagents = []
         for record in values.map(ChatItemState.init) {
             if records[record.id] == nil { order.append(record.id) }
             records[record.id] = record
         }
+        // By the items of a turn, since a page may start inside one and leave out the turn's own item.
+        expandedTurns.formIntersection(values.compactMap(\.turnId))
+        let toggles = order.flatMap {
+            [ChatTimelineRows.groupID($0), "todos-\($0)", ChatLimitRun.rowID($0)] + Self.runIDs($0)
+        }
+        let kept = Set(toggles + toggles.map(ChatTimelineRows.openByItself))
+        // A card also has keys that name a call in it.
+        expandedGroups = expandedGroups.filter { id in
+            kept.contains(id) || order.contains { Self.runIDs($0).contains { id.hasPrefix("\($0):") } }
+        }
+        openCalls.formIntersection(order)
+        expandedSubagents.formIntersection(order)
         setInfo(info)
     }
 
@@ -336,7 +500,14 @@ final class ChatPresentation {
             older.append(record.id)
         }
         order = older + order
+        refreshActivity()
         rebuild()
+    }
+
+    func setRequestsBefore(_ requests: [ChatItem]) {
+        guard requests != requestsBefore else { return }
+        requestsBefore = requests
+        refreshActivity()
     }
 
     func setInfo(_ info: ChatInfo?) {
@@ -348,6 +519,13 @@ final class ChatPresentation {
 
     func setCwd(_ cwd: String) { self.cwd = cwd }
 
+    /// For a conversation read back without a chat's state, whether its agent still works.
+    func setLive(_ live: Bool) {
+        guard live != self.live else { return }
+        self.live = live
+        rebuild()
+    }
+
     func setConnected(_ connected: Bool) {
         self.connected = connected
         refreshActivity()
@@ -356,11 +534,15 @@ final class ChatPresentation {
 
     func upsert(_ item: ChatItem, textOnly: Bool = false) {
         if let existing = records[item.id] {
-            existing.update(item)
+            existing.update(item, now: clock(), missed: batching)
             if textOnly { return }
         } else {
-            records[item.id] = ChatItemState(item)
+            let record = ChatItemState(item)
+            // What a reattach brings began while this chat was away.
+            if !batching { record.begin(now: clock()) }
+            records[item.id] = record
             order.append(item.id)
+            if item.userItem != nil { messagesAdded += 1 }
         }
         refreshActivity()
         rebuild()
@@ -379,22 +561,15 @@ final class ChatPresentation {
         {
             startedAt = turn.createdAt
         }
-        let holding = Set(records.values.filter(\.item.holdsTurn).map(\.id))
+        let waiting = (records.values.map(\.item) + requestsBefore).filter(\.holdsTurn)
+        let holding = Set(waiting.map(\.id))
         if holding != holdingTurn { holdingTurn = holding }
-        let blocked = !holding.isEmpty
+        let since = waiting.map(\.createdAt).min()
+        if since != waitingSince { waitingSince = since }
         let awaiting = Set(
-            records.values.compactMap { record -> String? in
-                guard case .approval(let approval) = record.item, approval.decision == .pending else { return nil }
-                return approval.toolUseId
-            })
+            waiting.compactMap { if case .approval(let approval) = $0 { approval.toolUseId } else { nil } })
         if awaiting != awaitingApproval { awaitingApproval = awaiting }
-        activityLabel =
-            !connected
-            ? String(localized: "Connection lost")
-            : blocked
-                ? String(localized: "Waiting for you")
-                : String(localized: "Working for", comment: "Followed by a running clock")
-        isAnimating = connected && !blocked && nextID != nil
+        isAnimating = connected && holding.isEmpty && nextID != nil
     }
 
     /// What the CLI estimates the thinking under way took so far, for the turn that is doing it.
@@ -418,33 +593,57 @@ final class ChatPresentation {
         return ChatForking.refusal(info: info, turn: records[turnID]?.item, cliCanFork: cliCanFork ?? true)
     }
 
+    /// Takes the thread to its end, and keeps it there.
+    func goToLatest() { latestRequest += 1 }
+
+    /// The machine took a message this person sent here. One that waits in the queue has no row yet, and takes the
+    /// reader nowhere once it goes out.
+    func sent(_ answer: JSONValue) {
+        if answer["queued"]?.boolValue != true { goToLatest() }
+    }
+
     /// Scrolls the timeline to an entry, as the message index asks; a jump that searched for it lights it up.
-    func reveal(entryID: String, flashing: Bool = false) {
+    func reveal(entryID: String, flashing: Bool = false, staying: Bool = false) {
         requestedItemID = entryID
+        revealStays = staying
         scrollRequest += 1
         if flashing { flash = ChatRowFlash(entryID: entryID) }
     }
 
-    /// Scrolls to a message, unfolding the turn that hides it. False while the message is not loaded.
+    /// Scrolls to a message, or to the line that gathered it, unfolding the turn that hides it. False while the message
+    /// is not loaded.
     func revealItem(_ id: String, flashing: Bool = false) -> Bool {
         guard let record = records[id] else { return false }
-        if !entries.contains(where: { $0.id == id }), let turnID = record.item.turnId {
+        if landing(id) == nil, let turnID = record.item.turnId {
             expandedTurns.insert(turnID)
             rebuild()
         }
-        reveal(entryID: id, flashing: flashing)
+        guard let card = entries.first(where: { $0.asides.contains { $0.shows(id) } }) else {
+            reveal(entryID: landing(id) ?? id, flashing: flashing)
+            return true
+        }
+        if !card.expanded || card.openAfter != nil { toggleRun(card, open: true) }
+        reveal(entryID: card.id, staying: true)
+        revealedInside = ChatRowFlash(entryID: id)
+        if flashing { flash = ChatRowFlash(entryID: id) }
         return true
+    }
+
+    /// The entry a jump to an item lands on; nil while none shows it.
+    private func landing(_ id: String) -> String? {
+        if entries.contains(where: { $0.id == id }) { return id }
+        return ChatLimitRefusals.rowIDs(entries)[id]
+            ?? entries.first { $0.asides.contains { $0.shows(id) } }?.id
     }
 
     /// Asks to lead a quote in a message back to the reply it quotes, which the screen then looks for.
     func requestQuote(messageID: String, sourceID: String) {
-        goneQuotes.remove(messageID)
+        goneQuotes.remove(sourceID)
         quoteRequest = ChatQuoteJump(messageID: messageID, sourceID: sourceID)
     }
 
-    /// Settles a quote's jump; one whose reply is gone says so on its message.
     func finishQuote(_ jump: ChatQuoteJump, gone: Bool) {
-        if gone { goneQuotes.insert(jump.messageID) }
+        if gone { goneQuotes.insert(jump.sourceID) }
         if quoteRequest == jump { quoteRequest = nil }
     }
 
@@ -477,6 +676,55 @@ final class ChatPresentation {
 
     func toggleGroup(_ id: String) {
         if !expandedGroups.insert(id).inserted { expandedGroups.remove(id) }
+        rebuild()
+    }
+
+    /// The rows a card would have that begins at this call.
+    private static func runIDs(_ firstCall: String) -> [String] {
+        ChatRunKind.allCases.map { $0.rowID(firstCall) }
+    }
+
+    /// Whether the turn a card stands in is the one the agent is at.
+    func isAtWork(turnOf card: ChatTimelineEntry) -> Bool {
+        guard let active = info?.activeTurnId else { return false }
+        return card.items.last?.item.turnId == active
+    }
+
+    /// Opens a card that gathers wholly, or closes it over the commands in it that are open.
+    func toggleRun(_ card: ChatTimelineEntry, open: Bool) {
+        if open {
+            expandedGroups.insert(card.id)
+            expandedGroups.subtract(
+                card.asides.flatMap(\.tools).map { ChatComputerRun.closedKey(card.id, call: $0.id) })
+        } else {
+            expandedGroups.remove(card.id)
+            if let last = card.asides.flatMap(\.tools).last {
+                expandedGroups.insert(ChatComputerRun.closedKey(card.id, call: last.id))
+            }
+        }
+        rebuild()
+    }
+
+    func toggleLimit(_ run: ChatLimitRun) {
+        if expandedGroups.isDisjoint(with: run.toggleIDs) {
+            expandedGroups.formUnion(run.toggleIDs)
+        } else {
+            expandedGroups.subtract(run.toggleIDs)
+        }
+        rebuild()
+    }
+
+    /// Opens or folds a call. `holds` is the run to leave open when this folds the one call that kept it so.
+    func toggleCall(_ id: String, holds: String? = nil) {
+        if let holds { expandedGroups.insert(holds) }
+        // The card that is open only because this call is stays open from there when the call folds.
+        if openCalls.contains(id), let card = entries.first(where: { $0.asides.contains { $0.shows(id) } }),
+            card.openAfter != nil
+        {
+            expandedGroups.insert(ChatComputerRun.heldKey(card.id, call: id))
+        }
+        if !openCalls.insert(id).inserted { openCalls.remove(id) }
+        rebuild()
     }
 
     func setHidesToolCalls(_ hides: Bool) {
@@ -506,6 +754,15 @@ final class ChatPresentation {
         scrollRequest += 1
     }
 
+    /// Opens the conversation of a sub-agent as its own row does; one without a conversation has only that row to show.
+    func openConversation(toolUseID: String) {
+        guard let agent = subagent(toolUseID: toolUseID)?.item.subagentItem, ChatSubagents.canOpen(agent) else {
+            openSubagent(toolUseID: toolUseID)
+            return
+        }
+        conversationRequest = SubagentCrumb(agent)
+    }
+
     private func rebuild() {
         if batching {
             rebuildOwed = true
@@ -519,122 +776,11 @@ final class ChatPresentation {
         if ids != turnIDs { turnIDs = ids }
         let settled = turns.last { $0.state != .running }?.id
         if settled != lastSettledTurnID { lastSettledTurnID = settled }
-        let children = Dictionary(grouping: all.filter { $0.item.parentToolUseID != nil }) {
-            $0.item.parentToolUseID!
-        }
-        var chunks: [(String?, [ChatItemState])] = []
-        var positions: [String: Int] = [:]
-        for item in all {
-            if let turnID = item.item.turnId {
-                if let index = positions[turnID] {
-                    chunks[index].1.append(item)
-                } else {
-                    positions[turnID] = chunks.count
-                    chunks.append((turnID, [item]))
-                }
-            } else if chunks.last?.0 == nil && !chunks.isEmpty {
-                chunks[chunks.count - 1].1.append(item)
-            } else {
-                chunks.append((nil, [item]))
-            }
-        }
-        var rows: [ChatTimelineEntry] = []
-        var selection: ChatTurnItemSelection?
-        for (turnID, items) in chunks {
-            guard let turnID else {
-                rows += shown(rowsFor(items, children: children))
-                continue
-            }
-            let turn = items.first { Self.turn($0) != nil }
-            let turnItem = turn.flatMap(Self.turn)
-            if let turn, let turnItem {
-                // A turn without a selection (older ones, or one the CLI started on its own) compares the next with
-                // the one before it.
-                if let next = turnItem.selection {
-                    if let selection, ChatSelectionSwitch.switches(from: selection, to: next) {
-                        rows.append(
-                            ChatTimelineEntry(
-                                id: "switch-\(turnID)", kind: .selectionSwitch, items: [turn], switchedFrom: selection))
-                    }
-                    selection = next
-                }
-                // A turn a message opened needs no line of its own when that message stands right above it.
-                if turnItem.origin == .agent && !Self.opensUnderItsMessages(turnItem, rows: rows) {
-                    rows.append(ChatTimelineEntry(id: "start-\(turnID)", kind: .turnStart, items: [turn]))
-                }
-            }
-            let conversation = items.filter { Self.turn($0) == nil }
-            let active = turnID == activeID || turnItem?.state == .running
-            guard let turn, let turnItem, !active else {
-                let live = shown(rowsFor(conversation, children: children))
-                rows += active ? Self.withLiveThought(live, items: conversation) : live
-                if active { rows.append(Self.workingRow(turnID: turnID, turn: turn, conversation: conversation)) }
-                continue
-            }
-            // Steering, by a person or a message of another node, splits the conversation inside a turn. Earlier
-            // responses keep their place above it.
-            let lastInput = conversation.lastIndex {
-                switch $0.item {
-                case .user: true
-                case .note(let note): note.message != nil
-                default: false
-                }
-            }
-            let split = (lastInput ?? -1) + 1
-            rows += shown(rowsFor(Array(conversation[..<split]), children: children))
-            let work = Array(conversation[split...])
-            let workRows = rowsFor(work, children: children)
-            // The closing answer stays in sight; the work after the last input folds behind the label.
-            // A turn the machine ended mid-call has no closing answer, but what it last said is still the most a person
-            // can read of it.
-            let cutShort = turnItem.state == .aborted && Self.abortedByMachine(turnItem, items: items.map(\.item))
-            let lastSaid =
-                cutShort ? workRows.lastIndex { $0.kind == .message && $0.items.first?.item.assistantItem != nil } : nil
-            let replies = Self.closingReplies(workRows)
-            let kept = replies.isEmpty ? (lastSaid.map { [$0] } ?? []) : replies
-            // A turn that failed before it said anything has only its error to show, so that one is not folded away.
-            let failure =
-                turnItem.state == .error && replies.isEmpty
-                ? workRows.last { $0.kind == .message && $0.items.first?.item.noteItem?.level == .error }?.id : nil
-            let closing = kept.first ?? workRows.count
-            let trailing = kept.last.map { Self.trailingRows(workRows[($0 + 1)...]) } ?? []
-            let keptIDs = Set(kept.map { workRows[$0].id })
-            let visible = { (row: ChatTimelineEntry) in
-                keptIDs.contains(row.id) || trailing.contains(row.id) || row.id == failure || Self.stands(row)
-            }
-            let hidden = workRows.filter { !visible($0) }
-            // With the tool lines left out, a turn that only ran tools has nothing behind its fold to open.
-            let expandable = !shown(hidden).isEmpty
-            let expanded = expandable && expandedTurns.contains(turnID)
-            let shows = { (row: ChatTimelineEntry) in
-                visible(row) || (expanded && !(self.hidesToolCalls && row.kind == .tools))
-            }
-            if !hidden.isEmpty {
-                let notes = conversation.filter { $0.item.noteItem != nil }
-                let tools = work.filter {
-                    guard let tool = $0.item.toolItem else { return false }
-                    return $0.item.parentToolUseID == nil && ChatSubagents.handbackReport($0.item) == nil
-                        && !UiGeneratedImage.isGeneration(tool)
-                }
-                var fold = ChatTimelineEntry(id: "fold-\(turnID)", kind: .turnFold, items: [turn] + notes + tools)
-                fold.expandable = expandable
-                rows.append(fold)
-            }
-            rows += workRows[..<closing].filter(shows)
-            let edits = conversation.filter {
-                guard case .tool(let tool) = $0.item else { return false }
-                return tool.state == .done && ChatToolPresentation.changesFiles(tool.name)
-                    && ChatFileChanges.hasChanges(tool)
-            }
-            let changed = turnItem.checkpointDiff.map { !$0.files.isEmpty } ?? !edits.isEmpty
-            if changed {
-                rows.append(ChatTimelineEntry(id: "files-\(turnID)", kind: .changedFiles, items: [turn] + edits))
-            }
-            rows += workRows[closing...].filter(shows)
-            if forks[turnID]?.isEmpty == false {
-                rows.append(ChatTimelineEntry(id: "forks-\(turnID)", kind: .forks, items: [turn]))
-            }
-        }
+        var rows = ChatTimelineRows(
+            activeTurnID: activeID, live: live, expandedTurns: expandedTurns, expandedGroups: expandedGroups,
+            openCalls: openCalls,
+            hidesToolCalls: hidesToolCalls, forkedTurns: Set(forks.filter { !$0.value.isEmpty }.keys)
+        ).rows(all)
         let heldFrom = earlierPageWaits ? order.first.flatMap { records[$0]?.item.createdAt } : nil
         let itemTimes = all.map(\.item.createdAt)
         // Output survives a clear; only versions from the conversation still in this thread belong here.
@@ -643,163 +789,22 @@ final class ChatPresentation {
         let groups = ChatOutputCards.groups(visibleSaved, itemTimes: itemTimes)
         let cards = groups.map(ChatOutputCard.init(saved:))
         rows = ChatVisuals.placed(rows, visuals: visuals, cards: cards, heldFrom: heldFrom)
+        ChatComputerRun.rememberTyped(&rows, of: all)
+        let latestComputer = rows.last { $0.kind == .computer }?.id
+        if latestComputer != latestComputerRun { latestComputerRun = latestComputer }
+        let latestBrowser = rows.last { $0.kind == .browser }?.id
+        if latestBrowser != latestBrowserRun { latestBrowserRun = latestBrowser }
+        let latest = rows.last { $0.kind == .computer || $0.kind == .browser }?.id
+        if latest != latestRun { latestRun = latest }
+        let marks = ChatForking.marks(entries: rows)
+        if marks != self.marks { self.marks = marks }
         guard rows != entries else { return }
         entries = rows
         revision += 1
     }
 
-    /// The rows without the tool lines while they are hidden; a generated image reads as the turn's result and stays.
-    private func shown(_ rows: [ChatTimelineEntry]) -> [ChatTimelineEntry] {
-        hidesToolCalls ? rows.filter { $0.kind != .tools } : rows
-    }
-
-    /// The working row closing a running turn, under the mark of the call it runs last; a sub-agent's call is its own.
-    private static func workingRow(turnID: String, turn: ChatItemState?, conversation: [ChatItemState])
-        -> ChatTimelineEntry
-    {
-        let call = conversation.last {
-            $0.item.toolItem?.state == .running && $0.item.parentToolUseID == nil
-        }
-        return ChatTimelineEntry(id: "working-\(turnID)", kind: .activity, items: [turn, call].compactMap { $0 })
-    }
-
-    /// The rows of a running turn with its latest thought repeated over the call it led to, which is a running image
-    /// since every other call joins its run. Nothing while no finished call stands between the thought's own row and
-    /// that call, since the thought still shows there, or when a newer thought came after the call.
-    static func withLiveThought(_ rows: [ChatTimelineEntry], items: [ChatItemState]) -> [ChatTimelineEntry] {
-        guard
-            let at = items.lastIndex(where: {
-                if case .thinking = $0.item { $0.item.parentToolUseID == nil } else { false }
-            }),
-            case .thinking(let thought) = items[at].item, !ChatThought.line(thought.text).isEmpty
-        else { return rows }
-        let after = Set(items[(at + 1)...].map(\.id))
-        let image = { (row: ChatTimelineEntry) -> ChatToolItem? in
-            guard row.kind == .message, let tool = row.items.first?.item.toolItem, UiGeneratedImage.isGeneration(tool)
-            else { return nil }
-            return tool
-        }
-        let call = rows.firstIndex {
-            guard let record = $0.items.first, let tool = image($0) else { return false }
-            return after.contains(record.id) && tool.state == .running
-        }
-        guard let call else { return rows }
-        if let shown = rows.firstIndex(where: { $0.id == items[at].id }), shown < call,
-            !rows[(shown + 1)..<call].contains(where: {
-                $0.kind == .tools || image($0).map { $0.state != .running } == true
-            })
-        {
-            return rows
-        }
-        var next = rows
-        let entry = ChatTimelineEntry(
-            id: "live-thought-\(items[at].id)", kind: .liveThought, items: [items[at]] + rows[call].items.prefix(1))
-        next.insert(entry, at: call)
-        return next
-    }
-
     private static func turn(_ record: ChatItemState) -> ChatTurnItem? {
         if case .turn(let turn) = record.item { turn } else { nil }
-    }
-
-    // Under this many characters a closing reply reads as a wrap-up, as "Watching #3." or "The review above is complete."
-    // do. Counted in UTF-16 units, as the desktop counts.
-    private static let wrapUpLength = 200
-
-    private static func reply(_ row: ChatTimelineEntry) -> ChatAssistantItem? {
-        guard row.kind == .message, let reply = row.items.first?.item.assistantItem,
-            !reply.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, reply.phase != "commentary"
-        else { return nil }
-        return reply
-    }
-
-    private static func isWrapUp(_ reply: ChatAssistantItem) -> Bool {
-        reply.text.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count < wrapUpLength
-    }
-
-    /// The replies a settled turn keeps in sight, by their place in the turn's rows (`closingReplies`). The closing
-    /// answer is the last reply the CLI marked as the turn's final answer, else the last reply, also when housekeeping
-    /// calls came after it. A short closing reply wraps up what came before, so the last longer reply before it stays in
-    /// sight as well.
-    static func closingReplies(_ rows: [ChatTimelineEntry]) -> [Int] {
-        let replies = rows.indices.compactMap { index in reply(rows[index]).map { (index: index, reply: $0) } }
-        let finals = replies.filter { $0.reply.phase == "final_answer" }
-        let candidates = finals.isEmpty ? replies : finals
-        guard let closing = candidates.last else { return [] }
-        let answer = isWrapUp(closing.reply) ? candidates.dropLast().last { !isWrapUp($0.reply) } : nil
-        return answer.map { [$0.index, closing.index] } ?? [closing.index]
-    }
-
-    /// What stays in sight below the closing answer, by id: notes, images, and a call the person turned down with its
-    /// denial, as an agent that stops on a refusal leaves them.
-    static func trailingRows(_ rows: ArraySlice<ChatTimelineEntry>) -> Set<String> {
-        let refused = Set(
-            rows.compactMap { row -> String? in
-                guard row.kind == .message, case .approval(let approval)? = row.items.first?.item,
-                    approval.decision == .deny
-                else { return nil }
-                return approval.toolUseId
-            })
-        let stays = rows.filter { row in
-            switch row.items.first?.item {
-            case .note(let note)? where row.kind == .message: note.message == nil
-            case .approval(let approval)? where row.kind == .message: approval.decision == .deny
-            case .tool(let tool)? where row.kind == .message: UiGeneratedImage.isGeneration(tool)
-            case .tool(let tool)? where row.kind == .tools: row.items.count == 1 && refused.contains(tool.toolUseId)
-            default: false
-            }
-        }
-        return Set(stays.map(\.id))
-    }
-
-    /// Images and sub-agents stay a turn's visible result, and a workflow may still run after its turn ended. A
-    /// compaction is never folded away, so a turn that only compacted shows its divider and no fold. Nor is a note that
-    /// names tool servers the turn went without, since the answer above it may be wrong for that reason.
-    private static func stands(_ row: ChatTimelineEntry) -> Bool {
-        switch row.items.first?.item {
-        case .compaction? where row.kind == .message: true
-        case .tool(let tool)? where row.kind == .message:
-            UiGeneratedImage.isGeneration(tool) || tool.workflow != nil && tool.state == .running
-        case .compaction? where row.kind == .message: true
-        case .subagent? where row.kind == .subagent: true
-        case .note(let note)? where row.kind == .message: note.mcpServers?.isEmpty == false
-        default: false
-        }
-    }
-
-    /// The first call anchors the group so completing calls never moves them between rows.
-    private func rowsFor(_ items: [ChatItemState], children: [String: [ChatItemState]]) -> [ChatTimelineEntry] {
-        var rows: [ChatTimelineEntry] = []
-        var calls: [ChatItemState] = []
-        func flush() {
-            if let first = calls.first {
-                rows.append(ChatTimelineEntry(id: "tools-\(first.id)", kind: .tools, items: calls))
-            }
-            calls = []
-        }
-        for item in items where item.item.parentToolUseID == nil {
-            // A subagent's `SubagentHandback` call reads as the report it carries rather than as a tool call.
-            if case .tool(let tool) = item.item, tool.workflow == nil, ChatSubagents.handbackReport(item.item) == nil,
-                !UiGeneratedImage.isGeneration(tool), RuimteCommandLook.sent(of: tool) == nil
-            {
-                calls.append(item)
-                continue
-            }
-            flush()
-            switch item.item {
-            case .turn: continue
-            case .subagent:
-                let branch = ChatSubagentBranch(item, children: children)
-                rows.append(ChatTimelineEntry(id: item.id, kind: .subagent, items: branch.records, branch: branch))
-            case .assistant(let reply)
-            where reply.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !reply.streaming:
-                continue
-            default:
-                if !item.item.isPending { rows.append(ChatTimelineEntry(id: item.id, kind: .message, items: [item])) }
-            }
-        }
-        flush()
-        return rows
     }
 
     /// The notes of the turn tell a turn a person stopped from one the machine ended after a restart.
@@ -809,8 +814,10 @@ final class ChatPresentation {
         case .error: return String(localized: "Failed after \(duration)")
         case .aborted:
             return abortedByMachine(turn, items: items)
-                ? String(localized: "Stopped after \(duration)") : String(localized: "You stopped after \(duration)")
-        case .running, .done: return String(localized: "Worked for \(duration)")
+                ? String(localized: "Stopped after \(duration)")
+                : String(localized: "Stopped by you after \(duration)", comment: "The header of a turn of an agent")
+        case .running, .done:
+            return String(localized: "Worked, \(duration)", comment: "The header of a turn of an agent")
         }
     }
 
@@ -844,24 +851,35 @@ final class ChatPresentation {
         let label = turn.label ?? ""
         let tasks = turn.taskIds?.count ?? 0
         if tasks > 0 {
-            // A turn the machine opened with the results of tasks this chat gave; the label is their titles.
-            return label.isEmpty
-                ? String(localized: "Woken by \(tasks) tasks") : String(localized: "Woken by \(tasks) tasks: \(label)")
+            return tasks == 1 && !label.isEmpty
+                ? wentOn(done: label)
+                : String(localized: "Continued, \(tasks) tasks are done", comment: "The header of a turn of an agent")
         }
         let messages = turn.messageFrom?.count ?? 0
         if messages > 0 {
-            // A turn the machine opened over messages other nodes sent; the label names who sent them.
-            return label.isEmpty
-                ? String(localized: "Woken by \(messages) messages")
-                : String(localized: "Woken by \(messages) messages: \(label)")
+            return String(
+                localized: "Continued after \(messages) messages", comment: "The header of a turn of an agent")
         }
-        if turn.wakeup == true { return String(localized: "Scheduled wakeup") }
-        if label.isEmpty { return String(localized: "Continued on its own") }
-        // The machine names the sub-agent row a wake is about; the CLI also wakes the agent for a command, a monitor or a
-        // workflow it ran in the background, which has no such row.
-        return turn.taskToolUseId == nil
-            ? String(localized: "Background task finished: \(label)")
-            : String(localized: "Sub-agent finished: \(label)")
+        if turn.wakeup == true {
+            return String(localized: "Continued at a scheduled wake-up", comment: "The header of a turn of an agent")
+        }
+        if label.isEmpty {
+            return String(localized: "Continued by itself", comment: "The header of a turn of an agent")
+        }
+        if turn.taskFailed == true {
+            return String(
+                localized: "Continued, \"\(label)\" failed", comment: "%@ is the sub-agent an agent waited for")
+        }
+        if turn.taskToolUseId != nil { return wentOn(done: label) }
+        // The words the CLI wakes its agent with for a command it ran in the background.
+        if let command = label.firstMatch(of: #/^Background command "([\s\S]+)" completed\b/#) {
+            return wentOn(done: String(command.1))
+        }
+        return String(localized: "Continued, \(label)", comment: "%@ is what woke the agent, in its CLI's own words")
+    }
+
+    private static func wentOn(done label: String) -> String {
+        String(localized: "Continued, \"\(label)\" is done", comment: "%@ is the task or command an agent waited for")
     }
 }
 
@@ -953,11 +971,30 @@ enum ChatToolPresentation {
         return key == "file_path" || key == "notebook_path"
     }
 
-    /// The detail on a call's line. A live call that names nothing in its input says what its progress reports.
+    /// The detail on a call's line: the command itself for a shell, unless it goes on in the background, and else what
+    /// the call is about. A call that names nothing in its input says what its progress reports.
     static func lineDetail(_ tool: ChatToolItem) -> String {
-        let summary = summary(tool)
-        guard summary.isEmpty, tool.state == .running else { return summary }
-        return tool.progress?.description ?? ""
+        let line = line(name: tool.name, input: tool.input)
+        return line.isEmpty ? tool.progress?.description ?? "" : line
+    }
+
+    static func line(name: String, input: JSONValue) -> String {
+        let background = input["run_in_background"] == .bool(true)
+        let command = background ? nil : ChatToolBody.shellCommand(name: name, input: input)
+        return command ?? summary(name: name, input: input)
+    }
+
+    static func command(_ tool: ChatToolItem) -> String? {
+        ChatToolBody.shellCommand(name: tool.name, input: tool.input)
+    }
+
+    /// Whether the icon of a call says what kind it is, so its line needs no name.
+    static func known(_ name: String) -> Bool { summaryKeys[name] != nil }
+
+    /// The server and the tool in the name of an MCP call (`mcp__server__tool`); nil for any other.
+    static func mcpTool(_ name: String) -> (server: String, tool: String)? {
+        guard let match = name.wholeMatch(of: #/mcp__(.+?)__(.+)/#) else { return nil }
+        return (String(match.1), String(match.2))
     }
 
     /// The mark of a call, as `toolIcon` in `@adecore/agents-react` draws it; a tool nobody named gets the wrench.
@@ -982,12 +1019,9 @@ enum ChatToolPresentation {
         RuimteCommandLook.run(of: tool) == nil ? .lucide(icon(tool.name)) : .ruimte
     }
 
-    /// The mark of a run of calls, as `WorkGroupRow` draws it: the call running last, else Ruimte's when the run is
-    /// one look's, else what the first call's tool is about.
+    /// The mark of a run of calls: Ruimte's when the run is one look's, else what the first call's tool is about.
     static func groupMark(_ tools: [ChatToolItem]) -> ChatToolMark {
-        if let latest = tools.last(where: { $0.state == .running }) { return mark(latest) }
-        if lookLabel(tools) != nil { return .ruimte }
-        return .lucide(icon(tools.first?.name ?? ""))
+        lookLabel(tools) == nil ? .lucide(icon(tools.first?.name ?? "")) : .ruimte
     }
 
     /// The last twelve lines of a running call's output, in the colors set before them. Only the last 32,000
@@ -995,66 +1029,6 @@ enum ChatToolPresentation {
     static func tail(_ tool: ChatToolItem) -> [ChatAnsiToken] {
         let output = String((tool.progress?.output ?? "").suffix(32_000))
         return ChatAnsi.parse(output, tailLines: 12).tokens
-    }
-
-    /// What a folded turn did, a sentence per kind of call in the order it first came, as `summarizeTurn` in
-    /// `chat/logic/timeline.ts` writes it: every file change is one sentence, calls without one are counted last.
-    static func turnSummary(_ tools: [ChatToolItem]) -> [ChatToolSentence] {
-        var order: [String] = []
-        var counts: [String: Int] = [:]
-        var edited = Set<String>()
-        var other = 0
-        for tool in tools {
-            let name = tool.name
-            let key: String
-            if let sent = RuimteCommandLook.sent(of: tool) {
-                guard sent.state != .failed else {
-                    other += 1
-                    continue
-                }
-                key = "sent"
-            } else if let run = RuimteCommandLook.run(of: tool), let group = run.groupKey {
-                // Keyed by the look too, so the command and the MCP tool keep their own sentences.
-                key = "look:\(lookKey(run)):\(group)"
-            } else if failedFileChange(tool) {
-                other += 1
-                continue
-            } else if fileChanges.contains(name) {
-                edited.insert(tool.input["file_path"]?.stringValue ?? tool.id)
-                key = "edited"
-            } else if sentenceNames.contains(name) {
-                key = sentenceName(name)
-            } else {
-                other += 1
-                continue
-            }
-            if counts[key] == nil { order.append(key) }
-            counts[key, default: 0] += 1
-        }
-        var parts = order.map { key in
-            let count = counts[key] ?? 0
-            if key.hasPrefix("look:") {
-                return usedRuimte(String(key.split(separator: ":", maxSplits: 2)[2]), count: count)
-            }
-            if key == "sent" { return ChatToolSentence(text: String(localized: "Sent \(count) messages")) }
-            return ChatToolSentence(
-                text: key == "edited" ? String(localized: "Edited \(edited.count) files") : sentence(key, count: count))
-        }
-        if other > 0 {
-            parts.append(
-                ChatToolSentence(
-                    text: parts.isEmpty
-                        ? String(localized: "\(other) tool calls") : String(localized: "\(other) other tool calls")))
-        }
-        return parts
-    }
-
-    /// The work of a folded turn after its time: "· Read 2 files · Ran 3 commands".
-    static func turnLine(_ parts: [ChatToolSentence]) -> AttributedString {
-        parts.reduce(into: AttributedString()) { line, part in
-            line += AttributedString(line.characters.isEmpty ? "· " : " · ")
-            line += part.attributed
-        }
     }
 
     private static let fileChanges: Set<String> = ["Edit", "Write", "MultiEdit", "ApplyPatch"]
@@ -1075,24 +1049,33 @@ enum ChatToolPresentation {
     /// Claude Code's two shells, which `TOOL_CATALOG` in ADE CORE marks `shell`.
     static func isShell(_ name: String) -> Bool { name == "Bash" || name == "PowerShell" }
 
-    /// The name whose sentence a call shares, so a run of Bash and PowerShell calls in a turn counts as one.
-    private static func sentenceName(_ name: String) -> String { isShell(name) ? "Bash" : name }
+    /// The name whose word a call shares, so two shells count as one kind, and so do the ways to search.
+    private static func sentenceName(_ name: String) -> String {
+        switch name {
+        case "PowerShell": "Bash"
+        case "Glob", "WebSearch": "Grep"
+        case "Task": "Agent"
+        default: name
+        }
+    }
 
-    // The sentences of `chat:group.tools` in the client's English locale.
+    // The words of `agent-chat:group` in ADE CORE's English locale.
     private static func sentence(_ name: String, count: Int) -> String {
         switch name {
-        case "Read": String(localized: "Read \(count) files")
-        case "Write": String(localized: "Wrote \(count) files")
-        case "NotebookEdit": String(localized: "Edited \(count) notebooks")
-        case "Bash": String(localized: "Ran \(count) commands")
-        case "Grep": String(localized: "Searched \(count) patterns")
-        case "Glob": String(localized: "Listed \(count) patterns")
-        case "WebFetch": String(localized: "Fetched \(count) pages")
-        case "WebSearch": String(localized: "Ran \(count) web searches")
-        case "Task", "Agent": String(localized: "Delegated \(count) tasks")
-        case "Skill": String(localized: "Used \(count) skills")
-        case "TodoWrite": String(localized: "Updated \(count) plans")
-        default: String(localized: "\(count) tool calls")
+        case "background":
+            String(localized: "\(count) in the background", comment: "Commands of a run of calls, lowercase")
+        case "edited": String(localized: "\(count) files edited", comment: "What a run of calls did, lowercase")
+        case "images": String(localized: "\(count) images")
+        case "Read": String(localized: "\(count) files")
+        case "NotebookEdit":
+            String(localized: "\(count) notebooks edited", comment: "What a run of calls did, lowercase")
+        case "Bash": String(localized: "\(count) commands", comment: "What a run of calls did, lowercase")
+        case "Grep": String(localized: "\(count) searches", comment: "What a run of calls did, lowercase")
+        case "WebFetch": String(localized: "\(count) pages")
+        case "Agent": String(localized: "\(count) sub-agents")
+        case "Skill": String(localized: "\(count) skills")
+        case "TodoWrite": String(localized: "\(count) plan updates", comment: "What a run of calls did, lowercase")
+        default: String(localized: "\(count) tools", comment: "Calls of a run without a word of their own, lowercase")
         }
     }
 
@@ -1102,26 +1085,68 @@ enum ChatToolPresentation {
         return failed == 0 ? nil : String(localized: "\(failed) failed")
     }
 
-    /// The line of a run of calls, as `summarizeGroup` in `chat/logic/timeline.ts` writes it: a run of
-    /// `ruimte-context` calls as using Ruimte, and edits by the files they touched rather than the calls.
+    /// Whether a call only started a command that goes on in the background, so its own end says nothing of the
+    /// command's.
+    static func inBackground(_ tool: ChatToolItem) -> Bool { tool.input["run_in_background"] == .bool(true) }
+
+    private static let imageSuffixes: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "svg"]
+
+    /// The path of the picture a call read; nil for any other call.
+    static func readImagePath(_ tool: ChatToolItem) -> String? {
+        guard tool.name == "Read" || tool.name == "NotebookRead", let path = tool.input["file_path"]?.stringValue,
+            let dot = path.lastIndex(of: "."), imageSuffixes.contains(path[path.index(after: dot)...].lowercased())
+        else { return nil }
+        return path
+    }
+
+    /// The files a call changed; a patch names them in its changes alone, and a call that names none counts as one.
+    private static func editedPaths(_ tool: ChatToolItem) -> [String] {
+        if let path = tool.input["file_path"]?.stringValue { return [path] }
+        guard let changes = tool.changes, !changes.isEmpty else { return [tool.id] }
+        return changes.map(\.path)
+    }
+
+    /// The line of a run of calls, as `summarizeGroup` in `chat/logic/timeline.ts` writes it: counted per kind in the
+    /// order the kinds first came, "4 files, 2 searches", with calls without a word of their own counted together at the
+    /// end; or as using Ruimte when every call did. Files edited count as files rather than as calls.
     static func groupLabel(_ tools: [ChatToolItem]) -> ChatToolSentence {
-        let count = tools.count
         if let looked = lookLabel(tools) { return looked }
-        let names = Set(tools.map(\.name))
-        let only = names.count == 1 ? names.first : nil
-        let failed = tools.filter(failedFileChange).count
-        if let only, sentenceNames.contains(only) || only == "Write", failed == 0 {
-            return ChatToolSentence(text: sentence(sentenceName(only), count: count))
+        var order: [String] = []
+        var counts: [String: Int] = [:]
+        var edited = Set<String>()
+        var other = 0
+        for tool in tools {
+            let key: String
+            if inBackground(tool) {
+                key = "background"
+            } else if let run = RuimteCommandLook.run(of: tool), run.mcp == nil, let group = run.groupKey {
+                key = "look:\(group)"
+            } else if failedFileChange(tool) {
+                other += 1
+                continue
+            } else if fileChanges.contains(tool.name) {
+                edited.formUnion(editedPaths(tool))
+                key = "edited"
+            } else if readImagePath(tool) != nil {
+                key = "images"
+            } else if sentenceNames.contains(tool.name) {
+                key = sentenceName(tool.name)
+            } else {
+                other += 1
+                continue
+            }
+            if counts[key] == nil { order.append(key) }
+            counts[key, default: 0] += 1
         }
-        if tools.allSatisfy({ fileChanges.contains($0.name) }), failed < count {
-            let paths = Set(tools.filter { !failedFileChange($0) }.map { $0.input["file_path"]?.stringValue ?? $0.id })
-            return ChatToolSentence(text: String(localized: "Edited \(paths.count) files"))
+        var branded = false
+        var parts = order.map { key in
+            let count = key == "edited" ? edited.count : counts[key] ?? 0
+            guard key.hasPrefix("look:") else { return sentence(key, count: count) }
+            branded = true
+            return usedRuimte(String(key.dropFirst(5)), count: count).text
         }
-        if let only {
-            return ChatToolSentence(
-                text: String(localized: "\(only) \(count) calls", comment: "%@ is the name of a tool"))
-        }
-        return ChatToolSentence(text: String(localized: "\(count) tool calls"))
+        if other > 0 { parts.append(sentence("", count: other)) }
+        return ChatToolSentence(text: parts.joined(separator: ", "), branded: branded)
     }
 
     /// Ruimte's command and its MCP server are two looks on the desktop, which never call a run of both one look's.

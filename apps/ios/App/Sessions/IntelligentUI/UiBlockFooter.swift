@@ -2,42 +2,54 @@ import RuimtePulsar
 import RuimteShared
 import SwiftUI
 
-/// The line under a block, only when it has something to say: live, answered, repaired or shown as text, in that
-/// order. A hairline runs the full width of the card over it.
+/// The last line of a block, only when it has something to say: live, answered, noted or shown as text, in that order.
 struct UiBlockFooter: View {
     let context: UiRenderContext
     let nodes: [UiNode]
     let shownAsText: UiBlockText?
+    /// Whether a card stands around the block, whose hairline then runs over the line.
+    let framed: Bool
     @State private var fixesOpen = false
     @State private var hint: String?
+    @Environment(\.uiUnfinished) private var unfinished
 
     var body: some View {
         let model = context.model
         let live = UiLiveStatus.of(
             block: model.block, order: model.queryNames, readings: model.readings, reading: model.reading,
             lastReadAt: model.lastReadAt)
-        let fixes = UiBlockFix.list((model.block["diagnostics"]?.arrayValue ?? []) + model.diagnostics)
+        let fixes =
+            unfinished
+            ? [] : UiBlockFix.list((model.block["diagnostics"]?.arrayValue ?? []) + model.diagnostics)
+        let unknown = shownAsText == nil && !unfinished ? UiBlockLayout.unknown(nodes) : []
+        let notes = unknown.count + fixes.count
         let answered = answeredLabel
-        if live != nil || answered != nil || !fixes.isEmpty || shownAsText != nil {
-            VStack(alignment: .leading, spacing: 6) {
+        if live != nil || answered != nil || notes > 0 || shownAsText != nil {
+            if framed { UiHairline() }
+            VStack(alignment: .leading, spacing: 4) {
                 UiFlowLayout(spacing: 12) {
-                    if let live { UiLivePart(live: live, hint: $hint) }
+                    if let live { UiLivePart(live: live, readsAgain: context.host.asks, hint: $hint) }
                     if let answered {
-                        HStack(spacing: 4) {
+                        HStack(spacing: 6) {
                             Text("Answered with \"\(answered)\"")
                             if let at = model.answer?["at"]?.numberValue {
-                                Text(verbatim: "·").accessibilityHidden(true)
-                                Text(Format.moment(UiFormat.moment(milliseconds: at)))
+                                Text(Format.moment(UiFormat.moment(milliseconds: at))).monospacedDigit()
                             }
                         }
                         .accessibilityElement(children: .combine)
                     }
-                    if !fixes.isEmpty {
+                    if notes > 0 {
                         Button {
                             fixesOpen.toggle()
                         } label: {
-                            Label(String(localized: "\(fixes.count) fixes"), lucideIcon: "wrench", iconSize: 12)
-                                .frame(minHeight: 44).contentShape(Rectangle())
+                            Label(
+                                unknown.isEmpty
+                                    ? String(localized: "\(fixes.count) notes")
+                                    : String(localized: "\(unknown.count) parts shown as text"),
+                                lucideIcon: "info", iconSize: 12
+                            )
+                            .labelStyle(UiSmallIconLabel())
+                            .frame(minHeight: 32).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityValue(fixesOpen ? String(localized: "Expanded") : String(localized: "Collapsed"))
@@ -56,10 +68,13 @@ struct UiBlockFooter: View {
                     Text(reason)
                 }
                 if let hint {
-                    Text(hint).foregroundStyle(MobileStyle.muted)
+                    Text(hint)
                 }
                 if fixesOpen {
                     VStack(alignment: .leading, spacing: 2) {
+                        ForEach(Array(unknown.enumerated()), id: \.offset) { _, component in
+                            Text("This version cannot show \(component)")
+                        }
                         ForEach(Array(fixes.enumerated()), id: \.offset) { _, fix in
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 Text(fix.code).font(.system(.caption, design: .monospaced))
@@ -67,10 +82,10 @@ struct UiBlockFooter: View {
                             }
                         }
                     }
-                    .foregroundStyle(MobileStyle.muted)
                 }
             }
-            .font(.caption).foregroundStyle(MobileStyle.faint)
+            .font(.caption).foregroundStyle(MobileStyle.muted)
+            .padding(.horizontal, framed ? UiCardMetrics.padding : 0).padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -99,10 +114,11 @@ struct UiBlockFooter: View {
     }
 }
 
-/// The one sign of a live block: what it reads and when it last read it. A reading spins only after a second, and
-/// the time follows the clock without being read out at every tick.
+/// The one sign of a live block: that it reads by itself, and when it last did. A reading spins only after a second.
 private struct UiLivePart: View {
     let live: UiLiveStatus
+    /// Without it the value is the one of that moment and never called live.
+    let readsAgain: Bool
     @Binding var hint: String?
     @State private var slow = false
 
@@ -114,20 +130,9 @@ private struct UiLivePart: View {
         } label: {
             HStack(spacing: 6) {
                 icon
-                Text(words)
-                if let readAt = live.readAt, live.state != .refused {
-                    Text(verbatim: "·").accessibilityHidden(true)
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        let ago = Format.ago(milliseconds: context.date.timeIntervalSince(readAt) * 1000)
-                        Text(live.state == .fresh || live.state == .reading ? String(localized: "read \(ago)") : ago)
-                            .monospacedDigit()
-                    }
-                } else if live.readAt == nil && (live.state == .fresh || live.state == .reading) {
-                    Text(verbatim: "·").accessibilityHidden(true)
-                    Text("Not read")
-                }
+                Text(words).monospacedDigit()
             }
-            .frame(minHeight: 44).contentShape(Rectangle())
+            .frame(minHeight: 32).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(detail == nil)
@@ -148,17 +153,22 @@ private struct UiLivePart: View {
             switch live.state {
             case .failed: Image(lucide: "triangle-alert", size: 12).foregroundStyle(MobileStyle.statusNeedsYou)
             case .refused: Image(lucide: "lock", size: 12)
-            default: Image(lucide: "radio", size: 12).foregroundStyle(MobileStyle.statusIdle)
+            default: Image(lucide: "clock", size: 12)
             }
         }
     }
 
     private var words: String {
         let source = live.source ?? live.sources.first ?? ""
+        let time = live.readAt.map { Format.moment($0) }
         switch live.state {
-        case .failed: return String(localized: "Could not read \(source)")
+        case .failed:
+            let failed = String(localized: "Could not read \(source).")
+            return time.map { failed + " " + String(localized: "Last read at \($0).") } ?? failed
         case .refused: return String(localized: "Not allowed to read \(source)")
-        default: return String(localized: "Live")
+        default:
+            guard let time else { return String(localized: "Not read") }
+            return readsAgain ? String(localized: "Live, read at \(time)") : String(localized: "Read at \(time)")
         }
     }
 }

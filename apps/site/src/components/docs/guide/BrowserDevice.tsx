@@ -2,7 +2,7 @@
 
 import { BrowserBody } from '../../app/bodies.tsx';
 import { CanvasEdge, CanvasNode } from '../../app/canvas.tsx';
-import { AssistantText, ToolRow, UserBubble } from '../../app/chat.tsx';
+import { AssistantText, ToolGroup, ToolRow, TurnHeader, UserBubble } from '../../app/chat.tsx';
 import { useTimeline } from '../../film/playback.ts';
 import { Stage } from '../../film/Stage.tsx';
 
@@ -34,8 +34,9 @@ function BrowserDeviceScene() {
             <CanvasNode rect={CHAT} kind="chat" agent title="Cart check" status={step === 2 ? 'idle' : 'running'}>
                 <div className="flex flex-col gap-3 px-4 pt-4">
                     <UserBubble>Check the cart on the web and on the phone.</UserBubble>
-                    <ToolRow tool="bash" label="Browser" detail="go Cart --url localhost:5173/cart" />
-                    {step >= 1 && <ToolRow tool="bash" label="Device" detail="tap iPhone 17 --element 12" live={step === 1} />}
+                    <TurnHeader seconds={step * 6 + 4} state={step === 2 ? 'done' : 'working'} counts={step === 0 ? '1 step' : '2 steps'} />
+                    {step === 0 && <ToolRow tool="ruimte" part="Browser" detail="go localhost:5173/cart" live />}
+                    {step === 1 && <ToolGroup tool="ruimte" summary="Used Ruimte 2 times" running="tap Checkout" />}
                     <AssistantText shown={step === 2} text="Both show the saved cart, and Checkout opens on the phone." />
                 </div>
             </CanvasNode>
