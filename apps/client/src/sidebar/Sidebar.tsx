@@ -51,6 +51,7 @@ import {
     rowOrder,
     type NodePositions,
     type SidebarGroup,
+    type SidebarNodeRow,
     type SidebarRow,
     type SidebarSection
 } from '@/surface/sidebar-rows';
@@ -92,10 +93,7 @@ function newViewIn(section: SidebarSection): boolean {
     return section.kind === 'views' && section.group !== undefined && !section.group.collapsed && section.group.state === 'ready';
 }
 
-function sidebarRowOrder(sections: readonly SidebarSection[], separators: SeparatorPlaces, hidden: ReadonlySet<string>, empty: boolean): string[] {
-    if (empty) {
-        return [];
-    }
+function sidebarRowOrder(sections: readonly SidebarSection[], separators: SeparatorPlaces, hidden: ReadonlySet<string>): string[] {
     return [
         ...sections.flatMap((section) => [
             ...(section.group ? (separators.before[section.group.key] ?? []).map((separator) => separatorKey(separator.id)) : []),
@@ -152,13 +150,15 @@ function SidebarContent({
     );
     const hidden = foldedProjects(movable, [...Object.values(separators.before).flat(), ...separators.trailing]);
     const order = { sort: nodeSort, then: nodeSortThen, ...(heldPositions === null ? {} : { held: heldPositions }) };
-    const sections = combined
+    const built = combined
         ? buildCombinedSidebar(groups, order)
         : everywhere
           ? buildSidebarEverywhere({ project, expandedIds, order }, groups)
           : buildSidebar({ project, expandedIds, order });
     const empty = !combined && project.views.every((view) => view.hidden);
-    const rows = sidebarRowOrder(sections, separators, hidden, empty);
+    // Without a view there is no list, but a routine of this project or an agent of another one can still wait.
+    const sections = empty ? built.filter((section) => section.kind === 'needs-you') : built;
+    const rows = sidebarRowOrder(sections, separators, hidden);
     const roving = rovingId !== null && rows.includes(rovingId) ? rovingId : (rows[0] ?? null);
     // The focus goes to the row beside the one that went, without scrolling, since a person may have scrolled away from it.
     useEffect(() => {
@@ -319,26 +319,27 @@ function SidebarContent({
         return target ? groups.find((group) => group.endpointId === target.endpointId && group.summary.projectId === target.projectId) : undefined;
     };
 
+    const openRow = ({ target, node }: SidebarNodeRow): void => {
+        if (target) {
+            void openSidebarTarget(target);
+        } else if (node.run) {
+            showRoutineRun(node.run);
+        } else {
+            revealNode(node.id);
+        }
+    };
+
     const waitingRow = (row: SidebarRow): ReactNode => {
         if (row.type !== 'node') {
             return null;
         }
         const { target, node } = row;
-        const { run } = node;
         const owner = ownerOf(row);
         const common = { row, snoozable: true, tabbable: row.rowId === roving };
-        const open = (): void => {
-            if (target) {
-                void openSidebarTarget(target);
-            } else if (run) {
-                showRoutineRun(run);
-            } else {
-                revealNode(node.id);
-            }
-        };
+        const open = (): void => openRow(row);
         return (
             <NeedsYouCard key={row.rowId} endpointId={target?.endpointId ?? endpointId} node={node} onOpen={open}>
-                {run ? (
+                {node.run ? (
                     <AgentRow {...common} endpointId={target?.endpointId ?? endpointId} onOpen={open} />
                 ) : owner && !owner.active ? (
                     <BackgroundRow {...common} group={owner} />
@@ -404,219 +405,229 @@ function SidebarContent({
                 }}
             >
                 {(combined || everywhere) && <IncompleteSources className="mb-3 px-2" sources={incomplete} />}
-                {empty ? (
+                {sections.map((section, sectionIndex) => {
+                    /* A file out of the files panel or off a preview tab lands here as a view
+                       of its own; the waiting list is not a place in any project's file. */
+                    const takesDrop = section.kind === 'views' && (!section.group || (section.group.active && !section.group.collapsed));
+                    // A reorder lands only in the list the row came out of.
+                    const reorderable = takesDrop && dragging?.sectionId === section.id;
+                    const group = section.group;
+                    const movableGroup = group !== undefined && group.summary.scratch !== true ? group : null;
+                    const viewDragOver: (e: React.DragEvent<HTMLDivElement>) => void = takesDrop
+                        ? (e) => {
+                              // Only a file or a table promotes: a diff, a commit or a designer has no row to become, and a whole host is no tab.
+                              const loose = useFiles.getState().tabs.find((entry) => entry.key === draggedView());
+                              const temporary = isPromotableTab(loose) && !draggingWholeCell();
+                              if (
+                                  !reorderable &&
+                                  !temporary &&
+                                  !carriesArtifact(e.dataTransfer) &&
+                                  !carriesPaths(e.dataTransfer.types) &&
+                                  !carriesFiles(e.dataTransfer.types)
+                              ) {
+                                  return;
+                              }
+                              e.preventDefault();
+                              if (!reorderable) {
+                                  e.dataTransfer.dropEffect = dropEffectFor(e.dataTransfer.effectAllowed);
+                              }
+                              setInsertAt(insertionIndex(e.currentTarget, e.clientY, section.viewCount));
+                          }
+                        : (e) => {
+                              e.preventDefault();
+                              e.dataTransfer.dropEffect = 'none';
+                          };
+                    const viewDragLeave: ((e: React.DragEvent<HTMLDivElement>) => void) | undefined = takesDrop
+                        ? (e) => {
+                              // A drag from outside the list has no drag end here to clear the gap.
+                              if (!reorderable && !e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                                  setInsertAt(null);
+                              }
+                          }
+                        : undefined;
+                    const viewDrop: (e: React.DragEvent<HTMLDivElement>) => void = takesDrop
+                        ? (e) => {
+                              const index = insertionIndex(e.currentTarget, e.clientY, section.viewCount);
+                              e.preventDefault();
+                              if (reorderable) {
+                                  dropAt(index);
+                                  return;
+                              }
+                              dropFilesAt(index, e.dataTransfer);
+                          }
+                        : (e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                          };
+                    const separatorsBefore = section.group ? (separators.before[section.group.key] ?? []) : [];
+                    return (
+                        <Fragment key={section.id}>
+                            {separatorsBefore.map(separatorRow)}
+                            {!(section.group && hidden.has(section.group.key)) && (
+                                <div
+                                    className={clsx(
+                                        'flex flex-col gap-px',
+                                        section.group ? 'mb-px' : 'mb-3',
+                                        // Padding, so a drag between two projects still lands on one.
+                                        section.group && separatorsBefore.length === 0 && sections[sectionIndex - 1]?.group && 'pt-2',
+                                        section.kind === 'needs-you' && '-mx-2 border-y border-border bg-surface-raised bg-clip-padding px-2 py-1'
+                                    )}
+                                    onDragOver={(e) => {
+                                        if (e.dataTransfer.types.includes(PROJECT_DRAG_TYPE)) {
+                                            if (movableGroup !== null && projectDrag !== null) {
+                                                projectOver(e, movableGroup.key);
+                                            }
+                                            return;
+                                        }
+                                        viewDragOver(e);
+                                    }}
+                                    onDragLeave={(e) => {
+                                        if (movableGroup !== null && !e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                                            setProjectInsert((was) => (was?.key === movableGroup.key ? null : was));
+                                        }
+                                        viewDragLeave?.(e);
+                                    }}
+                                    onDrop={(e) => {
+                                        if (e.dataTransfer.types.includes(PROJECT_DRAG_TYPE)) {
+                                            e.preventDefault();
+                                            if (movableGroup !== null) {
+                                                projectDrop(movableGroup.key);
+                                            }
+                                            return;
+                                        }
+                                        viewDrop(e);
+                                    }}
+                                >
+                                    <InsetProjectRows value={section.group !== undefined}>
+                                        {movableGroup !== null && projectInsert?.key === movableGroup.key && !projectInsert.after && (
+                                            <div className={INSERT_LINE} />
+                                        )}
+                                        {section.group && (
+                                            <ProjectHeading
+                                                group={section.group}
+                                                menu={(row) => projectMenu.actionsOf(row, movableGroup === null ? undefined : moveItems(movableGroup.key))}
+                                                onDrag={
+                                                    movableGroup === null
+                                                        ? undefined
+                                                        : (transfer) => onProjectDrag(transfer === null ? null : movableGroup.key, transfer ?? undefined)
+                                                }
+                                                tabbable={roving === `project:${section.id}`}
+                                            />
+                                        )}
+                                        {section.runs?.map((row) => (
+                                            <AgentRow
+                                                key={row.rowId}
+                                                row={row}
+                                                endpointId={row.target?.endpointId ?? endpointId}
+                                                underProject
+                                                snoozable={false}
+                                                tabbable={row.rowId === roving}
+                                                onOpen={() => openRow(row)}
+                                            />
+                                        ))}
+                                        {section.group && !section.group.collapsed && (section.group.state !== 'ready' || section.rows.length === 0) && (
+                                            <p className="py-1 pr-2 pl-6 text-xs text-text-faint">
+                                                {section.group.state === 'ready' ? t('sidebar.noViews') : t(`sidebar.source.${section.group.state}`)}
+                                            </p>
+                                        )}
+                                        {section.label !== null && (
+                                            <SectionLabel render={<div />} className="flex items-center gap-1.5 px-2 py-1">
+                                                {section.kind === 'needs-you' && <StatusDot status="needs-you" plain />}
+                                                {section.label}
+                                                <span className="ml-auto tabular-nums">{section.rows.length}</span>
+                                            </SectionLabel>
+                                        )}
+                                        {section.waiting
+                                            ? section.waiting.map((part) => (
+                                                  <Fragment key={part.key}>
+                                                      {part.label !== null && (
+                                                          <div className="truncate px-2 pt-2 pb-0.5 text-xs text-text-muted">{part.label}</div>
+                                                      )}
+                                                      {part.rows.map(waitingRow)}
+                                                  </Fragment>
+                                              ))
+                                            : section.rows.map((row) => {
+                                                  if (row.type === 'subagent') {
+                                                      return <SubagentRow key={row.rowId} row={row} tabbable={row.rowId === roving} />;
+                                                  }
+                                                  const owner = ownerOf(row);
+                                                  if (owner && !owner.active) {
+                                                      return (
+                                                          <BackgroundRow
+                                                              key={row.rowId}
+                                                              row={row}
+                                                              group={owner}
+                                                              snoozable={false}
+                                                              tabbable={row.rowId === roving}
+                                                          />
+                                                      );
+                                                  }
+                                                  if (row.type === 'node') {
+                                                      return <NodeRow key={row.rowId} row={row} snoozable={false} tabbable={row.rowId === roving} />;
+                                                  }
+                                                  const shared = {
+                                                      row,
+                                                      tabbable: row.rowId === roving,
+                                                      onDelete: () => askDeleteView(row.view.id),
+                                                      onDrag: (viewId: string | null, transfer?: DataTransfer) =>
+                                                          onDrag(viewId === null ? null : { sectionId: section.id, viewId }, transfer)
+                                                  };
+                                                  return (
+                                                      <Fragment key={row.rowId}>
+                                                          {takesDrop && insertAt === row.index && <div className={INSERT_LINE} />}
+                                                          {row.view.kind === 'separator' ? (
+                                                              <SeparatorRow {...shared} />
+                                                          ) : row.view.kind === 'subheader' ? (
+                                                              <SubheaderRow {...shared} />
+                                                          ) : row.view.kind === 'unknown' && row.view.extension !== true ? (
+                                                              <UnknownViewRow {...shared} />
+                                                          ) : (
+                                                              <ViewRow
+                                                                  {...shared}
+                                                                  onToggle={() => {
+                                                                      if (row.view.subagents) {
+                                                                          foldChat(endpointKey(endpointId, row.view.id), row.expanded);
+                                                                          return;
+                                                                      }
+                                                                      const next = new Set(expandedIds);
+                                                                      if (row.expanded) {
+                                                                          next.delete(row.view.id);
+                                                                      } else {
+                                                                          next.add(row.view.id);
+                                                                      }
+                                                                      useUi.getState().setSidebarExpanded([...next]);
+                                                                  }}
+                                                              />
+                                                          )}
+                                                      </Fragment>
+                                                  );
+                                              })}
+                                        {takesDrop && insertAt === section.viewCount && <div className={INSERT_LINE} />}
+                                        {section.group && newViewIn(section) && (
+                                            <>
+                                                {section.rows.length > 0 && <div role="separator" className="my-1 ml-6 h-px shrink-0 bg-border-soft" />}
+                                                <NewViewRow
+                                                    group={section.group}
+                                                    rowId={`new-view:${section.id}`}
+                                                    tabbable={roving === `new-view:${section.id}`}
+                                                />
+                                            </>
+                                        )}
+                                        {movableGroup !== null && projectInsert?.key === movableGroup.key && projectInsert.after && (
+                                            <div className={INSERT_LINE} />
+                                        )}
+                                    </InsetProjectRows>
+                                </div>
+                            )}
+                        </Fragment>
+                    );
+                })}
+                {empty && (
                     <p className="px-2 py-4 text-center text-xs text-text-muted">
                         {t(isScratchProject(currentProject) ? 'sidebar.noChats' : 'sidebar.noViews')}
                     </p>
-                ) : (
-                    sections.map((section, sectionIndex) => {
-                        /* A file out of the files panel or off a preview tab lands here as a view
-                       of its own; the waiting list is not a place in any project's file. */
-                        const takesDrop = section.kind === 'views' && (!section.group || (section.group.active && !section.group.collapsed));
-                        // A reorder lands only in the list the row came out of.
-                        const reorderable = takesDrop && dragging?.sectionId === section.id;
-                        const group = section.group;
-                        const movableGroup = group !== undefined && group.summary.scratch !== true ? group : null;
-                        const viewDragOver: (e: React.DragEvent<HTMLDivElement>) => void = takesDrop
-                            ? (e) => {
-                                  // Only a file or a table promotes: a diff, a commit or a designer has no row to become, and a whole host is no tab.
-                                  const loose = useFiles.getState().tabs.find((entry) => entry.key === draggedView());
-                                  const temporary = isPromotableTab(loose) && !draggingWholeCell();
-                                  if (
-                                      !reorderable &&
-                                      !temporary &&
-                                      !carriesArtifact(e.dataTransfer) &&
-                                      !carriesPaths(e.dataTransfer.types) &&
-                                      !carriesFiles(e.dataTransfer.types)
-                                  ) {
-                                      return;
-                                  }
-                                  e.preventDefault();
-                                  if (!reorderable) {
-                                      e.dataTransfer.dropEffect = dropEffectFor(e.dataTransfer.effectAllowed);
-                                  }
-                                  setInsertAt(insertionIndex(e.currentTarget, e.clientY, section.viewCount));
-                              }
-                            : (e) => {
-                                  e.preventDefault();
-                                  e.dataTransfer.dropEffect = 'none';
-                              };
-                        const viewDragLeave: ((e: React.DragEvent<HTMLDivElement>) => void) | undefined = takesDrop
-                            ? (e) => {
-                                  // A drag from outside the list has no drag end here to clear the gap.
-                                  if (!reorderable && !e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                                      setInsertAt(null);
-                                  }
-                              }
-                            : undefined;
-                        const viewDrop: (e: React.DragEvent<HTMLDivElement>) => void = takesDrop
-                            ? (e) => {
-                                  const index = insertionIndex(e.currentTarget, e.clientY, section.viewCount);
-                                  e.preventDefault();
-                                  if (reorderable) {
-                                      dropAt(index);
-                                      return;
-                                  }
-                                  dropFilesAt(index, e.dataTransfer);
-                              }
-                            : (e) => {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                              };
-                        const separatorsBefore = section.group ? (separators.before[section.group.key] ?? []) : [];
-                        return (
-                            <Fragment key={section.id}>
-                                {separatorsBefore.map(separatorRow)}
-                                {!(section.group && hidden.has(section.group.key)) && (
-                                    <div
-                                        className={clsx(
-                                            'flex flex-col gap-px',
-                                            section.group ? 'mb-px' : 'mb-3',
-                                            // Padding, so a drag between two projects still lands on one.
-                                            section.group && separatorsBefore.length === 0 && sections[sectionIndex - 1]?.group && 'pt-2',
-                                            section.kind === 'needs-you' && '-mx-2 border-y border-border bg-surface-raised bg-clip-padding px-2 py-1'
-                                        )}
-                                        onDragOver={(e) => {
-                                            if (e.dataTransfer.types.includes(PROJECT_DRAG_TYPE)) {
-                                                if (movableGroup !== null && projectDrag !== null) {
-                                                    projectOver(e, movableGroup.key);
-                                                }
-                                                return;
-                                            }
-                                            viewDragOver(e);
-                                        }}
-                                        onDragLeave={(e) => {
-                                            if (movableGroup !== null && !e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                                                setProjectInsert((was) => (was?.key === movableGroup.key ? null : was));
-                                            }
-                                            viewDragLeave?.(e);
-                                        }}
-                                        onDrop={(e) => {
-                                            if (e.dataTransfer.types.includes(PROJECT_DRAG_TYPE)) {
-                                                e.preventDefault();
-                                                if (movableGroup !== null) {
-                                                    projectDrop(movableGroup.key);
-                                                }
-                                                return;
-                                            }
-                                            viewDrop(e);
-                                        }}
-                                    >
-                                        <InsetProjectRows value={section.group !== undefined}>
-                                            {movableGroup !== null && projectInsert?.key === movableGroup.key && !projectInsert.after && (
-                                                <div className={INSERT_LINE} />
-                                            )}
-                                            {section.group && (
-                                                <ProjectHeading
-                                                    group={section.group}
-                                                    menu={(row) => projectMenu.actionsOf(row, movableGroup === null ? undefined : moveItems(movableGroup.key))}
-                                                    onDrag={
-                                                        movableGroup === null
-                                                            ? undefined
-                                                            : (transfer) => onProjectDrag(transfer === null ? null : movableGroup.key, transfer ?? undefined)
-                                                    }
-                                                    tabbable={roving === `project:${section.id}`}
-                                                />
-                                            )}
-                                            {section.group && !section.group.collapsed && (section.group.state !== 'ready' || section.rows.length === 0) && (
-                                                <p className="py-1 pr-2 pl-6 text-xs text-text-faint">
-                                                    {section.group.state === 'ready' ? t('sidebar.noViews') : t(`sidebar.source.${section.group.state}`)}
-                                                </p>
-                                            )}
-                                            {section.label !== null && (
-                                                <SectionLabel render={<div />} className="flex items-center gap-1.5 px-2 py-1">
-                                                    {section.kind === 'needs-you' && <StatusDot status="needs-you" plain />}
-                                                    {section.label}
-                                                    <span className="ml-auto tabular-nums">{section.rows.length}</span>
-                                                </SectionLabel>
-                                            )}
-                                            {section.waiting
-                                                ? section.waiting.map((part) => (
-                                                      <Fragment key={part.key}>
-                                                          {part.label !== null && (
-                                                              <div className="truncate px-2 pt-2 pb-0.5 text-xs text-text-muted">{part.label}</div>
-                                                          )}
-                                                          {part.rows.map(waitingRow)}
-                                                      </Fragment>
-                                                  ))
-                                                : section.rows.map((row) => {
-                                                      if (row.type === 'subagent') {
-                                                          return <SubagentRow key={row.rowId} row={row} tabbable={row.rowId === roving} />;
-                                                      }
-                                                      const owner = ownerOf(row);
-                                                      if (owner && !owner.active) {
-                                                          return (
-                                                              <BackgroundRow
-                                                                  key={row.rowId}
-                                                                  row={row}
-                                                                  group={owner}
-                                                                  snoozable={false}
-                                                                  tabbable={row.rowId === roving}
-                                                              />
-                                                          );
-                                                      }
-                                                      if (row.type === 'node') {
-                                                          return <NodeRow key={row.rowId} row={row} snoozable={false} tabbable={row.rowId === roving} />;
-                                                      }
-                                                      const shared = {
-                                                          row,
-                                                          tabbable: row.rowId === roving,
-                                                          onDelete: () => askDeleteView(row.view.id),
-                                                          onDrag: (viewId: string | null, transfer?: DataTransfer) =>
-                                                              onDrag(viewId === null ? null : { sectionId: section.id, viewId }, transfer)
-                                                      };
-                                                      return (
-                                                          <Fragment key={row.rowId}>
-                                                              {takesDrop && insertAt === row.index && <div className={INSERT_LINE} />}
-                                                              {row.view.kind === 'separator' ? (
-                                                                  <SeparatorRow {...shared} />
-                                                              ) : row.view.kind === 'subheader' ? (
-                                                                  <SubheaderRow {...shared} />
-                                                              ) : row.view.kind === 'unknown' && row.view.extension !== true ? (
-                                                                  <UnknownViewRow {...shared} />
-                                                              ) : (
-                                                                  <ViewRow
-                                                                      {...shared}
-                                                                      onToggle={() => {
-                                                                          if (row.view.subagents) {
-                                                                              foldChat(endpointKey(endpointId, row.view.id), row.expanded);
-                                                                              return;
-                                                                          }
-                                                                          const next = new Set(expandedIds);
-                                                                          if (row.expanded) {
-                                                                              next.delete(row.view.id);
-                                                                          } else {
-                                                                              next.add(row.view.id);
-                                                                          }
-                                                                          useUi.getState().setSidebarExpanded([...next]);
-                                                                      }}
-                                                                  />
-                                                              )}
-                                                          </Fragment>
-                                                      );
-                                                  })}
-                                            {takesDrop && insertAt === section.viewCount && <div className={INSERT_LINE} />}
-                                            {section.group && newViewIn(section) && (
-                                                <>
-                                                    {section.rows.length > 0 && <div role="separator" className="my-1 ml-6 h-px shrink-0 bg-border-soft" />}
-                                                    <NewViewRow
-                                                        group={section.group}
-                                                        rowId={`new-view:${section.id}`}
-                                                        tabbable={roving === `new-view:${section.id}`}
-                                                    />
-                                                </>
-                                            )}
-                                            {movableGroup !== null && projectInsert?.key === movableGroup.key && projectInsert.after && (
-                                                <div className={INSERT_LINE} />
-                                            )}
-                                        </InsetProjectRows>
-                                    </div>
-                                )}
-                            </Fragment>
-                        );
-                    })
                 )}
-                {!empty && separators.trailing.map(separatorRow)}
+                {separators.trailing.map(separatorRow)}
             </ScrollArea>
             <SidebarCards />
 

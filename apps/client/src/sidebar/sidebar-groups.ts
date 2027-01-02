@@ -20,7 +20,7 @@ import {
     withNewProjects,
     type SeparatorPlaces
 } from '../project/sidebar-projects';
-import { withChats, type SidebarGroup, type SidebarNode, type SidebarProject } from '../surface/sidebar-rows';
+import { waitingRuns, withChats, type SidebarGroup, type SidebarNode, type SidebarProject } from '../surface/sidebar-rows';
 import { agentNode, type AgentStores } from './agent-node';
 import type { IncompleteSource } from './IncompleteSources';
 import { routineRuns } from './routine-runs';
@@ -160,6 +160,32 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject | null
                     // The snapshot knows only the first chat of a design, whose row already speaks for them all.
                     status: state !== 'ready' ? null : value.chats ? value.status : (snapshot?.statuses[`${value.kind}:${value.id}`] ?? value.status)
                 });
+                const project: SidebarProject = isActive
+                    ? {
+                          ...active,
+                          views: active.views.map((view) => ({
+                              ...view,
+                              nodes: view.nodes.map(activeNode),
+                              self: view.self ? activeNode(view.self) : null,
+                              ...(state === 'ready' ? {} : { subagents: undefined })
+                          }))
+                      }
+                    : {
+                          activeViewId: null,
+                          openViewIds: [],
+                          runs,
+                          views: (views ?? []).map(({ design, ...view }) => ({
+                              ...view,
+                              // The wire's kinds are a closed list, so a design arrives as an unknown row that says what it is.
+                              kind: design === true ? 'design' : view.kind,
+                              nodes: view.nodes.map(node),
+                              self: view.self ? node(view.self) : null,
+                              ...(listsSubagents && state === 'ready'
+                                  ? subagentsUnder(view, { chats, sessions, tasks: tasks[endpoint.id], endpointId: endpoint.id, foldedChats })
+                                  : {})
+                          })),
+                          drawn: drawn.map((view) => ({ ...view, nodes: [], self: view.self ? node(view.self) : null, hidden: true }))
+                      };
                 groups.push({
                     key,
                     endpointId: endpoint.id,
@@ -179,34 +205,9 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject | null
                                         { tasks, sessions, chats },
                                         endpoint.id,
                                         snoozes
-                                    )) + runs.filter((run) => run.status === 'needs-you' && !run.snoozedUntil).length,
+                                    )) + waitingRuns(project).length,
                     expandedIds: isActive ? expandedIds : new Set(expandedViews[key] ?? []),
-                    project: isActive
-                        ? {
-                              ...active,
-                              views: active.views.map((view) => ({
-                                  ...view,
-                                  nodes: view.nodes.map(activeNode),
-                                  self: view.self ? activeNode(view.self) : null,
-                                  ...(state === 'ready' ? {} : { subagents: undefined })
-                              }))
-                          }
-                        : {
-                              activeViewId: null,
-                              openViewIds: [],
-                              runs,
-                              views: (views ?? []).map(({ design, ...view }) => ({
-                                  ...view,
-                                  // The wire's kinds are a closed list, so a design arrives as an unknown row that says what it is.
-                                  kind: design === true ? 'design' : view.kind,
-                                  nodes: view.nodes.map(node),
-                                  self: view.self ? node(view.self) : null,
-                                  ...(listsSubagents && state === 'ready'
-                                      ? subagentsUnder(view, { chats, sessions, tasks: tasks[endpoint.id], endpointId: endpoint.id, foldedChats })
-                                      : {})
-                              })),
-                              drawn: drawn.map((view) => ({ ...view, nodes: [], self: view.self ? node(view.self) : null, hidden: true }))
-                          }
+                    project
                 });
             }
         }

@@ -16,7 +16,7 @@ import type { NodeSort, NodeSortThen } from '@/canvas-model/node-sort';
 import type { AgentWork } from '@/state/agent-work';
 import type { ChildWait } from '@/state/delegation';
 import type { NodeStop } from '@/state/node-stop';
-import { compareWaits, type WaitDetails } from '@/state/waiting';
+import { compareSince, compareWaits, type WaitDetails } from '@/state/waiting';
 import { sortNodes } from './sidebar-node-sort';
 import type { RoutineRunRef, SidebarTarget } from './sidebar-target';
 
@@ -177,6 +177,8 @@ export interface SidebarSection {
     kind: 'needs-you' | 'views';
     /* Null for the list of views, which is the only list of its kind and needs no heading. */
     label: string | null;
+    /* The routine runs of a project that wait on a person, between its heading and its views. Apart from `rows`, since they are no views and stay while the project is folded. */
+    runs?: SidebarNodeRow[];
     rows: SidebarRow[];
     /* How "Needs you" splits its rows over projects, in the order they are drawn. Absent on the list of views. */
     waiting?: SidebarWaitingGroup[];
@@ -192,7 +194,7 @@ export interface SidebarProject {
     openViewIds: readonly string[];
     /* The chats an extension draws in a project of another window, which the machine sends apart from `views`. */
     drawn?: SidebarView[];
-    /* The runs of its routines that go on or failed unseen. They stand in no view, so only "Needs you" and the attention queue show them. */
+    /* The runs of its routines that go on or failed unseen. They stand in no view: "Needs you" and the attention queue show them, and one that waits stands under its project too. */
     runs?: SidebarNode[];
 }
 
@@ -322,6 +324,14 @@ function waitsOnYou(node: SidebarNode): boolean {
     return node.status === 'needs-you' && !node.snoozedUntil;
 }
 
+/* The routine runs the count of a project holds, the one that waits longest first. */
+export function waitingRuns(project: SidebarProject): SidebarNode[] {
+    return agentsIn(project)
+        .filter(({ node, view }) => view === null && waitsOnYou(node))
+        .map(({ node }) => node)
+        .sort((before, next) => compareSince(before.wait?.since ?? Infinity, next.wait?.since ?? Infinity));
+}
+
 /* A sub-agent in no view (a hidden agent) has no row of its own, so its parent waits under "Needs you" in its place, as the count holds it. */
 function waitsThroughChild(node: SidebarNode, listed: ReadonlySet<string>): boolean {
     return node.childWait?.kind === 'needs-you' && !listed.has(node.childWait.task.childId);
@@ -401,7 +411,11 @@ export function gapIndex(rows: readonly { index: number; middle: number }[], y: 
 
 /* The ids in the order the eye reads them, which is the order Up and Down have to walk. */
 export function rowOrder(sections: readonly SidebarSection[]): string[] {
-    return sections.flatMap((section) => [...(section.group ? [`project:${section.id}`] : []), ...section.rows.map((row) => row.rowId)]);
+    return sections.flatMap((section) => [
+        ...(section.group ? [`project:${section.id}`] : []),
+        ...(section.runs ?? []).map((row) => row.rowId),
+        ...section.rows.map((row) => row.rowId)
+    ]);
 }
 
 /* The row an arrow key lands on. Without a row to move from, Down starts at the top and Up at the
@@ -452,7 +466,7 @@ function needsYou(waiting: SidebarWaitingGroup[]): SidebarSection {
 }
 
 /* A row of another project's list, keyed apart from the same ids on another machine and pointing at where it lives. */
-function qualify(group: SidebarGroup, row: SidebarRow): SidebarRow {
+function qualify<Row extends SidebarRow>(group: SidebarGroup, row: Row): Row {
     return {
         ...row,
         rowId: `${group.key}:${row.rowId}`,
@@ -478,6 +492,15 @@ function waitingIn(group: SidebarGroup): SidebarRow[] {
         rows.push(qualify(group, row));
     }
     return rows;
+}
+
+/* A project the machine could not read right now has no run that waits, as its count says none. */
+function runRows(group: SidebarGroup): SidebarNodeRow[] {
+    return group.state !== 'ready'
+        ? []
+        : waitingRuns(group.project).map((node) =>
+              qualify(group, { type: 'node', rowId: `run:${node.run?.runId ?? node.id}`, node, viewId: '', viewName: null })
+          );
 }
 
 /*
@@ -515,7 +538,7 @@ export function buildCombinedSidebar(groups: readonly SidebarGroup[], order?: Si
     for (const group of groups) {
         const own = buildSidebar({ project: group.project, expandedIds: group.expandedIds, order }, group.key);
         const views = own.find((section) => section.kind === 'views')!;
-        sections.push({ ...views, group, rows: group.collapsed ? [] : views.rows.map((row) => qualify(group, row)) });
+        sections.push({ ...views, group, runs: runRows(group), rows: group.collapsed ? [] : views.rows.map((row) => qualify(group, row)) });
     }
     const waiting = needsYouSection(groups);
     return waiting ? [waiting, ...sections] : sections;
