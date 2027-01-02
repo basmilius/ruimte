@@ -650,7 +650,7 @@ export abstract class TestProject {
     }
 
     /* How a refusal names the extension: a window by its name, the machine by its id. */
-    protected refusedAs(): string {
+    refusedAs(): string {
         return this.name;
     }
 

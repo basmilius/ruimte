@@ -1350,15 +1350,8 @@ export function projectContract(open: OpenProjectWorld): void {
 
         test('starts a chat on the model and in the worktree it names, and makes neither chat nor worktree for what it may not or cannot', async () => {
             const { api, canvas } = await open(granted(['agents.start', 'worktrees.write', 'agents.status']));
-            const plain = await open(granted(['agents.start']));
             const options = { prompt: 'Hi', title: 'Fix it', view: canvas };
             const agents = async () => valueOf(await api.agents.list()).length;
-
-            expect(await plain.api.agents.start({ ...options, worktree: true })).toEqual({
-                ok: false,
-                error: { code: 'permission-denied', message: `${plain.name} did not ask for the permission worktrees.write in its manifest` }
-            });
-            expect(valueOf(await plain.api.agents.start({ ...options, view: plain.canvas })).worktree).toBeNull();
 
             const before = await agents();
 
@@ -1375,6 +1368,15 @@ export function projectContract(open: OpenProjectWorld): void {
             expect(joined.worktree).toEqual({ branch, repository: '.', absolutePath, created: false });
             expect(joined.id).not.toBe(made.id);
             expect(await agents()).toBe(before + 2);
+
+            // Last, since the calls of a test host speak for the one opened last.
+            const plain = await open(granted(['agents.start']));
+
+            expect(await plain.api.agents.start({ ...options, worktree: true })).toEqual({
+                ok: false,
+                error: { code: 'permission-denied', message: `${plain.name} did not ask for the permission worktrees.write in its manifest` }
+            });
+            expect(valueOf(await plain.api.agents.start({ ...options, view: plain.canvas })).worktree).toBeNull();
         });
 
         test('throws for a place of a chat that cannot be, whoever wrote it past the types', async () => {

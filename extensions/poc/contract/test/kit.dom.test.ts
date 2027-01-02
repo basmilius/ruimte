@@ -57,7 +57,11 @@ describe('a test host on a test server', () => {
     });
 
     test('knows a chat by the project, so one it does not have takes no message', async () => {
-        await hostWith({ manifest: { permissions: { 'chats.send': 'Sends' } }, project: { ...SHOP, nodes: [{ id: 'chat-1', kind: 'chat' }] } });
+        await hostWith({
+            manifest: { permissions: { 'chats.send': 'Sends' } },
+            project: { ...SHOP, nodes: [{ id: 'chat-1', kind: 'chat' }] },
+            answers: { 'chats.send': () => undefined }
+        });
 
         expect(await chats.send({ id: 'chat-gone' }, 'Hi')).toMatchObject({ error: { code: 'not-found', message: 'No chat chat-gone in this project' } });
         expect(await chats.send({ id: 'chat-1' }, 'Hi')).toMatchObject({ ok: true });

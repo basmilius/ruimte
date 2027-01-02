@@ -209,7 +209,10 @@ async function drawable(target: object, options: { params?: unknown; context?: o
     if (typeof target === 'object' && 'component' in target && typeof target.component === 'function') {
         const loaded = (await (target.component as () => Promise<{ default: unknown }>)()).default;
 
-        return [loaded, { params: options.params, ...(options.context === undefined ? {} : { context: options.context }), ...options.props }];
+        // A node gets itself and no params, as in Ruimte.
+        const params = 'node' in (options.props ?? {}) ? {} : { params: options.params };
+
+        return [loaded, { ...params, ...(options.context === undefined ? {} : { context: options.context }), ...options.props }];
     }
 
     return [

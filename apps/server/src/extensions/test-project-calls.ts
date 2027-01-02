@@ -1010,7 +1010,7 @@ const CALLS: TestCalls = {
     'agents.list': { answer: (project) => project.agents() },
     'agents.start': {
         async held(project, options = {}) {
-            assertAllowed(agentStartRefusal(project.id, options, project.permissions));
+            assertAllowed(agentStartRefusal(project.refusedAs(), options, project.permissions));
             await assertModel(project, options);
 
             if (typeof options.worktree === 'object') {

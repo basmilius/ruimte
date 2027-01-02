@@ -118,8 +118,9 @@ const api = defineServer({
             return { repositories, repository, since: null, versions: [], commits: [], truncated: false };
         }
 
-        const options = { repository: repository.folder, limit: MOST_COMMITS };
-        const [logged, tagged, branched] = await Promise.all([git.log(options), git.tags(options), git.refs(options)]);
+        const where = { repository: repository.folder };
+        const options = { ...where, limit: MOST_COMMITS };
+        const [logged, tagged, branched] = await Promise.all([git.log(options), git.tags(where), git.refs(where)]);
         const log = unwrap(logged);
         const reached = versionNames(log.commits.flatMap((commit) => commit.refs.map((ref) => ref.name)));
         const versions = versionNames([...unwrap(tagged).tags, ...unwrap(branched).refs].map((ref) => ref.name));

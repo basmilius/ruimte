@@ -376,7 +376,7 @@ class TestMachine extends TestProject {
         }
     }
 
-    protected override refusedAs(): string {
+    override refusedAs(): string {
         return this.id;
     }
 

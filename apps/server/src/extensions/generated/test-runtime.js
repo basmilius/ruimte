@@ -1624,7 +1624,8 @@ async function drawable(target, options) {
   }
   if (typeof target === "object" && "component" in target && typeof target.component === "function") {
     const loaded = (await target.component()).default;
-    return [loaded, { params: options.params, ...options.context === undefined ? {} : { context: options.context }, ...options.props }];
+    const params = "node" in (options.props ?? {}) ? {} : { params: options.params };
+    return [loaded, { ...params, ...options.context === undefined ? {} : { context: options.context }, ...options.props }];
   }
   return [
     target,
@@ -15542,7 +15543,7 @@ var CALLS = {
   "agents.list": { answer: (project) => project.agents() },
   "agents.start": {
     async held(project, options = {}) {
-      assertAllowed(agentStartRefusal(project.id, options, project.permissions));
+      assertAllowed(agentStartRefusal(project.refusedAs(), options, project.permissions));
       await assertModel(project, options);
       if (typeof options.worktree === "object") {
         heldRepository(project, options.worktree);
