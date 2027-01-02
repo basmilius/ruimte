@@ -406,6 +406,7 @@ export const START_SCREEN_MODULES: readonly string[] = [
     'state/forgotten-machines.ts',
     'state/git.ts',
     'state/handed-view.ts',
+    'state/home-panel.ts',
     'state/home.ts',
     'state/identity-memo.ts',
     'state/in-sight.ts',
