@@ -1936,6 +1936,9 @@
         "starting"
     ],
     "request.routine.runNow.result #/properties/outcome": ["busy", "held", "started"],
+    "request.routine.runs.result #/properties/runs/items/properties/kind": ["caught-up", "manual", "scheduled"],
+    "request.routine.runs.result #/properties/runs/items/properties/skipped": ["held", "overlap", "paused"],
+    "request.routine.runs.result #/properties/runs/items/properties/state": ["done", "failed", "limit", "needs-you", "running", "skipped", "starting"],
     "request.routine.skills.result #/properties/skills/items/properties/source": ["plugin", "project", "user"],
     "request.secret.requests.result #/properties/requests/items/properties/delivery": ["file", "launch"],
     "request.session.create.result #/properties/agent/anyOf/0/properties/requests/items/properties/kind": ["approval", "question"],

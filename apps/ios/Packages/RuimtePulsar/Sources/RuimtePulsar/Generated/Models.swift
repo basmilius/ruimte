@@ -12746,8 +12746,9 @@ public struct RoutineRun: Codable, Sendable, Equatable {
     public let `versionId`: String?
     public let `versionNumber`: Int64?
     public let `turnsBefore`: Int64?
+    public let `stopped`: Bool?
 
-    public init(`runId`: String, `routineId`: String, `projectId`: String, `kind`: RoutineRunKind, `due`: Int64, `at`: Int64, `missed`: [Int64]? = nil, `state`: RoutineRunState, `skipped`: RoutineSkip? = nil, `chatId`: String? = nil, `exitCode`: Int64? = nil, `waited`: Bool? = nil, `limitUntil`: Int64? = nil, `endedAt`: Int64? = nil, `error`: String? = nil, `artifactId`: String? = nil, `versionId`: String? = nil, `versionNumber`: Int64? = nil, `turnsBefore`: Int64? = nil) {
+    public init(`runId`: String, `routineId`: String, `projectId`: String, `kind`: RoutineRunKind, `due`: Int64, `at`: Int64, `missed`: [Int64]? = nil, `state`: RoutineRunState, `skipped`: RoutineSkip? = nil, `chatId`: String? = nil, `exitCode`: Int64? = nil, `waited`: Bool? = nil, `limitUntil`: Int64? = nil, `endedAt`: Int64? = nil, `error`: String? = nil, `artifactId`: String? = nil, `versionId`: String? = nil, `versionNumber`: Int64? = nil, `turnsBefore`: Int64? = nil, `stopped`: Bool? = nil) {
         self.`runId` = `runId`
         self.`routineId` = `routineId`
         self.`projectId` = `projectId`
@@ -12767,6 +12768,7 @@ public struct RoutineRun: Codable, Sendable, Equatable {
         self.`versionId` = `versionId`
         self.`versionNumber` = `versionNumber`
         self.`turnsBefore` = `turnsBefore`
+        self.`stopped` = `stopped`
     }
 
     public init(from decoder: Decoder) throws {
@@ -12790,6 +12792,7 @@ public struct RoutineRun: Codable, Sendable, Equatable {
         `versionId` = try container.decodeIfPresent(String.self, forKey: .`versionId`)
         `versionNumber` = try container.decodeIfPresent(Int64.self, forKey: .`versionNumber`)
         `turnsBefore` = try container.decodeIfPresent(Int64.self, forKey: .`turnsBefore`)
+        `stopped` = try container.decodeIfPresent(Bool.self, forKey: .`stopped`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -12813,6 +12816,7 @@ public struct RoutineRun: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`versionId`, forKey: .`versionId`)
         try container.encodeIfPresent(`versionNumber`, forKey: .`versionNumber`)
         try container.encodeIfPresent(`turnsBefore`, forKey: .`turnsBefore`)
+        try container.encodeIfPresent(`stopped`, forKey: .`stopped`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -12835,6 +12839,7 @@ public struct RoutineRun: Codable, Sendable, Equatable {
         case `versionId` = "versionId"
         case `versionNumber` = "versionNumber"
         case `turnsBefore` = "turnsBefore"
+        case `stopped` = "stopped"
     }
 }
 

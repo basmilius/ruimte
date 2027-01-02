@@ -142,7 +142,13 @@ export function routineLaunches(store: LaunchStore, runner: LaunchRunner, textOf
                 return { name, exitCode: exitCode ?? 1, text: await textOf(sessionId) };
             });
 
-            return { outcome: 'started', ended: Promise.all(ends).then(launchResult) };
+            return {
+                outcome: 'started',
+                ended: Promise.all(ends).then(launchResult),
+                stop: async () => {
+                    await runner.stop(projectId, launchId, { worktree: null });
+                }
+            };
         }
     };
 }
@@ -225,7 +231,18 @@ export async function wireRoutines({ home, machineId, stores, agents, projects, 
             },
             // Opens a stored chat as well, so what it ran before is known before the run's turn opens.
             exists: async (chatId) => placed(chatId) && (await openChat(chatId)) !== null,
-            adapt: (chatId, routine, account) => adaptRunChat(chats, chatId, routine, account)
+            adapt: (chatId, routine, account) => adaptRunChat(chats, chatId, routine, account),
+            stop: async (chatId, reason) => {
+                const start = stores.outbox.owed('start-agent', chatId);
+
+                if (start !== undefined) {
+                    await stores.outbox.remove(start.id);
+                }
+
+                if (chats.get(chatId) !== undefined) {
+                    await chats.stop(chatId, reason);
+                }
+            }
         },
         accountsOf: (projectId) => project.index.accountsOf(projectId),
         commands: { run: runCommand },
