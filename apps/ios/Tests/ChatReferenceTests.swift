@@ -123,6 +123,21 @@ import XCTest
                 in: "#API", at: NSRange(location: 4, length: 0)), "API `client`")
     }
 
+    func testANumberIsFreeOnlyWhereThePickReadsAsItsOwnChip() {
+        func title(_ text: String, beside picked: [ChatDraftReference], mentions: [String] = []) -> String {
+            ChatDraftSyntax.title(
+                of: "new", named: "Research", beside: picked, in: text,
+                at: NSRange(location: (text as NSString).length, length: 0), mentions: mentions)
+        }
+        let old = ChatDraftReference(id: "old", title: "Research")
+        let series = (2...20).map { "#Research \($0)" }.joined(separator: ", ")
+        XCTAssertEqual(title("#Research, \(series) and #Res", beside: [old]), "Research 21")
+        let task = ChatDraftReference(id: "task", title: "Task #Research 2")
+        XCTAssertEqual(title("#Research #Task #Res", beside: [old, task]), "Research 3")
+        // A file may go by the id of a view.
+        XCTAssertEqual(title("@new #Research 2 options, #Res", beside: [old], mentions: ["new"]), "Research 3")
+    }
+
     func testAPickReadsOnlyTheWordsAPersonWrote() {
         let question = "~~~\nSee #Research"
         let quotes = [ChatQuote(from: 0, to: (question as NSString).length)]

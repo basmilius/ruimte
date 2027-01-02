@@ -185,26 +185,26 @@ enum ChatDraftSyntax {
         outside quotes: [ChatQuote] = []
     ) -> String {
         let text = hiding(quotes.map(\.question), in: written)
+        func chips(in text: String, of references: [ChatDraftReference]) -> [Int] {
+            tokens(in: text, mentions: mentions, skills: skills, references: references)
+                .filter { $0.kind == "#" && $0.value == id }.map(\.range.location)
+        }
         let held = picked.first { $0.id == id }?.title
         // Another title would make plain text of the chip it has already.
-        if let held,
-            tokens(in: text, mentions: mentions, skills: skills, references: picked).contains(where: { $0.value == id })
-        {
-            return held
-        }
+        if let held, !chips(in: text, of: picked).isEmpty { return held }
         let others = picked.filter { $0.id != id }
         let taken = Set(others.map(\.title))
-        func isMisread(_ title: String) -> Bool {
+        func isOnlyChip(_ title: String) -> Bool {
             let placed = insertion(text: text, selection: selection, kind: "#", value: title)
             let start = placed.selection.location - ("#\(title) " as NSString).length
-            let references = others + [ChatDraftReference(id: id, title: title)]
-            return tokens(in: placed.text, mentions: mentions, skills: skills, references: references)
-                .contains { ($0.value == id) != ($0.range.location == start) }
+            return chips(in: placed.text, of: others + [ChatDraftReference(id: id, title: title)]) == [start]
         }
-        // No number helps a name that never reads as a chip, such as one with code in it, so the search ends.
-        let numbered = (2...taken.count + 12).map { "\(name) \($0)" }
+        // Each `#` in the draft spoils one number at most. No number helps a name that never reads as a chip, such as one
+        // with code in it, so the search ends there.
+        let marks = text.filter { $0 == "#" }.count
+        let numbered = (2...taken.count + marks + 2).map { "\(name) \($0)" }
         let free = ([held ?? name] + numbered).filter { !taken.contains($0) }
-        return free.first { !isMisread($0) } ?? free[0]
+        return free.first(where: isOnlyChip) ?? free[0]
     }
 
     /// The references of one message under the titles its text spells them by now: the name each has today. Where two
