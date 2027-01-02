@@ -40,7 +40,7 @@ import { announceActivation } from '@/state/node-activation';
 import { endpointOfNodeId } from '@/state/node-endpoint';
 import { defaultNodeSize } from '@/state/node-size';
 import { useProject } from '@/state/project';
-import { leaveRoutines } from '@/state/routines-stage';
+import { closeRoutineCard } from '@/state/routines-panel';
 import { useToasts } from '@/state/toasts';
 import { closeAfterSaving } from '@/state/unsaved-close';
 import { isElsewhere, reachElsewhere } from '@/state/view-homes';
@@ -49,7 +49,7 @@ import { transportFor } from '@/transport';
 
 export function showView(id: string, options: { newTab?: boolean; nodeId?: string } = {}): void {
     // Picking a view is how a person leaves Routines, so it goes before the view shows.
-    leaveRoutines();
+    closeRoutineCard();
     dropHandedView();
     // Another window has the view, so that window comes to the front with it.
     if (!canStandInCell(useDocument.getState(), id) && isElsewhere(id)) {
@@ -95,7 +95,7 @@ export function designChatInFront(id: string): string {
 }
 
 export function revealNode(id: string): void {
-    leaveRoutines();
+    closeRoutineCard();
     dropHandedView();
     const nodeId = designChatInFront(id);
     const { views, activeViewId } = useDocument.getState();

@@ -705,13 +705,13 @@
        drag attribute is set in `surface/view-drag.ts` and `surface/node-drag.ts`, the popup one by
        ADE CORE's popup layer. The parking layer writes `pointer-events` inline on `.browser-host`,
        which only `!important` beats; the popup rule targets the pages themselves, so the host keeps
-       taking the press. */
+       taking the press. A page in a flyout belongs to what is open, so it stays usable. */
     body[data-dragging] .browser-host,
     body[data-dragging] .file-preview-page,
     body[data-dragging] iframe {
         pointer-events: none !important;
     }
-    :root[data-popup-open] :is(webview, iframe) {
+    :root[data-popup-open] :is(webview, iframe):not(.flyout-popup *) {
         pointer-events: none;
     }
 
@@ -965,8 +965,7 @@
         position: absolute;
         inset: 0;
         background:
-            linear-gradient(rgb(0 0 0 / 0.6), transparent 110px),
-            radial-gradient(330px 62px at 120px 48px, rgb(0 0 0 / 0.72) 40%, transparent),
+            linear-gradient(rgb(0 0 0 / 0.6), transparent 110px), radial-gradient(330px 62px at 120px 48px, rgb(0 0 0 / 0.72) 40%, transparent),
             radial-gradient(400px 110px at 50% 304px, rgb(0 0 0 / 0.74), rgb(0 0 0 / 0.5) 45%, transparent),
             linear-gradient(transparent 270px, var(--about-ground) 580px);
     }

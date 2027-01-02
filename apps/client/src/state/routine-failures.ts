@@ -34,11 +34,18 @@ export function reloadRoutineFailures(): void {
     useRoutineFailures.setState({ seen: stored.read() ?? {} });
 }
 
-/* The run a routine failed at, null once a later one succeeded. A run that still goes on says nothing yet. */
+/* The run a routine failed at, null once a later one succeeded. A run that still goes on says nothing yet, and one a person stopped is no failure. */
 export function lastFailure(entry: RoutineEntry): RoutineRun | null {
     const finished = entry.runs.find((run) => run.state === 'done' || run.state === 'failed');
 
-    return finished?.state === 'failed' ? finished : null;
+    return finished?.state === 'failed' && finished.stopped !== true ? finished : null;
+}
+
+/* Whether the newest run that did start still goes on, so an earlier failure asks nothing for now. */
+export function runsNow(entry: RoutineEntry): boolean {
+    const newest = entry.runs.find((run) => run.state !== 'skipped');
+
+    return newest?.state === 'starting' || newest?.state === 'running';
 }
 
 /* Whether this person looked at the failure the routine stands on, or it has none. */
@@ -79,13 +86,13 @@ export function forgetRoutineFailures(endpointId: string): void {
     write(seen);
 }
 
-/* The routines whose last finished run failed without this person having looked at it, the newest failure first. */
+/* The routines whose last finished run failed without this person having looked at it or running them again, the newest failure first. */
 export function unseenFailures(entries: readonly RoutineEntry[], seen: SeenFailures): Array<{ entry: RoutineEntry; run: RoutineRun }> {
     return entries
         .flatMap((entry) => {
             const run = lastFailure(entry);
 
-            return run === null || seesFailure(entry, seen) ? [] : [{ entry, run }];
+            return run === null || seesFailure(entry, seen) || runsNow(entry) ? [] : [{ entry, run }];
         })
         .sort((left, right) => right.run.at - left.run.at);
 }

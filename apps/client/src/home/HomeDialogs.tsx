@@ -5,7 +5,6 @@ import { AddMachineDialog } from '@/machine-ui/AddMachineDialog';
 import { LinkMachineDialog } from '@/machine-ui/LinkMachineDialog';
 import { conversationDialog } from './conversation';
 import { inHomeWords } from './home-errors';
-import { HomeRoutines } from './HomeRoutines';
 import { forgetHomeDevice } from './pages';
 import { forgetDeviceDialog, settleTakeOver, takeOverDialog } from './take-over';
 import { addMachineDialog } from './ways';
@@ -31,7 +30,6 @@ export function HomeDialogs({ machineId }: { machineId: string | null }) {
 
     return (
         <>
-            <HomeRoutines />
             <PromptDialog
                 open={take !== null}
                 title={t(take?.changed ? 'take.changedTitle' : 'take.title', { device: take?.device.name ?? '' })}

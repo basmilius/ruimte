@@ -1,6 +1,6 @@
 import { Button, ContextMenu, Icon, Tooltip } from '@adecore/ui';
 import clsx from 'clsx';
-import { AppWindow, CalendarClock, FolderOpen } from 'lucide-react';
+import { AppWindow, Clock, FolderOpen } from 'lucide-react';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ElapsedTime } from '@/attention/WaitLabel';
@@ -33,7 +33,7 @@ export function AgentName({ row: { project, agent } }: { row: HomeRow }) {
             </span>
             <span className={clsx(ICON_SLOT, 'text-text-muted')}>
                 {view === null ? (
-                    <Icon icon={CalendarClock} size={14} />
+                    <Icon icon={Clock} size={14} />
                 ) : view.kind === 'canvas' && node.design === true ? (
                     <ViewGlyph id={node.id} kind="design" />
                 ) : (

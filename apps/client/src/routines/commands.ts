@@ -2,7 +2,7 @@ import { defineBehaviors, takeKey } from '@/commands/behavior';
 import { openRoutineForm } from '@/routines/form-state';
 import { machineHasRoutines } from '@/routines/menu-facts';
 import { useProject } from '@/state/project';
-import { toggleRoutines } from '@/state/routines-stage';
+import { toggleRoutines } from '@/state/routines-panel';
 
 export const ROUTINE_BEHAVIORS = defineBehaviors({
     routines: {

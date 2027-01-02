@@ -50,4 +50,22 @@ describe('the width of the side panel', () => {
 
         expect(shownWidth()).toBe(800);
     });
+
+    test('is the same for every panel nobody dragged, and only wider where a panel needs it', async () => {
+        await act(async () => useUi.setState({ panel: { open: true, kind: 'files' }, panelWidth: null }));
+        expect(shownWidth()).toBe(372);
+
+        await act(async () => useUi.setState({ panel: { open: true, kind: 'routines' } }));
+        expect(shownWidth()).toBe(372);
+
+        await act(async () => useUi.setState({ panel: { open: true, kind: 'launches' } }));
+        expect(shownWidth()).toBe(480);
+    });
+
+    test('is the dragged one for Routines too', async () => {
+        await act(async () => useUi.setState({ panel: { open: true, kind: 'routines' }, panelWidth: 600 }));
+
+        expect(shownWidth()).toBe(600);
+        expect(panel()?.querySelector('.sliding-column-resize')).not.toBeNull();
+    });
 });

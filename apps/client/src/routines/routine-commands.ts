@@ -1,12 +1,13 @@
+import { EMPTY_DRAFT, writeDraft } from '@adecore/agents-react/chat';
 import { messageOf } from '@adecore/ui';
-import { isShownCanvasView, type RoutineEntry } from '@ruimte/contracts';
+import { isShownCanvasView, type Routine, type RoutineEntry, type RoutineRun } from '@ruimte/contracts';
 import i18next from 'i18next';
-import { createNodeAction } from '@/action-port/person-actions';
+import { createNodeAction, createViewAction } from '@/action-port/person-actions';
 import { showView } from '@/project/views';
 import { refreshRoutines } from '@/routines/routine-list';
 import { canvasSettled } from '@/state/canvas';
 import { useDocument } from '@/state/document';
-import { leaveRoutines, showRoutine } from '@/state/routines-stage';
+import { markFailureSeen } from '@/state/routine-failures';
 import { useToasts } from '@/state/toasts';
 import { machineTransport } from '@/transport';
 
@@ -25,11 +26,13 @@ function notStartedWords({ routine, approved }: RoutineEntry, outcome: 'held' | 
     return i18next.t(launch ? 'routines:actions.launchBusy' : 'routines:actions.runBusy');
 }
 
-/* Starts a run now, the way the stage and the node both offer it. Resolves the run's id, or null when nothing started. */
+/* Starts a run now, the way the panel and the node both offer it. Resolves the run's id, or null when nothing started. */
 export async function runRoutineNow(endpointId: string, entry: RoutineEntry): Promise<string | null> {
     try {
         const answer = await machineTransport(endpointId).request('routine.runNow', { projectId: entry.projectId, routineId: entry.routine.id });
         if (answer.outcome === 'started') {
+            // Whoever runs it again knows that it failed.
+            markFailureSeen(endpointId, entry);
             refreshRoutines(endpointId);
             return answer.runId ?? null;
         }
@@ -40,12 +43,13 @@ export async function runRoutineNow(endpointId: string, entry: RoutineEntry): Pr
     return null;
 }
 
-/* Starts a run and opens it in the stage, so the person sees what they started. */
-export async function runRoutineAndShow(endpointId: string, entry: RoutineEntry): Promise<void> {
-    const runId = await runRoutineNow(endpointId, entry);
-
-    if (runId !== null) {
-        showRoutine({ endpointId, projectId: entry.projectId, routineId: entry.routine.id }, runId);
+/* Only for a machine that answers `routine.stop`. */
+export async function stopRun(endpointId: string, { projectId, routineId, runId }: Pick<RoutineRun, 'projectId' | 'routineId' | 'runId'>): Promise<void> {
+    try {
+        await machineTransport(endpointId).request('routine.stop', { projectId, routineId, runId });
+        refreshRoutines(endpointId);
+    } catch (e) {
+        failed(e);
     }
 }
 
@@ -67,10 +71,33 @@ export async function showRoutineOnCanvas(entry: RoutineEntry): Promise<void> {
     if (viewId === null) {
         return;
     }
-    leaveRoutines();
     showView(viewId);
     if (!(await canvasSettled(viewId))) {
         return;
     }
     await createNodeAction('routine', { viewId, routine: entry.routine.id, title: entry.routine.title });
+}
+
+function fenced(text: string): string {
+    return `\`\`\`\n${text}\n\`\`\``;
+}
+
+/* What a chat is asked about a run that failed, in the language of the person who sends it. */
+export function fixPrompt(routine: Routine, run: RoutineRun, tail: string | null): string {
+    const output = tail ?? run.error ?? null;
+
+    return [
+        i18next.t('routines:card.fixPrompt', { title: routine.title }),
+        ...(routine.kind === 'command' ? [`${i18next.t('routines:card.fixCommand')}\n\n${fenced(routine.command)}`] : []),
+        ...(output === null ? [] : [`${i18next.t('routines:card.fixOutput')}\n\n${fenced(output)}`])
+    ].join('\n\n');
+}
+
+/* A chat of the open project about a run that failed. Written in its composer and never sent: the person picks the agent and sends it. */
+export async function fixInChat(routine: Routine, run: RoutineRun, tail: string | null): Promise<void> {
+    const viewId = await createViewAction('chat', { name: routine.title });
+
+    if (viewId !== null) {
+        writeDraft(viewId, { ...EMPTY_DRAFT, text: fixPrompt(routine, run, tail) });
+    }
 }

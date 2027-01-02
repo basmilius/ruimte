@@ -3,10 +3,18 @@ import { CalendarClock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { createNodeAction } from '@/action-port/person-actions';
 import type { Point } from '@/canvas-model/math';
+import { relayCommand } from '@/commands/behavior';
 import { openRoutineForm } from '@/routines/form-state';
 import { useRoutineList } from '@/routines/routine-list';
 import { useProject } from '@/state/project';
 import { useMachineAnswers } from '@/transport/features';
+
+/* The form stands beside the Routines panel, which only the window that has the project draws. */
+function newRoutine(projectId: string): void {
+    if (!relayCommand('routine-new')) {
+        openRoutineForm({ projectId });
+    }
+}
 
 /*
  * A routine of this project placed as a node, or a new one; without any yet, only the new one. The
@@ -28,7 +36,7 @@ function RoutineItems({ endpointId, projectId, at }: { endpointId: string; proje
     const entries = list?.status === 'ready' ? list.result.routines.filter((entry) => entry.projectId === projectId) : [];
     if (entries.length === 0) {
         return (
-            <Menu.Item onClick={() => openRoutineForm({ projectId })}>
+            <Menu.Item onClick={() => newRoutine(projectId)}>
                 <Icon icon={CalendarClock} size={14} /> {t('canvasMenu.routine')}
             </Menu.Item>
         );
@@ -54,7 +62,7 @@ function RoutineItems({ endpointId, projectId, at }: { endpointId: string; proje
                     </Menu.Item>
                 ))}
                 <Menu.Separator />
-                <Menu.Item onClick={() => openRoutineForm({ projectId })}>{t('canvasMenu.newRoutine')}</Menu.Item>
+                <Menu.Item onClick={() => newRoutine(projectId)}>{t('canvasMenu.newRoutine')}</Menu.Item>
             </Menu.Popup>
         </Menu.SubmenuRoot>
     );

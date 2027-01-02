@@ -1,5 +1,6 @@
 import { Shortcut } from '@/components/docs/Shortcut.tsx';
 import { OutputPanel } from '@/components/docs/guide/OutputPanel.tsx';
+import { RoutinesPanel } from '@/components/docs/guide/RoutinesPanel.tsx';
 
 export const metadata = { title: 'Routines and Output' };
 
@@ -9,12 +10,24 @@ export const metadata = { title: 'Routines and Output' };
 
 ## Routines
 
-Press <Shortcut keys="Mod+Alt+S" /> to open Routines. The week view shows what ran, what waits and what comes next, for one project or all of them.
+Press <Shortcut keys="Mod+Alt+S" /> or click the clock in the bar on the right to open Routines. The panel stands beside your work, for this project or all of them. It opens on the view you picked last. Drag its edge to make it wider.
+
+<RoutinesPanel />
+
+| View | Shows |
+| --- | --- |
+| Next | What needs you, then each routine under the day it runs next. Paused routines are at the bottom. |
+| Week | One day: what ran and what is planned. Pick another day at the top. Swipe or drag the days sideways for another week. |
+| Results | What your routines delivered in the last seven days. Click one to read it in a window. |
+
+Click a routine to open its card. You see its last result there, answer its question or approve it. Click the routine again or anywhere outside the card to close it.
+
+Double-click a routine to open it in a window, with all its runs and its settings. From a card, click **Open in a window**. The arrow buttons at its top go from one routine to the next.
 
 ### Add a routine
 
-1. Drag across the days, or click **New routine**.
-2. Name it, pick the project and choose **What it runs**:
+1. Click **New routine** (**+**) at the top of the panel.
+2. Name it and choose what it runs:
    - **Agent**: a prompt in the same box as in a chat, with the model, the reasoning effort, the permissions and the account in one menu under it. In the prompt, `/` opens a command, `$` a skill, `@` a file and `#` a view.
    - **Command**: a shell command, in a folder of the project.
    - **Launch**: one of the project's [launches](/docs/guide/launches).
@@ -25,20 +38,21 @@ Times follow the clock of the machine, also after you take it to another time zo
 
 **Share with team** puts the routine in the project file your team commits. The account you pick stays yours.
 
-To change the model, permissions or account of an agent later, open the routine and use the same menu there. It saves at once.
+To change a routine, choose **Edit** in its menu. The model, permissions and account of an agent are also under **Settings** in its window, where a change saves at once.
 
 ### Approve a routine
 
 A routine runs only after you approve it as it stands. When it changes, by a teammate's commit, by hand or by an agent, it asks again. Agents can add and change routines in their project, with the model and reasoning effort, but never approve them or pick the account. Ask a chat for something recurring and it sets up a routine. Ask in the prompt box of [Home](/docs/guide/home#a-new-page-every-morning) for a routine that writes your page there.
 
-Approve or decline it under Routines on your computer, or on the page of the routine in the iPhone and iPad app. A **Once** routine you approve after its time does not start by itself; use **Run now**.
+Approve or decline it on its card under Routines on your computer, or on the page of the routine in the iPhone and iPad app. The card shows what it runs, when and with which permissions. A **Once** routine you approve after its time does not start by itself; use **Run now**.
 
 ### When a routine runs
 
 - The machine runs it, whether or not the project is open.
 - Times missed while the machine was off or asleep run once when it wakes.
 - A run is skipped while the previous run still goes on.
-- When a run fails, the Routines button gets a red dot. Open the routine or that run to clear it. A later run that succeeds clears it too.
+- To end a run early, click **Stop** on its card. That also ends the agents it started. A stopped run does not count as failed.
+- When a run fails, the Routines button gets a red dot. Open that run to clear it. A later run that succeeds clears it too.
 - Pause a routine to stop it. Removing it keeps its past runs, their chats and its Output.
 
 <Note>A computer that sleeps runs no routines. See [Keep the computer awake](/docs/guide/attention#keep-the-computer-awake).</Note>

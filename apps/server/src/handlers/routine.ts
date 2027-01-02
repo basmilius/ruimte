@@ -46,6 +46,13 @@ function registerRequests(dispatcher: Dispatcher, { routines, watchers, skills }
 
     dispatcher.register('routine.runNow', ({ projectId, routineId }) => routines.runNow(projectId, routineId));
 
+    dispatcher.register('routine.stop', async ({ projectId, routineId, runId }) => {
+        await routines.stop(projectId, routineId, runId);
+        return {};
+    });
+
+    dispatcher.register('routine.runs', async (period) => ({ runs: await routines.runsIn(period) }));
+
     dispatcher.register('routine.remove', async ({ projectId, routineId, baseRev }) => {
         await routines.remove(projectId, baseRev, routineId);
         return {};

@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { modelMimeOf } from '@/chat/model-attachment';
 import { useTheme } from '@/state/theme';
 import { canDrawWebgl, ModelViewer } from '@/surface/panels/model-viewer';
+import { useSeenOnce } from '@/surface/useSeenOnce';
 
 type Phase = { kind: 'waiting' } | { kind: 'loading' } | { kind: 'ready' } | { kind: 'failed'; reason: string } | { kind: 'no-webgl' };
 
@@ -16,30 +17,6 @@ const NO_WEBGL: Phase = { kind: 'no-webgl' };
 
 // A frame this far below the thread's edge starts loading, so a model scrolled into view is mostly there.
 const LOAD_AHEAD = '300px';
-
-/* Whether the element came near the screen once. */
-function useSeenOnce(ref: React.RefObject<HTMLElement | null>): boolean {
-    const [seen, setSeen] = useState(false);
-
-    useEffect(() => {
-        const element = ref.current;
-        if (seen || element === null) {
-            return;
-        }
-        const observer = new IntersectionObserver(
-            (entries) => {
-                if (entries.some((entry) => entry.isIntersecting)) {
-                    setSeen(true);
-                }
-            },
-            { rootMargin: LOAD_AHEAD }
-        );
-        observer.observe(element);
-        return () => observer.disconnect();
-    }, [ref, seen]);
-
-    return seen;
-}
 
 /*
  * The 3D view of a Model block in a chat thread. The WebGL context is made only once the frame came near
@@ -51,7 +28,7 @@ export function ModelAttachmentView({ url, label }: UiModelViewProps) {
     const frameRef = useRef<HTMLDivElement>(null);
     const hostRef = useRef<HTMLDivElement>(null);
     const viewerRef = useRef<ModelViewer | null>(null);
-    const seen = useSeenOnce(frameRef);
+    const seen = useSeenOnce(frameRef, LOAD_AHEAD);
     const dark = useTheme((s) => s.resolved === 'dark');
     const [held, setHeld] = useState<{ url: string; phase: Phase } | null>(null);
     const webgl = canDrawWebgl();

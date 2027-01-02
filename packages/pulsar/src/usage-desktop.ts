@@ -285,7 +285,7 @@ const USAGE_COMMAND_SOURCES = ['menu', 'shortcut', 'palette'] as const;
 export type UsageCommandSource = (typeof USAGE_COMMAND_SOURCES)[number];
 
 // The client's `PanelKind`s; `apps/client/src/commands/usage.test.ts` holds the panel registry against them.
-export const USAGE_DESKTOP_PANELS = ['files', 'git', 'databases', 'devices', 'output', 'processes', 'launches', 'problems', 'voice'] as const;
+export const USAGE_DESKTOP_PANELS = ['files', 'git', 'databases', 'devices', 'output', 'routines', 'processes', 'launches', 'problems', 'voice'] as const;
 export type UsageDesktopPanel = (typeof USAGE_DESKTOP_PANELS)[number];
 
 // The client's `SettingsSectionId`s.

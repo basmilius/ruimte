@@ -24,7 +24,7 @@ import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { usePulsarMachines } from '@/state/pulsar-machines';
 import { useRoutineLists } from '@/state/routine-lists';
-import { leaveRoutines, showRoutine, useRoutinesStage } from '@/state/routines-stage';
+import { showRoutine, showRoutineRun, useRoutinesPanel } from '@/state/routines-panel';
 import { useUi } from '@/state/ui';
 import { TransportError } from '@/transport-api/transport';
 import { dropMachine, showStart } from '@/workspace/connections';
@@ -37,7 +37,7 @@ import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { machineBridge } from '../../testing/machine-bridge';
 import { chatView, projectSummary } from '../../testing/project-fixtures';
 import { AMS, NOW, routineEntry, routineRun } from '../../testing/routine-fixtures';
-import { useHomeOutput } from './output-panel';
+import { openRoutineRow, openRoutines, routineCard, routineRow, routinesPanel, routinesViewButton } from '../../testing/routines-panel';
 
 const STUDIO = 'both-studio';
 const ATTIC = 'both-attic';
@@ -156,10 +156,11 @@ function outputPanel(): string {
     return page.host.querySelector('[data-surface="panel"]')?.textContent ?? '';
 }
 
-async function openRoutines(): Promise<void> {
-    await until(() => document.querySelector('button[aria-label^="Routines"]') !== null);
-    await clickOn(document.querySelector('button[aria-label^="Routines"]'));
-    await until(() => dialog('Week 43') !== null);
+async function openDay(day: string): Promise<void> {
+    await until(() => routinesViewButton('Week') !== null);
+    await clickOn(routinesViewButton('Week'));
+    await until(() => document.querySelector(`[data-day="${day}"]`) !== null);
+    await clickOn(document.querySelector(`[data-day="${day}"]`));
 }
 
 beforeEach(async () => {
@@ -186,7 +187,6 @@ beforeEach(async () => {
 afterEach(async () => {
     await act(async () => {
         closeRoutineForm();
-        leaveRoutines();
         useUi.getState().setSettings({ open: false, target: null });
     });
     await page.unmount();
@@ -196,10 +196,8 @@ afterEach(async () => {
         undo();
     }
 
-    useHomeOutput.setState({ open: false });
     useArtifacts.setState({ lists: {} });
     useRoutineLists.setState({ lists: {} });
-    useRoutinesStage.setState({ open: false, week: 0, routine: null, runId: null });
     useHome.setState({ machine: null, folded: {}, chats: {} });
     removeDesktop();
     setSystemTime();
@@ -410,7 +408,7 @@ describe('the run of a routine on another machine than the one that keeps Home',
         attic.answer('chat.attach', ({ chatId }) => ({ info: chatInfoOf(chatId, info), items }));
         await page.renderApp();
         await openRoutines();
-        await act(async () => showRoutine({ endpointId: ATTIC, projectId: BOREALIS.projectId, routineId: 'backup' }, 'fri'));
+        await act(async () => showRoutineRun({ endpointId: ATTIC, projectId: BOREALIS.projectId, routineId: 'backup', runId: 'fri' }));
         await until(() => document.querySelector('[role="dialog"] .chat-column .cm-content, [role="dialog"] .chat-column [role="group"]') !== null);
 
         return document.querySelector<HTMLElement>('[role="dialog"] .chat-column')!;
@@ -524,31 +522,31 @@ describe('Routines of every machine', () => {
     const away = (patch: Partial<RoutineEntry> = {}): RoutineEntry =>
         routineEntry('backup', 'Nightly backup', { projectId: BOREALIS.projectId, projectName: BOREALIS.name, ...patch });
 
-    test('the week is drawn on the clock of this device, whatever the clock of a machine says', async () => {
+    test('a day is drawn on the clock of this device, whatever the clock of a machine says', async () => {
         const night = zonedTime(2026, 10, 22, 23, 0, NEW_YORK);
         studioRoutines = [morning([routineRun('fri', 23, { state: 'done' })])];
         atticRoutines = [away({ runs: [routineRun('late', 22, { state: 'done', routineId: 'backup', due: night, at: night, endedAt: night + 180_000 })] })];
         await page.renderApp();
         await openRoutines();
-        const cell = (routine: string, day: number): string =>
-            document.querySelectorAll(`[data-routine="${routine}"] [role="gridcell"]`)[day]?.textContent ?? '';
-        await until(() => document.querySelector('[data-routine="backup"]') !== null);
+        await openDay('2026-10-22');
+        await until(() => routinesPanel()!.textContent!.includes('Nothing ran on this day.'));
+        await openDay('2026-10-23');
+        await until(() => routineRow('Nightly backup') !== null);
 
-        expect(cell('morning', 4)).toContain(formatClock(zonedTime(2026, 10, 23, 9, 0, AMS), HERE));
-        expect(cell('backup', 3)).toBe('');
-        expect(cell('backup', 4)).toContain(formatClock(night, HERE));
-        expect(document.querySelector('[data-routine="backup"]')!.textContent).toContain('(Attic time)');
+        expect(routineRow('Morning summary')!.textContent).toContain(formatClock(zonedTime(2026, 10, 23, 9, 0, AMS), HERE));
+        expect(routineRow('Nightly backup')!.textContent).toContain(formatClock(night, HERE));
+        expect((await openRoutineRow('Nightly backup')).textContent).toContain('(Attic time)');
     });
 
     test('a time to come follows the clock of its machine', async () => {
         atticRoutines = [away({ next: null })];
         await page.renderApp();
         await openRoutines();
-        await clickOn(button('Next week'));
-        await until(() => document.querySelector('[data-routine="backup"] [data-look="next"]') !== null);
+        await until(() => routineRow('Nightly backup') !== null);
+        await openDay('2026-10-26');
+        await until(() => routineRow('Nightly backup')?.textContent?.includes('Summarize what changed') === true);
 
-        const monday = document.querySelector('[data-routine="backup"] [role="gridcell"]')!;
-        expect(monday.textContent).toContain(formatClock(zonedTime(2026, 10, 26, 9, 0, NEW_YORK), HERE));
+        expect(routineRow('Nightly backup')!.textContent).toContain(formatClock(zonedTime(2026, 10, 26, 9, 0, NEW_YORK), HERE));
     });
 
     test('the dot counts every machine, and a machine that is away is named', async () => {
@@ -557,29 +555,24 @@ describe('Routines of every machine', () => {
         await page.renderApp();
         await until(() => button('Routines, 2 need you') !== null);
         await openRoutines();
-        expect(dialog('Week 43')!.textContent).toContain('Nightly backup');
+        expect(routinesPanel()!.textContent).toContain('Nightly backup');
 
         await act(async () => attic.lose());
-        await until(() => dialog('Week 43')!.textContent!.includes('Attic: Not connected'));
-        expect(dialog('Week 43')!.textContent).not.toContain('Nightly backup');
-        expect(dialog('Week 43')!.textContent).toContain('Morning summary');
+        await until(() => routinesPanel()!.textContent!.includes('Attic: Not connected'));
+        expect(routinesPanel()!.textContent).not.toContain('Nightly backup');
+        expect(routinesPanel()!.textContent).toContain('Morning summary');
     });
 
     test('what a person does to a routine goes to its machine', async () => {
         atticRoutines = [away()];
         await page.renderApp();
         await openRoutines();
-        await until(() => document.querySelector('[data-routine="backup"]') !== null);
-        await clickOn(document.querySelector('[data-routine="backup"] [role="switch"]'));
-        await until(() => attic.requests('routine.pause').length === 1);
-        expect(studio.requests('routine.pause')).toHaveLength(0);
+        const card = await openRoutineRow('Nightly backup');
+        expect(card.textContent).toContain('Runs onAttic');
 
-        await clickOn(
-            [...document.querySelectorAll<HTMLElement>('[data-routine="backup"] button')].find((entry) => entry.textContent?.includes('Nightly backup')) ?? null
-        );
-        await until(() => useRoutinesStage.getState().routine?.endpointId === ATTIC);
-        await until(() => dialog('Nightly backup')?.textContent?.includes('Runs on') === true);
-        expect(dialog('Nightly backup')!.textContent).toContain('Attic');
+        await clickOn(button('Run now', card));
+        await until(() => attic.requests('routine.runNow').length === 1);
+        expect(studio.requests('routine.runNow')).toHaveLength(0);
     });
 
     test('two machines with the same project and routine each open their own', async () => {
@@ -589,17 +582,16 @@ describe('Routines of every machine', () => {
         await openRoutines();
         await until(() => text().includes('Morning in the attic'));
         await act(async () => showRoutine({ endpointId: ATTIC, projectId: ATLAS.projectId, routineId: 'morning' }));
-        await until(() => dialog('Runs on')?.querySelector('h2')?.textContent === 'Morning in the attic');
+        await until(() => routineCard('Morning in the attic')?.textContent?.includes('Runs onAttic') === true);
     });
 
-    test('an empty week waits for the machine that may still answer', async () => {
+    test('an empty list waits for the machine that may still answer', async () => {
         attic.answer('routine.list', () => new Promise(() => undefined));
         await page.renderApp();
-        await until(() => document.querySelector('button[aria-label^="Routines"]') !== null);
-        await clickOn(document.querySelector('button[aria-label^="Routines"]'));
-        await until(() => dialog('Loading') !== null);
+        await openRoutines();
+        await until(() => routinesPanel()!.textContent!.includes('Loading'));
 
-        expect(document.querySelector('[role="grid"]')).toBeNull();
+        expect(routinesPanel()!.textContent).not.toContain('No routines yet');
     });
 
     test('a new routine leaves out a machine that is away, and says where it goes with nothing to choose', async () => {
@@ -630,7 +622,7 @@ describe('Routines of every machine', () => {
         listUnreachable();
         await page.renderApp();
         await openRoutines();
-        await until(() => dialog('Week 43')!.textContent!.includes('Cellar: Not connected'));
+        await until(() => routinesPanel()!.textContent!.includes('Cellar: Not connected'));
         await clickOn(buttonWithText('New routine'));
         await until(() => newForm() !== null);
 
@@ -704,6 +696,6 @@ describe('Routines of every machine', () => {
         await until(() => machine.requests('routine.save').length === 1);
 
         expect(machine.requests('routine.save')[0]).toMatchObject({ projectId: project.projectId, baseRev: rev });
-        await until(() => useRoutinesStage.getState().routine?.endpointId === (other === 'Attic' ? ATTIC : STUDIO));
+        await until(() => useRoutinesPanel.getState().card?.endpointId === (other === 'Attic' ? ATTIC : STUDIO));
     });
 });

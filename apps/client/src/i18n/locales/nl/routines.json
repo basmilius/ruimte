@@ -6,19 +6,77 @@
         "failed_one": "{{count}} mislukt",
         "failed_other": "{{count}} mislukt"
     },
-    "stage": {
-        "title": "Routines",
-        "close": "Sluiten",
-        "breadcrumb": "Waar je bent in Routines",
-        "previousWeek": "Vorige week",
-        "nextWeek": "Volgende week",
+    "day": {
         "today": "Vandaag",
-        "range": "{{from}} tot {{to}}",
-        "week": "Week {{number}}",
+        "yesterday": "Gisteren",
+        "tomorrow": "Morgen"
+    },
+    "panel": {
+        "views": "Wat je ziet",
+        "next": "Straks",
+        "week": "Week",
+        "results": "Resultaten",
         "loading": "Routines laden…",
         "failed": "Kon de routines niet van de machine laden.",
         "emptyTitle": "Nog geen routines",
-        "empty": "Start een agent, een commando of een launch op een vast moment. Sleep hierboven over de dagen, of klik op Nieuwe routine."
+        "empty": "Start een agent, een commando of een launch op een vast moment.",
+        "needsYou": "Wacht op jou",
+        "later": "Later",
+        "off": "Uit",
+        "new": "Nieuw",
+        "now": "nu",
+        "wantsApproval": "Vraagt je goedkeuring",
+        "newWantsApproval": "Nieuw, vraagt je goedkeuring",
+        "waitsForApproval": "Wacht op je goedkeuring",
+        "afterLimit": "Gaat verder na de verbruikslimiet",
+        "resumes": "Gaat verder waar hij stopte",
+        "noRunsYet": "Nog geen runs.",
+        "waitsSince": "Sinds {{time}}",
+        "failedCount_one": "{{count}} mislukt",
+        "failedCount_other": "{{count}} mislukt",
+        "days": "Dag",
+        "dayWaits": "heeft je nodig",
+        "dayFailed": "een run is mislukt",
+        "nothingRan": "Op deze dag liep er niets.",
+        "nothingPlanned": "Voor deze dag staat niets gepland.",
+        "noResults": "Geen resultaten in de laatste 7 dagen.",
+        "moreRuns_one": "Nog {{count}} run die dag",
+        "moreRuns_other": "Nog {{count}} runs die dag",
+        "readingWeek": "Runs van deze week laden…",
+        "weekFailed": "Kon de oudere runs van deze week niet laden.",
+        "retry": "Opnieuw proberen",
+        "outdated": "Werk Ruimte bij op {{machine}} om oudere runs te zien."
+    },
+    "card": {
+        "openWindow": "Openen in een venster",
+        "close": "Sluiten",
+        "stop": "Stoppen",
+        "previous": "Vorige routine",
+        "following": "Volgende routine",
+        "show": "Tonen",
+        "result": "Resultaat",
+        "output": "Uitvoer",
+        "chat": "Chat",
+        "settings": "Instellingen",
+        "runs": "Runs",
+        "earlier": "Eerder",
+        "next": "Volgende",
+        "goesOnAt": "Gaat verder om {{time}}",
+        "took": "Duurde {{duration}}",
+        "tookVersion": "Duurde {{duration}}, v{{number}}",
+        "limitGoesOn": "Hij gaat om {{time}} vanzelf verder. Je hoeft niets te doen.",
+        "limitWaits": "Stuur een bericht in de chat zodra je de agent weer kunt gebruiken.",
+        "noResult": "Deze run bewaarde geen resultaat.",
+        "readingResult": "Resultaat laden…",
+        "resultFailed": "Kon het resultaat niet laden.",
+        "runAgain": "Opnieuw uitvoeren",
+        "fixInChat": "Oplossen in een chat",
+        "fixPrompt": "De routine \"{{title}}\" is mislukt. Zoek uit waarom en los het op.",
+        "fixCommand": "Wat hij uitvoerde:",
+        "fixOutput": "Het einde van de uitvoer:",
+        "mayRun": "Mag deze routine draaien?",
+        "denied": "Je hebt deze routine geweigerd",
+        "mayDo": "Mag doen"
     },
     "filter": {
         "label": "Welke projecten",
@@ -26,30 +84,12 @@
         "all": "Alle projecten",
         "on": "{{projects}} · {{machine}}"
     },
-    "layout": {
-        "label": "Toon de week als",
-        "week": "Week",
-        "list": "Lijst"
-    },
-    "list": {
-        "empty": "Deze week liep er niets en staat er niets gepland."
-    },
-    "agenda": {
-        "label": "Routines deze week",
-        "routine": "Routine",
-        "block": "{{title}}, {{time}}, {{state}}",
-        "folded": "{{title}}, {{runs}}",
-        "foldedList": "Runs van {{title}}",
-        "coming_one": "{{title}}, nog {{count}} keer vanaf {{from}}, {{times}}",
-        "coming_other": "{{title}}, nog {{count}} keer vanaf {{from}}, {{times}}"
-    },
     "row": {
         "next": "Volgende {{time}}",
         "paused": "Gepauzeerd",
         "waits": "Heeft je nodig sinds {{time}}",
         "held": "Wacht op je goedkeuring",
         "declined": "Geweigerd",
-        "failed": "Mislukt {{time}}",
         "ended": "Niet gepland"
     },
     "looks": {
@@ -59,55 +99,21 @@
         "caught-up": "Ingehaald",
         "limit": "Verbruikslimiet",
         "skipped": "Overgeslagen",
+        "stopped": "Gestopt",
         "paused": "Gepauzeerd",
         "next": "Volgende",
         "running": "Bezig",
         "failed": "Mislukt"
     },
-    "legend": {
-        "done": "Klaar",
-        "running": "Bezig",
-        "waiting": "Heeft je nodig",
-        "caught-up": "Ingehaald",
-        "failed": "Mislukt",
-        "next": "Gepland"
-    },
     "chip": {
-        "took": "{{time}} · {{duration}}",
-        "needsYou": "Heeft je nodig",
-        "woke": "Ingehaald {{time}}",
-        "limit": "Verbruikslimiet",
-        "failed": "Mislukt",
-        "skipped": "Overgeslagen",
-        "paused": "Gepauzeerd",
         "runs_one": "{{count}} run",
         "runs_other": "{{count}} runs",
-        "runsFailed_one": "{{runs}} · {{count}} mislukt",
-        "runsFailed_other": "{{runs}} · {{count}} mislukt",
         "coming": "{{every}} tot {{to}}",
         "comingCount_one": "nog {{count}} tot {{to}}",
         "comingCount_other": "nog {{count}} tot {{to}}"
     },
     "band": {
-        "since": "Gepauzeerd sinds {{since}}",
-        "skipped_one": "Gepauzeerd sinds {{since}} · {{count}} run overgeslagen",
-        "skipped_other": "Gepauzeerd sinds {{since}} · {{count}} runs overgeslagen"
-    },
-    "popover": {
-        "label": "Run van {{title}}",
-        "title": "{{title}} · {{date}}",
-        "started": "Gestart {{time}}",
-        "done": "klaar {{time}}",
-        "ended": "gestopt {{time}}",
-        "openOnCanvas": "Openen op canvas"
-    },
-    "side": {
-        "label": "Goedkeuringen en runs",
-        "approvals": "Wacht op goedkeuring",
-        "needsYou": "Heeft je nodig",
-        "failed": "Mislukt",
-        "waitsSince": "Sinds {{time}}",
-        "legend": "Wat de blokken betekenen"
+        "since": "Gepauzeerd sinds {{since}}"
     },
     "approval": {
         "fromOutside": "Toegevoegd via het projectbestand",
@@ -152,6 +158,7 @@
         "limit": "Gestopt op de verbruikslimiet",
         "limitUntil": "Gestopt op de verbruikslimiet, gaat om {{time}} verder",
         "failed": "Mislukt",
+        "stopped": "Gestopt",
         "failedWith": "Mislukt: {{error}}",
         "failedExit": "Mislukt met exitcode {{code}}",
         "caughtUp": "Gemist om {{time}}, gedraaid toen de machine wakker werd",
@@ -253,7 +260,6 @@
         "offInProject": "Dit project gebruikt dit account niet. Kies een ander."
     },
     "detail": {
-        "definition": "Wat deze routine doet",
         "instructions": "Instructies",
         "repeat": "Herhalen",
         "what": {
@@ -261,6 +267,7 @@
             "command": "Map",
             "launch": "Launch"
         },
+        "project": "Project",
         "account": "Account",
         "defaultAccount": "Standaard",
         "runsOn": "Draait op",
@@ -268,20 +275,9 @@
         "kept": "Opgeslagen",
         "shared": "Gedeeld met team",
         "private": "Alleen op deze machine",
-        "runs": "Runs",
-        "nextRun": "Volgende run",
-        "noRunsYet": "Hij heeft nog niet gedraaid.",
-        "noRuns": "Er is niets gepland voor deze routine.",
-        "firstRun": "Eerste run {{time}}.",
-        "timePassed": "De tijd is voorbij. Klik op Nu uitvoeren om hem te draaien.",
-        "version": "v{{number}}",
-        "versionOf": "{{title}} v{{number}}",
-        "runAt": "Run van {{time}}",
         "openInOutput": "Openen in Output",
-        "show": "Tonen",
-        "chat": "Chat",
-        "output": "Output",
         "runFailed": "Kon deze run niet tonen",
+        "openOnCanvas": "Openen op canvas",
         "showOnCanvas": "Op canvas tonen"
     },
     "node": {

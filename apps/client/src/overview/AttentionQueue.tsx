@@ -198,7 +198,7 @@ function QueueBody({
                 }}
             >
                 <span className={ICON_SLOT}>
-                    <RowIcon id={node.id} kind={node.kind} provider={node.provider} />
+                    <RowIcon id={node.id} kind={node.kind} provider={node.provider} run={node.run !== undefined} />
                 </span>
                 <AgentTitle node={node} place={entry.place} />
                 <span className="flex shrink-0 items-center gap-2">

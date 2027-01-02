@@ -73,8 +73,16 @@ type LaunchActor = 'person' | 'agent';
 /* A run in a worktree either started, with how it ends, or found the launch already running and started nothing. */
 export type WorktreeRun = { outcome: 'started'; ended: Promise<LaunchStatus> } | { outcome: 'running' };
 
+/* One run a start made, for who stops what it started itself and nothing that ran before. */
+export interface SpawnedLaunch {
+    sessionId: string;
+    stop(): void;
+}
+
 export interface LaunchStartOptions {
     actor: LaunchActor;
+    /* Hears every run this start made, and nothing of a launch that ran already. */
+    spawned?: (launch: SpawnedLaunch) => void;
     approve?: boolean;
     replace?: boolean;
     /* The AI chat of this machine whose start it is, under which a card for a held start stands; absent for anyone else. */
@@ -229,13 +237,13 @@ export class LaunchRunner {
      * The latest run in the project folder of what a start of this launch starts, each member of a group on its own.
      * `ended` resolves with its status once it exits, at once for a run that already did.
      */
-    async startedRuns(projectId: string, launchId: string): Promise<Array<{ name: string; ended: Promise<LaunchStatus> }>> {
+    async startedRuns(projectId: string, launchId: string): Promise<Array<{ name: string; sessionId: string; ended: Promise<LaunchStatus> }>> {
         const { members } = await this.launchAndMembers(projectId, launchId);
 
         return members.flatMap((member) => {
             const run = this.runOf(projectId, member.launch.id, null);
 
-            return run === undefined ? [] : [{ name: run.name, ended: run.exited.then(() => statusOf(run)) }];
+            return run === undefined ? [] : [{ name: run.name, sessionId: run.sessionId, ended: run.exited.then(() => statusOf(run)) }];
         });
     }
 
@@ -568,7 +576,8 @@ export class LaunchRunner {
         await this.stopAll(projectId, [...leaving.values()]);
 
         for (const member of starting) {
-            await this.spawn(member);
+            const run = await this.spawn(member);
+            options.spawned?.({ sessionId: run.sessionId, stop: () => void this.stopRun(run, false) });
         }
         return { outcome: 'started' };
     }

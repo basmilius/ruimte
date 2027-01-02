@@ -55,5 +55,6 @@ pathIgnorePatterns = [
     "apps/server/src/wiring/chat-title.test.ts",
     "apps/server/src/wiring/projects.test.ts",
     "apps/server/src/wiring/routine-resume.test.ts",
+    "apps/server/src/routines/routine-stop.test.ts",
 ]
 preload = ["./apps/client/node_modules/@adecore/ui/src/testing/dedupe.ts", "./apps/client/testing/built-in-preload.ts", "./apps/client/test-preload.ts", "./scripts/no-process-preload.ts", "./scripts/no-fsync-preload.ts"]

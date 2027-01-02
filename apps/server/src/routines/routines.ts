@@ -9,6 +9,7 @@ import {
     isPastOnce,
     nextDue,
     ROUTINE_LIMITS,
+    ROUTINE_RUNS_PERIOD_MS,
     wallTimeOf,
     zonedTime,
     type AgentRoutine,
@@ -24,6 +25,7 @@ import {
     type RoutineRun,
     type RoutineRunKind,
     type RoutineRunNowResult,
+    type RoutineRunsPayload,
     type RoutineRunState,
     type RoutineSkip,
     type RuntimeMode
@@ -63,6 +65,12 @@ export interface CommandResult {
     output: Uint8Array;
 }
 
+/* What a command or launch run started. `ended` also resolves after a `stop`, with what was printed until then. */
+export interface StartedCommand {
+    ended: Promise<CommandResult>;
+    stop(): Promise<void>;
+}
+
 export interface RoutineLaunches {
     /* Whether a start waits on nobody; a group counts once every launch it starts is approved. */
     approved(projectId: string, launchId: string): Promise<boolean>;
@@ -71,7 +79,7 @@ export interface RoutineLaunches {
      * Starts a launch as an agent would. `ended` resolves once everything it started has ended, with the text of the
      * terminals; for a service that is once it stops, so its routine stays busy until then.
      */
-    run(projectId: string, launchId: string): Promise<{ outcome: 'started'; ended: Promise<CommandResult> } | { outcome: 'held' | 'busy' }>;
+    run(projectId: string, launchId: string): Promise<({ outcome: 'started' } & StartedCommand) | { outcome: 'held' | 'busy' }>;
 }
 
 interface RoutineDeps {
@@ -95,10 +103,12 @@ interface RoutineDeps {
         exists(chatId: string): Promise<boolean>;
         /* Sets a chat that exists to the model, mode and account of the routine as it stands now; false when that takes a new chat. */
         adapt(chatId: string, routine: AgentRoutine, account: string | undefined): boolean;
+        /* Ends the turn and the CLI of a run's chat, or the start it still owes, and keeps the conversation. */
+        stop(chatId: string, reason: string): Promise<void>;
     };
     /* The accounts the project prefers and turns off, as its private file has them. */
     accountsOf(projectId: string): ProjectAccounts | undefined;
-    commands: { run(cwd: string, command: string, capBytes: number): Promise<CommandResult> };
+    commands: { run(cwd: string, command: string, capBytes: number): StartedCommand };
     launches: RoutineLaunches;
     output: {
         latest(projectId: string, key: string): { artifactId: string; versionId: string; number: number } | null;
@@ -157,6 +167,7 @@ function runIdFor(target: string, due: number): string {
 
 const LIVE: ReadonlySet<RoutineRunState> = new Set(['starting', 'running', 'needs-you', 'limit']);
 const RESTARTED = 'The machine restarted during the run';
+const STOPPED = 'Stopped by a person';
 
 /* The state of an agent run as its chat says it now; idle before the run's turn ended is still the start. */
 function chatState(info: ChatInfo, run: Pick<RoutineRun, 'at' | 'state' | 'turnsBefore'>): { state: RoutineRunState; limitUntil?: number; error?: string } {
@@ -243,8 +254,8 @@ function runBrief(
 export class Routines {
     private readonly deps: RoutineDeps;
     private readonly log: (line: string) => void;
-    // Command and launch runs this daemon started, which end with it.
-    private readonly live = new Set<string>();
+    // Command and launch runs this daemon started, which end with it. Without a process while the start is written down.
+    private readonly live = new Map<string, { process: StartedCommand | null; stopped: boolean }>();
 
     constructor(deps: RoutineDeps) {
         this.deps = deps;
@@ -429,6 +440,79 @@ export class Routines {
         }
 
         return { outcome: 'started', runId: run.runId };
+    }
+
+    /*
+     * A person's stop of one run that goes on. An agent's run ends here and now, before its chat says anything of it;
+     * a command's or launch's run ends once its processes have, so the next run never stands beside them.
+     */
+    async stop(projectId: string, routineId: string, runId: string): Promise<void> {
+        const run = this.deps.runs.get(runId);
+
+        if (run === undefined || run.projectId !== projectId || run.routineId !== routineId) {
+            throw new RoutineError('routine-not-found', `This routine has no run ${runId}`);
+        }
+
+        if (run.chatId === undefined) {
+            const going = this.live.get(runId);
+
+            if (going !== undefined) {
+                going.stopped = true;
+                await going.process?.stop();
+            }
+
+            return;
+        }
+
+        // In one chat that runs on, a later run has its turn now.
+        if (!LIVE.has(this.liveState(run).state) || this.deps.runs.ofChat(run.chatId)?.runId !== runId) {
+            return;
+        }
+
+        const { limitUntil: _limitUntil, ...kept } = run;
+        await this.deps.runs.put({ ...kept, state: 'failed', stopped: true, error: STOPPED, endedAt: this.deps.now() });
+
+        try {
+            await this.deps.agents.stop(run.chatId, STOPPED);
+        } finally {
+            this.deps.onChanged(projectId);
+        }
+    }
+
+    /* Every run due in a period, for a day `list` does not reach. */
+    async runsIn({ projectId, from, to }: RoutineRunsPayload): Promise<RoutineRun[]> {
+        if (to <= from || to - from > ROUTINE_RUNS_PERIOD_MS) {
+            throw new RoutineError('routines-invalid', 'A period ends after it starts, and at most 42 days later');
+        }
+
+        const projects = (await this.deps.projects()).filter((project) => projectId === undefined || project.projectId === projectId);
+        const due = this.deps.runs.all().filter((run) => run.due >= from && run.due < to);
+        const found: RoutineRun[] = [];
+
+        for (const project of projects) {
+            if (!due.some((run) => run.projectId === project.projectId)) {
+                continue;
+            }
+
+            let document: RoutinesDocument;
+
+            try {
+                document = await this.deps.store.read(project.projectId);
+            } catch (e) {
+                this.log(`Reading the routines of ${project.folder} failed: ${errorText(e)}`);
+                continue;
+            }
+
+            for (const { routine } of document.routines) {
+                const own = due.filter((run) => run.projectId === project.projectId && run.routineId === routine.id);
+
+                if (own.length > 0) {
+                    found.push(...this.shown(own, this.deps.output.byRun(project.projectId, routine.outputKey)));
+                }
+            }
+        }
+
+        return found.sort((left, right) => right.due - left.due);
     }
 
     /* The handler of a `routine-run` entry: the routine as it stands on disk now decides what happens. */
@@ -682,7 +766,7 @@ export class Routines {
                     await this.deps.runs.put(run);
                     return run;
                 }
-                return await this.beginCommand(base, routine.title, routine.outputKey, () => started.ended);
+                return await this.beginCommand(base, routine.title, routine.outputKey, () => started);
             }
             throw new RoutineError('routines-invalid', 'This machine does not know what this routine runs');
         } catch (e) {
@@ -727,13 +811,28 @@ export class Routines {
         return run;
     }
 
-    private async beginCommand(base: RoutineRun, title: string, outputKey: string, start: () => Promise<CommandResult>): Promise<RoutineRun> {
+    private async beginCommand(base: RoutineRun, title: string, outputKey: string, start: () => StartedCommand): Promise<RoutineRun> {
         const run: RoutineRun = { ...base, state: 'running' };
+        const going: { process: StartedCommand | null; stopped: boolean } = { process: null, stopped: false };
         // Before the write, during which the run is already listed and would count as one a restart took down.
-        this.live.add(run.runId);
+        this.live.set(run.runId, going);
         await this.deps.runs.put(run);
-        void start()
+
+        const ended = async (): Promise<CommandResult> => {
+            going.process = start();
+
+            // Asked while the start was still being written down.
+            if (going.stopped) {
+                await going.process.stop();
+            }
+
+            return going.process.ended;
+        };
+
+        void ended()
             .then(async (result) => {
+                // What a person asks from here on comes after it ended by itself.
+                const { stopped } = going;
                 await this.deps.output
                     .deliver({
                         projectId: run.projectId,
@@ -746,10 +845,13 @@ export class Routines {
                     .catch((e: unknown) => this.log(`Delivering the output of a routine run failed: ${errorText(e)}`));
                 await this.deps.runs.put({
                     ...run,
-                    state: result.exitCode === 0 ? 'done' : 'failed',
                     exitCode: result.exitCode,
                     endedAt: this.deps.now(),
-                    ...(result.exitCode === 0 ? {} : { error: `Exited with code ${result.exitCode}` })
+                    ...(stopped
+                        ? { state: 'failed', stopped: true, error: STOPPED }
+                        : result.exitCode === 0
+                          ? { state: 'done' }
+                          : { state: 'failed', error: `Exited with code ${result.exitCode}` })
                 });
             })
             .catch(async (e: unknown) => {
@@ -768,19 +870,11 @@ export class Routines {
         const digest = digestOf(routine);
         const approved = this.approved(folder, stored);
         const madeBy = approved ? undefined : this.deps.authors.of(projectId, routine.id, digest);
-        const versions = this.deps.output.byRun(projectId, routine.outputKey);
-        const runs = this.deps.runs
+        const listed = this.deps.runs
             .of(projectId, routine.id)
             .filter((run) => run.at >= since || LIVE.has(run.state))
-            .slice(0, ROUTINE_LIMITS.runsListed)
-            .map((run) => {
-                const version = versions.get(run.runId);
-                return {
-                    ...run,
-                    ...this.liveState(run),
-                    ...(version === undefined ? {} : { artifactId: version.artifactId, versionId: version.versionId, versionNumber: version.number })
-                };
-            });
+            .slice(0, ROUTINE_LIMITS.runsListed);
+        const runs = this.shown(listed, this.deps.output.byRun(projectId, routine.outputKey));
         const latest = this.deps.output.latest(projectId, routine.outputKey);
         return {
             routine,
@@ -796,6 +890,19 @@ export class Routines {
             runs,
             ...(latest === null ? {} : { artifactId: latest.artifactId })
         };
+    }
+
+    /* Runs as a client gets them: with what their chats do now and the version each delivered. */
+    private shown(runs: readonly RoutineRun[], versions: ReturnType<RoutineDeps['output']['byRun']>): RoutineRun[] {
+        return runs.map((run) => {
+            const version = versions.get(run.runId);
+
+            return {
+                ...run,
+                ...this.liveState(run),
+                ...(version === undefined ? {} : { artifactId: version.artifactId, versionId: version.versionId, versionNumber: version.number })
+            };
+        });
     }
 
     /* `before` is the routine as it is kept, whose one time may have passed since. */

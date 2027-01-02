@@ -57,7 +57,7 @@ import { useEndpointIdOfMachine, useEndpointLabel, useEndpoints } from '@/state/
 import { artifactTabKey } from '@/state/files';
 import { useGit } from '@/state/git';
 import { endpointKey } from '@/state/keys';
-import { showRoutine } from '@/state/routines-stage';
+import { showRoutine } from '@/state/routines-panel';
 import { ImageMenu } from '@/surface/CopyImage';
 import { useFileToolbarSlot } from '@/surface/panels/file-toolbar-slot';
 import { useMachineAnswers } from '@/transport/features';
@@ -211,7 +211,10 @@ function ArtifactBody({
                         icon={Clock}
                         size="sm"
                         label={t('view.openInRoutine')}
-                        onClick={() => showRoutine({ projectId: artifact.projectId, routineId }, version?.provenance.runId ?? null)}
+                        onClick={() => {
+                            const runId = version?.provenance.runId;
+                            showRoutine({ projectId: artifact.projectId, routineId }, runId === undefined ? 'newest' : { runId });
+                        }}
                     />
                 )}
                 {version !== null && <OriginPopover endpointId={endpointId} version={version} latest={latest} chatPresent={result.chatPresent} />}

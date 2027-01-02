@@ -10,7 +10,7 @@ import { artifactIdOfKey } from '@/state/files';
 import { dropHandedView, holdHandedView, isUiLinkKey, uiLinkOfKey, useHandedView, waitOfKey, type HandedView } from '@/state/handed-view';
 import { splitKey } from '@/state/keys';
 import { currentProjectKey, useProject } from '@/state/project';
-import { leaveRoutines, useRoutinesStage } from '@/state/routines-stage';
+import { closeRoutineCard, useRoutinesPanel } from '@/state/routines-panel';
 import { isElsewhere } from '@/state/view-homes';
 import { bringPromptToFront } from '@/surface/canvas/prompt-stack';
 import { machineTransport } from '@/transport';
@@ -33,7 +33,7 @@ async function showArtifact(held: HandedView, artifactId: string): Promise<void>
     }
 
     dropHandedView();
-    leaveRoutines();
+    closeRoutineCard();
     // Without an answer the tab still opens, and says itself what became of the artifact.
     openArtifact(artifactId, found?.artifact.title ?? artifactId);
 }
@@ -97,7 +97,7 @@ function showHeld(): void {
         dropHandedView();
 
         if (link !== null) {
-            leaveRoutines();
+            closeRoutineCard();
             void fireAndForget('ui-links', showLink(endpointId, { ...link, projectId }));
         }
     }
@@ -138,8 +138,9 @@ export function startHandedView(): () => void {
                 showHeld();
             }
         }),
-        useRoutinesStage.subscribe((state, before) => {
-            if (state.open && !before.open) {
+        // A routine a person opens while the view is on its way stays in front.
+        useRoutinesPanel.subscribe((state, before) => {
+            if (state.card !== null && state.card !== before.card) {
                 dropHandedView();
             }
         }),

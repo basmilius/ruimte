@@ -13,25 +13,25 @@ import {
     useWindowControlsInset
 } from '@adecore/ui';
 import { ChartNoAxesColumn, Search, Settings } from 'lucide-react';
-import { useState } from 'react';
+import { useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { hasLogoMenu } from '@/desktop/bridge';
 import { columnsFor, HOME_COLUMNS, OWN_WIDTH_PX, panelPlace } from '@/home/columns';
 import { HomeRoutinesButton } from '@/home/HomeRoutinesButton';
 import { HomeScreen } from '@/home/HomeScreen';
 import { useSomeMachineAnswers } from '@/home/machine-lists';
-import { useHomeOutput } from '@/home/output-panel';
-import { createOwnHost } from '@/home/own-host';
+import { createOwnHost, createPanelHost } from '@/home/own-host';
 import { OwnPlace } from '@/home/OwnPlace';
 import { usePager } from '@/home/pager-state';
 import { PagerBars } from '@/home/PagerBars';
-import { OUTPUT_PANEL } from '@/output/panel';
 import { ProjectMenu } from '@/project/ProjectMenu';
 import { useGlow } from '@/shell/glow';
-import { HomeOutput, HomeOutputButton } from '@/shell/HomeOutput';
+import { HOME_PANELS } from '@/shell/home-panels';
+import { HomeOutputButton, HomePanel, HomePanelContents } from '@/shell/HomePanel';
 import { StationMenu } from '@/shell/menu/StationMenu';
 import { TitleBarLead } from '@/shell/TitleBarLead';
 import { useUsagePeekShown } from '@/shell/usage-peek';
+import { useHomePanel } from '@/state/home-panel';
 import { useSettings } from '@/state/settings';
 import { useUi } from '@/state/ui';
 import { IS_STATION } from '@/station';
@@ -74,10 +74,10 @@ function HomeRail() {
     // These draw nothing while they have nothing to say, and their separator goes with them.
     const updates = useUpdatesShown();
     const connectionDot = useConnectionDotShown();
-    const outputOpen = useHomeOutput((state) => state.open);
-    const routines = useSomeMachineAnswers('routine.list');
-    // Stays while Output is open, also with every machine away, since nothing else closes it.
-    const output = useSomeMachineAnswers('artifact.list') || outputOpen;
+    const shown = useHomePanel((state) => (state.open ? state.kind : null));
+    // A button stays while its panel is open, also with every machine away, since nothing else closes it.
+    const routines = useSomeMachineAnswers('routine.list') || shown === 'routines';
+    const output = useSomeMachineAnswers('artifact.list') || shown === 'output';
 
     return (
         <WorkspaceRail aria-label={t('rail.label')}>
@@ -119,14 +119,17 @@ export function HomeFrame() {
     const before = usePager((state) => state.count);
     const count = width === 0 ? before : columnsFor(width - RAIL_PX);
     const beside = count === HOME_COLUMNS;
-    const [ownHost] = useState(createOwnHost);
+    const [ownHost] = useState(() => createOwnHost());
+    const [panelHost] = useState(createPanelHost);
+    const [panelPlaces, onPlaces] = useReducer((places: number, change: 1 | -1) => places + change, 0);
     const layout = useSettings((state) => state.panelLayout);
     const sidebarWidth = beside ? OWN_WIDTH_PX : 0;
     const light = useGlow('var(--accent)');
-    const outputOpen = useHomeOutput((state) => state.open);
+    const panelOpen = useHomePanel((state) => state.open);
+    const panelKind = useHomePanel((state) => state.kind);
     const room = Math.max(0, width - RAIL_PX);
-    // Whether Output is open or not, or the way it opens would change while it slides.
-    const { over: outputOver, max: besideMax } = panelPlace(room, count, OUTPUT_PANEL.minWidth);
+    // Whether the panel is open or not, or the way it opens would change while it slides.
+    const { over: panelOver, max: besideMax } = panelPlace(room, count, HOME_PANELS[panelKind].minWidth);
 
     return (
         <Workspace
@@ -147,10 +150,10 @@ export function HomeFrame() {
                     </div>
                 )
             }
-            sidePanel={!outputOver && <HomeOutput over={false} room={besideMax} />}
+            sidePanel={!panelOver && <HomePanel host={panelHost} over={false} room={besideMax} onPlaces={onPlaces} />}
             sidePanelWidth="auto"
             // Closed, the title bar ends in its short line instead of the edge of a panel.
-            sidePanelOpen={outputOpen && !outputOver}
+            sidePanelOpen={panelOpen && !panelOver}
             rails={{
                 top: (
                     <ErrorBoundary label={failed('toolbar')} compact className="shrink-0">
@@ -166,7 +169,8 @@ export function HomeFrame() {
         >
             <ErrorBoundary label={failed('home')}>
                 <HomeScreen count={count} ownHost={ownHost} />
-                {outputOver && <HomeOutput over room={room - sidebarWidth} />}
+                {panelOver && <HomePanel host={panelHost} over room={room - sidebarWidth} onPlaces={onPlaces} />}
+                {panelPlaces > 0 && <HomePanelContents host={panelHost} />}
             </ErrorBoundary>
         </Workspace>
     );

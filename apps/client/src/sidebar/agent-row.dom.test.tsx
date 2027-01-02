@@ -5,7 +5,7 @@ import { act } from 'react';
 import { useDocument } from '@/state/document';
 import { useProcessWarnings } from '@/state/processes';
 import { useProjectList } from '@/state/project-list';
-import { useRoutinesStage } from '@/state/routines-stage';
+import { useRoutinesPanel } from '@/state/routines-panel';
 import { useSettings } from '@/state/settings';
 import { useTasks } from '@/state/tasks';
 import { chatInfoOf } from '../../testing/chat-info';
@@ -106,7 +106,6 @@ afterEach(async () => {
         useProcessWarnings.getState().forget(ENDPOINT);
         useTasks.setState({ byEndpoint: {} });
         useDrafts.setState({ ids: [] });
-        useRoutinesStage.setState({ open: false, routine: null, runId: null });
     });
     await page.unmount();
     workspace.close();
@@ -228,7 +227,9 @@ describe('the row of an agent', () => {
         await until(() => row('needs:run-chat') !== null);
 
         expect(row('needs:run-chat')!.textContent).toContain('Morning summary');
-        expect(row('needs:run-chat')!.textContent).toContain('Routine');
+        // A clock in front says what it is, and a screen reader hears it after the name.
+        expect(row('needs:run-chat')!.querySelector('.lucide-clock')).not.toBeNull();
+        expect(row('needs:run-chat')!.querySelector('.sr-only')?.textContent).toBe(' Routine');
         expect(row('needs:closed')).toBeNull();
         expect(page.host.querySelector('[data-sidebar-row^="project:"][aria-label^="Borealis"] [aria-label="1 waiting"]')).not.toBeNull();
 
@@ -238,7 +239,7 @@ describe('the row of an agent', () => {
             local: { activeViewId: 'there-busy', views: {} }
         }));
         await clickOn(row('needs:run-chat'));
-        await until(() => useRoutinesStage.getState().open);
-        expect(useRoutinesStage.getState()).toMatchObject({ routine: { projectId: THERE.projectId, routineId: 'morning' }, runId: 'run-1' });
+        await until(() => useRoutinesPanel.getState().card !== null);
+        expect(useRoutinesPanel.getState().card).toMatchObject({ projectId: THERE.projectId, routineId: 'morning', moment: { runId: 'run-1' } });
     });
 });

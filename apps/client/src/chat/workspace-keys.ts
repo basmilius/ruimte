@@ -5,7 +5,6 @@ import { resetChatTextSize, stepChatTextSize } from '@/chat/text-size';
 import { commandForKey } from '@/commands/registry';
 import { countCommand } from '@/commands/usage';
 import { isPlainEscape, type WorkspaceKeys } from '@/commands/workspace-keys';
-import { useRoutinesStage } from '@/state/routines-stage';
 import { useUi } from '@/state/ui';
 import { isTypingTarget } from '@/surface/canvas/typing-target';
 
@@ -15,7 +14,7 @@ import { isTypingTarget } from '@/surface/canvas/typing-target';
  * canvas's own zoom.
  */
 function answerTextSizeKey(event: KeyboardEvent): boolean {
-    if (event.defaultPrevented || event.isComposing || isInFloatingLayer(event.target) || useUi.getState().settings.open || useRoutinesStage.getState().open) {
+    if (event.defaultPrevented || event.isComposing || isInFloatingLayer(event.target) || useUi.getState().settings.open) {
         return false;
     }
 

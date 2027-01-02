@@ -36,6 +36,9 @@ function entryOfContribution(contribution: PanelContribution): PanelEntry {
     return { ...contribution, togglesElsewhere: false };
 }
 
+/* The width of a side panel nobody dragged, in a project and on Home. */
+export const DEFAULT_PANEL_WIDTH = 372;
+
 /*
  * The panels, in the order their buttons sit in the toolbar: the features' in the order they registered,
  * then the extensions'. They share one stored width and each clamps it to its own `minWidth` on screen

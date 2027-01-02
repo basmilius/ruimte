@@ -14,7 +14,7 @@ import { waitKey } from '@/state/handed-view';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
-import { showRoutine, useRoutinesStage } from '@/state/routines-stage';
+import { showRoutine, useRoutinesPanel } from '@/state/routines-panel';
 import { isElsewhere } from '@/state/view-homes';
 import { setAuxWindowId } from '@/state/window-target';
 import { usePromptFront } from '@/surface/canvas/prompt-stack';
@@ -110,12 +110,12 @@ function inFront(): string | null {
 }
 
 describe('a view another window hands to this one', () => {
-    test('comes up in front of Routines', async () => {
-        await act(async () => showRoutine(null));
+    test('comes up from under the card of a routine', async () => {
+        await act(async () => showRoutine({ projectId: FAKE_PROJECT.projectId, routineId: 'morning' }));
         await act(async () => hand('board', ATLAS_KEY));
         await until(() => inFront() === 'board');
 
-        expect(useRoutinesStage.getState().open).toBe(false);
+        expect(useRoutinesPanel.getState().card).toBeNull();
     });
 
     test('shows the chat itself, not the sub-agent that was open in it', async () => {
@@ -224,6 +224,17 @@ describe('a view another window hands to this one', () => {
         await act(async () => showView('board'));
         await act(async () => useDocument.setState(({ views }) => ({ views: [...views, emptyCanvas('late', 'Late')] })));
         expect(inFront()).toBe('board');
+    });
+
+    test('gives way to a routine a person opens while it is on its way', async () => {
+        const { promise, resolve } = Promise.withResolvers<never>();
+        machine.answer('artifact.get', () => promise);
+        await act(async () => hand('artifact:art-report', ATLAS_KEY));
+        await act(async () => showRoutine({ projectId: FAKE_PROJECT.projectId, routineId: 'morning' }));
+        await act(async () => resolve(REPORT as never));
+
+        expect(useRoutinesPanel.getState().card?.routineId).toBe('morning');
+        expect(useFiles.getState().tabs).toEqual([]);
     });
 
     test('is an artifact of Output at its newest version, under the title its machine has', async () => {

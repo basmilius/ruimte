@@ -41,6 +41,7 @@ import { MEASURE_BEHAVIORS } from '@/measure/commands';
 import { OUTPUT_COMMANDS } from '@/output/command-table';
 import { PROCESS_COMMANDS } from '@/processes/command-table';
 import { ROUTINE_COMMANDS } from '@/routines/command-table';
+import { ROUTINE_GENERATED } from '@/routines/generated-commands';
 import { routineFacts } from '@/routines/menu-facts';
 import { WINDOW_BEHAVIORS } from '@/shell/window-commands';
 import { TERMINAL_COMMANDS } from '@/terminal/command-table';
@@ -100,7 +101,7 @@ export function installCommands(): void {
         viewFacts
     );
     registerMenuExtras(...AGENT_MENU_EXTRAS, ...CANVAS_MENU_EXTRAS, ...CHAT_MENU_EXTRAS, ...LAUNCH_MENU_EXTRAS, ...VIEW_MENU_EXTRAS);
-    registerGenerated(...AGENT_GENERATED, ...CANVAS_GENERATED, ...CHAT_GENERATED, ...LAUNCH_GENERATED, ...VIEW_GENERATED);
+    registerGenerated(...AGENT_GENERATED, ...CANVAS_GENERATED, ...CHAT_GENERATED, ...LAUNCH_GENERATED, ...ROUTINE_GENERATED, ...VIEW_GENERATED);
     registerBehaviors(WINDOW_BEHAVIORS);
     // Offered on the start screen too; what they run loads on first use.
     registerBehaviors(MEASURE_BEHAVIORS);

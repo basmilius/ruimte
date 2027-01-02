@@ -14,7 +14,7 @@ export interface PanelDefinition {
     /* Has a button in the rail. One without opens from a menu and closes from its own header. */
     readonly toolbar: boolean;
     readonly group: PanelGroup;
-    /* A button elsewhere toggles it, so the column shows no close button of its own. */
+    /* A button elsewhere toggles it, such as one of its own in the rail, so the column shows no close button of its own. */
     readonly togglesElsewhere?: boolean;
     readonly component: ComponentType;
 }

@@ -15,8 +15,10 @@ import { defaultDiagrams } from './src/state/diagram';
 import { useDocument } from './src/state/document';
 import { defaultDrawings } from './src/state/drawing';
 import { useEndpoints } from './src/state/endpoints';
+import { useHomePanel } from './src/state/home-panel';
 import { FALLBACK_LANGUAGE } from './src/state/languages';
 import { useRoutineFailures } from './src/state/routine-failures';
+import { useRoutinesPanel } from './src/state/routines-panel';
 import { useServers } from './src/state/server';
 import { useToasts } from './src/state/toasts';
 import { useUi } from './src/state/ui';
@@ -73,7 +75,9 @@ const sharedStores: { getState(): object; setState(state: object, replace: true)
     useDocument,
     useEndpoints,
     usePromptFront,
+    useHomePanel,
     useRoutineFailures,
+    useRoutinesPanel,
     useServers,
     useToasts,
     useUi,

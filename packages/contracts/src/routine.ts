@@ -212,7 +212,9 @@ export const RoutineRunSchema = z.object({
     versionId: z.string().min(1).optional(),
     versionNumber: z.number().int().positive().optional(),
     // The turns its chat had ended before this run, so a chat that has not begun the run's turn yet is not read as done.
-    turnsBefore: z.number().int().nonnegative().optional()
+    turnsBefore: z.number().int().nonnegative().optional(),
+    // A person stopped it: failed, and nothing anybody still has to look at.
+    stopped: z.boolean().optional()
 });
 export type RoutineRun = z.infer<typeof RoutineRunSchema>;
 
@@ -277,6 +279,24 @@ export const RoutineRunNowResultSchema = z.object({
 });
 export type RoutineRunNowResult = z.infer<typeof RoutineRunNowResultSchema>;
 
+/* A person stops one run that is going on: its agent, its command or its launch. A run that ended meanwhile stays as it ended. */
+export const RoutineStopPayloadSchema = RoutineTargetPayloadSchema.extend({ runId: z.string().min(1) });
+
+// The longest period one `routine.runs` answers for: a month with the days of the weeks around it.
+export const ROUTINE_RUNS_PERIOD_MS = 42 * 24 * 60 * 60_000;
+
+/* Every run due in a period, `to` not included and at most `ROUTINE_RUNS_PERIOD_MS` long, of one project or of all: the days `routine.list` is too short for. */
+export const RoutineRunsPayloadSchema = z.object({
+    projectId: ProjectIdSchema.optional(),
+    from: z.number().int().nonnegative(),
+    to: z.number().int().nonnegative()
+});
+export type RoutineRunsPayload = z.infer<typeof RoutineRunsPayloadSchema>;
+
+// Newest first, only of routines that still exist.
+export const RoutineRunsResultSchema = z.object({ runs: z.array(RoutineRunSchema) });
+export type RoutineRunsResult = z.infer<typeof RoutineRunsResultSchema>;
+
 /* The skills an agent would run in a project, for a routine's prompt before any chat of it exists. */
 export const RoutineSkillsPayloadSchema = z.object({
     projectId: ProjectIdSchema,
@@ -302,6 +322,8 @@ export const ROUTINE_REQUEST_SCHEMAS = {
     'routine.pause': { payload: RoutineTargetPayloadSchema, result: EmptySchema },
     'routine.resume': { payload: RoutineTargetPayloadSchema, result: EmptySchema },
     'routine.runNow': { payload: RoutineTargetPayloadSchema, result: RoutineRunNowResultSchema },
+    'routine.stop': { payload: RoutineStopPayloadSchema, result: EmptySchema },
+    'routine.runs': { payload: RoutineRunsPayloadSchema, result: RoutineRunsResultSchema },
     'routine.remove': { payload: RoutineRemovePayloadSchema, result: EmptySchema },
     'routine.watch': { payload: EmptySchema, result: EmptySchema },
     'routine.unwatch': { payload: EmptySchema, result: EmptySchema },

@@ -22,7 +22,9 @@ let outbox: OutboxStore;
 let started: AgentRunStart[];
 let continued: Array<{ chatId: string; message: RunMessage }>;
 let chats: Map<string, Pick<ChatInfo, 'status'> & Partial<ChatInfo>>;
-let commands: Array<{ resolve: (result: CommandResult) => void }>;
+let commands: Array<{ resolve: (result: CommandResult) => void; stops: number }>;
+let stopped: string[];
+let onDeliver: () => Promise<void>;
 let launches: RoutineLaunches;
 let delivered: string[];
 let adapted: Array<{ chatId: string; provider: string; model: string | undefined; account: string | undefined }>;
@@ -84,14 +86,25 @@ async function build(): Promise<{ routines: Routines; store: RoutineStore; runs:
             adapt: (chatId, routine, account) => {
                 adapted.push({ chatId, provider: routine.provider, model: routine.selection?.model, account });
                 return adaptable;
+            },
+            stop: async (chatId) => {
+                stopped.push(chatId);
             }
         },
         accountsOf: () => projectAccounts,
         commands: {
-            run: () =>
-                new Promise((resolve) => {
-                    commands.push({ resolve });
-                })
+            run: () => {
+                const { promise, resolve } = Promise.withResolvers<CommandResult>();
+                const command = { resolve, stops: 0 };
+                commands.push(command);
+
+                return {
+                    ended: promise,
+                    stop: async () => {
+                        command.stops += 1;
+                    }
+                };
+            }
         },
         launches,
         output: {
@@ -99,6 +112,7 @@ async function build(): Promise<{ routines: Routines; store: RoutineStore; runs:
             byRun: () => new Map(),
             deliver: async ({ requestId }) => {
                 delivered.push(requestId);
+                await onDeliver();
             }
         },
         machineId: 'machine',
@@ -143,6 +157,8 @@ beforeEach(async () => {
     continued = [];
     chats = new Map();
     commands = [];
+    stopped = [];
+    onDeliver = async () => undefined;
     launches = { approved: async () => false, run: async () => ({ outcome: 'held' }) };
     delivered = [];
     adapted = [];
@@ -799,6 +815,90 @@ describe('the account', () => {
         expect((await routines.list()).accounts).toEqual({});
         projectAccounts = { claude: { off: ['claude_work'] } };
         expect((await routines.list()).accounts).toEqual({ [PROJECT]: { claude: { off: ['claude_work'] } } });
+    });
+});
+
+describe('a stop by a person', () => {
+    test('ends the run of an agent at once, whatever its chat says after', async () => {
+        const { routines, runs } = await build();
+        await routines.save(PROJECT, 0, morning, false);
+        const { runId } = await routines.runNow(PROJECT, 'morning');
+        const { chatId } = started[0]!;
+        const usage = { turns: 0 };
+        await routines.observe(chatId, { status: 'idle', usage, limit: { kind: 'usage' }, resumeAt: 123 } as ChatInfo);
+        chats.set(chatId, { status: 'idle', usage: usage as ChatInfo['usage'], limit: { kind: 'usage' } as ChatInfo['limit'], resumeAt: 123 });
+
+        await routines.stop(PROJECT, 'morning', runId!);
+        expect(stopped).toEqual([chatId]);
+
+        await routines.observe(chatId, { status: 'exited', usage } as ChatInfo);
+        const run = runs.get(runId!);
+        expect(run).toMatchObject({ state: 'failed', stopped: true, error: 'Stopped by a person', endedAt: now });
+        expect(run?.limitUntil).toBeUndefined();
+        expect((await routines.runNow(PROJECT, 'morning')).outcome).toBe('started');
+    });
+
+    test('keeps a routine busy until the command is gone, and delivers what it printed', async () => {
+        const { routines, runs } = await build();
+        await routines.save(PROJECT, 0, nightly, false);
+        const { runId } = await routines.runNow(PROJECT, 'e2e');
+        await routines.stop(PROJECT, 'e2e', runId!);
+        expect(commands[0]!.stops).toBe(1);
+        expect((await routines.runNow(PROJECT, 'e2e')).outcome).toBe('busy');
+
+        const ended = nextChange();
+        commands[0]!.resolve({ exitCode: 143, output: new TextEncoder().encode('12 pass') });
+        await ended;
+        expect(delivered).toEqual([runId!]);
+        expect(runs.get(runId!)).toMatchObject({ state: 'failed', stopped: true, exitCode: 143, error: 'Stopped by a person' });
+    });
+
+    test('leaves the outcome of a command that ended by itself, while its output is still on its way', async () => {
+        const { routines, runs } = await build();
+        await routines.save(PROJECT, 0, nightly, false);
+        const { runId } = await routines.runNow(PROJECT, 'e2e');
+        onDeliver = () => routines.stop(PROJECT, 'e2e', runId!);
+
+        const ended = nextChange();
+        commands[0]!.resolve({ exitCode: 0, output: new TextEncoder().encode('12 pass') });
+        await ended;
+        expect(runs.get(runId!)).toMatchObject({ state: 'done', exitCode: 0 });
+    });
+
+    test('changes nothing of a run that ended, and refuses one of another routine', async () => {
+        const { routines, runs } = await build();
+        await routines.save(PROJECT, 0, morning, false);
+        const { runId } = await routines.runNow(PROJECT, 'morning');
+        await routines.startFailed(started[0]!.chatId, 'gone');
+
+        await routines.stop(PROJECT, 'morning', runId!);
+        expect(stopped).toEqual([]);
+        expect(runs.get(runId!)?.error).toBe('gone');
+        await expect(routines.stop(PROJECT, 'e2e', runId!)).rejects.toMatchObject({ code: 'routine-not-found' });
+    });
+});
+
+describe('the runs of a period', () => {
+    test('go back further than the list, and leave out what a removed routine ran', async () => {
+        const { routines, runs } = await build();
+        const { rev } = await routines.save(PROJECT, 0, morning, false);
+        const day = (date: number): number => zonedTime(2026, 9, date, 9, 0, ZONE);
+
+        for (const [runId, routineId, due] of [
+            ['run-1', 'morning', day(1)],
+            ['run-2', 'morning', day(7)],
+            ['run-3', 'morning', day(8)],
+            ['run-4', 'gone', day(2)]
+        ] as const) {
+            await runs.put({ runId, routineId, projectId: PROJECT, kind: 'scheduled', due, at: due, state: 'done' });
+        }
+
+        const found = await routines.runsIn({ from: day(1), to: day(8) });
+        expect(found.map((run) => run.runId)).toEqual(['run-2', 'run-1']);
+        expect((await routines.list()).routines[0]?.runs).toEqual([]);
+
+        await routines.remove(PROJECT, rev, 'morning');
+        expect(await routines.runsIn({ projectId: PROJECT, from: day(1), to: day(8) })).toEqual([]);
     });
 });
 

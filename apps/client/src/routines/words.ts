@@ -1,8 +1,8 @@
-import { formatClock, formatDateTime, formatDay, formatDuration, formatElapsedShort } from '@adecore/ui/format';
+import { formatClock, formatDateTime, formatDay, formatDuration } from '@adecore/ui/format';
 import { isDeclined, type CronProblem, type RoutineEntry, type RoutineRun, type RoutineSchedule } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { weekdayWords } from '@/format/weekday';
-import { awaitsApproval, type AgendaBlock, type CellItem } from '@/routines/agenda';
+import { awaitsApproval } from '@/routines/run-looks';
 
 /* A time of a schedule, `HH:MM` on the machine's clock, written the way the region writes a clock. */
 export function clockWords(time: string): string {
@@ -91,46 +91,6 @@ export function cronProblemWords(problem: CronProblem): string {
     }
 }
 
-export function blockWords(block: AgendaBlock, timeZone: string): string {
-    const t = (key: string, values?: Record<string, string>): string => i18next.t(`routines:chip.${key}`, values ?? {});
-    const run = block.run;
-    const time = formatClock(run?.at ?? block.at, timeZone);
-    switch (block.look) {
-        case 'done':
-        case 'waited':
-            return run?.endedAt === undefined ? time : t('took', { time, duration: formatElapsedShort(run.endedAt - run.at) });
-        case 'waiting':
-            return t('needsYou');
-        case 'caught-up':
-            return t('woke', { time });
-        case 'limit':
-            return t('limit');
-        case 'failed':
-            return t('failed');
-        case 'skipped':
-            return t('skipped');
-        case 'paused':
-            return t('paused');
-        case 'running':
-        case 'next':
-            return time;
-    }
-}
-
-/* What a folded chip of a day says: `9 runs · 1 failed`, or `every hour until 17:00` or `5 more until 17:00` for the times still to come. */
-export function foldWords(item: Exclude<CellItem, { kind: 'block' }>, timeZone: string): string {
-    if (item.kind === 'coming') {
-        const last = formatClock(item.blocks[item.blocks.length - 1]!.at, timeZone);
-
-        if (item.every === null) {
-            return i18next.t('routines:chip.comingCount', { count: item.blocks.length, to: last });
-        }
-        return i18next.t('routines:chip.coming', { every: everyWords(item.every), to: item.to === null ? last : clockWords(item.to) });
-    }
-    const runs = i18next.t('routines:chip.runs', { count: item.blocks.length });
-    return item.failed === 0 ? runs : i18next.t('routines:chip.runsFailed', { runs, count: item.failed });
-}
-
 /* A moment on the machine's clock with its weekday: `Mon 09:00`. */
 export function weekdayClock(at: number, timeZone: string): string {
     return formatDateTime(at, { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone });
@@ -146,17 +106,14 @@ export function dayClockWords(at: number, timeZone: string): string {
     return formatDateTime(at, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone });
 }
 
-/* `failure` is the failed run this person has yet to look at. */
-export function rowStatus(entry: RoutineEntry, timeZone: string, failure: RoutineRun | null = null): { tone: 'needs' | 'failed' | 'muted'; text: string } {
+/* How a routine stands, for its node. */
+export function rowStatus(entry: RoutineEntry, timeZone: string): { tone: 'needs' | 'muted'; text: string } {
     const waiting = entry.runs.find((run) => run.state === 'needs-you');
     if (waiting !== undefined) {
         return { tone: 'needs', text: i18next.t('routines:row.waits', { time: weekdayClock(waiting.at, timeZone) }) };
     }
     if (awaitsApproval(entry)) {
         return { tone: 'needs', text: i18next.t('routines:row.held') };
-    }
-    if (failure !== null) {
-        return { tone: 'failed', text: i18next.t('routines:row.failed', { time: weekdayClock(failure.at, timeZone) }) };
     }
     if (isDeclined(entry)) {
         return { tone: 'muted', text: i18next.t('routines:row.declined') };
@@ -185,6 +142,9 @@ export function runWords(run: RoutineRun, timeZone: string): string {
         case 'limit':
             return run.limitUntil === undefined ? t('limit') : t('limitUntil', { time: weekdayClock(run.limitUntil, timeZone) });
         case 'failed':
+            if (run.stopped === true) {
+                return t('stopped');
+            }
             if (run.error !== undefined && run.error !== '') {
                 return t('failedWith', { error: run.error });
             }

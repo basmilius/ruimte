@@ -14,7 +14,6 @@ import { ATTENTION_DIALOGS } from '@/overview/dialogs';
 import { PALETTE_WORKSPACE_DIALOGS } from '@/palette/workspace-dialogs';
 import { PROJECT_DIALOGS } from '@/project/dialogs';
 import { workspaceDialogs } from '@/registry/dialogs';
-import { ROUTINE_DIALOGS } from '@/routines/dialogs';
 import { VIEW_DIALOGS } from '@/views/dialogs';
 import { WORKTREE_DIALOGS } from '@/worktrees/dialogs';
 
@@ -34,7 +33,6 @@ export function installWorkspaceDialogs(): void {
         ...PROJECT_DIALOGS,
         ...MACHINE_DIALOGS,
         ...DEVICE_DIALOGS,
-        ...ROUTINE_DIALOGS,
         ...DESIGN_DIALOGS,
         ...ATTENTION_DIALOGS,
         ...PALETTE_WORKSPACE_DIALOGS,

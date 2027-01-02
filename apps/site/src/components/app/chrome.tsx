@@ -188,14 +188,14 @@ export function TopRow({ view, trailing }: { readonly view?: { readonly icon: Si
 }
 
 /** The panels with a button in the rail (`wiring/panels.ts`, `toolbar: true`). */
-export type RailPanel = 'files' | 'git' | 'databases' | 'devices' | 'output';
+export type RailPanel = 'files' | 'git' | 'databases' | 'devices' | 'output' | 'routines';
 
 function RailSeparator() {
     return <span className="my-1 h-px w-5 shrink-0 bg-border" />;
 }
 
 /**
- * `shell/ShellRail.tsx`: search, the launches, the panels and Routines, and at the foot the capture button,
+ * `shell/ShellRail.tsx`: search, the launches and the panels, and at the foot the capture button,
  * Usage and Settings. An extension's panel gets a toggle in a group of its own, after Routines
  * (`PanelControls.tsx`). `capture` is the capture button while its picker is open (`open`) or while a view
  * or node is recorded (the time, under a red dot, `capture/CaptureButton.tsx`).
@@ -228,7 +228,7 @@ export function Rail({
             <IconButton icon={TabletSmartphone} active={panel === 'devices'} />
             <RailSeparator />
             <IconButton icon={Package} active={panel === 'output'} />
-            <IconButton icon={Clock} />
+            <IconButton icon={Clock} active={panel === 'routines'} />
             {extension && (
                 <>
                     <RailSeparator />

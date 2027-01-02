@@ -11,17 +11,17 @@ import type { Rect } from '@/canvas-model/math';
 import { HiddenChat } from '@/nodes/HiddenChat';
 import { ArtifactOnCanvas } from '@/output/ArtifactNode';
 import { OutputShownBesideContext } from '@/output/chat-scope';
-import { lookOfRun, type BlockLook } from '@/routines/agenda';
 import { besideLayout, type BesideCard } from '@/routines/beside-layout';
 import { LookIcon } from '@/routines/look';
 import { useRoutineList } from '@/routines/routine-list';
+import { lookOfRun, type RunLook } from '@/routines/run-looks';
 import { useRunsHidden } from '@/routines/runs-hidden';
 import { dayWords, runWords } from '@/routines/words';
 import { useCanvas } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useProject } from '@/state/project';
 import { lastFailure, markFailureSeen } from '@/state/routine-failures';
-import { showRoutine } from '@/state/routines-stage';
+import { showRoutine } from '@/state/routines-panel';
 import { OPEN_H } from '@/surface/canvas/beside-metrics';
 import { CHROME_H, FRAME, frameStyle, HEADER, HEADER_MIDDLE } from '@/surface/canvas/derived-card-look';
 import { CardLine } from '@/surface/canvas/DerivedCardLook';
@@ -36,7 +36,7 @@ const OUTPUT_EDGES: readonly ResizeEdge[] = ['e', 's', 'se'];
 /* A run card sets the width of its whole column, whose cards stack by the layout's heights. */
 const RUN_EDGES: readonly ResizeEdge[] = ['e'];
 
-const DOT: Record<BlockLook, string> = {
+const DOT: Record<RunLook, string> = {
     done: 'bg-positive',
     waited: 'bg-positive',
     'caught-up': 'bg-positive',
@@ -45,6 +45,7 @@ const DOT: Record<BlockLook, string> = {
     limit: 'bg-status-error',
     failed: 'bg-status-error',
     skipped: 'border border-border-strong',
+    stopped: 'border border-border-strong',
     paused: 'border border-border-strong',
     next: 'border border-border-strong'
 };
@@ -147,7 +148,7 @@ export function RoutineBeside({ id, z }: { id: string; z: number }) {
                     artifactId={entry.artifactId}
                     accent={accent}
                     onMeasure={(h) => setOpenHeights((last) => (last[card.run.runId] === h ? last : { ...last, [card.run.runId]: h }))}
-                    onShow={() => showRoutine(target, card.run.runId)}
+                    onShow={() => showRoutine(target, { runId: card.run.runId })}
                     onCollapse={() => setPicked(null)}
                 />
             ) : (

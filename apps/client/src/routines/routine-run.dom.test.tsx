@@ -13,7 +13,7 @@ import {
 } from '@ruimte/contracts';
 import { act } from 'react';
 import { openRoutineForm } from '@/routines/form-state';
-import { showRoutine, useRoutinesStage } from '@/state/routines-stage';
+import { changeRoutineCard, showRoutine } from '@/state/routines-panel';
 import { TransportError } from '@/transport-api/transport';
 import { chatInfoOf } from '../../testing/chat-info';
 import { clickOn, layOutChat, mount, openSubmenu, pressKey, until, type Mounted } from '../../testing/dom';
@@ -95,7 +95,7 @@ function saves(): Array<RequestMap['routine.save']['payload']> {
     return machine.requests('routine.save');
 }
 
-/* The pill, by the name of the model it shows. A form lies over the page of its routine, which has a pill too. */
+/* The pill, by the name of the model it shows. */
 function pill(modelName: string): HTMLButtonElement | null {
     const shown = document.querySelector('form') ?? document;
 
@@ -127,15 +127,20 @@ function notice(): string | null {
     return [...document.querySelectorAll('[role="status"]')].map((row) => row.textContent ?? '').find((words) => words.includes('account')) ?? null;
 }
 
-async function openDetail(entry: RoutineEntry): Promise<void> {
+async function openCard(entry: RoutineEntry): Promise<void> {
     stored = entry;
     await page.renderApp();
     await act(async () => showRoutine({ projectId: entry.projectId, routineId: entry.routine.id }));
-    await until(() => document.querySelector('section[aria-label="What this routine does"]') !== null);
+}
+
+async function openSettings(entry: RoutineEntry): Promise<void> {
+    await openCard(entry);
+    await act(async () => changeRoutineCard({ expanded: true, tab: 'settings' }));
+    await until(() => document.querySelector('[role="group"][aria-label="Instructions"]') !== null);
 }
 
 async function openForm(entry: RoutineEntry): Promise<HTMLFormElement> {
-    await openDetail(entry);
+    await openCard(entry);
     await act(async () => openRoutineForm({ projectId: entry.projectId, editing: entry }));
     await until(() => document.querySelector('form') !== null);
 
@@ -186,7 +191,6 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-    await act(async () => useRoutinesStage.setState({ open: false, week: 0, filter: 'project', routine: null, runId: null }));
     await page.unmount();
     workspace.close();
     setSystemTime();
@@ -222,7 +226,7 @@ test('a run of another project than the open one has what its chat saved in its 
 
     try {
         const run: RoutineRun = { runId: 'run-1', routineId: ROUTINE.id, projectId: digest.projectId, kind: 'manual', due: 1, at: 1, state: 'done', chatId };
-        await openDetail(entryOf({ projectId: digest.projectId, projectName: 'Vinyl', runs: [run] }));
+        await openCard(entryOf({ projectId: digest.projectId, projectName: 'Vinyl', runs: [run] }));
         await until(() => document.querySelector('button[aria-label^="Vinyl digest, "]') !== null);
     } finally {
         restoreLayout();
@@ -360,10 +364,10 @@ describe('the pill in the form of a routine', () => {
     });
 });
 
-describe('the pill on the page of a routine', () => {
+describe('the pill in the settings of a routine', () => {
     test('saves a pick at once and keeps every other field', async () => {
         const routine = { ...ROUTINE, fromLater: { kept: true } } as AgentRoutine;
-        await openDetail(entryOf({ routine, shared: true, local: { account: 'claude_work' } }));
+        await openSettings(entryOf({ routine, shared: true, local: { account: 'claude_work' } }));
         await pick('Opus', 'Sonnet');
         await until(() => saves().length === 1);
 
@@ -388,7 +392,7 @@ describe('the pill on the page of a routine', () => {
 
             return { rev, routineId: routine.id };
         });
-        await openDetail(entryOf());
+        await openSettings(entryOf());
         await pick('Opus', 'Sonnet');
         await pick('Sonnet', 'High');
         await pickIn('Sonnet', 'Permission', 'Full access');
@@ -409,7 +413,7 @@ describe('the pill on the page of a routine', () => {
         machine.answer('routine.save', () => {
             throw new TransportError('rev-conflict', 'The project moved on', { request: 'routine.save' });
         });
-        await openDetail(entryOf());
+        await openSettings(entryOf());
         await pick('Opus', 'Sonnet');
         await until(() => document.querySelector('[role="alert"]') !== null);
 
@@ -419,14 +423,14 @@ describe('the pill on the page of a routine', () => {
     });
 
     test('cannot be used while the routine waits for approval, since a save would approve it', async () => {
-        await openDetail(entryOf({ approved: false, held: 'outside' }));
+        await openSettings(entryOf({ approved: false, held: 'outside' }));
         await until(() => pill('Opus') !== null);
 
         expect(pill('Opus')!.disabled).toBe(true);
     });
 
     test('says when its account left the machine or was turned off', async () => {
-        await openDetail(entryOf({ local: { account: 'claude_old' } }));
+        await openSettings(entryOf({ local: { account: 'claude_old' } }));
         await until(() => notice() !== null);
         expect(notice()).toBe('This account is no longer on this machine. Pick another one.');
 
@@ -437,7 +441,7 @@ describe('the pill on the page of a routine', () => {
 
     test('follows the accounts of the project the routine is in, also when another one is open', async () => {
         rules = { 'project-borealis': { claude: { off: ['claude_work'] } } };
-        await openDetail(entryOf({ projectId: 'project-borealis', projectName: 'Borealis', local: { account: 'claude_work' } }));
+        await openSettings(entryOf({ projectId: 'project-borealis', projectName: 'Borealis', local: { account: 'claude_work' } }));
 
         await until(() => notice() !== null);
         expect(notice()).toBe('This project does not use this account. Pick another one.');
