@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { ManualClock } from '@adecore/agents/testing';
-import { EXTENSION_API_VERSION, type ProjectContent } from '@ruimte/contracts';
+import { EXTENSION_API_VERSION, type ProjectContent, type RuntimeMode } from '@ruimte/contracts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import { markDrawnChat } from '../projects/drawn-chat.ts';
@@ -50,13 +50,14 @@ beforeEach(async () => {
 
 afterEach(() => stopAll([daemon], store, root));
 
-async function extensionOn(host: AgentHost): Promise<ExtensionHost> {
+async function extensionOn(host: AgentHost, pickedMode: () => RuntimeMode | undefined = () => undefined): Promise<ExtensionHost> {
     const extensions = new ExtensionStore(home);
     const starter = extensionChatStarter({
         host,
         actions: serverActions,
         folderOf: (id) => store.index.folderOf(id),
         projectOfFolder: (folder) => store.index.projectOfFolder(folder),
+        pickedMode,
         markDrawn: (id, viewId, extensionId) => markDrawnChat(store, id, viewId, extensionId)
     });
     const extensionHost = new ExtensionHost({ store: extensions, machine: machineWith({ chats: { start: starter } }) });
@@ -81,6 +82,20 @@ describe('an extension starts a chat', () => {
         expect(daemon.outbox.owed('start-agent', nodeId)).toMatchObject({
             payload: { node: 'chat', provider: 'claude', runtimeMode: 'full-access', ceiling: 'full-access' }
         });
+    });
+
+    test('in the mode the person picked for new chats when it names none, and in the one of the CLI until a person picked', async () => {
+        const modes: (RuntimeMode | undefined)[] = [];
+
+        for (const picked of ['auto', undefined] as const) {
+            const extensions = await extensionOn(daemon.host, () => picked);
+            const { nodeId } = await extensions.calls.startAgent(ID, { projectId, prompt: 'Hello' });
+            const owed = daemon.outbox.owed('start-agent', nodeId) as { payload: { runtimeMode?: RuntimeMode } };
+
+            modes.push(owed.payload.runtimeMode);
+        }
+
+        expect(modes).toEqual(['auto', undefined]);
     });
 
     test("in another project's folder, as a view of that project, and in none it does not know", async () => {

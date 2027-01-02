@@ -37,6 +37,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 - `near` is `beside`, and takes one node: `canvas.createNote(text, { beside: node })`. It took a list and used the first. That goes for every call that makes a node, for `agents.start` and for `terminals.open`.
 - `agents.start` takes a `model` and an `effort`, as `chats.configure` does, and a `worktree` with `worktrees.write`. It answers `{ id, worktree }`. See [Starting a chat](/docs/extensions/chats-and-agents#starting-a-chat).
+- Without a `mode`, `agents.start` in the server part starts in the mode the person picked for new chats, as the client did. It took the default of the CLI.
 - A chat goes to one place. `agents.start` with `folder` and `hidden` together, or either of them with `view` or `beside`, throws, where it left out what did not fit.
 
 ### One set of events

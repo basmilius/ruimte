@@ -58,6 +58,7 @@ function starterOn(host: AgentHost): ReturnType<typeof extensionChatStarter> {
         actions: serverActions,
         folderOf: (id) => store.index.folderOf(id),
         projectOfFolder: (place) => store.index.projectOfFolder(place),
+        pickedMode: () => undefined,
         markDrawn: (id, viewId, extensionId) => markDrawnChat(store, id, viewId, extensionId)
     });
 }

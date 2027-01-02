@@ -943,8 +943,9 @@ export interface ProjectAgents {
     run(prompt: string, options?: AgentRunOptions): Promise<Result<{ text: string }>>;
     /**
      * Needs `agents.start`. A chat a person sees and can stop: on a canvas, or a view of its own in the sidebar. It starts in
-     * `mode`, and the person changes it from there. Without one, `client/` takes the mode the person picked for new chats and
-     * `server/` the CLI's own default.
+     * `mode`, and the person changes it from there. Without one it is the mode the person picked for new chats, on
+     * both sides and also with no window open. The machine keeps the newest pick of the person's clients, and until one ever connected
+     * it is the CLI's own default.
      *
      * With `worktree` it works in a git worktree, like an agent a person's agent starts in one: the folders the person added to the
      * project come along, and so do the launches that run before such a chat. A start that fails takes the worktree it made away

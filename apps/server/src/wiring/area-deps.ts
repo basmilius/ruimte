@@ -119,6 +119,7 @@ export function chatDeps(input: AreaInput): ChatDeps {
 
     return {
         manager: chats,
+        newChatMode: stores.newChatMode,
         providers: providers.providers,
         beforeKill: (chatId) => stores.lifecycle.emit('closed', chatId),
         stopNode: work.endChildren.stopNode,

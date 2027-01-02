@@ -11,6 +11,7 @@ import { artifactReport } from '../artifacts/artifact-report.ts';
 import { bestEffort } from '../best-effort.ts';
 import { ChatManager } from '../chat/chat-manager.ts';
 import { MoveJournal } from '../chat/move-journal.ts';
+import { NewChatModeStore } from '../chat/new-chat-mode.ts';
 import { ruimteUiSources, type UiSourceHosts } from '../chat/ui-sources.ts';
 import type { ComputerUse } from '../computer/computer-use.ts';
 import { ComputerUseStore } from '../computer/store.ts';
@@ -86,6 +87,7 @@ export interface AgentStores {
     computerStore: ComputerUseStore;
     /* The chat moves under way, which the next start finishes. */
     chatMoves: MoveJournal;
+    newChatMode: NewChatModeStore;
 }
 
 export async function loadAgentStores(home: string, clock: Clock): Promise<AgentStores> {
@@ -132,7 +134,8 @@ export async function loadAgentStores(home: string, clock: Clock): Promise<Agent
         commandApprovals,
         modeApprovals,
         computerStore,
-        chatMoves
+        chatMoves,
+        newChatMode: new NewChatModeStore(home)
     };
 }
 

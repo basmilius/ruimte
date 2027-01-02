@@ -390,6 +390,7 @@ const openWorld: OpenServerWorld = async (
         actions: serverActions,
         folderOf: (id) => projects.index.folderOf(id),
         projectOfFolder: (place) => projects.index.projectOfFolder(place),
+        pickedMode: () => undefined,
         markDrawn: (id, viewId, extensionId) => markDrawnChat(projects, id, viewId, extensionId)
     });
     const machine: ProjectCallMachine = {

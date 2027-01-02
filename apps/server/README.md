@@ -226,6 +226,7 @@ $RUIMTE_HOME/
   command-approvals/<hash>.json    0700, a command, launch or routine a person approved for a node, or a task for the project's worktrees
   command-approvals-unbound.json   the approvals made before a terminal's cwd was bound, each carried once to the cwd its node starts in
   editor-templates.json            0600, a person's live and postfix templates and template switches (src/templates/CLAUDE.md)
+  new-chat-mode.json               the permission mode a person picked for new chats, for the ones an extension starts with no client connected
   routine-runs/<runId>.json        what each run of a routine did here (src/routines/CLAUDE.md)
   routine-authors/<hash>.json      the agent chat that last made or changed a routine, for the approval card
   mode-approvals/<hash>.json       0700, the permission mode a person's save gave a terminal agent

@@ -1,5 +1,6 @@
 import { KeyedSerializer } from '@adecore/utils/async';
 import type { ActionRegistry } from '@ruimte/actions';
+import type { RuntimeMode } from '@ruimte/contracts';
 import { agentCallOf, extensionActionCall, type ServerActionContext } from '../actions/context.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import type { ExtensionChatsPort, StartedExtensionChat } from './calls/call.ts';
@@ -15,17 +16,19 @@ interface ExtensionChatDeps {
     actions: Pick<ActionRegistry<ServerActionContext>, 'execute'>;
     folderOf(projectId: string): string | null;
     projectOfFolder(folder: string): string | null;
+    /* The mode the person picked for new chats; undefined until a client ever said one. */
+    pickedMode(): RuntimeMode | undefined;
     /* Takes the chat view out of the sidebar as one this extension draws, which leaves it an ordinary chat otherwise. */
     markDrawn(projectId: string, viewId: string, extensionId: string): Promise<void>;
 }
 
 /*
  * Started as Voice starts one, by the extension actor: under the person's own CLI, an AI Chat, in the mode the extension
- * names, and with no canvas a view of its own. `check` goes along into the action, which calls it after each of its own awaits, so a turn off while it
+ * names or else the one the person picked for new chats, and with no canvas a view of its own. `check` goes along into the action, which calls it after each of its own awaits, so a turn off while it
  * waits makes nothing. With a `folder` it starts in the project the machine knows there, as a view of that project,
  * since an extension is trusted code that a person chose to run.
  */
-export function extensionChatStarter({ host, actions, folderOf, projectOfFolder, markDrawn }: ExtensionChatDeps): ExtensionChatsPort['start'] {
+export function extensionChatStarter({ host, actions, folderOf, projectOfFolder, pickedMode, markDrawn }: ExtensionChatDeps): ExtensionChatsPort['start'] {
     return async (id, start, check) => {
         const elsewhere = start.folder === undefined ? null : projectOfFolder(start.folder);
 
@@ -36,7 +39,7 @@ export function extensionChatStarter({ host, actions, folderOf, projectOfFolder,
         const projectId = elsewhere ?? start.projectId;
         // A canvas and a node beside it belong to the project the request came from, and a chat the extension draws stands on none.
         const { viewId, beside } = elsewhere === null && start.hidden !== true ? start : { viewId: undefined, beside: undefined };
-        const { provider, title, prompt, mode, model, effort, worktree } = start;
+        const { provider, title, prompt, mode = pickedMode(), model, effort, worktree } = start;
 
         if (worktree !== undefined && elsewhere !== null) {
             throw new ExtensionRefusal('invalid-input', 'agents.start: a worktree is one of the project in front, so leave out folder');

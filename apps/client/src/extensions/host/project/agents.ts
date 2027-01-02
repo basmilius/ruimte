@@ -1,4 +1,3 @@
-import { readChatPreferences } from '@adecore/agents-react/chat';
 import { missingPermissionMessage, type ExtensionResult } from '@ruimte/contracts';
 import { heldCopy } from '@/extensions/host/held-copy';
 import { stoppable, windowSaved, type ProjectCallHost, type WindowCalls } from '@/extensions/host/project/calls';
@@ -73,8 +72,8 @@ export function agentsCalls({ id, name, may }: ProjectCallHost): WindowCalls<'ag
                 ...(worktree === undefined ? {} : { worktree: worktree === true ? {} : worktree }),
                 ...(title === undefined ? {} : { title }),
                 ...(prompt === undefined ? {} : { prompt }),
-                // Without a mode of the extension's own, the chat starts in the one the person picked for new chats, as a chat they open does.
-                mode: mode ?? readChatPreferences().runtimeMode,
+                // Without one the machine takes the mode the person picked for new chats, which this client told it.
+                ...(mode === undefined ? {} : { mode }),
                 ...(folder === undefined ? {} : { folder }),
                 ...(hidden === true ? { hidden: true } : {})
             });

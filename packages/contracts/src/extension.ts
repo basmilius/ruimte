@@ -298,7 +298,7 @@ export const ExtensionAgentStartPayloadSchema = z.object({
     provider: z.string().optional(),
     title: z.string().max(200).optional(),
     prompt: z.string().optional(),
-    // The mode the chat starts in; without one the CLI's own default. A person changes it from there.
+    // The mode the chat starts in; without one the mode the person picked for new chats. A person changes it from there.
     mode: RuntimeModeSchema.optional(),
     // The folder of another project on the machine to start the chat in, instead of `projectId`.
     folder: z.string().min(1).optional(),

@@ -164,6 +164,7 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
             actions: later.actions(),
             folderOf: (projectId) => index().folderOf(projectId),
             projectOfFolder: (folder) => index().projectOfFolder(folder),
+            pickedMode: () => later.stores().newChatMode.get(),
             markDrawn: (projectId, viewId, extensionId) => markDrawnChat(later.projects().store, projectId, viewId, extensionId)
         })(...args);
     const terminals = new ExtensionTerminals(join(home, 'extension-terminals.json'));
