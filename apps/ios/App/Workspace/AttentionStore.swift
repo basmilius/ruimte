@@ -299,61 +299,104 @@ final class AttentionStore {
                 .map(\.nodeId))
     }
 
+    /// Asks for all three at once and takes each answer in as it arrives, so an event behind it is never overwritten by
+    /// an older list. Tasks of this actor start in order, and the machine answers the first two in that order.
     private func refresh() async {
-        var answered = false
+        let known = Set(statuses.keys)
+        let attention = Task { await readAttention() }
+        let sessions = Task { await readSessions() }
+        let chats = Task { await readChats() }
+        await withTaskCancellationHandler {
+            let answered = await attention.value
+            // Both are waited for before either is looked at, or a failed list would leave the other writing after a stop.
+            let shells = await sessions.value
+            let talks = await chats.value
+            if let shells, let talks, !Task.isCancelled {
+                // One that started while the lists were on their way may be in neither, and only its event told of it.
+                prune(to: shells.union(talks).union(Set(statuses.keys).subtracting(known)))
+            }
+            // Last, since it asks iOS for its notifications, which may take long to answer and holds up nothing here.
+            // A read that was called off holds what the machine said on an earlier link.
+            guard answered, !Task.isCancelled else { return }
+            // Gathered only now, or a push that came in during the lists would count as read and lose its notification.
+            await onUnread?(Set(pushEntries.values.filter { $0.readThrough < $0.issuedAt }.map(\.nodeId)))
+        } onCancel: {
+            attention.cancel()
+            sessions.cancel()
+            chats.cancel()
+        }
+    }
+
+    private func readAttention() async -> Bool {
         do {
             let snapshot = try await client.request(.pushAttention, payload: .object([:]))
                 .decoded(as: PushAttentionResult.self)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return false }
             marksFrom = snapshot.marksFrom.map(Double.init)
             marksTurns = snapshot.turns == true
             for entry in snapshot.entries { receivePush(entry) }
-            answered = true
-        } catch { report("Could not read what is unread", error) }
-        let known = Set(statuses.keys)
+            return true
+        } catch {
+            report("Could not read what is unread", error)
+            return false
+        }
+    }
+
+    /// The ids of the sessions the machine has, or nil when it could not be read.
+    private func readSessions() async -> Set<String>? {
         do {
             let sessions = try await client.request(.sessionList, payload: .object([:]))
                 .decoded(as: SessionListResult.self)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return nil }
             for session in sessions.sessions {
                 read(session.sessionId) {
                     $0.agent = session.agent.present
                     $0.shellExited = session.exited
                 }
             }
+            return Set(sessions.sessions.map(\.sessionId))
+        } catch {
+            report("Could not read the state of the sessions", error)
+            return nil
+        }
+    }
+
+    /// The ids of the chats the machine has, or nil when it could not be read.
+    private func readChats() async -> Set<String>? {
+        do {
             let chats = try await client.request(.chatList, payload: .object(["omitCommands": .bool(true)])).decoded(
                 as: ChatListResult.self)
-            guard !Task.isCancelled else { return }
-            // One that started while the lists were on their way may be in neither, and only its event told of it.
-            let ids = Set(sessions.sessions.map(\.sessionId) + chats.chats.map(\.chatId))
-                .union(Set(statuses.keys).subtracting(known))
+            guard !Task.isCancelled else { return nil }
             for chat in chats.chats {
                 receive(chat: chat.chatId, info: chat)
             }
-            // Written back only when an entry went, since every write tells every reader.
-            if let kept = Self.pruned(statuses, to: ids) { statuses = kept }
-            if let kept = Self.pruned(waits, to: ids) { waits = kept }
-            if !delegating.isSubset(of: ids) { delegating.formIntersection(ids) }
-            if let kept = Self.pruned(agents, to: ids) { agents = kept }
-            if let kept = Self.pruned(runs, to: ids) { runs = kept }
-            if let kept = Self.pruned(subagents, to: ids) { subagents = kept }
-            if let kept = Self.pruned(titles, to: ids) { titles = kept }
-            if let kept = Self.pruned(activity, to: ids) { activity = kept }
-            if let kept = Self.pruned(heldTasks, to: ids) { heldTasks = kept }
-            if let kept = Self.pruned(stops, to: ids) { stops = kept }
-            let timed = ids.union(pushEntries.keys)
-            if let kept = Self.pruned(stoppedAt, to: timed) { stoppedAt = kept }
-            if let kept = Self.pruned(endedAt, to: timed) { endedAt = kept }
-            if let kept = Self.pruned(readAt, to: timed) { readAt = kept }
-            if let kept = Self.pruned(readings, to: ids) { readings = kept }
-            let marked = ids.union(unreadPushIDs)
-            if !unseen.isSubset(of: marked) { unseen.formIntersection(marked) }
-        } catch { report("Could not read the state of the sessions", error) }
-        // Last, since it asks iOS for its notifications, which may take long to answer and holds up nothing here.
-        // A read that was called off holds what the machine said on an earlier link.
-        guard answered, !Task.isCancelled else { return }
-        // Gathered only now, or a push that came in during the lists would count as read and lose its notification.
-        await onUnread?(Set(pushEntries.values.filter { $0.readThrough < $0.issuedAt }.map(\.nodeId)))
+            return Set(chats.chats.map(\.chatId))
+        } catch {
+            report("Could not read the state of the chats", error)
+            return nil
+        }
+    }
+
+    /// Lets go of every node the machine no longer has. Written back only when an entry went, since every write tells
+    /// every reader.
+    private func prune(to ids: Set<String>) {
+        if let kept = Self.pruned(statuses, to: ids) { statuses = kept }
+        if let kept = Self.pruned(waits, to: ids) { waits = kept }
+        if !delegating.isSubset(of: ids) { delegating.formIntersection(ids) }
+        if let kept = Self.pruned(agents, to: ids) { agents = kept }
+        if let kept = Self.pruned(runs, to: ids) { runs = kept }
+        if let kept = Self.pruned(subagents, to: ids) { subagents = kept }
+        if let kept = Self.pruned(titles, to: ids) { titles = kept }
+        if let kept = Self.pruned(activity, to: ids) { activity = kept }
+        if let kept = Self.pruned(heldTasks, to: ids) { heldTasks = kept }
+        if let kept = Self.pruned(stops, to: ids) { stops = kept }
+        let timed = ids.union(pushEntries.keys)
+        if let kept = Self.pruned(stoppedAt, to: timed) { stoppedAt = kept }
+        if let kept = Self.pruned(endedAt, to: timed) { endedAt = kept }
+        if let kept = Self.pruned(readAt, to: timed) { readAt = kept }
+        if let kept = Self.pruned(readings, to: ids) { readings = kept }
+        let marked = ids.union(unreadPushIDs)
+        if !unseen.isSubset(of: marked) { unseen.formIntersection(marked) }
     }
 
     /// A read that was called off or lost its link says nothing here, since the next link reads again.

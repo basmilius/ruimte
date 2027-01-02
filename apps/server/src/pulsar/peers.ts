@@ -1,5 +1,4 @@
 import { isIPv6 } from 'node:net';
-import { wait } from '@adecore/utils/async';
 import { channelBinding, DIRECT_ATTEMPT_TIMEOUT_MS, DIRECT_BULK_CHANNEL_LABEL, DIRECT_CHANNEL_LABEL, sdpFingerprints } from '@ruimte/contracts';
 import type { IceServer, SignalEnvelope } from '@ruimte/pulsar';
 import type { RTCDataChannel, RTCPeerConnection } from 'werift';
@@ -9,13 +8,13 @@ import type { Timers } from '../timers.ts';
 import type { ClientAccess } from '../wire.ts';
 import { readTheLine } from './congestion.ts';
 import { directChannel, fromWerift, type DirectChannel } from './data-channel.ts';
+import { BROKER_GATHER_MS, gatherFirstRoutes, NEAR_GATHER_MS } from './first-routes.ts';
 import { preferDirect, routeSearch, type RouteChange } from './prefer-direct.ts';
 import { closePeer } from './relay-release.ts';
 import { checkWhenHeard } from './triggered-checks.ts';
 
 // Attempts that have not opened their channel yet, over every caller together.
 const MAX_OPEN_ATTEMPTS = 32;
-const INITIAL_GATHER_MS = 250;
 
 interface DirectPeersOptions {
     /* The STUN and TURN servers for one attempt, asked per offer because TURN credentials expire; empty gathers host candidates only. */
@@ -78,16 +77,17 @@ export class DirectPeers {
         this.log = options.log ?? console;
     }
 
-    receive(envelope: SignalEnvelope, reply: (envelope: SignalEnvelope) => void): void {
+    /* `near` for a signal that came to this machine itself rather than over the broker. */
+    receive(envelope: SignalEnvelope, reply: (envelope: SignalEnvelope) => void, near = false): void {
         const { connectionId, signal } = envelope;
         switch (signal.kind) {
             case 'offer':
                 if (this.isOpen(connectionId)) {
-                    this.reroute(connectionId, signal.sdp, reply);
+                    this.reroute(connectionId, signal.sdp, reply, near);
                     return;
                 }
 
-                void this.answer(connectionId, signal.sdp, reply).catch((e) => {
+                void this.answer(connectionId, signal.sdp, reply, near).catch((e) => {
                     this.log.warn('Answering a direct connection failed:', errorText(e));
                     this.end(connectionId, 'answering failed');
                 });
@@ -127,7 +127,7 @@ export class DirectPeers {
         }
     }
 
-    private async answer(connectionId: string, offerSdp: string, reply: (envelope: SignalEnvelope) => void): Promise<void> {
+    private async answer(connectionId: string, offerSdp: string, reply: (envelope: SignalEnvelope) => void, near: boolean): Promise<void> {
         const startedAt = performance.now();
         // Before the checks, so nothing awaits between them and the attempt they let in.
         const [createPeer, ipv6] = await Promise.all([this.options.createPeer ?? weriftPeer(), this.options.ipv6Routes()]);
@@ -225,7 +225,7 @@ export class DirectPeers {
             await peer.setRemoteDescription({ type: 'offer', sdp: offerSdp });
             readTheLine(peer);
             checkWhenHeard(peer);
-            const answerSdp = await describeRoutes(peer, current);
+            const answerSdp = await describeRoutes(peer, near, current);
 
             if (answerSdp === null) {
                 this.end(connectionId, 'no answer to send');
@@ -275,17 +275,23 @@ export class DirectPeers {
         });
     }
 
-    private reroute(connectionId: string, offerSdp: string, reply: (envelope: SignalEnvelope) => void): void {
+    private reroute(connectionId: string, offerSdp: string, reply: (envelope: SignalEnvelope) => void, near: boolean): void {
         const attempt = this.attempts.get(connectionId)!;
 
         attempt.rerouting = attempt.rerouting
-            .then(() => this.findAnotherRoute(connectionId, attempt, offerSdp, reply))
+            .then(() => this.findAnotherRoute(connectionId, attempt, offerSdp, reply, near))
             // The route it had may still work, and a connection without one ends by itself.
             .catch((e) => this.log.warn(`Direct connection ${tagOf(connectionId)} could not look for another route:`, errorText(e)));
     }
 
     /* The client moved to another network or lost its route: an ICE restart under the DTLS session and the channels there are. */
-    private async findAnotherRoute(connectionId: string, attempt: Attempt, offerSdp: string, reply: (envelope: SignalEnvelope) => void): Promise<void> {
+    private async findAnotherRoute(
+        connectionId: string,
+        attempt: Attempt,
+        offerSdp: string,
+        reply: (envelope: SignalEnvelope) => void,
+        near: boolean
+    ): Promise<void> {
         const { peer } = attempt;
         const current = (): boolean => this.attempts.get(connectionId) === attempt;
 
@@ -318,7 +324,7 @@ export class DirectPeers {
 
         // A search that comes after this one is the one to tell of a route.
         attempt.settleRoute = () => watching.unSubscribe();
-        const answerSdp = await describeRoutes(peer, current);
+        const answerSdp = await describeRoutes(peer, near, current);
 
         if (answerSdp !== null) {
             reply({ connectionId, signal: { kind: 'answer', sdp: answerSdp } });
@@ -430,25 +436,16 @@ async function until(ready: () => boolean): Promise<void> {
     }
 }
 
-// werift waits for every gather it starts inside setLocalDescription, including TURN retries.
-// Start them first so it can check the routes in the answer while the rest keep gathering.
-async function gatherInitialRoutes(peer: RTCPeerConnection): Promise<void> {
-    const gathering = Promise.allSettled(peer.iceTransports.map((transport) => transport.gather()));
-    const timer = new AbortController();
-    await Promise.race([gathering, wait(INITIAL_GATHER_MS, timer.signal)]);
-    timer.abort();
-}
-
 function fingerprintsOf(sdp: string): string {
     return JSON.stringify(sdpFingerprints(sdp));
 }
 
 /* Answers the offer that was just applied, with the routes found by then; null when there is nobody to answer any more. */
-async function describeRoutes(peer: RTCPeerConnection, current: () => boolean): Promise<string | null> {
+async function describeRoutes(peer: RTCPeerConnection, near: boolean, current: () => boolean): Promise<string | null> {
     const answer = await peer.createAnswer();
 
     if (peer.canTrickleIceCandidates) {
-        await gatherInitialRoutes(peer);
+        await gatherFirstRoutes(peer, near ? NEAR_GATHER_MS : BROKER_GATHER_MS);
     }
 
     if (!current()) {

@@ -495,7 +495,8 @@ final class AppRuntime {
                         machineID: machine.id, machineKey: machine.publicKey, signer: key, lan: lan, brokerURL: broker,
                         sockets: sockets),
                     iceServers: [.object(["urls": .string("stun:stun.cloudflare.com:3478")])], relayOnly: relayOnly,
-                    onCellular: connections.usesCellular, access: access, events: authenticatedEvents,
+                    onCellular: { [weak connections] in connections?.usesCellular == true }, access: access,
+                    events: authenticatedEvents,
                     attemptFailed: { route in
                         if route == .localNetwork {
                             lanDoors.skip(machineID: machine.id)

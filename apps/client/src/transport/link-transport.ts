@@ -1,5 +1,6 @@
 import { messageOf } from '@adecore/ui';
 import {
+    DIRECT_HANDSHAKE_FRAME_CHARS,
     EVENT_SCHEMAS,
     REQUEST_SCHEMAS,
     decodeBytesReply,
@@ -114,6 +115,8 @@ export interface Link {
 }
 
 export interface LinkEvents {
+    /* The frame that may travel right behind the proof, to a machine that keeps one until it let this client in; null for none. */
+    firstFrame?(): string | null;
     /* `signaled` says which way a direct connection's signals went, when they went over a route rather than the machine's own socket. */
     open(signaled?: SignalRoute): void;
     /* A text frame, or a binary one: a piece reply that asked for it or a live frame. */
@@ -483,6 +486,7 @@ export class LinkTransport implements PooledTransport {
         // Why the attempt ended before it opened, when the transport knows better than "it failed".
         let failedBecause: ReconnectReason | null = null;
         let gateTimer: ReturnType<typeof setTimeout> | null = null;
+        let gateAsked = false;
         const stopGateTimer = (): void => {
             if (gateTimer !== null) {
                 clearTimeout(gateTimer);
@@ -520,6 +524,11 @@ export class LinkTransport implements PooledTransport {
             }
         });
         const events: LinkEvents = {
+            firstFrame: () => {
+                gateAsked = gate.question.length < DIRECT_HANDSHAKE_FRAME_CHARS;
+
+                return gateAsked ? gate.question : null;
+            },
             open: (route) => {
                 if (this.linkToken === token) {
                     signaled = route ?? null;
@@ -583,6 +592,10 @@ export class LinkTransport implements PooledTransport {
                 events.close(i18next.t('machines:connection.noAnswer', { seconds: Math.round(this.gateTimeoutMs / 1000) }));
                 link?.close();
             }, this.gateTimeoutMs);
+
+            if (gateAsked) {
+                return;
+            }
 
             try {
                 gate.opened();

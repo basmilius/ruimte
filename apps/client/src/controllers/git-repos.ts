@@ -1,6 +1,6 @@
 import { messageOf } from '@adecore/ui';
 import { isPathBelow, relativeTo } from '@ruimte/contracts';
-import type { GitFile, GitRepo, GitRepoKind, GitStatus } from '@ruimte/contracts';
+import type { GitFile, GitRepo, GitRepoKind, GitStatus, GitWatchResult } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { watchGit } from '@/controllers/git-watch';
@@ -326,15 +326,16 @@ export function useGitCheckouts(refs: readonly GitCheckoutRef[]): GitCheckouts {
             const pace = paced(GIT_PANEL_PACE_MS, (status: GitStatus) => show(cwd, status));
             paces.set(cwd, pace);
             // The watch goes up before the first status, so a write in between is reported, not missed.
-            const watch = watchGit(cwd, () => void read(cwd));
-            void watch.answer.then((answer) => {
+            const take = (answer: GitWatchResult | undefined): void => {
                 if (answer?.status === undefined) {
                     void read(cwd);
                 } else {
                     show(cwd, answer.status);
                     pace.mark();
                 }
-            });
+            };
+            const watch = watchGit(cwd, take);
+            void watch.answer.then(take);
             return { cwd, watch, pace };
         });
         return () => {

@@ -252,19 +252,20 @@ describe('the list and the links', () => {
         expect(pool.ids()).not.toContain('daemon-idle');
     });
 
-    test('a link that opens for any reason is asked for its list, and one that only connects is not', () => {
+    test('each link is asked for its list once per time it opens, and never for another that opens', () => {
         const { source, set } = fakeLinks();
-        let refreshed = 0;
-        watchOpenLists(source, () => {
-            refreshed += 1;
-        });
-        expect(refreshed).toBe(1);
+        set('daemon-a', 'open');
+        const asked: string[] = [];
+        watchOpenLists(source, (endpointId) => asked.push(endpointId));
+        expect(asked).toEqual(['daemon-a']);
+
+        set('daemon-b', 'connecting');
+        set('daemon-b', 'open');
+        set('daemon-b', 'open');
+        expect(asked).toEqual(['daemon-a', 'daemon-b']);
 
         set('daemon-a', 'connecting');
-        expect(refreshed).toBe(1);
         set('daemon-a', 'open');
-        expect(refreshed).toBe(2);
-        set('daemon-a', 'open');
-        expect(refreshed).toBe(2);
+        expect(asked).toEqual(['daemon-a', 'daemon-b', 'daemon-a']);
     });
 });

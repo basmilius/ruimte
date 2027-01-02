@@ -29,6 +29,13 @@ public struct LiveWatch: Sendable {
         self.needs = needs
     }
 
+    /// The watches a machine holds before it answers them. What a read sent right behind one of these misses, the watch
+    /// tells, so the read need not wait a round trip for the answer.
+    private static let heldAtOnce: Set<WireRequest> = [
+        .projectWatch, .routineWatch, .deviceWatch, .clientWatch, .artifactWatch, .homeWatch,
+    ]
+    var isHeldAtOnce: Bool { Self.heldAtOnce.contains(start) }
+
     /// A watch whose stop is the `unwatch` beside its `watch`, as every area names the pair.
     public static func area(_ watch: WireRequest, payload: JSONValue = .object([:]), gated: Bool = false) -> LiveWatch {
         let name = watch.rawValue
@@ -266,10 +273,10 @@ public struct LiveEvent {
                 if renew {
                     await prepare?()
                     guard !Task.isCancelled, epoch == current else { break }
-                    await renewWatch()
+                    await renewWatchAndRead()
+                } else {
+                    await read?()
                 }
-                guard !Task.isCancelled, epoch == current else { break }
-                await read?()
                 guard !Task.isCancelled, epoch == current else { break }
                 armPoll()
             }
@@ -277,9 +284,30 @@ public struct LiveEvent {
         }
     }
 
+    private func renewWatchAndRead() async {
+        let current = epoch
+        spec = spec ?? watch()
+        guard spec?.isHeldAtOnce == true else {
+            await renewWatch()
+            guard !Task.isCancelled, epoch == current else { return }
+            await read?()
+            return
+        }
+        // It starts once this one waits for the answer to the watch, so the watch is on its way first.
+        let reading = Task { [weak self] in
+            guard let self, !Task.isCancelled, epoch == current else { return }
+            await read?()
+        }
+        await withTaskCancellationHandler {
+            await renewWatch()
+            await reading.value
+        } onCancel: {
+            reading.cancel()
+        }
+    }
+
     private func renewWatch() async {
-        guard let spec = spec ?? watch() else { return }
-        self.spec = spec
+        guard let spec else { return }
         if let needs = spec.needs, !client.machineAnswers(needs) { return }
         let held =
             lease

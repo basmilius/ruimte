@@ -83,6 +83,23 @@ describe('lanSignaling', () => {
         expect(await verifies(client.publicKey, signalMessage(client.publicKey, machine.publicKey, frame.envelope), frame.signature)).toBe(true);
     });
 
+    test('the word that an offer is withdrawn still leaves after the attempt closed, and nothing else does', async () => {
+        const { socket, signaling, proof } = setup();
+        socket.deliver(proof());
+        await settle();
+        signaling.send({ kind: 'offer', sdp: 'v=0' });
+        await settle();
+
+        signaling.send({ kind: 'candidate', candidate: 'late', sdpMid: '0', sdpMLineIndex: 0 });
+        signaling.send({ kind: 'close', reason: 'done' });
+        signaling.close();
+        await settle();
+        expect(socket.sent.slice(2)).toEqual([
+            expect.objectContaining({ envelope: { connectionId: 'attempt-0001', signal: { kind: 'close', reason: 'done' } } })
+        ]);
+        expect(socket.closed).toBe(true);
+    });
+
     test('a door with another key is refused, and the client key never leaves', async () => {
         const { socket, signaling, log, proof, sentClientKey } = setup();
         const stranger = newKey();
@@ -175,6 +192,20 @@ describe('lanSignaling', () => {
         expect(signals).toContainEqual({ kind: 'offer', sdp: 'v=0', access: { statement, label: 'Laptop' } });
         expect(signals).toContainEqual({ kind: 'candidate', candidate: '', sdpMid: null, sdpMLineIndex: null });
         expect(asked).toEqual([client.publicKey]);
+    });
+
+    test('an offer still waiting for its statement does not hold the door once the attempt closed', async () => {
+        const { socket, signaling, proof } = setup({ access: () => new Promise(() => undefined) });
+        socket.deliver(proof());
+        await settle();
+        signaling.send({ kind: 'offer', sdp: 'v=0' });
+        signaling.send({ kind: 'close', reason: 'done' });
+        signaling.close();
+        await settle();
+        expect(socket.sent.slice(1)).toEqual([
+            expect.objectContaining({ envelope: { connectionId: 'attempt-0001', signal: { kind: 'close', reason: 'done' } } })
+        ]);
+        expect(socket.closed).toBe(true);
     });
 
     test('closing lets go of the socket and reports nothing after', async () => {

@@ -104,6 +104,36 @@ describe('DelayCongestion', () => {
         expect(windows.at(-1)).toBeGreaterThan(Math.min(...windows) * 2);
     });
 
+    test('a longer route gets a round trip of its own instead of a queue that never goes', () => {
+        const growth = (tellsTheRoute: boolean) => {
+            let route = 'direct';
+            const congestion = new DelayCongestion(CHUNK_BYTES, () => (tellsTheRoute ? route : null));
+
+            for (let nowMs = 0; nowMs < 2_000; nowMs += 10) {
+                congestion.acknowledged({ nowMs, rttMs: 5, ackedBytes: congestion.window / 2, lostChunks: 0, windowFull: congestion.window < 200_000 });
+            }
+
+            route = 'relay';
+            const before = congestion.window;
+
+            // What left over the short route just before still says 5 ms.
+            for (let nowMs = 2_000; nowMs < 4_000; nowMs += 10) {
+                congestion.acknowledged({
+                    nowMs,
+                    rttMs: nowMs < 2_050 ? nowMs - 1_995 : 120,
+                    ackedBytes: congestion.window / 12,
+                    lostChunks: 0,
+                    windowFull: true
+                });
+            }
+
+            return congestion.window / before;
+        };
+
+        expect(growth(true)).toBeGreaterThan(2);
+        expect(growth(false)).toBeLessThan(1);
+    });
+
     test('a window nobody fills does not grow', () => {
         const congestion = new DelayCongestion(CHUNK_BYTES);
         const start = congestion.window;

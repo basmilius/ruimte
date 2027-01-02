@@ -150,6 +150,9 @@ export class Broker {
         const peer = new Peer(socket, addressKeyOf(address), name, this.now());
         this.peers.add(peer);
         this.socketsPerIp.set(peer.ip, (this.socketsPerIp.get(peer.ip) ?? 0) + 1);
+        // Before the hello, which changes nothing about the question and would cost the peer a round trip to wait for.
+        peer.nonce = randomBytes(24).toString('base64url');
+        this.send(peer, { type: 'challenge', broker: peer.name, nonce: peer.nonce });
         return peer;
     }
 
@@ -260,9 +263,7 @@ export class Broker {
         }
         peer.role = frame.role;
         peer.publicKey = frame.publicKey;
-        peer.nonce = randomBytes(24).toString('base64url');
         peer.state = 'challenged';
-        this.send(peer, { type: 'challenge', broker: peer.name, nonce: peer.nonce });
     }
 
     private relay(peer: Peer, frame: BrokerRelay, envelope: SignalEnvelope): void {

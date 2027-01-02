@@ -112,6 +112,19 @@ final class AttentionStoreTests: XCTestCase {
         XCTAssertTrue(store.unseen.isEmpty)
     }
 
+    /// Each wait for an answer is a round trip, which a phone on a slow line pays in full.
+    @MainActor func testTheThreeReadsLeaveTogetherAndInOrder() async {
+        let machine = ScriptedMachine.attention()
+        machine.hold(.pushAttention)
+        let store = AttentionStore(client: machine)
+        let refresh = NativeTaskDrain { store.start() }
+        defer { store.stop() }
+        await machine.waitForRequest(.chatList)
+        XCTAssertEqual(machine.requests, [.pushAttention, .sessionList, .chatList])
+        machine.release(.pushAttention)
+        await refresh.finish()
+    }
+
     /// What is not among them loses its notification.
     @MainActor func testAPushThatComesInDuringTheListsIsAmongTheUnread() async {
         let machine = ScriptedMachine.attention(.object(["entries": .array([entry("early", issued: 150, read: 0)])]))
@@ -142,6 +155,24 @@ final class AttentionStoreTests: XCTestCase {
         machine.release(.chatList)
         await refresh.finish()
         XCTAssertTrue(unread.isEmpty)
+    }
+
+    /// The refresh is over once every list it asked for is, or the one still on its way writes into a store that stopped.
+    @MainActor func testARefreshWaitsForTheChatsWhenTheSessionsCannotBeRead() async {
+        let machine = ScriptedMachine.attention(.object(["entries": .array([])]))
+        machine.refusals[.sessionList] = "internal"
+        machine.hold(.chatList)
+        let store = AttentionStore(client: machine)
+        var readUnread = false
+        store.onUnread = { _ in readUnread = true }
+        let refresh = NativeTaskDrain { store.start() }
+        defer { store.stop() }
+        await machine.waitForRequest(.chatList)
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertFalse(readUnread)
+        machine.release(.chatList)
+        await refresh.finish()
+        XCTAssertTrue(readUnread)
     }
 
     @MainActor func testAChatNobodyHasOpenSaysWhatItDoesThroughChatStatus() async {
