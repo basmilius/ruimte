@@ -15,6 +15,7 @@ import XCTest
             let group: String
             let detail: String?
             let trail: [Step]?
+            let searchOnly: Bool?
         }
 
         struct Step: Decodable {
@@ -32,6 +33,7 @@ import XCTest
             let text: String
             let chats: [String]
             let references: [String]
+            let names: [String: String]
         }
 
         let chatId: String
@@ -67,6 +69,105 @@ import XCTest
         XCTAssertEqual(
             offered.map { $0.trail.map { "\($0.kind) \($0.id) \($0.name)" } },
             fixture.referables.map { ($0.trail ?? []).map { "\($0.kind) \($0.id) \($0.name)" } })
+        XCTAssertEqual(offered.map(\.searchOnly), fixture.referables.map { $0.searchOnly ?? false })
+    }
+
+    func testANodeOfAnotherCanvasShowsUnderThatCanvasOnlyOnceAPersonSearches() throws {
+        let fixture = try fixture()
+        let items = ChatReferables.project(views: ProjectWire.stored(fixture.views), chatID: fixture.chatId)
+        func shown(_ query: String, exclude: [String] = []) -> [String] {
+            ChatReferables.suggestions(items, chatsOnly: false, query: query, exclude: exclude).map(\.id)
+        }
+        XCTAssertEqual(shown(""), fixture.referables.filter { $0.searchOnly != true }.map(\.id))
+        XCTAssertEqual(shown("research"), ["research", "archive", "old-research"])
+        XCTAssertEqual(shown("research", exclude: ["research"]), ["archive", "old-research"])
+        XCTAssertEqual(shown("lighter"), ["archive", "flyer", "flyer-later"])
+    }
+
+    func testAChipOfANodeOnAnotherCanvasNamesThatCanvas() throws {
+        let fixture = try fixture()
+        let items = ChatReferables.project(views: ProjectWire.stored(fixture.views), chatID: fixture.chatId)
+        let chips = ChatComposerChips(referables: items)
+        func label(_ id: String, spelled: String) -> String {
+            let look = chips.look(ChatDraftToken(range: NSRange(), value: id, kind: "#"), spelled: spelled)
+            return look.lead + look.label
+        }
+        XCTAssertEqual(label("research", spelled: "#Research"), "Research")
+        XCTAssertEqual(label("old-research", spelled: "#Research 2"), "Archive › Research 2")
+        let sent = ChatReferenceChip.look(
+            "old-research", chat: false, lookup: ChatReferenceLookup(items: items, known: true))
+        XCTAssertEqual(sent.trail.map(\.name), ["Archive"])
+    }
+
+    func testAPickedViewKeepsItsTitleInTheDraftAndATwinGetsANumber() {
+        let picked = [
+            ChatDraftReference(id: "a", title: "Research"), ChatDraftReference(id: "b", title: "Research 2"),
+        ]
+        XCTAssertEqual(ChatDraftSyntax.title(of: "a", named: "Renamed", beside: picked), "Research")
+        XCTAssertEqual(ChatDraftSyntax.title(of: "c", named: "Research", beside: picked), "Research 3")
+        XCTAssertEqual(ChatDraftSyntax.title(of: "c", named: "Other", beside: picked), "Other")
+    }
+
+    func testAPickThatHasAChipAlreadyKeepsItsTitle() {
+        let text = "#Archive has notes, check #Arc"
+        XCTAssertEqual(
+            ChatDraftSyntax.title(
+                of: "archive", named: "Archive", beside: [ChatDraftReference(id: "archive", title: "Archive")],
+                in: text, at: NSRange(location: (text as NSString).length, length: 0)), "Archive")
+    }
+
+    func testAPickWhoseNameHoldsCodeEndsTheSearchForANumber() {
+        XCTAssertEqual(
+            ChatDraftSyntax.title(
+                of: "client", named: "API `client`", beside: [ChatDraftReference(id: "api", title: "API")],
+                in: "#API", at: NSRange(location: 4, length: 0)), "API `client`")
+    }
+
+    func testANumberIsFreeOnlyWhereThePickReadsAsItsOwnChip() {
+        func title(_ text: String, beside picked: [ChatDraftReference], mentions: [String] = []) -> String {
+            ChatDraftSyntax.title(
+                of: "new", named: "Research", beside: picked, in: text,
+                at: NSRange(location: (text as NSString).length, length: 0), mentions: mentions)
+        }
+        let old = ChatDraftReference(id: "old", title: "Research")
+        let series = (2...20).map { "#Research \($0)" }.joined(separator: ", ")
+        XCTAssertEqual(title("#Research, \(series) and #Res", beside: [old]), "Research 21")
+        let task = ChatDraftReference(id: "task", title: "Task #Research 2")
+        XCTAssertEqual(title("#Research #Task #Res", beside: [old, task]), "Research 3")
+        // A file may go by the id of a view.
+        XCTAssertEqual(title("@new #Research 2 options, #Res", beside: [old], mentions: ["new"]), "Research 3")
+    }
+
+    func testAPickWhereNoChipCanStandLeavesTheOthersAsTheyAre() {
+        let old = ChatDraftReference(id: "old", title: "Research")
+        for text in ["#Research 2 options\n~~~\n", "#Research 2 options for #Task "] {
+            let title = ChatDraftSyntax.title(
+                of: "new", named: "Research", beside: [old, ChatDraftReference(id: "task", title: "Task #Research")],
+                in: text, at: NSRange(location: (text as NSString).length, length: 0))
+            let placed = ChatDraftSyntax.insertion(
+                text: text, selection: NSRange(location: (text as NSString).length, length: 0), kind: "#", value: title)
+            let references = [
+                old, ChatDraftReference(id: "task", title: "Task #Research"),
+                ChatDraftReference(id: "new", title: title),
+            ]
+            XCTAssertEqual(ChatDraftSyntax.presentReferences(in: placed.text, references: references).first, "old")
+        }
+    }
+
+    func testAPickReadsOnlyTheWordsAPersonWrote() {
+        let question = "~~~\nSee #Research"
+        let quotes = [ChatQuote(from: 0, to: (question as NSString).length)]
+        func title(_ answer: String, beside picked: [ChatDraftReference], mentions: [String] = []) -> String {
+            let text = question + "\n" + answer
+            return ChatDraftSyntax.title(
+                of: "new", named: "Research", beside: picked, in: text,
+                at: NSRange(location: (text as NSString).length, length: 0), mentions: mentions, outside: quotes)
+        }
+        XCTAssertEqual(title("#Res", beside: []), "Research")
+        XCTAssertEqual(
+            title("#Research 2 options with #Res", beside: [ChatDraftReference(id: "old", title: "Research")]),
+            "Research 3")
+        XCTAssertEqual(title("@notes #Research.md #Res", beside: [], mentions: ["notes #Research.md"]), "Research")
     }
 
     func testAReferenceWearsTheMarkItsSidebarRowWears() throws {
@@ -155,7 +256,71 @@ import XCTest
         XCTAssertEqual(payload.text("text").trimmingCharacters(in: .whitespaces), fixture.send.text)
         XCTAssertEqual(payload.list("chats").compactMap(\.stringValue), fixture.send.chats)
         XCTAssertEqual(payload.list("references").compactMap(\.stringValue), fixture.send.references)
+        XCTAssertEqual(payload["referenceNames"], .object(fixture.send.names.mapValues(JSONValue.string)))
         await model.composition.flush()
+    }
+
+    func testASecondPickNeverTakesTheWordsBehindTheFirstOrTheOtherWayAround() async throws {
+        let fixture = try fixture()
+        let client = ScriptedMachine()
+        let model = ChatModel(client: client, chatID: fixture.chatId, machineID: "machine", draftRoot: root)
+        model.connected = true
+        model.referenceSource = ChatReferenceSource(
+            items: { ChatReferables.project(views: ProjectWire.stored(fixture.views), chatID: fixture.chatId) },
+            viewReferences: { true })
+        func pick(_ id: String, at location: Int) async throws {
+            model.composition.selection = NSRange(location: location, length: 0)
+            await model.search("#", query: "Research")
+            model.chooseSuggestion(try XCTUnwrap(model.suggestions.first { $0.value == id }))
+        }
+        func sent() async throws -> JSONValue {
+            await model.send()
+            return try XCTUnwrap(client.sent.last { $0.type == .chatSend }?.payload)
+        }
+
+        // The number of the second pick stands in the text already, behind the first.
+        try await pick("research", at: 0)
+        model.draft += "2 options with #Res"
+        try await pick("old-research", at: (model.draft as NSString).length)
+        let behind = try await sent()
+        XCTAssertEqual(
+            behind.text("text").trimmingCharacters(in: .whitespaces), "#Research 2 options with #Research 3")
+        XCTAssertEqual(behind.list("references").compactMap(\.stringValue), ["research", "old-research"])
+        XCTAssertEqual(
+            behind["referenceNames"],
+            .object(["research": .string("Research"), "old-research": .string("Research 3")]))
+
+        // The first goes and comes back in front of words that would make it read as the second.
+        try await pick("research", at: 0)
+        try await pick("old-research", at: (model.draft as NSString).length)
+        model.draft = "2 options with #Research 2"
+        try await pick("research", at: 0)
+        let front = try await sent()
+        XCTAssertEqual(
+            front.text("text").trimmingCharacters(in: .whitespaces), "#Research 3 2 options with #Research 2")
+        XCTAssertEqual(front.list("references").compactMap(\.stringValue), ["research", "old-research"])
+        await model.composition.flush()
+    }
+
+    func testANodeNamedLikeItsCanvasKeepsItsPlaceWhenThereAreTooMany() {
+        let canvas = ChatReferenceStep(id: "canvas", name: "API", kind: "canvas")
+        func node(_ id: String, _ name: String, on parent: ChatReferenceStep = canvas) -> ChatReferable {
+            ChatReferable(id: id, name: name, kind: "note", group: .views, trail: [parent], searchOnly: true)
+        }
+        let items =
+            [ChatReferable(id: "canvas", name: "API", kind: "canvas", group: .views)]
+            + (1...30).map { node("note-\($0)", "Note \($0)") } + [node("api", "API")]
+            + [
+                ChatReferable(id: "ideas", name: "Ideas", kind: "canvas", group: .views),
+                node("keys", "API keys", on: ChatReferenceStep(id: "ideas", name: "Ideas", kind: "canvas")),
+            ]
+        XCTAssertEqual(
+            ChatReferables.suggestions(items, chatsOnly: false, query: "api", exclude: [], limit: 6).map(\.id),
+            ["canvas", "note-1", "note-2", "api", "ideas", "keys"])
+        // A node never stands without its canvas, so one that no longer fits with it leaves its place to another.
+        XCTAssertEqual(
+            ChatReferables.suggestions(items, chatsOnly: false, query: "api", exclude: [], limit: 3).map(\.id),
+            ["canvas", "note-1", "api"])
     }
 
     private func artifacts() throws -> [ArtifactSummary] {

@@ -177,6 +177,37 @@ enum ChatDraftSyntax {
         }
     }
 
+    /// What a pick is spelled as at `selection` in a draft: its name, or the title the draft already has for it, with a
+    /// number behind it when another pick goes by that title or the words of the draft would read as the wrong one.
+    static func title(
+        of id: String, named name: String, beside picked: [ChatDraftReference], in written: String = "",
+        at selection: NSRange = NSRange(), mentions: [String] = [], skills: [String] = [],
+        outside quotes: [ChatQuote] = []
+    ) -> String {
+        let text = hiding(quotes.map(\.question), in: written)
+        func chips(in text: String, of references: [ChatDraftReference]) -> [Int] {
+            tokens(in: text, mentions: mentions, skills: skills, references: references)
+                .filter { $0.kind == "#" && $0.value == id }.map(\.range.location)
+        }
+        let held = picked.first { $0.id == id }?.title
+        // Another title would make plain text of the chip it has already.
+        if let held, !chips(in: text, of: picked).isEmpty { return held }
+        let others = picked.filter { $0.id != id }
+        let taken = Set(others.map(\.title))
+        func isOnlyChip(_ title: String) -> Bool {
+            let placed = insertion(text: text, selection: selection, kind: "#", value: title)
+            let start = placed.selection.location - ("#\(title) " as NSString).length
+            return chips(in: placed.text, of: others + [ChatDraftReference(id: id, title: title)]) == [start]
+        }
+        // A number that stands in the draft or in another title would read as that one.
+        let spelled = [text] + taken.map { "#" + $0 }
+        var number = 2
+        while spelled.contains(where: { $0.contains("#\(name) \(number)") }) { number += 1 }
+        let titles = [held ?? name, "\(name) \(number)"].filter { !taken.contains($0) }
+        // Where no chip can stand, such as in code, a number would only take over words of the draft.
+        return titles.first(where: isOnlyChip) ?? held ?? name
+    }
+
     /// The references of one message under the titles its text spells them by now: the name each has today. Where two
     /// share that name, one goes by it and the other keeps the name it was sent under, or a number after the shared
     /// one when a view of the message goes by the sent name today.

@@ -155,6 +155,25 @@ describe('references across canvases and projects', () => {
         expect(items[1]?.trail).toEqual([{ id: 'board', name: 'Board', kind: 'canvas' }]);
     });
 
+    test('a chat on a canvas reaches a node of another canvas through that canvas, once a person searches', () => {
+        const other = { ...canvas, id: 'later', name: 'Later' } as ProjectView;
+        const hidden = { ...canvas, id: 'far', name: 'Far', hidden: true, nodes: [node('far-shell', 'terminal', 'Shell')] } as ProjectView;
+
+        expect(projectReferables([BOARD, other, hidden], nodesOf, textsOf, 'chat-here').slice(-3)).toEqual([
+            { id: 'board', name: 'Board', kind: 'canvas', group: 'views' },
+            { id: 'later', name: 'Later', kind: 'canvas', group: 'views' },
+            { id: 'runner', name: 'Runner', kind: 'terminal', group: 'views', trail: [{ id: 'later', name: 'Later', kind: 'canvas' }], searchOnly: true }
+        ] as Referable[]);
+    });
+
+    test('a twin on another canvas leaves the row on the own canvas as it was', () => {
+        const other = { ...canvas, id: 'later', name: 'Later', nodes: [node('note-2', 'note', 'Research')] } as ProjectView;
+        const items = projectReferables([BOARD, other], nodesOf, textsOf, 'chat-here');
+
+        expect(items.find((item) => item.id === 'note-1')).toEqual({ id: 'note-1', name: 'Research', kind: 'note', group: 'canvas' });
+        expect(items.find((item) => item.id === 'note-2')?.trail).toEqual([{ id: 'later', name: 'Later', kind: 'canvas' }]);
+    });
+
     test("another project comes under its own heading, behind the chat's project", () => {
         const own = [{ id: 'board', name: 'Board', kind: 'canvas', group: 'views' }] as Referable[];
         const project = { projectId: 'other', name: 'Other' };
