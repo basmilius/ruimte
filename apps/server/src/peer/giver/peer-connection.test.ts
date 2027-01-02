@@ -8,7 +8,7 @@ const machine = generateKeyPair();
 const signer = { publicKey: async () => own.publicKey, sign: async (message: string) => signMessage(own.privateKey, message) };
 const RealWebSocket = globalThis.WebSocket;
 
-let socket: FakeBroker;
+const sockets: FakeBroker[] = [];
 
 /* A broker that signs in whoever asks and hands out no ICE servers. What it says about a signal is up to the test. */
 class FakeBroker {
@@ -18,7 +18,7 @@ class FakeBroker {
     onclose: (() => void) | null = null;
 
     constructor() {
-        socket = this;
+        sockets.push(this);
         queueMicrotask(() => {
             this.onopen?.();
             this.deliver({ type: 'challenge', broker: 'broker.example.com', nonce: 'n'.repeat(32) });
@@ -42,11 +42,11 @@ class FakeBroker {
     close(): void {}
 }
 
-async function openLine(): Promise<{ line: SignalLine; refusals: string[] }> {
+async function openLine(): Promise<{ socket: FakeBroker; line: SignalLine; refusals: string[] }> {
     const line = await openBrokerLine({ url: 'wss://broker.example.com', signer, machinePublicKey: machine.publicKey, timeoutMs: 1000 });
     const refusals: string[] = [];
     line.onRefused((reason) => refusals.push(reason));
-    return { line, refusals };
+    return { socket: sockets.at(-1)!, line, refusals };
 }
 
 describe('the broker as a line to one machine', () => {
@@ -56,16 +56,17 @@ describe('the broker as a line to one machine', () => {
 
     afterEach(() => {
         globalThis.WebSocket = RealWebSocket;
+        sockets.length = 0;
     });
 
     test('a refused offer ends the attempt', async () => {
-        const { refusals } = await openLine();
+        const { socket, refusals } = await openLine();
         socket.deliver({ type: 'error', code: 'not-connected', message: 'Nobody with that key is connected', id: 'relay-2' });
         expect(refusals).toEqual(['That machine is not online']);
     });
 
     test('a route refused after the machine answered leaves the attempt alone', async () => {
-        const { line, refusals } = await openLine();
+        const { socket, line, refusals } = await openLine();
         const heard: SignalEnvelope[] = [];
         line.onSignal((envelope) => heard.push(envelope));
         const envelope: SignalEnvelope = { connectionId: 'attempt-0001', signal: { kind: 'answer', sdp: 'v=0' } };
