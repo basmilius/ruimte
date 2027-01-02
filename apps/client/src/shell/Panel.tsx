@@ -25,7 +25,7 @@ export function Panel() {
     const windowWidth = useWindowWidth();
     const bounds = { min: entry?.minWidth ?? 240, max: () => windowWidth - MIN_CANVAS_WIDTH };
     // The project may have been on a wider window than this one, so its width is clamped on the way in.
-    const width = clampColumnSize(bounds, stored ?? DEFAULT_WIDTH);
+    const width = entry?.width ?? clampColumnSize(bounds, stored ?? DEFAULT_WIDTH);
 
     const instant = useInstantWidth();
 
@@ -41,7 +41,7 @@ export function Panel() {
             width={width}
             bounds={bounds}
             instant={instant}
-            onWidthChange={(next) => useUi.getState().setPanelWidth(next)}
+            onWidthChange={entry?.width === undefined ? (next) => useUi.getState().setPanelWidth(next) : undefined}
         >
             <PanelFrame
                 title={label}

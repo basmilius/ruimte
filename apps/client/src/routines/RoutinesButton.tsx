@@ -3,11 +3,11 @@ import type { RoutineEntry } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { Clock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { awaitingApproval, runsWaiting } from '@/routines/agenda';
 import { useRoutineList } from '@/routines/routine-list';
+import { awaitingApproval, runsWaiting } from '@/routines/run-looks';
 import { useEndpointId } from '@/state/current-endpoint';
 import { unseenFailures, useRoutineFailures } from '@/state/routine-failures';
-import { toggleRoutines } from '@/state/routines-stage';
+import { toggleRoutines, useRoutinesPanelShown } from '@/state/routines-panel';
 import { useKeyOf } from '@/surface/shortcut-overrides';
 
 /* The clock of the open project's machine. Absent on a machine without routines. */
@@ -33,6 +33,7 @@ interface RoutinesClockProps {
 export function RoutinesClock({ machines, kbd }: RoutinesClockProps) {
     const { t } = useTranslation('routines');
     const seen = useRoutineFailures((state) => state.seen);
+    const open = useRoutinesPanelShown();
     const entries = machines.flatMap(({ routines }) => routines);
     const attention = awaitingApproval(entries).length + runsWaiting(entries).length;
     const failed = machines.reduce((sum, { endpointId, routines }) => sum + unseenFailures(routines, seen[endpointId]).length, 0);
@@ -51,6 +52,7 @@ export function RoutinesClock({ machines, kbd }: RoutinesClockProps) {
             label={label.filter((part) => part !== null).join(', ')}
             kbd={kbd}
             tooltipSide="left"
+            active={open}
             className={marked ? 'relative' : undefined}
             onClick={toggleRoutines}
         >

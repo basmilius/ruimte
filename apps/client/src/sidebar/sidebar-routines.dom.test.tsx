@@ -3,7 +3,7 @@ import { projectSidebarViews, type ProjectView, type RoutineEntry, type RoutineR
 import { act } from 'react';
 import { useSidebarProjects } from '@/project/sidebar-projects';
 import { useProjectList } from '@/state/project-list';
-import { useRoutinesStage } from '@/state/routines-stage';
+import { useRoutinesPanel } from '@/state/routines-panel';
 import { useSettings } from '@/state/settings';
 import { chatInfoOf } from '../../testing/chat-info';
 import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
@@ -110,7 +110,6 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-    await act(async () => useRoutinesStage.setState({ open: false, routine: null, runId: null }));
     await page.unmount();
     workspace.close();
     useSettings.setState({ sidebarScope, needsYouAllProjects });
@@ -143,7 +142,7 @@ describe('a routine that waits, under its project', () => {
         const weekly = row('run:run-weekly')!;
         expect(weekly.querySelector('.lucide-clock')).not.toBeNull();
         expect(weekly.querySelector('time')!.textContent).toBe('12m');
-        // The tag takes the room of the name, so only a screen reader hears it.
+        // The clock says what it is, and a screen reader hears it after the name.
         expect([...weekly.querySelectorAll('.sr-only')].map((text) => text.textContent)).toContain(' Routine');
         expect(weekly.querySelector('.lucide-clock')!.closest('[data-view-index]')).toBeNull();
     });
@@ -168,9 +167,9 @@ describe('a routine that waits, under its project', () => {
             local: { activeViewId: null, views: {} }
         }));
         await clickOn(row('run:run-weekly')!);
-        await until(() => useRoutinesStage.getState().open);
+        await until(() => useRoutinesPanel.getState().card !== null);
 
-        expect(useRoutinesStage.getState()).toMatchObject({ routine: { projectId: THERE.projectId, routineId: 'weekly' }, runId: 'run-weekly' });
+        expect(useRoutinesPanel.getState().card).toMatchObject({ projectId: THERE.projectId, routineId: 'weekly', moment: { runId: 'run-weekly' } });
     });
 
     test('goes with the count once it is answered, and hands the keyboard to the row under it', async () => {

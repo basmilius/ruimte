@@ -3,34 +3,37 @@ import { isShownCanvasView, type RoutineEntry } from '@ruimte/contracts';
 import { LayoutGrid, Pause, Pencil, Play, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { SlotMenuItems } from '@/extensions/SlotSurfaces';
+import { revealNode } from '@/project/views';
 import { openRoutineForm } from '@/routines/form-state';
-import { runRoutineAndShow, setRoutinePaused, showRoutineOnCanvas } from '@/routines/routine-commands';
+import { setRoutinePaused, showRoutineOnCanvas } from '@/routines/routine-commands';
 import { refreshRoutines } from '@/routines/routine-list';
 import { useDocument } from '@/state/document';
 import { useProject } from '@/state/project';
+import { nodesOfView } from '@/state/view-nodes';
 import { machineTransport } from '@/transport';
 
 interface RoutineMenuItemsProps {
     endpointId: string;
     entry: RoutineEntry;
 
-    /* Off where a button beside the menu already runs it. */
-    run?: boolean;
+    /* Left out where a button beside the menu already runs it. */
+    onRun?(): void;
 
     onRemove(): void;
 }
 
 /* One list for the "…" menu of a routine and a right-click on its row; `ContextMenu` draws a `Menu.Item` as its own. */
-export function RoutineMenuItems({ endpointId, entry, run = true, onRemove }: RoutineMenuItemsProps) {
+export function RoutineMenuItems({ endpointId, entry, onRun, onRemove }: RoutineMenuItemsProps) {
     const { t } = useTranslation('routines');
     const paused = entry.local.pausedAt !== undefined;
-    const projectId = useProject((s) => s.current?.projectId ?? null);
+    const own = useProject((s) => s.current?.projectId === entry.projectId);
     const hasCanvas = useDocument((s) => s.views.some(isShownCanvasView));
+    const nodeId = useDocument((s) => s.views.flatMap(nodesOfView).find((node) => node.kind === 'routine' && node.routine === entry.routine.id)?.id ?? null);
 
     return (
         <>
-            {run && (
-                <Menu.Item disabled={!entry.approved} onClick={() => void runRoutineAndShow(endpointId, entry)}>
+            {onRun !== undefined && (
+                <Menu.Item disabled={!entry.approved} onClick={onRun}>
                     <Icon icon={Play} size={14} /> {t('actions.runNow')}
                 </Menu.Item>
             )}
@@ -41,10 +44,17 @@ export function RoutineMenuItems({ endpointId, entry, run = true, onRemove }: Ro
             <Menu.Item disabled={!entry.approved} onClick={() => setRoutinePaused(endpointId, entry, !paused)}>
                 <Icon icon={paused ? Play : Pause} size={14} /> {paused ? t('actions.resume') : t('actions.pause')}
             </Menu.Item>
-            {hasCanvas && entry.projectId === projectId && (
-                <Menu.Item onClick={() => void showRoutineOnCanvas(entry)}>
-                    <Icon icon={LayoutGrid} size={14} /> {t('detail.showOnCanvas')}
+            {own && nodeId !== null ? (
+                <Menu.Item onClick={() => revealNode(nodeId)}>
+                    <Icon icon={LayoutGrid} size={14} /> {t('detail.openOnCanvas')}
                 </Menu.Item>
+            ) : (
+                own &&
+                hasCanvas && (
+                    <Menu.Item onClick={() => void showRoutineOnCanvas(entry)}>
+                        <Icon icon={LayoutGrid} size={14} /> {t('detail.showOnCanvas')}
+                    </Menu.Item>
+                )
             )}
             <SlotMenuItems kit={Menu} place="routineMenu" context={{ routine: { id: entry.routine.id } }} />
             <Menu.Separator />

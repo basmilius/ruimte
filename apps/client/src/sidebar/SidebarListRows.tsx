@@ -1,7 +1,7 @@
 import { statusLookOf, useSubagentView } from '@adecore/agents-react/chat';
 import { Tooltip, Icon, Kbd, KEY_SHORTCUTS, ListRow, ContextMenu, Menu, SectionLabel, isApplePlatform } from '@adecore/ui';
 import clsx from 'clsx';
-import { ChevronRight, Clock, Globe, PanelTop, Pencil, PictureInPicture2, Plus, SquareArrowOutUpRight, Trash, Users } from 'lucide-react';
+import { ChevronRight, Globe, PanelTop, Pencil, PictureInPicture2, Plus, SquareArrowOutUpRight, Trash, Users } from 'lucide-react';
 import { createContext, useContext, useId, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { renameNodeAction, renameViewAction } from '@/action-port/person-actions';
@@ -873,8 +873,8 @@ function PlainRow({
 }
 
 /*
- * An agent this window has no node of: one of another project, or the run of a routine. Under the heading of its
- * project (`underProject`) a run has the clock of Routines as its icon.
+ * An agent this window has no node of: one of another project, or the run of a routine. `underProject` is a run
+ * under the heading of its project, which looks like it waits there.
  */
 export function AgentRow({
     row,
@@ -905,15 +905,13 @@ export function AgentRow({
             onOpen={onOpen}
         >
             <span className={ICON_SLOT}>
-                {underProject ? (
-                    <Icon icon={Clock} size={14} />
-                ) : node.kind === 'browser' ? (
+                {node.kind === 'browser' ? (
                     <Icon icon={Globe} size={14} />
                 ) : (
-                    <RowIcon id={node.id} kind={node.kind} provider={node.provider} />
+                    <RowIcon id={node.id} kind={node.kind} provider={node.provider} run={node.run !== undefined} />
                 )}
             </span>
-            <AgentTitle node={node} place={viewNameOf(row)} tagged={!underProject} />
+            <AgentTitle node={node} place={viewNameOf(row)} />
             <span className={SNOOZE_MARKS}>
                 <AgentMarks node={node} endpointId={endpointId} alertsId={alertsId} />
             </span>

@@ -11,6 +11,7 @@ interface PanelEntry {
     readonly kind: string;
     readonly icon: LucideIcon;
     readonly minWidth: number;
+    readonly width?: number;
     readonly toolbar: boolean;
     readonly group: PanelGroup;
     readonly togglesElsewhere: boolean;
@@ -25,6 +26,7 @@ function entryOfDefinition(definition: PanelDefinition): PanelEntry {
         kind: definition.id,
         icon: definition.icon,
         minWidth: definition.minWidth,
+        width: definition.width,
         toolbar: definition.toolbar,
         group: definition.group,
         togglesElsewhere: definition.togglesElsewhere === true,

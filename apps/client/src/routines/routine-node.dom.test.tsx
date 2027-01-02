@@ -3,7 +3,7 @@ import { zonedTime, type ArtifactGetResult, type ProjectCanvasView, type Project
 import { act } from 'react';
 import { setRunsHidden } from '@/routines/runs-hidden';
 import { liveCanvas } from '@/state/canvas';
-import { showRoutine, useRoutinesStage } from '@/state/routines-stage';
+import { closeRoutineCard, showRoutine, useRoutinesPanel } from '@/state/routines-panel';
 import { useSettings } from '@/state/settings';
 import { windowWorkspace } from '@/workspace/window';
 import { openContextMenu, savedNodes } from '../../testing/canvas-page';
@@ -13,6 +13,7 @@ import { pointerEvent } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { AMS, NOW, routineEntry, routineRun } from '../../testing/routine-fixtures';
+import { routineCard } from '../../testing/routines-panel';
 
 const REPORT = '# Morning\n\nAll green\n';
 
@@ -85,7 +86,6 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-    await act(async () => useRoutinesStage.setState({ open: false, week: 0, filter: 'project', routine: null, runId: null }));
     await page.unmount();
     workspace.close();
     setSystemTime();
@@ -104,15 +104,16 @@ describe('a routine node', () => {
         expect(frame.textContent).not.toContain('v15');
     });
 
-    test("a block opens that run in Routines, and the clock the routine's own page", async () => {
+    test('a block opens that run in Routines, and the clock the routine at its newest one', async () => {
         await open([routineNode('node-1', 'morning')]);
         await until(() => frameOf('node-1')?.querySelector('[data-look="caught-up"]') != null);
         await clickOn(frameOf('node-1')!.querySelector('[data-look="caught-up"]'));
-        expect(useRoutinesStage.getState()).toMatchObject({ open: true, routine: { projectId: 'project-atlas', routineId: 'morning' }, runId: 'wed' });
+        await until(() => routineCard('Morning summary') !== null);
+        expect(useRoutinesPanel.getState().card).toMatchObject({ projectId: 'project-atlas', routineId: 'morning', moment: { runId: 'wed' } });
 
-        await act(async () => useRoutinesStage.setState({ open: false, routine: null, runId: null }));
+        await act(async () => closeRoutineCard());
         await clickOn(frameOf('node-1')!.querySelector('button[aria-label="Open in Routines"]'));
-        expect(useRoutinesStage.getState()).toMatchObject({ open: true, routine: { routineId: 'morning' }, runId: null });
+        expect(useRoutinesPanel.getState().card).toMatchObject({ routineId: 'morning', moment: 'newest' });
     });
 
     test('the switch in its header pauses the routine on the machine', async () => {
@@ -131,14 +132,14 @@ describe('a routine node', () => {
         expect(frameOf('node-1')?.textContent).toContain('This routine is not on this machine');
     });
 
-    test("Show on canvas in a routine's page places it on the canvas", async () => {
+    test("Show on canvas in a routine's card places it on the canvas", async () => {
         await open([]);
         await act(async () => showRoutine({ projectId: 'project-atlas', routineId: 'morning' }));
-        await until(() => document.querySelector('[role="dialog"][aria-label="Routines"] [aria-label="More"]') !== null);
-        await clickOn(document.querySelector<HTMLElement>('[role="dialog"][aria-label="Routines"] [aria-label="More"]'));
+        await until(() => routineCard('Morning summary')?.querySelector('[aria-label="More"]') != null);
+        await clickOn(routineCard('Morning summary')!.querySelector('[aria-label="More"]'));
         await until(() => document.querySelector('[role="menu"]') !== null);
         await clickOn([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.trim() === 'Show on canvas') ?? null);
-        await until(() => !useRoutinesStage.getState().open && liveCanvas('main') !== null);
+        await until(() => routineCard('Morning summary') === null && liveCanvas('main') !== null);
         // The page has no layout to measure, so the canvas gets the size a window would give it.
         await act(async () => liveCanvas('main')!.setViewport({ w: 1280, h: 800 }));
         await until(() => Object.values(liveCanvas('main')!.nodes).some((node) => node.kind === 'routine'));

@@ -438,7 +438,7 @@ export const START_SCREEN_MODULES: readonly string[] = [
     'state/release-notes.ts',
     'state/routine-failures.ts',
     'state/routine-lists.ts',
-    'state/routines-stage.ts',
+    'state/routines-panel.ts',
     'state/same.ts',
     'state/selection.ts',
     'state/server.ts',

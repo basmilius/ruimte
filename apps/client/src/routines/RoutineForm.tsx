@@ -1,19 +1,10 @@
 import type { Referables } from '@adecore/agents-react/chat';
 import { PromptEditor } from '@adecore/agents-react/chat/ui';
-import { Button, Checkbox, Field, FieldHint, FormError, Icon, Input, Segmented, Select } from '@adecore/ui';
-import {
-    freeSlug,
-    nextDue,
-    parseCron,
-    wallTimeOf,
-    type Routine,
-    type RoutineKind,
-    type RoutinePerRun,
-    type RoutineSchedule,
-    type RuntimeMode
-} from '@ruimte/contracts';
+import { Button, Checkbox, Field, FieldHint, FormError, Icon, Input, ScrollArea, Segmented, Select } from '@adecore/ui';
+import { freeSlug, nextDue, parseCron, type Routine, type RoutineKind, type RoutinePerRun, type RoutineSchedule, type RuntimeMode } from '@ruimte/contracts';
+import clsx from 'clsx';
 import { Package } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useReferables } from '@/chat/referables';
 import { weekdayWords } from '@/format/weekday';
@@ -21,6 +12,7 @@ import { useLaunches } from '@/launches/state';
 import { readLaunches } from '@/launches/watch';
 import { useKeptMachineEntries } from '@/machines/use-machine-entries';
 import { firstLine, useAgentPick, type AgentPick } from '@/routines/agent-pick';
+import { dayOf } from '@/routines/days';
 import type { RoutineFormRequest } from '@/routines/form-state';
 import { lastOpenedProject, takesRoutines } from '@/routines/new-routine';
 import { promptDraftOf, routinePicked } from '@/routines/prompt-picks';
@@ -61,31 +53,27 @@ function nextTimes(expression: string, from: number, timeZone: string): number[]
     return times;
 }
 
-/* The day of `at` in a time zone, as a date field holds it. */
-function dayOf(at: number, timeZone: string): string {
-    const { year, month, day } = wallTimeOf(at, timeZone);
-    return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+interface RoutineFormProps {
+    endpointId: string;
+    request: RoutineFormRequest;
+
+    /* In the window, which has room around the fields. */
+    roomy: boolean;
+
+    /* Moves the form to another machine, which `endpointId` then names. */
+    onMachine(endpointId: string): void;
+
+    onDone(projectId: string, routineId: string): void;
+    onCancel(): void;
 }
 
 /*
- * The one form a routine is made and changed in, in its dialog. Saving is a person's save on the machine,
- * which approves what it writes.
+ * The one form a routine is made and changed in. Saving is a person's save on the machine, which approves
+ * what it writes.
  */
-export function RoutineForm({
-    endpointId,
-    request,
-    onMachine,
-    onDone,
-    onCancel
-}: {
-    endpointId: string;
-    request: RoutineFormRequest;
-    /* Moves the form to another machine, which `endpointId` then names. */
-    onMachine(endpointId: string): void;
-    onDone(projectId: string, routineId: string): void;
-    onCancel(): void;
-}) {
+export function RoutineForm({ endpointId, request, roomy, onMachine, onDone, onCancel }: RoutineFormProps) {
     const { t } = useTranslation('routines');
+    const titleField = useRef<HTMLInputElement>(null);
     const editing = request.editing?.routine;
     const allProjects = useProjectList((s) => s.projects);
     const projects = allProjects
@@ -155,6 +143,11 @@ export function RoutineForm({
         shownTitle !== '' &&
         scheduleReady &&
         (kind === 'agent' ? prompt.trim() !== '' && provider !== null : kind === 'command' ? command.trim() !== '' : launchId !== null);
+
+    // The card may stand there already, so its popup moves no focus for the form that takes its place.
+    useEffect(() => {
+        titleField.current?.focus({ preventScroll: true });
+    }, []);
 
     // Nothing else reads the launches of a project that is not on screen.
     useEffect(() => {
@@ -278,242 +271,256 @@ export function RoutineForm({
     };
 
     return (
-        <form className="flex flex-col gap-3" onSubmit={submit} aria-label={editing ? t('form.editTitle') : t('form.newTitle')}>
-            <Field label={t('form.title')}>
-                <Input value={title} placeholder={shownTitle === '' ? t('form.titlePlaceholder') : shownTitle} onChange={(e) => setTitle(e.target.value)} />
-            </Field>
-            {namesMachine && (
-                <Field label={t('form.machine')} group>
-                    {machines.length > 1 ? (
+        <form className="flex min-h-0 grow flex-col" onSubmit={submit} aria-label={editing ? t('form.editTitle') : t('form.newTitle')}>
+            <ScrollArea className="min-h-0 grow" viewportClassName={clsx('flex flex-col', roomy ? 'gap-5 px-8 py-6' : 'gap-4 p-4')}>
+                <Field label={t('form.title')}>
+                    <Input
+                        ref={titleField}
+                        value={title}
+                        placeholder={shownTitle === '' ? t('form.titlePlaceholder') : shownTitle}
+                        onChange={(e) => setTitle(e.target.value)}
+                    />
+                </Field>
+                {namesMachine && (
+                    <Field label={t('form.machine')} group>
+                        {machines.length > 1 ? (
+                            <Select
+                                label={t('form.machine')}
+                                value={endpointId}
+                                onValueChange={changeMachine}
+                                items={machines.map(({ id, label }) => ({ value: id, label }))}
+                            />
+                        ) : (
+                            <span className="text-sm break-words text-text">{machines[0]?.label}</span>
+                        )}
+                    </Field>
+                )}
+                {request.pickProject === true && (projects.length > 1 || namesMachine) && (
+                    <Field label={t('form.project')} group>
                         <Select
-                            label={t('form.machine')}
-                            value={endpointId}
-                            onValueChange={changeMachine}
-                            items={machines.map(({ id, label }) => ({ value: id, label }))}
+                            label={t('form.project')}
+                            value={projectId}
+                            onValueChange={changeProject}
+                            items={projects.map((row) => ({ value: row.summary.projectId, label: row.summary.name }))}
                         />
-                    ) : (
-                        <span className="text-sm break-words text-text">{machines[0]?.label}</span>
-                    )}
-                </Field>
-            )}
-            {request.pickProject === true && (projects.length > 1 || namesMachine) && (
-                <Field label={t('form.project')} group>
-                    <Select
-                        label={t('form.project')}
-                        value={projectId}
-                        onValueChange={changeProject}
-                        items={projects.map((row) => ({ value: row.summary.projectId, label: row.summary.name }))}
-                    />
-                </Field>
-            )}
-            <Segmented
-                label={t('form.kind')}
-                size="sm"
-                value={kind}
-                onValueChange={setKind}
-                options={[
-                    { id: 'agent', label: t('kinds.agent') },
-                    { id: 'command', label: t('kinds.command') },
-                    { id: 'launch', label: t('kinds.launch') }
-                ]}
-            />
-            {kind === 'agent' && (
-                <>
-                    <Field label={t('form.prompt')} group hint={t('form.promptHint')}>
-                        <PromptEditor
-                            value={promptDraft}
-                            onChange={setPromptDraft}
-                            label={t('form.prompt')}
-                            placeholder={t('form.promptPlaceholder')}
-                            skills={skills}
-                            slashCommands={skills.map((skill) => skill.name)}
-                            goals={providerInfo?.capabilities.goals !== undefined}
-                            cwd={providerInfo?.capabilities.mentions === false ? null : folder}
-                            referables={referables ?? NO_REFERABLES}
-                            providerName={providerInfo?.name}
-                            footer={
-                                pickable.length === 0 ? (
-                                    <FieldHint>{t('form.noAgent')}</FieldHint>
-                                ) : (
-                                    provider !== null &&
-                                    selection !== undefined && (
-                                        <RoutineRunSettings
-                                            endpointId={endpointId}
-                                            projectId={projectId}
-                                            providers={pickable}
-                                            provider={provider}
-                                            selection={selection}
-                                            mode={mode}
-                                            account={account}
-                                            onChange={changeRun}
-                                        />
+                    </Field>
+                )}
+                <Segmented
+                    label={t('form.kind')}
+                    size="sm"
+                    value={kind}
+                    onValueChange={setKind}
+                    options={[
+                        { id: 'agent', label: t('kinds.agent') },
+                        { id: 'command', label: t('kinds.command') },
+                        { id: 'launch', label: t('kinds.launch') }
+                    ]}
+                />
+                {kind === 'agent' && (
+                    <>
+                        <Field label={t('form.prompt')} group hint={t('form.promptHint')}>
+                            <PromptEditor
+                                value={promptDraft}
+                                onChange={setPromptDraft}
+                                label={t('form.prompt')}
+                                placeholder={t('form.promptPlaceholder')}
+                                skills={skills}
+                                slashCommands={skills.map((skill) => skill.name)}
+                                goals={providerInfo?.capabilities.goals !== undefined}
+                                cwd={providerInfo?.capabilities.mentions === false ? null : folder}
+                                referables={referables ?? NO_REFERABLES}
+                                providerName={providerInfo?.name}
+                                footer={
+                                    pickable.length === 0 ? (
+                                        <FieldHint>{t('form.noAgent')}</FieldHint>
+                                    ) : (
+                                        provider !== null &&
+                                        selection !== undefined && (
+                                            <RoutineRunSettings
+                                                endpointId={endpointId}
+                                                projectId={projectId}
+                                                providers={pickable}
+                                                provider={provider}
+                                                selection={selection}
+                                                mode={mode}
+                                                account={account}
+                                                onChange={changeRun}
+                                            />
+                                        )
                                     )
-                                )
-                            }
-                        />
-                    </Field>
-                    <Field label={t('form.perRun')} group>
-                        <Segmented
-                            label={t('form.perRun')}
-                            size="sm"
-                            value={perRun}
-                            onValueChange={setPerRun}
-                            options={[
-                                { id: 'new', label: t('perRun.new') },
-                                { id: 'continue', label: t('perRun.continue') }
-                            ]}
-                        />
-                    </Field>
-                </>
-            )}
-            {kind === 'command' && (
-                <>
-                    <Field label={t('form.command')}>
-                        <Input mono value={command} spellCheck={false} onChange={(e) => setCommand(e.target.value)} />
-                    </Field>
-                    <Field label={t('form.folder')} hint={t('form.folderHint')}>
-                        <Input mono value={cwd} spellCheck={false} placeholder="." onChange={(e) => setCwd(e.target.value)} />
-                    </Field>
-                </>
-            )}
-            {kind === 'launch' && (
-                <Field label={t('form.launch')} group hint={launches?.length === 0 ? t('form.noLaunches') : undefined}>
-                    <Select
-                        label={t('form.launch')}
-                        value={launchId}
-                        placeholder={t('form.launchPlaceholder')}
-                        disabled={launches === null || launches.length === 0}
-                        onValueChange={setLaunchId}
-                        items={(launches ?? []).map((launch) => ({ value: launch.id, label: launch.name }))}
-                    />
-                </Field>
-            )}
-            <Field label={t('form.repeat')} group>
-                <div className="flex flex-col gap-2">
-                    <Segmented
-                        label={t('form.repeat')}
-                        size="sm"
-                        value={repeat}
-                        onValueChange={setRepeat}
-                        options={[
-                            { id: 'once', label: t('form.once') },
-                            { id: 'weekly', label: t('form.weekly') },
-                            { id: 'interval', label: t('form.interval') },
-                            { id: 'cron', label: t('form.cron') }
-                        ]}
-                    />
-                    {repeat === 'cron' ? (
-                        <Field
-                            label={t('form.cronExpression')}
-                            hint={cron.ok ? t('form.cronHint') : undefined}
-                            error={cron.ok ? undefined : cronProblemWords(cron.problem)}
-                        >
-                            <Input
-                                mono
-                                size="sm"
-                                value={expression}
-                                spellCheck={false}
-                                placeholder="0 9 * * 1-5"
-                                onChange={(e) => setExpression(e.target.value)}
+                                }
                             />
                         </Field>
-                    ) : repeat === 'once' ? (
-                        <Input type="date" size="sm" aria-label={t('form.date')} value={date} onChange={(e) => setPickedDate(e.target.value)} />
-                    ) : (
-                        <div className="flex flex-wrap gap-1" role="group" aria-label={t('form.days')}>
-                            {DAYS.map((day) => {
-                                const on = days.includes(day);
-                                return (
-                                    <Button
-                                        key={day}
-                                        size="xs"
-                                        variant={on ? 'secondary' : 'ghost'}
-                                        aria-pressed={on}
-                                        onClick={() => setDays(on ? days.filter((entry) => entry !== day) : [...days, day])}
-                                    >
-                                        {weekdayWords(day)}
-                                    </Button>
-                                );
-                            })}
-                        </div>
-                    )}
-                    {repeat === 'cron' ? (
-                        cron.ok && (
-                            <p className="text-xs text-text-muted tabular-nums" data-cron-next>
-                                {t('form.cronNext', {
-                                    times: nextTimes(expression, openedAt, timeZone)
-                                        .map((at) => dayClockWords(at, timeZone))
-                                        .join(', ')
+                        <Field label={t('form.perRun')} group>
+                            <Segmented
+                                label={t('form.perRun')}
+                                size="sm"
+                                value={perRun}
+                                onValueChange={setPerRun}
+                                options={[
+                                    { id: 'new', label: t('perRun.new') },
+                                    { id: 'continue', label: t('perRun.continue') }
+                                ]}
+                            />
+                        </Field>
+                    </>
+                )}
+                {kind === 'command' && (
+                    <>
+                        <Field label={t('form.command')}>
+                            <Input mono value={command} spellCheck={false} onChange={(e) => setCommand(e.target.value)} />
+                        </Field>
+                        <Field label={t('form.folder')} hint={t('form.folderHint')}>
+                            <Input mono value={cwd} spellCheck={false} placeholder="." onChange={(e) => setCwd(e.target.value)} />
+                        </Field>
+                    </>
+                )}
+                {kind === 'launch' && (
+                    <Field label={t('form.launch')} group hint={launches?.length === 0 ? t('form.noLaunches') : undefined}>
+                        <Select
+                            label={t('form.launch')}
+                            value={launchId}
+                            placeholder={t('form.launchPlaceholder')}
+                            disabled={launches === null || launches.length === 0}
+                            onValueChange={setLaunchId}
+                            items={(launches ?? []).map((launch) => ({ value: launch.id, label: launch.name }))}
+                        />
+                    </Field>
+                )}
+                <Field label={t('form.repeat')} group>
+                    <div className="flex flex-col gap-2">
+                        <Segmented
+                            label={t('form.repeat')}
+                            size="sm"
+                            value={repeat}
+                            onValueChange={setRepeat}
+                            options={[
+                                { id: 'once', label: t('form.once') },
+                                { id: 'weekly', label: t('form.weekly') },
+                                { id: 'interval', label: t('form.interval') },
+                                { id: 'cron', label: t('form.cron') }
+                            ]}
+                        />
+                        {repeat === 'cron' ? (
+                            <Field
+                                label={t('form.cronExpression')}
+                                hint={cron.ok ? t('form.cronHint') : undefined}
+                                error={cron.ok ? undefined : cronProblemWords(cron.problem)}
+                            >
+                                <Input
+                                    mono
+                                    size="sm"
+                                    value={expression}
+                                    spellCheck={false}
+                                    placeholder="0 9 * * 1-5"
+                                    onChange={(e) => setExpression(e.target.value)}
+                                />
+                            </Field>
+                        ) : repeat === 'once' ? (
+                            <Input type="date" size="sm" aria-label={t('form.date')} value={date} onChange={(e) => setPickedDate(e.target.value)} />
+                        ) : (
+                            <div className="flex flex-wrap gap-1" role="group" aria-label={t('form.days')}>
+                                {DAYS.map((day) => {
+                                    const on = days.includes(day);
+                                    return (
+                                        <Button
+                                            key={day}
+                                            size="xs"
+                                            variant={on ? 'secondary' : 'ghost'}
+                                            aria-pressed={on}
+                                            onClick={() => setDays(on ? days.filter((entry) => entry !== day) : [...days, day])}
+                                        >
+                                            {weekdayWords(day)}
+                                        </Button>
+                                    );
                                 })}
-                            </p>
-                        )
-                    ) : repeat === 'interval' ? (
-                        <div className="flex flex-wrap items-center gap-2">
-                            <Select
-                                label={t('form.every')}
-                                size="sm"
-                                value={String(every)}
-                                onValueChange={(value) => setEvery(Number(value))}
-                                items={[...new Set([...STEPS, every])]
-                                    .sort((left, right) => left - right)
-                                    .map((minutes) => ({ value: String(minutes), label: everyWords(minutes) }))}
-                            />
-                            <span className="text-xs text-text-muted">{t('form.from')}</span>
-                            <Input
-                                type="time"
-                                size="sm"
-                                className="w-28"
-                                aria-label={t('form.fromTime')}
-                                value={time}
-                                onChange={(e) => setTime(e.target.value)}
-                            />
-                            <span className="text-xs text-text-muted">{t('form.to')}</span>
-                            <Input
-                                type="time"
-                                size="sm"
-                                className="w-28"
-                                aria-label={t('form.toTime')}
-                                value={until}
-                                onChange={(e) => setUntil(e.target.value)}
-                            />
-                            <span className="text-xs text-text-muted">{t('form.machineClock')}</span>
-                        </div>
-                    ) : (
-                        <div className="flex items-center gap-2">
-                            <Input type="time" size="sm" className="w-28" aria-label={t('form.time')} value={time} onChange={(e) => setTime(e.target.value)} />
-                            <span className="text-xs text-text-muted">{t('form.machineClock')}</span>
-                        </div>
-                    )}
-                </div>
-            </Field>
-            <label className="flex items-start gap-2 text-sm text-text">
-                <Checkbox className="mt-0.5" checked={shared} onCheckedChange={setShared} label={t('form.shared')} />
-                <span className="flex flex-col">
-                    <span>{t('form.shared')}</span>
-                    <span className="text-xs text-text-muted">{t('form.sharedHint')}</span>
-                </span>
-            </label>
-            <p className="flex items-start gap-2 text-xs text-text-muted">
-                <Icon icon={Package} size={14} className="mt-0.5 shrink-0" />
-                <span>{t(kind === 'agent' ? 'form.outputAgent' : 'form.outputPrinted')}</span>
-            </p>
-            {!connected && <FormError>{t('form.machineAway', { machine: machineLabel })}</FormError>}
-            {failure !== null && (
-                <FormError className="flex items-center gap-2">
-                    <span className="min-w-0 grow break-words">{failure.words}</span>
-                    {failure.changedElsewhere && (
-                        <Button variant="ghost" size="xs" className="shrink-0" onClick={() => void save(listedRev(endpointId, projectId))}>
-                            {t('form.saveAnyway')}
-                        </Button>
-                    )}
-                </FormError>
-            )}
-            <div className="flex items-center justify-end gap-2">
+                            </div>
+                        )}
+                        {repeat === 'cron' ? (
+                            cron.ok && (
+                                <p className="text-xs text-text-muted tabular-nums" data-cron-next>
+                                    {t('form.cronNext', {
+                                        times: nextTimes(expression, openedAt, timeZone)
+                                            .map((at) => dayClockWords(at, timeZone))
+                                            .join(', ')
+                                    })}
+                                </p>
+                            )
+                        ) : repeat === 'interval' ? (
+                            <div className="flex flex-wrap items-center gap-2">
+                                <Select
+                                    label={t('form.every')}
+                                    size="sm"
+                                    value={String(every)}
+                                    onValueChange={(value) => setEvery(Number(value))}
+                                    items={[...new Set([...STEPS, every])]
+                                        .sort((left, right) => left - right)
+                                        .map((minutes) => ({ value: String(minutes), label: everyWords(minutes) }))}
+                                />
+                                <span className="text-xs text-text-muted">{t('form.from')}</span>
+                                <Input
+                                    type="time"
+                                    size="sm"
+                                    className="w-28"
+                                    aria-label={t('form.fromTime')}
+                                    value={time}
+                                    onChange={(e) => setTime(e.target.value)}
+                                />
+                                <span className="text-xs text-text-muted">{t('form.to')}</span>
+                                <Input
+                                    type="time"
+                                    size="sm"
+                                    className="w-28"
+                                    aria-label={t('form.toTime')}
+                                    value={until}
+                                    onChange={(e) => setUntil(e.target.value)}
+                                />
+                                <span className="text-xs text-text-muted">{t('form.machineClock')}</span>
+                            </div>
+                        ) : (
+                            <div className="flex items-center gap-2">
+                                <Input
+                                    type="time"
+                                    size="sm"
+                                    className="w-28"
+                                    aria-label={t('form.time')}
+                                    value={time}
+                                    onChange={(e) => setTime(e.target.value)}
+                                />
+                                <span className="text-xs text-text-muted">{t('form.machineClock')}</span>
+                            </div>
+                        )}
+                    </div>
+                </Field>
+                <label className="flex items-start gap-2 text-sm text-text">
+                    <Checkbox className="mt-0.5" checked={shared} onCheckedChange={setShared} label={t('form.shared')} />
+                    <span className="flex flex-col">
+                        <span>{t('form.shared')}</span>
+                        <span className="text-xs text-text-muted">{t('form.sharedHint')}</span>
+                    </span>
+                </label>
+                <p className="flex items-start gap-2 text-xs text-text-muted">
+                    <Icon icon={Package} size={14} className="mt-0.5 shrink-0" />
+                    <span>{t(kind === 'agent' ? 'form.outputAgent' : 'form.outputPrinted')}</span>
+                </p>
+                {!connected && <FormError>{t('form.machineAway', { machine: machineLabel })}</FormError>}
+                {failure !== null && (
+                    <FormError className="flex items-center gap-2">
+                        <span className="min-w-0 grow break-words">{failure.words}</span>
+                        {failure.changedElsewhere && (
+                            <Button variant="ghost" size="xs" className="shrink-0" onClick={() => void save(listedRev(endpointId, projectId))}>
+                                {t('form.saveAnyway')}
+                            </Button>
+                        )}
+                    </FormError>
+                )}
+            </ScrollArea>
+            <footer className="flex h-14 shrink-0 items-center justify-end gap-2 border-t border-border px-4">
                 <Button onClick={onCancel}>{t('common:action.cancel')}</Button>
                 <Button type="submit" variant="primary" disabled={!ready || !connected || busy}>
                     {editing ? t('form.save') : t('form.create')}
                 </Button>
-            </div>
+            </footer>
         </form>
     );
 }

@@ -1,12 +1,13 @@
-import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { zonedTime, type RoutineEntry, type RoutineRun } from '@ruimte/contracts';
 import { act } from 'react';
 import { reloadRoutineFailures, useRoutineFailures } from '@/state/routine-failures';
-import { showRoutine, useRoutinesStage } from '@/state/routines-stage';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { button } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas } from '../../testing/project-fixtures';
+import { openRoutineRow, openRoutines, routinesButton, rowsUnder } from '../../testing/routines-panel';
 
 const AMS = 'Europe/Amsterdam';
 const MAIN = emptyCanvas();
@@ -47,16 +48,8 @@ function backup(...runs: RoutineRun[]): RoutineEntry {
 const OLD = run('old', 20, { state: 'failed', exitCode: 1 });
 const NEW = run('new', 21, { state: 'failed', exitCode: 2 });
 
-function clock(): HTMLElement | null {
-    return document.querySelector<HTMLElement>('nav[aria-label="Tools"] button[aria-label^="Routines"]');
-}
-
 function clockSays(label: string): boolean {
-    return clock()?.getAttribute('aria-label') === label;
-}
-
-function failedList(): HTMLElement | null {
-    return document.querySelector('section[aria-label="Failed"]');
+    return routinesButton()?.getAttribute('aria-label') === label;
 }
 
 async function listNow(...entries: RoutineEntry[]): Promise<void> {
@@ -73,33 +66,31 @@ beforeEach(async () => {
     workspace = await openFakeWorkspace(machine, { views: [MAIN] }, { activeViewId: MAIN.id, views: {} });
     page = mount();
     await page.renderApp();
-    await until(() => clock() !== null && Object.keys(useRoutineFailures.getState().seen).length === 1);
+    await until(() => routinesButton() !== null && Object.keys(useRoutineFailures.getState().seen).length === 1);
 });
 
 afterEach(async () => {
-    await act(async () => useRoutinesStage.setState({ open: false, week: 0, filter: 'project', routine: null, runId: null }));
     await page.unmount();
     workspace.close();
     setSystemTime();
 });
 
 describe('a routine whose last run failed', () => {
-    test('is on the clock, in the list and on its row until a person opens it, and stays seen after a reload', async () => {
+    test('is on the clock and under Needs you until a person opens it, and stays seen after a reload', async () => {
         expect(clockSays('Routines')).toBe(true);
 
         await listNow(backup(NEW, OLD));
         await until(() => clockSays('Routines, 1 failed'));
-        expect(clock()!.querySelector('.bg-status-error')).not.toBeNull();
+        expect(routinesButton()!.querySelector('.bg-status-error')).not.toBeNull();
 
-        await clickOn(clock());
-        await until(() => failedList() !== null);
-        expect(failedList()!.textContent).toContain('Nightly backup');
-        expect(failedList()!.textContent).toContain('Failed with exit code 2');
-        expect(document.querySelector('[data-routine="backup"] [role="rowheader"]')?.textContent).toContain('Failed Wed');
+        await openRoutines();
+        await until(() => rowsUnder('Needs you').length === 1);
+        expect(rowsUnder('Needs you')[0]).toContain('Failed with exit code 2');
 
-        await clickOn(failedList()!.querySelector('button'));
+        const card = await openRoutineRow('Nightly backup');
+        expect(card.textContent).toContain('Failed with exit code 2');
+        await clickOn(button('Close', card));
         await until(() => clockSays('Routines'));
-        expect(useRoutinesStage.getState().runId).toBe('new');
 
         useRoutineFailures.setState({ seen: {} });
         await act(async () => reloadRoutineFailures());
@@ -119,23 +110,19 @@ describe('a routine whose last run failed', () => {
         await listNow(backup(NEW, OLD), asking);
         await until(() => clockSays('Routines, 1 needs you, 1 failed'));
 
-        expect(clock()!.querySelector('.bg-status-needs-you')).not.toBeNull();
-        expect(clock()!.querySelector('.bg-status-error')).toBeNull();
+        expect(routinesButton()!.querySelector('.bg-status-needs-you')).not.toBeNull();
+        expect(routinesButton()!.querySelector('.bg-status-error')).toBeNull();
     });
 
-    test('is not seen by a page left open in a window nobody is at', async () => {
-        await act(async () => showRoutine({ projectId: ATLAS, routineId: 'backup' }));
-        const focus = spyOn(document, 'hasFocus').mockReturnValue(false);
+    test('stays marked while its card is open, and is seen once a person turns away from it', async () => {
+        await listNow(backup(NEW, OLD));
+        await openRoutines();
+        const card = await openRoutineRow('Nightly backup');
+        expect(clockSays('Routines, 1 failed')).toBe(true);
+        expect(rowsUnder('Needs you')).toHaveLength(1);
 
-        try {
-            await listNow(backup(NEW, OLD));
-            await until(() => clockSays('Routines, 1 failed'));
-
-            focus.mockReturnValue(true);
-            await act(async () => window.dispatchEvent(new Event('focus')));
-            await until(() => clockSays('Routines'));
-        } finally {
-            focus.mockRestore();
-        }
+        await clickOn(button('Close', card));
+        await until(() => clockSays('Routines'));
+        expect(rowsUnder('Needs you')).toEqual([]);
     });
 });

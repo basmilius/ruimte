@@ -38,6 +38,10 @@ function readArtifactFile(endpointId: string, ref: ArtifactFileRef, file: Artifa
     return readResource((piece) => readPiece(transport, piece), { kind: 'artifact', ...ref }, { maxBytes: Math.max(file.size, 1) });
 }
 
+export async function readArtifactText(endpointId: string, ref: ArtifactFileRef, file: ArtifactFile): Promise<string> {
+    return (await readArtifactFile(endpointId, ref, file)).text();
+}
+
 /*
  * An HTML file of a version as a page that stands on its own. Beside other files of its version, what it names
  * of them is inlined as a design page is, and only from that version: a saved design draws as it was saved,
@@ -253,12 +257,10 @@ export function useArtifactText(endpointId: string, ref: ArtifactFileRef | null,
             return;
         }
         let live = true;
-        readArtifactFile(endpointId, { artifactId, versionId, file: index }, file)
-            .then((blob) => blob.text())
-            .then(
-                (text) => live && setHeld({ key, state: { status: 'ready', text } }),
-                () => live && setHeld({ key, state: { status: 'failed' } })
-            );
+        readArtifactText(endpointId, { artifactId, versionId, file: index }, file).then(
+            (text) => live && setHeld({ key, state: { status: 'ready', text } }),
+            () => live && setHeld({ key, state: { status: 'failed' } })
+        );
         return () => {
             live = false;
         };

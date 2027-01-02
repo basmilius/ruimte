@@ -34,7 +34,7 @@ import { useDocument } from '@/state/document';
 import { isDatabaseTab, isPromotableTab, useFiles } from '@/state/files';
 import { endpointKey } from '@/state/keys';
 import { isScratchProject, useProject } from '@/state/project';
-import { showRoutineRun } from '@/state/routines-stage';
+import { showRoutineRun } from '@/state/routines-panel';
 import { useSettings } from '@/state/settings';
 import { useUi } from '@/state/ui';
 import { carriesFiles, carriesPaths, dropEffectFor, droppedPaths } from '@/surface/canvas/drop';

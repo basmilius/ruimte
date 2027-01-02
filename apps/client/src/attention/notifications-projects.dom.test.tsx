@@ -9,7 +9,7 @@ import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { useRoutineLists } from '@/state/routine-lists';
-import { useRoutinesStage } from '@/state/routines-stage';
+import { useRoutinesPanel } from '@/state/routines-panel';
 import { useSettings } from '@/state/settings';
 import { useSnoozes } from '@/state/snooze';
 import { useTasks } from '@/state/tasks';
@@ -495,7 +495,6 @@ describe('a hidden agent that the run of a routine opened', () => {
     }
 
     test.each([HERE, THERE])('announces its question under the routine, and a click opens the run ($name)', async ({ projectId }) => {
-        stops.push(() => useRoutinesStage.setState({ open: false, routine: null, runId: null }));
         await startWithRun(projectId);
         await status({ status: 'running' }, HELPER);
         await waits(1, HELPER);
@@ -503,9 +502,9 @@ describe('a hidden agent that the run of a routine opened', () => {
 
         shown[0]!.onclick?.();
         jest.useRealTimers();
-        await until(() => useRoutinesStage.getState().open);
+        await until(() => useRoutinesPanel.getState().card !== null);
         expect(useProject.getState().current?.projectId).toBe(projectId);
-        expect(useRoutinesStage.getState()).toMatchObject({ routine: { projectId, routineId: 'morning' }, runId: 'run-1' });
+        expect(useRoutinesPanel.getState().card).toMatchObject({ projectId, routineId: 'morning', moment: { runId: 'run-1' } });
     });
 
     test('is left to the window that has its project, and not to an auxiliary one', async () => {

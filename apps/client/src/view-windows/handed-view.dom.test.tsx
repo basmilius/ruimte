@@ -14,7 +14,7 @@ import { waitKey } from '@/state/handed-view';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
-import { showRoutine, useRoutinesStage } from '@/state/routines-stage';
+import { showRoutine, useRoutinesPanel } from '@/state/routines-panel';
 import { isElsewhere } from '@/state/view-homes';
 import { setAuxWindowId } from '@/state/window-target';
 import { usePromptFront } from '@/surface/canvas/prompt-stack';
@@ -110,12 +110,12 @@ function inFront(): string | null {
 }
 
 describe('a view another window hands to this one', () => {
-    test('comes up in front of Routines', async () => {
-        await act(async () => showRoutine(null));
+    test('comes up from under the card of a routine', async () => {
+        await act(async () => showRoutine({ projectId: FAKE_PROJECT.projectId, routineId: 'morning' }));
         await act(async () => hand('board', ATLAS_KEY));
         await until(() => inFront() === 'board');
 
-        expect(useRoutinesStage.getState().open).toBe(false);
+        expect(useRoutinesPanel.getState().card).toBeNull();
     });
 
     test('shows the chat itself, not the sub-agent that was open in it', async () => {

@@ -30,7 +30,7 @@ import { appCommands } from '@/palette/app-commands';
 import { useProposals } from '@/proposals/proposals';
 import { usePulsarAccount } from '@/pulsar/account';
 import { anyDialogOpen } from '@/registry/dialog-state';
-import { closeRoutineForm, useRoutineForm } from '@/routines/form-state';
+import { useRoutineForm } from '@/routines/form-state';
 import { useSecrets } from '@/secrets/secrets';
 import { searchSettings } from '@/settings/search';
 import { menuContext } from '@/shell/menu/context';
@@ -47,7 +47,7 @@ import { useMergeProposals } from '@/state/merge-proposals';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { endpointForAccountMachine, usePulsarMachines } from '@/state/pulsar-machines';
-import { leaveRoutines, showRoutine } from '@/state/routines-stage';
+import { showRoutineRun } from '@/state/routines-panel';
 import { useSettings } from '@/state/settings';
 import { useSnoozes } from '@/state/snooze';
 import { useTasks } from '@/state/tasks';
@@ -69,6 +69,7 @@ import { fakeProvider } from '../../testing/fake-provider';
 import { machineBridge } from '../../testing/machine-bridge';
 import { canvasOf, chatView, projectSummary } from '../../testing/project-fixtures';
 import { routineEntry, routineRun } from '../../testing/routine-fixtures';
+import { openRoutines, routinesPanel } from '../../testing/routines-panel';
 import { taskOf } from '../../testing/task';
 import { HOME_CLOSED_STORAGE_KEY, reloadAnswerStandings } from './answer-standing';
 import { forgetQuestions, questionOf } from './asking';
@@ -712,23 +713,17 @@ describe('what the rail opens on Home', () => {
         expect(document.body.textContent).not.toContain('could not be opened');
     });
 
-    test('Routines opens the week over every project, and a new one starts from the project opened last', async () => {
+    test('Routines opens over every project, and a new one starts from the project opened last', async () => {
         studio.answer('routine.list', () => ({ routines: [], revs: {}, timeZone: 'UTC' }) as never);
         addMachine(studio, STUDIO, 'Studio', ATLAS);
         await open();
-        await until(() => button('Routines') !== null);
-        await clickOn(button('Routines'));
-        const dialog = (): HTMLElement | null => document.body.querySelector<HTMLElement>('[role="dialog"]');
-        await until(() => dialog() !== null && button('New routine', dialog()!) !== null);
-        expect(dialog()!.textContent).not.toContain('This project');
+        await openRoutines();
+        await until(() => button('New routine', routinesPanel()!) !== null);
+        expect(routinesPanel()!.textContent).not.toContain('This project');
 
-        await clickOn(button('New routine', dialog()!));
+        await clickOn(button('New routine', routinesPanel()!));
         await until(() => useRoutineForm.getState().request?.projectId === ATLAS.projectId);
         expect(useRoutineForm.getState().request?.pickProject).toBe(true);
-        await act(async () => {
-            closeRoutineForm();
-            leaveRoutines();
-        });
     });
 });
 
@@ -750,13 +745,12 @@ describe('the run of a routine on a machine from before Home', () => {
             addMachine(studio, STUDIO, 'Studio', ATLAS);
             studio.answersOnly(['routine.list', 'ui.query']);
             await open();
-            await act(async () => showRoutine({ projectId: ATLAS.projectId, routineId: 'morning' }, 'fri'));
+            await act(async () => showRoutineRun({ projectId: ATLAS.projectId, routineId: 'morning', runId: 'fri' }));
 
             await until(() => document.body.textContent!.includes('Open this project first.'));
             expect(studio.requests('ui.query')[0]).toMatchObject({ chatId: 'chat-run' });
         } finally {
             restore();
-            await act(async () => leaveRoutines());
         }
     });
 });

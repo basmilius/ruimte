@@ -60,6 +60,7 @@
         "names": {
             "files": "Files",
             "output": "Output",
+            "routines": "Routines",
             "git": "Git",
             "databases": "Databases",
             "devices": "Devices",

@@ -7,24 +7,24 @@ import clsx from 'clsx';
 import { CalendarClock, CircleAlert, CirclePause, Clock, Folder, Hand, Play, Rocket, WifiOff } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { lookOfRun, type BlockLook } from '@/routines/agenda';
 import { blockClass } from '@/routines/look-class';
 import { runRoutineNow, setRoutinePaused } from '@/routines/routine-commands';
 import { useRoutineList } from '@/routines/routine-list';
 import { useRoutineWhat } from '@/routines/routine-what';
 import { RoutinePrompt } from '@/routines/RoutinePrompt';
+import { lookOfRun, type RunLook } from '@/routines/run-looks';
 import { dayWords, rowStatus, runWords, scheduleWords, weekdayClock } from '@/routines/words';
 import { useCanvas } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useProject } from '@/state/project';
-import { showRoutine } from '@/state/routines-stage';
+import { showRoutine } from '@/state/routines-panel';
 import { NodeHeaderControls, NodePlate } from '@/surface/nodes/node-chrome';
 
 const STRIP_RUNS = 14;
 const MINUTE_MS = 60_000;
 
 /*
- * A routine of the window's project on a canvas, read from the machine's routine list the stage reads
+ * A routine of the window's project on a canvas, read from the machine's routine list the panel reads
  * too. The node holds only the routine's id, which travels in the shared file: a teammate whose machine
  * does not keep that routine sees it say so.
  */
@@ -38,10 +38,10 @@ export function RoutineNodeBody({ id }: { id: string }) {
         return <NodePlate icon={CircleAlert}>{t('node.noRoutines')}</NodePlate>;
     }
     if (list.status === 'loading') {
-        return <NodePlate busy>{t('stage.loading')}</NodePlate>;
+        return <NodePlate busy>{t('panel.loading')}</NodePlate>;
     }
     if (list.status === 'failed') {
-        return <NodePlate icon={WifiOff}>{t('stage.failed')}</NodePlate>;
+        return <NodePlate icon={WifiOff}>{t('panel.failed')}</NodePlate>;
     }
     const entry = list.result.routines.find((candidate) => candidate.projectId === projectId && candidate.routine.id === routineId);
     if (entry === undefined) {
@@ -65,7 +65,7 @@ function RoutineOnCanvas({ endpointId, entry, timeZone }: { endpointId: string; 
     const strip = entry.runs.slice(0, STRIP_RUNS).reverse();
     const openRun = (runId: string): void => {
         setPicked(runId);
-        showRoutine(target, runId);
+        showRoutine(target, { runId });
     };
     return (
         // The node scrolls as a whole, so no part of it is squeezed to fit its height.
@@ -210,7 +210,7 @@ function NextCard({ entry, timeZone }: { entry: RoutineEntry; timeZone: string }
 function StripCounts({ runs }: { runs: readonly RoutineRun[] }) {
     const { t } = useTranslation('routines');
     const looks = runs.map(lookOfRun);
-    const count = (...wanted: BlockLook[]): number => looks.filter((look) => wanted.includes(look)).length;
+    const count = (...wanted: RunLook[]): number => looks.filter((look) => wanted.includes(look)).length;
     const parts = (
         [
             ['node.countDone', count('done', 'waited', 'caught-up')],

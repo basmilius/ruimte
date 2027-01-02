@@ -8,7 +8,7 @@ import { useDocument, viewOfNode } from '@/state/document';
 import { showDrawnChat } from '@/state/drawn-chat-shows';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
-import { showRoutineRun } from '@/state/routines-stage';
+import { showRoutineRun } from '@/state/routines-panel';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
 import { nodesOfView } from '@/state/view-nodes';

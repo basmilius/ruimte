@@ -34,11 +34,11 @@ export function reloadRoutineFailures(): void {
     useRoutineFailures.setState({ seen: stored.read() ?? {} });
 }
 
-/* The run a routine failed at, null once a later one succeeded. A run that still goes on says nothing yet. */
+/* The run a routine failed at, null once a later one succeeded. A run that still goes on says nothing yet, and one a person stopped is no failure. */
 export function lastFailure(entry: RoutineEntry): RoutineRun | null {
     const finished = entry.runs.find((run) => run.state === 'done' || run.state === 'failed');
 
-    return finished?.state === 'failed' ? finished : null;
+    return finished?.state === 'failed' && finished.stopped !== true ? finished : null;
 }
 
 /* Whether this person looked at the failure the routine stands on, or it has none. */

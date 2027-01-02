@@ -6,19 +6,77 @@
         "failed_one": "{{count}} failed",
         "failed_other": "{{count}} failed"
     },
-    "stage": {
-        "title": "Routines",
-        "close": "Close",
-        "breadcrumb": "Where you are in Routines",
-        "previousWeek": "Previous week",
-        "nextWeek": "Next week",
+    "day": {
         "today": "Today",
-        "range": "{{from}} to {{to}}",
-        "week": "Week {{number}}",
+        "yesterday": "Yesterday",
+        "tomorrow": "Tomorrow"
+    },
+    "panel": {
+        "views": "What to show",
+        "next": "Next",
+        "week": "Week",
+        "results": "Results",
         "loading": "Loading routines…",
         "failed": "Could not load the routines from the machine.",
         "emptyTitle": "No routines yet",
-        "empty": "Run an agent, a command or a launch at a set time. Drag across the days above, or click New routine."
+        "empty": "Run an agent, a command or a launch at a set time.",
+        "needsYou": "Needs you",
+        "later": "Later",
+        "off": "Off",
+        "new": "New",
+        "now": "now",
+        "wantsApproval": "Wants your approval",
+        "newWantsApproval": "New, wants your approval",
+        "waitsForApproval": "Waits for your approval",
+        "afterLimit": "Goes on after the usage limit",
+        "resumes": "Goes on where it stopped",
+        "noRunsYet": "No runs yet.",
+        "waitsSince": "Since {{time}}",
+        "failedCount_one": "{{count}} failed",
+        "failedCount_other": "{{count}} failed",
+        "days": "Day",
+        "dayWaits": "needs you",
+        "dayFailed": "a run failed",
+        "nothingRan": "Nothing ran on this day.",
+        "nothingPlanned": "Nothing is planned for this day.",
+        "noResults": "No results in the last 7 days.",
+        "moreRuns_one": "{{count}} more run that day",
+        "moreRuns_other": "{{count}} more runs that day",
+        "readingWeek": "Loading the runs of this week…",
+        "weekFailed": "Could not load the older runs of this week.",
+        "retry": "Try again",
+        "outdated": "Update Ruimte on {{machine}} to see older runs."
+    },
+    "card": {
+        "openWindow": "Open in a window",
+        "close": "Close",
+        "stop": "Stop",
+        "previous": "Previous routine",
+        "following": "Next routine",
+        "show": "Show",
+        "result": "Result",
+        "output": "Output",
+        "chat": "Chat",
+        "settings": "Settings",
+        "runs": "Runs",
+        "earlier": "Earlier",
+        "next": "Next",
+        "goesOnAt": "Goes on at {{time}}",
+        "took": "Took {{duration}}",
+        "tookVersion": "Took {{duration}}, v{{number}}",
+        "limitGoesOn": "It goes on by itself at {{time}}. You do not have to do anything.",
+        "limitWaits": "Send a message in its chat once you can use the agent again.",
+        "noResult": "This run saved no result.",
+        "readingResult": "Loading the result…",
+        "resultFailed": "Could not load the result.",
+        "runAgain": "Run again",
+        "fixInChat": "Fix in a chat",
+        "fixPrompt": "The routine \"{{title}}\" failed. Find out why and fix it.",
+        "fixCommand": "What it ran:",
+        "fixOutput": "The end of its output:",
+        "mayRun": "May this routine run?",
+        "denied": "You denied this routine",
+        "mayDo": "May do"
     },
     "filter": {
         "label": "Which projects",
@@ -26,30 +84,12 @@
         "all": "All projects",
         "on": "{{projects}} · {{machine}}"
     },
-    "layout": {
-        "label": "Show the week as",
-        "week": "Week",
-        "list": "List"
-    },
-    "list": {
-        "empty": "Nothing ran or is planned this week."
-    },
-    "agenda": {
-        "label": "Routines this week",
-        "routine": "Routine",
-        "block": "{{title}}, {{time}}, {{state}}",
-        "folded": "{{title}}, {{runs}}",
-        "foldedList": "Runs of {{title}}",
-        "coming_one": "{{title}}, {{count}} more time from {{from}}, {{times}}",
-        "coming_other": "{{title}}, {{count}} more times from {{from}}, {{times}}"
-    },
     "row": {
         "next": "Next {{time}}",
         "paused": "Paused",
         "waits": "Needs you since {{time}}",
         "held": "Needs your approval",
         "declined": "Denied",
-        "failed": "Failed {{time}}",
         "ended": "Not scheduled"
     },
     "looks": {
@@ -59,55 +99,21 @@
         "caught-up": "Caught up",
         "limit": "Usage limit",
         "skipped": "Skipped",
+        "stopped": "Stopped",
         "paused": "Paused",
         "next": "Next",
         "running": "Running",
         "failed": "Failed"
     },
-    "legend": {
-        "done": "Done",
-        "running": "Running",
-        "waiting": "Needs you",
-        "caught-up": "Caught up",
-        "failed": "Failed",
-        "next": "Upcoming"
-    },
     "chip": {
-        "took": "{{time}} · {{duration}}",
-        "needsYou": "Needs you",
-        "woke": "Caught up {{time}}",
-        "limit": "Usage limit",
-        "failed": "Failed",
-        "skipped": "Skipped",
-        "paused": "Paused",
         "runs_one": "{{count}} run",
         "runs_other": "{{count}} runs",
-        "runsFailed_one": "{{runs}} · {{count}} failed",
-        "runsFailed_other": "{{runs}} · {{count}} failed",
         "coming": "{{every}} until {{to}}",
         "comingCount_one": "{{count}} more until {{to}}",
         "comingCount_other": "{{count}} more until {{to}}"
     },
     "band": {
-        "since": "Paused since {{since}}",
-        "skipped_one": "Paused since {{since}} · {{count}} run skipped",
-        "skipped_other": "Paused since {{since}} · {{count}} runs skipped"
-    },
-    "popover": {
-        "label": "Run of {{title}}",
-        "title": "{{title}} · {{date}}",
-        "started": "Started {{time}}",
-        "done": "done {{time}}",
-        "ended": "ended {{time}}",
-        "openOnCanvas": "Open on canvas"
-    },
-    "side": {
-        "label": "Approvals and runs",
-        "approvals": "Needs approval",
-        "needsYou": "Needs you",
-        "failed": "Failed",
-        "waitsSince": "Since {{time}}",
-        "legend": "What the blocks mean"
+        "since": "Paused since {{since}}"
     },
     "approval": {
         "fromOutside": "Added through the project file",
@@ -152,6 +158,7 @@
         "limit": "Stopped at the usage limit",
         "limitUntil": "Stopped at the usage limit, resumes at {{time}}",
         "failed": "Failed",
+        "stopped": "Stopped",
         "failedWith": "Failed: {{error}}",
         "failedExit": "Failed with exit code {{code}}",
         "caughtUp": "Missed at {{time}}, ran when the machine woke",
@@ -253,7 +260,6 @@
         "offInProject": "This project does not use this account. Pick another one."
     },
     "detail": {
-        "definition": "What this routine does",
         "instructions": "Instructions",
         "repeat": "Repeat",
         "what": {
@@ -261,6 +267,7 @@
             "command": "Folder",
             "launch": "Launch"
         },
+        "project": "Project",
         "account": "Account",
         "defaultAccount": "Default",
         "runsOn": "Runs on",
@@ -268,20 +275,9 @@
         "kept": "Stored",
         "shared": "Shared with team",
         "private": "Only on this machine",
-        "runs": "Runs",
-        "nextRun": "Next run",
-        "noRunsYet": "It has not run yet.",
-        "noRuns": "Nothing is planned for this routine.",
-        "firstRun": "First run {{time}}.",
-        "timePassed": "Its time has passed. Click Run now to run it.",
-        "version": "v{{number}}",
-        "versionOf": "{{title}} v{{number}}",
-        "runAt": "Run of {{time}}",
         "openInOutput": "Open in Output",
-        "show": "Show",
-        "chat": "Chat",
-        "output": "Output",
         "runFailed": "Could not show this run",
+        "openOnCanvas": "Open on canvas",
         "showOnCanvas": "Show on canvas"
     },
     "node": {

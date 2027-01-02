@@ -39,8 +39,8 @@ export function HiddenChat({
     composer?: boolean;
     /* Sends in place of the action of the open project, for a chat drawn outside one. */
     onSend?: (text: string, extras: ChatSendExtras) => Promise<void>;
-    /* The thread's rows and padding once laid out, for a card that sizes itself to them. */
-    onContentHeight?: (height: number) => void;
+    /* The thread's rows and padding once laid out and the composer's height, for a card that sizes itself to them. */
+    onContentHeight?: (height: number, composerHeight: number) => void;
 }) {
     const { t } = useTranslation('canvas');
     const endpointId = useEndpointId();

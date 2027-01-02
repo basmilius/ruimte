@@ -4,7 +4,7 @@ type StoredPanelFlag = 'launchesPanel' | 'databasesPanel' | 'outputPanel';
 interface PanelTraits {
     /* The Chats project has no place for it: its folder is the daemon's, and so are its repository and what runs in it. */
     readonly hiddenInScratch?: true;
-    /* Open only for this session: the file stores it as closed, since what it shows does not outlive the window. */
+    /* Open only for this session: the file stores it as closed, since it is one a person opens to look something up. */
     readonly sessionOnly?: true;
     /* A kind the file does not know: it is stored as the files panel plus this key. */
     readonly storedAs?: StoredPanelFlag;
@@ -23,6 +23,7 @@ const PANEL_TRAITS: Readonly<Record<string, PanelTraits>> = {
     databases: { hiddenInScratch: true, storedAs: 'databasesPanel' },
     output: { storedAs: 'outputPanel' },
     problems: { hiddenInScratch: true, sessionOnly: true },
+    routines: { sessionOnly: true },
     voice: { sessionOnly: true }
 };
 

@@ -1,6 +1,7 @@
 import { AgentIcon } from '@adecore/agents-react/providers';
-import { Icon, Pill, Tooltip } from '@adecore/ui';
+import { Icon, Tooltip } from '@adecore/ui';
 import type { AgentKind, AgentStatus, CanvasNodeKind } from '@ruimte/contracts';
+import { Clock } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BackgroundMark } from '@/attention/BackgroundMark';
@@ -21,10 +22,26 @@ import { TaskMark } from '@/tasks/TaskMark';
 export const ICON_SLOT = 'grid size-4 shrink-0 place-items-center';
 
 /*
- * What a row wears at its left edge: a page its own favicon, an agent the mark of its CLI, and
- * anything else the glyph of its kind. The 16px slot is the same either way, so nothing shifts.
+ * What a row wears at its left edge: the run of a routine the clock of Routines, a page its own favicon, an
+ * agent the mark of its CLI, and anything else the glyph of its kind. The 16px slot is the same either way, so
+ * nothing shifts.
  */
-export function RowIcon({ id, kind, provider, className }: { id: string; kind: CanvasNodeKind; provider: AgentKind | null; className?: string }) {
+export function RowIcon({
+    id,
+    kind,
+    provider,
+    run = false,
+    className
+}: {
+    id: string;
+    kind: CanvasNodeKind;
+    provider: AgentKind | null;
+    run?: boolean;
+    className?: string;
+}) {
+    if (run) {
+        return <Icon icon={Clock} size={14} className={className} />;
+    }
     if (kind === 'browser') {
         return <Favicon id={id} />;
     }
@@ -124,23 +141,16 @@ export function AgentMarks({
 }
 
 /*
- * The title of an agent and where it stands: its view in the sidebar, its project in the attention queue. Without
- * `tagged` the name of a routine run gets the room of its tag, and only a screen reader hears the tag.
+ * The title of an agent and where it stands: its view in the sidebar, its project in the attention queue. The clock in
+ * front says that it is a run of a routine, which a screen reader hears after the name.
  */
-export function AgentTitle({ node, title = node.title, place, tagged = true }: { node: SidebarNode; title?: string; place: string | null; tagged?: boolean }) {
+export function AgentTitle({ node, title = node.title, place }: { node: SidebarNode; title?: string; place: string | null }) {
     const { t } = useTranslation('shell');
 
     return (
         <>
             <span className="min-w-0 truncate">{title || t(`nodeKinds.${node.kind}`)}</span>
-            {node.run &&
-                (tagged ? (
-                    <Pill size="sm" tone="muted" className="shrink-0">
-                        {t('sidebar.routineRun')}
-                    </Pill>
-                ) : (
-                    <span className="sr-only"> {t('sidebar.routineRun')}</span>
-                ))}
+            {node.run && <span className="sr-only"> {t('sidebar.routineRun')}</span>}
             {place && <span className="min-w-0 shrink truncate text-xs text-text-faint">{place}</span>}
             <span className="grow" />
         </>
