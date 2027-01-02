@@ -1021,7 +1021,7 @@ const openWorld: OpenClientWorld = async (permissions, seed = {}) => {
         renderNode(type, nodeId) {
             const node = useContributions.getState().extensionNodes.find((each) => each.id === `${ID}/${type}`);
 
-            return draw(createElement(node?.component as ComponentType<{ nodeId: string }>, { nodeId }));
+            return draw(createElement(node?.component as ComponentType<{ nodeId: string; node: { id: string } }>, { nodeId, node: { id: nodeId } }));
         },
         async reconnect() {
             await act(async () => {

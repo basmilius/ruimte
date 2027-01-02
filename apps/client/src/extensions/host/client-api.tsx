@@ -9,6 +9,7 @@ import {
     editorDecorationsOf,
     extensionPointOf,
     extensionPointRefusal,
+    startingData,
     hasExtensionPermission,
     languageProblem,
     projectSettingKey,
@@ -279,12 +280,12 @@ function surfaceOf<Props extends object>(extension: LoadedExtension, surface: Su
             : (lazy(surface.component) as unknown as ComponentType<Props>);
 
     // oxlint-disable-next-line react/only-export-components -- Made per extension, and never hot-reloaded.
-    return function ExtensionSurface(props) {
+    return function ExtensionSurface({ nodeId, ...props }) {
         const { t } = useTranslation('shell');
 
         return (
             <ExtensionContext value={extension}>
-                <NodeContext value={props.nodeId ?? null}>
+                <NodeContext value={nodeId ?? null}>
                     <ErrorBoundary label={t('extensions.surfaceFailed', { name: extension.manifest.name })} resetKeys={[extension.base]} compact>
                         <DevReport id={extension.manifest.id} dev={extension.dev === true}>
                             <Suspense fallback={null}>{createElement(Body as ComponentType<object>, props)}</Suspense>
@@ -300,12 +301,16 @@ function surfaceOf<Props extends object>(extension: LoadedExtension, surface: Su
  * A node whose data an older `dataVersion` stored, moved up by the extension's `migrate` before it draws, and saved
  * with the version it is now. A node from before any version counts as 1. Inside the surface, so a throw stays there.
  */
-function migratedNode(load: LazyComponent, version: number, migrate: (stored: unknown, from: number) => unknown): LazyComponent {
+function migratedNode(
+    load: LazyComponent<NodeLayerProps>,
+    version: number,
+    migrate: (stored: unknown, from: number) => unknown
+): LazyComponent<NodeLayerProps> {
     return async () => {
         const { default: Inner } = await load();
 
         // oxlint-disable-next-line react/only-export-components -- Made per extension, and never hot-reloaded.
-        function MigratedNode(props: object) {
+        function MigratedNode(props: NodeLayerProps) {
             const nodeId = useContext(NodeContext);
             const raw = useCanvas((state) => (nodeId === null ? undefined : state.nodes[nodeId]?.raw));
             const store = useCanvasStore();
@@ -1587,23 +1592,23 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 title: ExtensionText;
                 icon?: string;
                 size?: { width: number; height: number };
-                initialData?: Data;
+                initialData?: Data | (() => Data);
                 dataVersion?: number;
                 migrate?: (stored: PublicClient.Json, from: number) => Data;
                 addFrom?: PublicSlots;
-            } & Surface
+            } & Surface<NodeLayerProps>
         ) {
             assertLazy(node, `defineNode ${node.id}`);
 
             const { migrate, dataVersion } = node;
-            const surface: Surface =
+            const surface: Surface<NodeLayerProps> =
                 'component' in node && migrate !== undefined && dataVersion !== undefined
                     ? { component: migratedNode(node.component, dataVersion, migrate as (stored: unknown, from: number) => unknown) }
                     : node;
             const size = node.size ?? NEW_NODE_SIZE;
-            const initialData = node.initialData ?? {};
+            const initialData = (): unknown => startingData(node.initialData);
             const icon = iconOf(node.icon, extension);
-            const component = surfaceOf(extension, surface) as ComponentType<ExtensionSurfaceProps>;
+            const component = surfaceOf(extension, surface);
             const slots = slotsOf(node.addFrom ?? { canvasMenu: true, commandPalette: true });
 
             add('extensionNodes', () => ({
@@ -1626,7 +1631,15 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 run: (context) => {
                     focusedCanvas()
                         .getState()
-                        .addExtensionNode(id, node.id, say(node.title), size, initialData, node.dataVersion, (context as { at?: { x: number; y: number } }).at);
+                        .addExtensionNode(
+                            id,
+                            node.id,
+                            say(node.title),
+                            size,
+                            initialData(),
+                            node.dataVersion,
+                            (context as { at?: { x: number; y: number } }).at
+                        );
                 }
             }));
         },

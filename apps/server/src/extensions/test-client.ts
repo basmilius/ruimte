@@ -27,6 +27,7 @@ import {
     saveFileProblem,
     settingFieldsProblem,
     shortcutProblem,
+    startingData,
     unwrapExtensionResult
 } from '@ruimte/contracts/extension-client';
 import { assertOptions, OPEN_ARTIFACT_OPTIONS, STREAM_OPTIONS, withKnownOptions } from '@ruimte/contracts/extension-options';
@@ -798,7 +799,7 @@ export function clientApi(host: TestHost) {
                         {
                             title: host.say(node.title),
                             extension: { id: host.id, type: node.id },
-                            data: wire(node.initialData ?? {}),
+                            data: wire(startingData(node.initialData)),
                             ...(node.dataVersion === undefined ? {} : { dataVersion: node.dataVersion })
                         },
                         node.size ?? NEW_NODE

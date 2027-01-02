@@ -410,8 +410,8 @@ export interface TestHost {
     dispose(): Promise<void>;
     /**
      * Draws a panel, view, node, widget or card, or a component of your own, into the page, and waits for its lazy import and
-     * whatever it suspends on. `node` is the node `useNodeData` reads, `params` what a panel or view gets, `context` a widget's.
-     * A throw while it draws rejects. Needs a `*.dom.test.tsx` file.
+     * whatever it suspends on. `node` is the id of the node it is drawn for: a `defineNode` needs one, gets it as its `node` and
+     * reads it with `useNodeData`. `params` is what a panel or view gets, `context` a widget's. A throw while it draws rejects. Needs a `*.dom.test.tsx` file.
      */
     render(
         drawable: TestDefinition | ComponentType<never>,

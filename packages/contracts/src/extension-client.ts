@@ -12,6 +12,11 @@ import { EXTENSION_SLOT_NAMES, EXTENSION_UI_NAMES } from './extension-vocabulari
 export const EXTENSION_NODE_DATA_MAX_BYTES = 256 * 1024;
 
 /* Why `data` is more than one node of an extension holds, or null. */
+/* What a new node starts with, made for it where `defineNode` gave a function. */
+export function startingData(initialData: unknown): unknown {
+    return (typeof initialData === 'function' ? (initialData as () => unknown)() : initialData) ?? {};
+}
+
 export function nodeDataProblem(data: unknown): string | null {
     const json = JSON.stringify(data) ?? '';
 

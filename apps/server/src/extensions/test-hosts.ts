@@ -202,7 +202,7 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
                 host.migrateNode(drawable, options.node);
             }
 
-            return render(drawable as object, options, () => host.serverAnswers.isAsking());
+            return render(drawable as object, withOwnNode(host, drawable, options), () => host.serverAnswers.isAsking());
         },
         async renderSettings(of = 'extension') {
             current = { host, api };
@@ -282,6 +282,25 @@ const PERSON_ANSWERS = Object.keys({
 
 // A watch answers with a listener of the extension, so `changeFile` drives it.
 const ANSWERS = [...PERSON_ANSWERS, ...EXTENSION_PROJECT_CALL_NAMES.filter((call) => call !== 'files.watch')];
+
+/* What a node of the extension is drawn with: the ref of its own node, as on a canvas. */
+function withOwnNode(
+    host: TestHost,
+    drawable: unknown,
+    options: Parameters<PublicTesting.TestHost['render']>[1] = {}
+): Parameters<PublicTesting.TestHost['render']>[1] {
+    const definition = host.definitions.find((each) => each.kind === 'node' && each.definition === drawable)?.definition;
+
+    if (definition === undefined) {
+        return options;
+    }
+
+    if (options.node === undefined) {
+        throw new TypeError(`render draws the node ${definition.id} for a node on the canvas: name its id under node`);
+    }
+
+    return { ...options, props: { node: { id: options.node }, ...options.props } };
+}
 
 /* A key the test host would never read fails the test at once, rather than leave it on answers nobody gave. */
 function assertKnownOptions(options: PublicTesting.TestHostOptions): void {

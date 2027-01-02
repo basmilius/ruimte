@@ -93,6 +93,8 @@ defineNode<{ count: number }>({
 });
 ```
 
+The component gets its own node as `node`, a ref for every call that takes one. `initialData` is the data of a new node, or a function that makes it for each.
+
 ```tsx
 export default function Counter() {
     const [data, setData] = useNodeData<{ count: number }>();

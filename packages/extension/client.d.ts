@@ -73,19 +73,21 @@ export function defineView<Params = Json>(
 ): {
     open(params?: Params): void;
 };
+/** The component gets its own node as `node`, to hand to `useNode`, `canvas.update` or any call that takes one. */
 export function defineNode<Data = Json>(
     node: {
         id: string;
         title: Text;
         icon?: string;
         size?: { width: number; height: number };
-        initialData?: Data;
+        /** What a new node holds, `{}` without it. A function makes it for each new node, such as one with an id or a date in it. */
+        initialData?: Data | (() => Data);
         dataVersion?: number;
         /** `stored` is what an older `dataVersion` kept, which only the extension knows the shape of. */
         migrate?: (stored: Json, fromVersion: number) => Data;
         /** Where "Add" shows. By default the Extensions submenu of the canvas menu, at the spot clicked, and the command palette. */
         addFrom?: Partial<Slots>;
-    } & Surface
+    } & Surface<{ node: NodeRef }>
 ): void;
 /**
  * Over the whole canvas, under Ruimte's own controls such as the minimap in the bottom right. It lets clicks through; set

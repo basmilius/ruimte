@@ -161,7 +161,8 @@ export interface Place {
 export interface DefinedNode {
     title: string;
     size: { width: number; height: number };
-    data: unknown;
+    /* Made for each new node that brings none of its own. */
+    data(): unknown;
     dataVersion?: number | undefined;
 }
 
@@ -599,7 +600,7 @@ export abstract class TestProject {
 
     /* What a new node of the extension's own starts with, which only a client reads from its `defineNode`. */
     definedNode(type: string): DefinedNode {
-        return { title: type, size: NEW_NODE, data: null };
+        return { title: type, size: NEW_NODE, data: () => null };
     }
 
     /* Where a chat or a terminal stands that a call opens, or null for a view of its own. */

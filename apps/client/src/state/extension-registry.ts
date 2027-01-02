@@ -88,10 +88,10 @@ interface ExtensionNodeContribution {
     id: string;
     title: string;
     icon: LucideIcon;
-    component: ComponentType<ExtensionSurfaceProps>;
-    // What a new node starts with, however it is added.
+    component: ComponentType<ExtensionSurfaceProps & NodeLayerProps>;
+    // What a new node starts with, however it is added. The data is made for each.
     size: { width: number; height: number };
-    initialData: unknown;
+    initialData(): unknown;
     // What a node made now stores, so it is not taken for one an older version made.
     dataVersion?: number;
 }

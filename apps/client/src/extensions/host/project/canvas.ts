@@ -475,11 +475,12 @@ export function canvasCalls(host: ProjectCallHost): WindowCalls<'canvas'> {
                 throw new TypeError(`${name} has no node ${type}`);
             }
 
-            assertNodeData(options?.data);
+            const data = options?.data ?? contribution.initialData();
+
+            assertNodeData(data);
 
             const canvas = canvasFor(options);
             const title = options?.title ?? contribution.title;
-            const data = options?.data ?? contribution.initialData;
             const dataVersion = options?.dataVersion ?? contribution.dataVersion;
 
             if (canvas === null) {

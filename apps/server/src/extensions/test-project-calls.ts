@@ -666,6 +666,9 @@ const CALLS: TestCalls = {
         answer(project, type, options) {
             const defined = project.definedNode(type);
             const dataVersion = options?.dataVersion ?? defined.dataVersion;
+            const data = options?.data ?? defined.data();
+
+            assertNodeData(data);
 
             return project.addNode(
                 'extension',
@@ -673,7 +676,7 @@ const CALLS: TestCalls = {
                 {
                     title: options?.title ?? defined.title,
                     extension: { id: project.id, type },
-                    data: wire(options?.data ?? defined.data),
+                    data: wire(data),
                     ...(dataVersion === undefined ? {} : { dataVersion })
                 },
                 defined.size

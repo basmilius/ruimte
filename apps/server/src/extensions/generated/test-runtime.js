@@ -487,6 +487,9 @@ var EXTENSION_UI_NAMES = [
 
 // packages/contracts/src/extension-client.ts
 var EXTENSION_NODE_DATA_MAX_BYTES = 256 * 1024;
+function startingData(initialData) {
+  return (typeof initialData === "function" ? initialData() : initialData) ?? {};
+}
 function nodeDataProblem(data) {
   const json = JSON.stringify(data) ?? "";
   return new TextEncoder().encode(json).byteLength > EXTENSION_NODE_DATA_MAX_BYTES ? `The data of one node is at most ${EXTENSION_NODE_DATA_MAX_BYTES} bytes as JSON` : null;
@@ -14410,7 +14413,7 @@ class TestProject {
     }
   }
   definedNode(type) {
-    return { title: type, size: NEW_NODE, data: null };
+    return { title: type, size: NEW_NODE, data: () => null };
   }
   agentPlace({ beside, view }) {
     return beside === undefined && view === undefined ? null : this.placeOf({ beside, view });
@@ -15249,10 +15252,12 @@ var CALLS = {
     answer(project, type, options) {
       const defined = project.definedNode(type);
       const dataVersion = options?.dataVersion ?? defined.dataVersion;
+      const data = options?.data ?? defined.data();
+      assertNodeData(data);
       return project.addNode("extension", project.placeOf(options), {
         title: options?.title ?? defined.title,
         extension: { id: project.id, type },
-        data: wire(options?.data ?? defined.data),
+        data: wire(data),
         ...dataVersion === undefined ? {} : { dataVersion }
       }, defined.size);
     }
@@ -17251,7 +17256,7 @@ function clientApi(host) {
           host.addNode("extension", { viewId: host.canvasInFront(), at: context.at ?? { x: 0, y: 0 } }, {
             title: host.say(node.title),
             extension: { id: host.id, type: node.id },
-            data: wire(node.initialData ?? {}),
+            data: wire(startingData(node.initialData)),
             ...node.dataVersion === undefined ? {} : { dataVersion: node.dataVersion }
           }, node.size ?? NEW_NODE);
         }
@@ -18185,7 +18190,7 @@ class TestHost extends TestProject {
       throw new TypeError(`${this.name} has no node ${type}`);
     }
     const { title, size, initialData, dataVersion } = node.definition;
-    return { title: this.say(title ?? type), size: size ?? NEW_NODE, data: initialData ?? {}, dataVersion };
+    return { title: this.say(title ?? type), size: size ?? NEW_NODE, data: () => startingData(initialData), dataVersion };
   }
   agentPlace(place) {
     return super.agentPlace(place) ?? (this.canvasInFrontOrNull() === null ? null : this.placeOf());
@@ -18728,7 +18733,7 @@ function publicHost(host, api) {
       if (options?.node !== undefined) {
         host.migrateNode(drawable, options.node);
       }
-      return render(drawable, options, () => host.serverAnswers.isAsking());
+      return render(drawable, withOwnNode(host, drawable, options), () => host.serverAnswers.isAsking());
     },
     async renderSettings(of = "extension") {
       current2 = { host, api };
@@ -18802,6 +18807,16 @@ var PERSON_ANSWERS = Object.keys({
   "agents.stream": true
 });
 var ANSWERS = [...PERSON_ANSWERS, ...EXTENSION_PROJECT_CALL_NAMES.filter((call) => call !== "files.watch")];
+function withOwnNode(host, drawable, options = {}) {
+  const definition = host.definitions.find((each) => each.kind === "node" && each.definition === drawable)?.definition;
+  if (definition === undefined) {
+    return options;
+  }
+  if (options.node === undefined) {
+    throw new TypeError(`render draws the node ${definition.id} for a node on the canvas: name its id under node`);
+  }
+  return { ...options, props: { node: { id: options.node }, ...options.props } };
+}
 function assertKnownOptions(options) {
   const unknown = Object.keys(options).filter((key) => !OPTIONS.includes(key));
   for (const key of unknown) {

@@ -1640,8 +1640,8 @@ export interface ProjectCanvas {
     createFile(path: string, options?: NodePlace): Promise<Result<NodeRef>>;
     createBrowser(url: string, options?: NodePlace): Promise<Result<NodeRef>>;
     /**
-     * A node of this extension's own, by the id it gave `defineNode`. `client/` starts it with the title, the size and the data
-     * of that definition; `server/` does not know them, so there it takes what you give and the size of a plain node.
+     * A node of this extension's own, by the id it gave `defineNode`. `client/` starts it with the title, the size and the
+     * `initialData` of that definition; `server/` does not know them, so there it takes what you give and the size of a plain node.
      */
     createNode<Data = Json>(type: string, options?: NodePlace & { data?: Data; dataVersion?: number; title?: string }): Promise<Result<NodeRef>>;
     update<Data = Json>(node: NodeRef, patch: NodePatch<Data>): Promise<Result<void>>;

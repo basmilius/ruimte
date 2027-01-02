@@ -760,6 +760,35 @@ export function clientContract(open: OpenClientWorld): void {
             expect(size.text()).toBe('200 by 100');
         });
 
+        test('hands a node itself, and makes the data of each new one', async () => {
+            const world = await open(ALL);
+            const { api, createElement: h } = world;
+            let made = 0;
+            const Ticket = ({ node, ...rest }: { node: Client.NodeRef }) =>
+                h('p', null, `${node.id} holds ${api.useNodeData<{ number: number }>()[0].number}${Object.keys(rest).join()}`);
+
+            api.defineNode({
+                id: 'ticket',
+                title: 'Ticket',
+                initialData: () => ({ number: (made += 1) }),
+                // Drawn with the world's own React, which this file does not type.
+                component: async () => ({ default: Ticket as unknown as () => null })
+            });
+
+            const first = api.unwrap(await api.canvas.createNode('ticket'));
+            const second = api.unwrap(await api.canvas.createNode('ticket'));
+
+            api.unwrap(await api.canvas.createNode('ticket', { data: { number: 9 } }));
+
+            for (const [index, { id }] of [first, second].entries()) {
+                const node = await world.renderNode('ticket', id);
+
+                await node.until(() => node.text() === `${id} holds ${index + 1}`);
+            }
+
+            expect(made).toBe(2);
+        });
+
         test('writes the data of a node over what its component drew, and over nothing written since', async () => {
             type Count = { count: number };
 

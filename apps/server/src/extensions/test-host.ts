@@ -15,6 +15,7 @@ import {
     isUint8Array,
     missingPermissionMessage,
     runListener,
+    startingData,
     wordsOver,
     type ExtensionWords
 } from '@ruimte/contracts/extension-client';
@@ -531,7 +532,7 @@ export class TestHost extends TestProject {
             dataVersion?: number;
         };
 
-        return { title: this.say(title ?? type), size: size ?? NEW_NODE, data: initialData ?? {}, dataVersion };
+        return { title: this.say(title ?? type), size: size ?? NEW_NODE, data: () => startingData(initialData), dataVersion };
     }
 
     /* The canvas in front unless the call names a place, so with none in front a view of its own. */

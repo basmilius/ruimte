@@ -26,7 +26,7 @@ export function ExtensionNodeBody({ id, contributionKey }: { id: string; contrib
         return <MissingExtension extension={String(extension)} />;
     }
 
-    return createElement(contribution.component, { nodeId: id });
+    return createElement(contribution.component, { nodeId: id, node: { id } });
 }
 
 export function ExtensionViewBody({ view }: { view: Extract<ProjectView, { kind: 'unknown' }> }) {
