@@ -308,7 +308,10 @@ final class AttentionStore {
         let chats = Task { await readChats() }
         await withTaskCancellationHandler {
             let answered = await attention.value
-            if let shells = await sessions.value, let talks = await chats.value, !Task.isCancelled {
+            // Both are waited for before either is looked at, or a failed list would leave the other writing after a stop.
+            let shells = await sessions.value
+            let talks = await chats.value
+            if let shells, let talks, !Task.isCancelled {
                 // One that started while the lists were on their way may be in neither, and only its event told of it.
                 prune(to: shells.union(talks).union(Set(statuses.keys).subtracting(known)))
             }

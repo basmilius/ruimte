@@ -157,6 +157,24 @@ final class AttentionStoreTests: XCTestCase {
         XCTAssertTrue(unread.isEmpty)
     }
 
+    /// The refresh is over once every list it asked for is, or the one still on its way writes into a store that stopped.
+    @MainActor func testARefreshWaitsForTheChatsWhenTheSessionsCannotBeRead() async {
+        let machine = ScriptedMachine.attention()
+        machine.refusals[.sessionList] = "internal"
+        machine.hold(.chatList)
+        let store = AttentionStore(client: machine)
+        var readUnread = false
+        store.onUnread = { _ in readUnread = true }
+        let refresh = NativeTaskDrain { store.start() }
+        defer { store.stop() }
+        await machine.waitForRequest(.chatList)
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertFalse(readUnread)
+        machine.release(.chatList)
+        await refresh.finish()
+        XCTAssertTrue(readUnread)
+    }
+
     @MainActor func testAChatNobodyHasOpenSaysWhatItDoesThroughChatStatus() async {
         let machine = ScriptedMachine.attention()
         let store = AttentionStore(client: machine)
