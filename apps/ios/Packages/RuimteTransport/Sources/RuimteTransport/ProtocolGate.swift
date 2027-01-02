@@ -13,6 +13,7 @@ import RuimtePulsar
     private let message: (String) -> Void
     private let refuse: (Error) -> Void
     private let identity: ClientIdentity
+    private var asked = false
     private var checked = false
     private var held: [String] = []
 
@@ -27,9 +28,12 @@ import RuimtePulsar
         self.identity = identity ?? .current
     }
 
-    /// Asks the machine; call it once the link can carry requests. The payload names this app and its device
+    /// Asks the machine, once however often it is called: right behind the proof on a machine that keeps a first
+    /// frame, otherwise once the link can carry requests. The payload names this app and its device
     /// (`ClientIdentity`); a machine from before a field ignores it.
     public func start() {
+        guard !asked else { return }
+        asked = true
         let frame = JSONValue.object([
             "id": .string(Self.requestID), "type": .string(WireRequest.endpointInfo.rawValue),
             "payload": identity.payload,

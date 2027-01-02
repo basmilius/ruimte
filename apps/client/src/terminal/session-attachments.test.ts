@@ -172,18 +172,18 @@ test('a preview shares the visible renderer without swallowing its pending outpu
     expectAttached(false);
 });
 
-test('last follow transfers an acknowledged attachment to a pending remount, whose unmount releases it before create answers', async () => {
+test('last follow transfers an acknowledged attachment to a pending remount, whose unmount releases it once its attach lands', async () => {
     const release = await client.retain('shell');
-    const create = gate();
-    wire.before.set('session.create', create);
+    const attach = gate();
+    wire.before.set('session.attach', attach);
     const view = renderer();
     const opened = view.open();
-    await create.entered;
+    await attach.entered;
     release();
     expectAttached(true);
     await view.unmount();
-    expectAttached(false);
-    create.release();
+    expect(attached).toBe(false);
+    attach.release();
     expect(await opened).toBeNull();
     expectAttached(false);
 });
@@ -269,6 +269,7 @@ test('a renderer waits for an in-flight hidden follow before taking its own curr
 test('a failed remount releases the follow attachment when the last preview closes', async () => {
     const release = await client.retain('shell');
     wire.failures.set('session.create', new TransportError('spawn-failed', 'No shell'));
+    wire.failures.set('session.attach', new TransportError('session-not-found', 'No session'));
     await expect(client.open('shell', {}, { cols: 80, rows: 24 })).rejects.toMatchObject({ code: 'spawn-failed' });
     release();
     expectAttached(false);
@@ -284,15 +285,15 @@ test('a failed follow releases all holders and a later preview can attach normal
     expectAttached(false);
 });
 
-test('dispose releases a follow attachment even while a remount waits for create', async () => {
+test('dispose releases a follow attachment once the attach of a remount lands', async () => {
     await client.retain('shell');
-    const create = gate();
-    wire.before.set('session.create', create);
+    const attach = gate();
+    wire.before.set('session.attach', attach);
     const opened = client.open('shell', {}, { cols: 80, rows: 24 });
-    await create.entered;
+    await attach.entered;
     client.dispose();
-    expectAttached(false);
-    create.release();
+    expect(attached).toBe(false);
+    attach.release();
     expect(await opened).toBeNull();
     expectAttached(false);
 });

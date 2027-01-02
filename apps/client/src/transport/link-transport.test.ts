@@ -250,6 +250,16 @@ describe('LinkTransport', () => {
         transport.dispose();
     });
 
+    test('a protocol check that traveled right behind the proof is not asked again', async () => {
+        const { transport, links } = setup();
+        await tick();
+        expect(JSON.parse(links[0]!.events.firstFrame!()!)).toMatchObject({ id: 'protocol', type: 'endpoint.info' });
+        open(links[0]!);
+        expect(links[0]!.checks).toEqual([]);
+        expect(transport.status).toBe('open');
+        transport.dispose();
+    });
+
     test('keeps the parsed EndpointInfo from the protocol check while open and clears it on close', async () => {
         const { transport, links } = setup();
         await tick();

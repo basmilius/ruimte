@@ -22,7 +22,7 @@ export class GitWatches extends HeldWatches<GitWatchResult> {
 const gitWatches = new GitWatches(machineTransport);
 
 /* A watch on a checkout of the machine on screen. `renewed` reads again once a link that came back watches it again. */
-export function watchGit(cwd: string, renewed?: () => void): HeldWatch<GitWatchResult> {
+export function watchGit(cwd: string, renewed?: (answer: GitWatchResult | undefined) => void): HeldWatch<GitWatchResult> {
     return gitWatches.watch(currentEndpointId(), cwd, renewed);
 }
 
@@ -51,14 +51,15 @@ export function useGitStatus(cwd: string | null): GitStatus | null {
                 })
             );
         };
-        const watch = watchGit(cwd, read);
-        void watch.answer.then((answer) => {
+        const take = (answer: GitWatchResult | undefined): void => {
             if (answer?.status === undefined) {
                 read();
             } else if (!cancelled) {
                 setHeld({ key, status: answer.status });
             }
-        });
+        };
+        const watch = watchGit(cwd, take);
+        void watch.answer.then(take);
         return () => {
             cancelled = true;
             watch.release();

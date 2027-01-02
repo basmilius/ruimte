@@ -428,7 +428,7 @@ describe('OutputGate with a share', () => {
                 });
                 return true;
             },
-            share
+            share: { ...share, textAhead: () => socket.buffered, onTextDrain: () => undefined }
         });
         const drain = (): void => {
             do {

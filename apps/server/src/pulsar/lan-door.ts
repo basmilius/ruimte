@@ -94,11 +94,12 @@ export class DoorSession {
         }
         this.from = frame.from;
         const from = frame.from;
-        const outcome = await this.gate.accept(from, frame.envelope, frame.signature, (answer: SignalEnvelope): void => {
+        const reply = (answer: SignalEnvelope): void => {
             if (this.socket.open) {
                 this.socket.send({ type: 'signal', envelope: answer, signature: this.identity.sign(signalMessage(this.identity.publicKey, from, answer)) });
             }
-        });
+        };
+        const outcome = await this.gate.accept(from, frame.envelope, frame.signature, reply, true);
         if (outcome === 'dropped') {
             this.refuse('bad-frame', 'That signature does not hold');
         }

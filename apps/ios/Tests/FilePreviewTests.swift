@@ -41,7 +41,8 @@ final class FilePreviewTests: XCTestCase {
         for (language, source) in [
             ("typescript", "export const answer: number = 42;"), ("tsx", "const view = <div>Hello</div>;"),
             ("vue", "<template><p>Hello</p></template>"), ("shellscript", "echo \"Hello\""),
-            ("jsonc", "{\"answer\": 42}"),
+            ("jsonc", "{\"answer\": 42}"), ("wgsl", "fn answer() -> f32 { return 42.0; }"),
+            ("glsl", "void main() { float answer = 42.0; }"), ("hlsl", "float answer() { return 42.0; }"),
         ] {
             let highlighted = await CodeHighlighter.shared.highlight(
                 source, language: FileKinds.highlightLanguage(language), dark: false)

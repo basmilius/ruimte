@@ -59,6 +59,7 @@ function setup(access?: (key: ClientKey) => Promise<SignalAccess>) {
         };
         return { signaling: open(connectionId, events), log };
     };
+    const warm = (): (() => void) => open.warm!();
     /* Opens the broker socket and walks it through the announcement and the question for ICE servers, answered with `servers`. */
     const announce = async (servers: unknown[] = []): Promise<FakeSocket<BrokerPeerFrame>> => {
         await settle();
@@ -80,12 +81,36 @@ function setup(access?: (key: ClientKey) => Promise<SignalAccess>) {
         envelope,
         signature: signer.sign(signalMessage(machine.publicKey, client.publicKey, envelope))
     });
-    return { client, machine, sockets, brokers, attempt, announce, answerFrom, pass };
+    return { client, machine, sockets, brokers, attempt, warm, announce, answerFrom, pass };
 }
 
 describe('brokerSignaling', () => {
     beforeEach(() => setSystemTime(NOW));
     afterEach(() => setSystemTime());
+
+    test('a socket opened early signs in only once an attempt needs it, and goes when none does', async () => {
+        const { sockets, attempt, warm } = setup();
+        const release = warm();
+        await settle();
+        const [socket] = sockets;
+        socket!.onopen?.();
+        socket!.deliver({ type: 'challenge', broker: 'broker.example.com', nonce: NONCE });
+        await settle();
+        expect(socket!.sent.map((frame) => frame.type)).toEqual(['hello']);
+
+        attempt('attempt-0001');
+        await settle();
+        expect(socket!.sent.map((frame) => frame.type)).toEqual(['hello', 'prove', 'ice']);
+        release();
+        expect(socket!.closed).toBe(false);
+        expect(sockets).toHaveLength(1);
+
+        const unused = setup();
+        const letGo = unused.warm();
+        await settle();
+        letGo();
+        expect(unused.sockets[0]!.closed).toBe(true);
+    });
 
     test('announces the client key, signs the offer for the machine, and passes on an answer the machine signed', async () => {
         const { client, machine, attempt, announce, answerFrom, pass } = setup();
@@ -111,6 +136,21 @@ describe('brokerSignaling', () => {
         expect(log.failures).toEqual([]);
 
         signaling.close();
+        pass(BROKER_IDLE_MS);
+        expect(socket.closed).toBe(true);
+    });
+
+    test('the word that an offer is withdrawn still leaves after the attempt closed', async () => {
+        const { attempt, announce, pass } = setup();
+        const { signaling } = attempt('attempt-0001');
+        const socket = await announce();
+        signaling.send({ kind: 'offer', sdp: 'v=0' });
+        await settle();
+
+        signaling.send({ kind: 'close', reason: 'done' });
+        signaling.close();
+        await settle();
+        expect(socket.sent.at(-1)).toMatchObject({ type: 'relay', envelope: { connectionId: 'attempt-0001', signal: { kind: 'close', reason: 'done' } } });
         pass(BROKER_IDLE_MS);
         expect(socket.closed).toBe(true);
     });
@@ -400,6 +440,19 @@ describe('brokerSignaling', () => {
         expect(await verifies(client.publicKey, signalMessage(client.publicKey, machine.publicKey, offer.envelope), offer.signature)).toBe(true);
         expect(relays.find((relay) => relay.envelope.signal.kind === 'candidate')?.envelope.signal).not.toHaveProperty('access');
         expect(asked).toEqual([client.publicKey]);
+    });
+
+    test('an offer still waiting for its statement does not hold the broker socket once the attempt closed', async () => {
+        const { attempt, announce, pass } = setup(() => new Promise(() => undefined));
+        const { signaling } = attempt('attempt-0001');
+        const socket = await announce();
+        signaling.send({ kind: 'offer', sdp: 'v=0' });
+        signaling.send({ kind: 'close', reason: 'done' });
+        signaling.close();
+        await settle();
+        expect(socket.sent.at(-1)).toMatchObject({ type: 'relay', envelope: { signal: { kind: 'close' } } });
+        pass(BROKER_IDLE_MS);
+        expect(socket.closed).toBe(true);
     });
 
     test('an account that cannot vouch ends the attempt with why, and sends no offer', async () => {

@@ -28,7 +28,7 @@ export class FolderWatches extends HeldWatches {
         return release;
     }
 
-    override watch(endpointId: string, path: string, renewed?: () => void): HeldWatch {
+    override watch(endpointId: string, path: string, renewed?: (answer: unknown) => void): HeldWatch {
         const held = super.watch(endpointId, path, renewed);
         this.prepared.get(endpointKey(endpointId, path))?.();
         return held;

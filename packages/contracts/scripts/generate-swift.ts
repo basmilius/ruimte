@@ -380,6 +380,7 @@ const constants = {
     leanChatsFeature: LEAN_CHATS_FEATURE,
     bytesChunkMax: BYTES_CHUNK_MAX,
     pushMaxAgeMs: push.PUSH_MAX_AGE_MS,
+    pushWidgetApprovalMax: push.PUSH_WIDGET_APPROVAL_MAX,
     pushMaxClockSkewMs: push.PUSH_MAX_CLOCK_SKEW_MS,
     pushHKDFSalt: signing.PUSH_HKDF_SALT,
     bytesReadMaxBytes: BYTES_READ_MAX_BYTES,
@@ -396,6 +397,7 @@ const constants = {
     directBulkChannelLabel: direct.DIRECT_BULK_CHANNEL_LABEL,
     directBulk: direct.DIRECT_BULK,
     directRestart: direct.DIRECT_RESTART,
+    directEarlyFrame: direct.DIRECT_EARLY_FRAME,
     directPieceChars: direct.DIRECT_PIECE_CHARS,
     directCompression: direct.DIRECT_COMPRESSION,
     directStreamCompression: direct.DIRECT_STREAM_COMPRESSION,
@@ -1640,6 +1642,34 @@ const pushReadEncryption = {
     content: readContent,
     push: { ...unsignedRead, signature: sign(null, Buffer.from(signing.pushMessage(unsignedRead)), privateKey).toString('base64url') }
 };
+const widgetContent: push.PushWidgetContent = {
+    widgets: {
+        at: 1000,
+        projects: [
+            {
+                id: 'app',
+                waiting: [{ nodeId: 'node-1', viewId: 'canvas-1', target: 'chat', title: 'Review café 🚀', ask: { kind: 'command', more: 1 } }],
+                working: [{ viewId: 'canvas-1', count: 2, since: 900 }]
+            }
+        ]
+    },
+    expiresAt: 121000
+};
+const widgetNonce = Buffer.alloc(12, 5);
+const widgetCipher = createCipheriv('aes-256-gcm', pushSymmetric, widgetNonce, { authTagLength: 16 });
+widgetCipher.setAAD(Buffer.from(signing.pushRoutingMessage(pushRouting)));
+const widgetCiphertext = Buffer.concat([widgetCipher.update(Buffer.from(JSON.stringify(widgetContent))), widgetCipher.final(), widgetCipher.getAuthTag()]);
+const unsignedWidget = {
+    ...unsignedPush,
+    pushType: 'background' as const,
+    nonce: widgetNonce.toString('base64url'),
+    ciphertext: widgetCiphertext.toString('base64url')
+};
+const pushWidgetEncryption = {
+    ...pushEncryption,
+    content: widgetContent,
+    push: { ...unsignedWidget, signature: sign(null, Buffer.from(signing.pushMessage(unsignedWidget)), privateKey).toString('base64url') }
+};
 const pushActivity: push.PushActivityContent = {
     title: 'Mac',
     phase: 'needs-you',
@@ -1691,6 +1721,7 @@ outputs.set(
         {
             pushEncryption,
             pushReadEncryption,
+            pushWidgetEncryption,
             pushActivity,
             requestTypes: requestNames,
             eventTypes: eventNames,

@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { chatActivity } from '@ruimte/contracts';
 import type { AuthStore } from '../auth/auth-store.ts';
 import type { EndpointIdentity } from '../endpoint-id.ts';
 import { errorText } from '../error-text.ts';
@@ -7,6 +8,7 @@ import type { LimitContext } from '../push/limit-alert.ts';
 import { pushNodeTitle } from '../push/node-title.ts';
 import { PushService } from '../push/service.ts';
 import type { SnoozeStore } from '../push/snoozes.ts';
+import { widgetPlaceOf } from '../push/widget-place.ts';
 import { limitsOfAccount } from '../usage/account-limits.ts';
 import type { AgentsBundle } from './agents.ts';
 import type { UsageBundle } from './usage.ts';
@@ -21,7 +23,8 @@ export function wirePush(
     projects: ProjectStore,
     snoozes: SnoozeStore,
     usage: UsageBundle,
-    cards: Omit<WaitCardLists, 'projects'>
+    cards: Omit<WaitCardLists, 'projects'>,
+    parentOf: (nodeId: string) => string | null
 ): PushService {
     const { sessions, chats } = agents;
     const limitContext = (chatId: string): LimitContext | null => {
@@ -57,6 +60,16 @@ export function wirePush(
             ),
         projectOf: (nodeId) => projects.index.locate(nodeId)?.projectId ?? null,
         shows: (nodeId) => projects.index.shows(nodeId),
+        placeOf: (nodeId) =>
+            widgetPlaceOf(
+                {
+                    locate: (id) => projects.index.locate(id),
+                    shows: (id) => projects.index.shows(id),
+                    openedBy: (id) => projects.hiddenAgents.get(id)?.openedBy
+                },
+                nodeId
+            ),
+        parentOf,
         targetOf: (nodeId) => (chats.get(nodeId) ? 'chat' : 'terminal'),
         machineName: () => identity.label,
         activityNodes: () => [
@@ -72,7 +85,17 @@ export function wirePush(
                       ]
                     : []
             ),
-            ...chats.list().map((chat) => ({ nodeId: chat.chatId, target: 'chat' as const, title: chat.suggestedTitle ?? 'AI chat', status: chat.status }))
+            ...chats.list().map((chat) => {
+                const activity = chatActivity(chat);
+
+                return {
+                    nodeId: chat.chatId,
+                    target: 'chat' as const,
+                    title: chat.suggestedTitle ?? 'AI chat',
+                    status: chat.status,
+                    ...(activity === 'delegating' ? { goesOn: 'agents' as const } : activity === 'background' ? { goesOn: 'commands' as const } : {})
+                };
+            })
         ],
         onError: (error) => console.error('Push delivery failed:', errorText(error)),
         snoozes,

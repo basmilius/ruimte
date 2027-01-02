@@ -68,17 +68,11 @@ struct GitCommitDetailPage: View {
             }
             .disabled(hash.isEmpty)
         }
-        .navigationDestination(item: $open) { file in
-            GitDiffPage(client: client, target: file, siblings: files.map(fileTarget), project: project)
-                .toolbar { NeedsYouToolbarItem() }
-        }
-        .navigationDestination(item: $folder) { key in
-            GitCommitFolderPage(
-                files: files, prefix: key, shortHash: shortHash,
-                openFile: { open = fileTarget($0) }
-            )
-            .toolbar { NeedsYouToolbarItem() }
-        }
+        .modifier(
+            GitCommitDestinations(
+                client: client, files: files, shortHash: shortHash, fileTarget: fileTarget, project: project,
+                open: $open, folder: $folder)
+        )
         .navigationDestination(isPresented: $comparing) {
             GitDiffPage(
                 client: client,
@@ -105,25 +99,56 @@ struct GitCommitDetailPage: View {
     }
 }
 
+/// What the rows of a commit open. Every page of the commit has its own, because a file opened through the page below
+/// replaces the folder it was in, and going back skips that folder.
+private struct GitCommitDestinations: ViewModifier {
+    let client: any MachineRequesting
+    let files: [GitDiffFile]
+    let shortHash: String
+    let fileTarget: (GitDiffFile) -> GitDiffTarget
+    let project: FilesProject?
+    @Binding var open: GitDiffTarget?
+    @Binding var folder: String?
+
+    func body(content: Content) -> some View {
+        content
+            .navigationDestination(item: $open) { file in
+                GitDiffPage(client: client, target: file, siblings: files.map(fileTarget), project: project)
+                    .toolbar { NeedsYouToolbarItem() }
+            }
+            .navigationDestination(item: $folder) { key in
+                GitCommitFolderPage(
+                    client: client, files: files, prefix: key, shortHash: shortHash, fileTarget: fileTarget,
+                    project: project
+                )
+                .toolbar { NeedsYouToolbarItem() }
+            }
+    }
+}
+
 /// A folder of a commit's files, on a page of its own as a folder of the changes is.
 private struct GitCommitFolderPage: View {
+    let client: any MachineRequesting
     let files: [GitDiffFile]
     let prefix: String
     let shortHash: String
-    let openFile: (GitDiffFile) -> Void
+    let fileTarget: (GitDiffFile) -> GitDiffTarget
+    let project: FilesProject?
+    @State private var open: GitDiffTarget?
     @State private var deeper: String?
 
     var body: some View {
         PageList {
-            GitCommitRows(files: files, prefix: prefix, openFolder: { deeper = $0 }, openFile: openFile)
+            GitCommitRows(
+                files: files, prefix: prefix, openFolder: { deeper = $0 }, openFile: { open = fileTarget($0) })
         }
         .navigationTitle((prefix as NSString).lastPathComponent)
         .navigationSubtitle(Text("Commit \(shortHash)"))
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $deeper) { key in
-            GitCommitFolderPage(files: files, prefix: key, shortHash: shortHash, openFile: openFile)
-                .toolbar { NeedsYouToolbarItem() }
-        }
+        .modifier(
+            GitCommitDestinations(
+                client: client, files: files, shortHash: shortHash, fileTarget: fileTarget, project: project,
+                open: $open, folder: $deeper))
     }
 }
 

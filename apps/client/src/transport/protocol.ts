@@ -52,9 +52,12 @@ interface ProtocolGateEvents {
 export function protocolGate(events: ProtocolGateEvents, client: number = PROTOCOL_VERSION, identity: EndpointInfoPayload = clientIdentity()) {
     let checked = false;
     const held: Array<string | Uint8Array> = [];
+    const question = JSON.stringify({ id: CHECK_ID, type: 'endpoint.info', payload: identity });
+
     return {
+        question,
         opened(): void {
-            events.send(JSON.stringify({ id: CHECK_ID, type: 'endpoint.info', payload: identity }));
+            events.send(question);
         },
         received(data: string | Uint8Array): void {
             if (checked) {

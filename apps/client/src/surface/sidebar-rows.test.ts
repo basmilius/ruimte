@@ -16,6 +16,7 @@ import {
     rowOrder,
     snoozeTargetOf,
     viewNameOf,
+    waitingRuns,
     withChats,
     type SidebarNode,
     type SidebarNodeRow,
@@ -371,6 +372,54 @@ describe('combined sidebar', () => {
         const project = group('one');
         project.project.views = [view('main', [node('error', 'error'), node('running', 'running'), node('done', 'idle')])];
         expect(buildCombinedSidebar([project]).some((section) => section.kind === 'needs-you')).toBe(false);
+    });
+});
+
+describe('routine runs that wait under their project', () => {
+    const run = (id: string, status: AgentStatus, since?: number): SidebarNode => ({
+        ...node(`chat-${id}`, status),
+        kind: 'chat',
+        ...(since === undefined ? {} : { wait: { kind: 'question', since, ask: null } }),
+        run: { projectId: 'project', routineId: id, runId: id, answers: true, error: null }
+    });
+    const withRuns = (base: SidebarGroup, ...runs: SidebarNode[]): SidebarGroup => ({ ...base, project: { ...base.project, runs } });
+    const listOf = (base: SidebarGroup) => buildCombinedSidebar([base]).find((section) => section.kind === 'views')!;
+
+    test('only those that wait and are not put aside, the longest wait first and one without a date last', () => {
+        const asApproval = run('approval', 'needs-you', 3_000);
+        const { project } = withRuns(
+            group('one'),
+            run('undated', 'needs-you'),
+            { ...asApproval, wait: { ...asApproval.wait!, kind: 'approval' } },
+            run('busy', 'running'),
+            { ...run('snoozed', 'needs-you', 500), snoozedUntil: 9_000 },
+            run('oldest', 'needs-you', 1_000)
+        );
+
+        expect(waitingRuns(project).map((entry) => entry.run!.runId)).toEqual(['oldest', 'approval', 'undated']);
+    });
+
+    test('stand between the heading and the views, apart from the rows a drop and an empty list count', () => {
+        const open = withRuns(group('one'), run('weekly', 'needs-you', 1_000));
+        const list = listOf(open);
+
+        expect(rowOrder([list])).toEqual([`project:${open.key}`, `${open.key}:run:weekly`, `${open.key}:view:main`, `${open.key}:node:main:same-node`]);
+        expect(list.viewCount).toBe(1);
+        expect(list.rows).toHaveLength(2);
+        expect(list.runs![0]!.target).toMatchObject({ endpointId: 'one', projectId: 'project', run: { routineId: 'weekly', runId: 'weekly' } });
+    });
+
+    test('stay while the project is folded, and stand under Needs you under an id of their own', () => {
+        const folded = withRuns(group('one', true), run('weekly', 'needs-you', 1_000));
+        const order = rowOrder(buildCombinedSidebar([folded]));
+
+        expect(order).toContain(`${folded.key}:needs:chat-weekly`);
+        expect(order.slice(-2)).toEqual([`project:${folded.key}`, `${folded.key}:run:weekly`]);
+        expect(new Set(order).size).toBe(order.length);
+    });
+
+    test('say nothing for a machine that is away, as the count does', () => {
+        expect(listOf({ ...withRuns(group('one'), run('weekly', 'needs-you', 1_000)), state: 'offline' }).runs).toEqual([]);
     });
 });
 

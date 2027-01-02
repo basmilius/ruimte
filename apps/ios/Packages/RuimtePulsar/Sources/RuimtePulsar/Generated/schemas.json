@@ -60322,7 +60322,8 @@
           "swift",
           "toml",
           "lua",
-          "zig"
+          "zig",
+          "wgsl"
         ]
       }
     },
@@ -60587,7 +60588,8 @@
           "swift",
           "toml",
           "lua",
-          "zig"
+          "zig",
+          "wgsl"
         ]
       }
     },
@@ -61019,7 +61021,8 @@
           "swift",
           "toml",
           "lua",
-          "zig"
+          "zig",
+          "wgsl"
         ]
       }
     },
@@ -76308,6 +76311,9 @@
         "type": "boolean"
       },
       "followAll": {
+        "type": "boolean"
+      },
+      "widgets": {
         "type": "boolean"
       },
       "activityScope": {

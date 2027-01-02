@@ -57,17 +57,30 @@ export class DelayCongestion {
     private sharingUntil = 0;
     private seen = { chunks: 0, lost: 0 };
     private heavyLoss = false;
+    private readonly routeNow: () => unknown;
+    private route: { taken: unknown; sinceMs: number };
 
-    constructor(chunkBytes: number) {
+    /* `routeNow` names the route packets take, whatever it is: another answer is another line. */
+    constructor(chunkBytes: number, routeNow: () => unknown = () => null) {
         this.chunkBytes = chunkBytes;
+        this.routeNow = routeNow;
+        this.route = { taken: routeNow(), sinceMs: -Infinity };
         this.floor = START_CHUNKS * chunkBytes;
         this.window = this.floor;
     }
 
     acknowledged({ nowMs, rttMs, ackedBytes, lostChunks, windowFull }: Acknowledgement): void {
+        const taken = this.routeNow();
+
+        if (taken !== this.route.taken) {
+            this.route = { taken, sinceMs: nowMs };
+            this.startOver(nowMs);
+        }
+
         this.round.bytes += ackedBytes;
 
-        if (rttMs !== null) {
+        // What was under way when the route changed says something about the line before it.
+        if (rttMs !== null && nowMs - rttMs >= this.route.sinceMs) {
             this.measure(nowMs, rttMs);
         }
 
@@ -102,6 +115,20 @@ export class DelayCongestion {
         this.window = this.floor;
     }
 
+    /*
+     * A direct route after a relay, or the way back. Against the shortest round trip of the other line this one
+     * has a queue that never goes, or none at all. The window stays, since it is only a few round trips wrong.
+     */
+    private startOver(nowMs: number): void {
+        this.base = { current: Infinity, previous: Infinity, since: nowMs };
+        this.round = { shortest: Infinity, startedAt: nowMs, endsAt: nowMs, bytes: 0 };
+        this.queueMs = 0;
+        this.slowStartUntil = Infinity;
+        this.nextCutAt = 0;
+        this.cuts = { count: 0, bytesPerMs: 0 };
+        this.sharingUntil = 0;
+    }
+
     private grow(ackedBytes: number): void {
         if (this.window < this.slowStartUntil) {
             this.window += Math.min(ackedBytes, 2 * this.chunkBytes);
@@ -117,7 +144,8 @@ export class DelayCongestion {
         this.window = Math.max(this.floor, Math.floor(this.window * share));
         this.slowStartUntil = this.window;
         // The effect of this cut shows after one round trip, and the shortest of the round after it is what gets read.
-        this.nextCutAt = nowMs + 2 * (this.shortestRtt() + this.queueMs);
+        const roundTrip = this.shortestRtt();
+        this.nextCutAt = Number.isFinite(roundTrip) ? nowMs + 2 * (roundTrip + this.queueMs) : nowMs;
 
         this.cuts = { count: this.cuts.count + 1, bytesPerMs: Math.max(this.cuts.bytesPerMs, this.bytesPerMs) };
 
@@ -175,6 +203,6 @@ export function readTheLine(peer: RTCPeerConnection): void {
         return;
     }
 
-    association.congestion = new DelayCongestion(association.maxPayloadSize);
+    association.congestion = new DelayCongestion(association.maxPayloadSize, () => peer.iceTransports?.[0]?.connection.nominated);
     association.cwnd = association.congestion.window;
 }

@@ -655,6 +655,33 @@ describe('directChannel', () => {
         }
     });
 
+    test('terminal output goes past the video that waits, also once that fills the whole channel', () => {
+        const raw = new FakeRawChannel();
+        const bulk = new FakeRawChannel();
+        const channel = directChannel(raw);
+        channel.carryBinaryOver(bulk);
+        const gate = new OutputGate({
+            socket: { send: (data) => channel.send(data), getBufferedAmount: () => channel.bufferedAmount() },
+            share: channel.outputShare,
+            screenOf: () => true
+        });
+        channel.onDrain(() => gate.onDrain());
+        const text = (): number => raw.sent.filter((piece) => typeof piece === 'string').length;
+        gate.sendBinary(new Uint8Array(HIGH_WATER_MARK + 1));
+        gate.send({ type: 'event', event: 'session.output', payload: { sessionId: 'terminal', data: 'echo' } });
+        expect(text()).toBe(1);
+        expect(gate.staleSessions()).toEqual([]);
+
+        // A backlog of text still makes output wait, and it goes on while the video does not.
+        raw.bufferedAmount = TEXT_LANE_BYTES;
+        gate.send({ type: 'event', event: 'session.output', payload: { sessionId: 'terminal', data: 'later' } });
+        expect(text()).toBe(1);
+        expect(gate.waitingSessions()).toEqual(['terminal']);
+        raw.drainTo(0);
+        expect(text()).toBe(2);
+        expect(channel.bufferedAmount()).toBeGreaterThan(LOW_WATER_MARK);
+    });
+
     test.each(['failure', 'larger output', 'synchronous throw'] as const)('%s sends the original text before later frames', async (outcome) => {
         const raw = new FakeRawChannel();
         const io = new ControlledDeflater();

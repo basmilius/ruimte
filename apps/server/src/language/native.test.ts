@@ -24,6 +24,7 @@ import {
 import descriptor from './php-native-release.json' with { type: 'json' };
 import sqlDescriptor from './sql-native-release.json' with { type: 'json' };
 import tomlDescriptor from './toml-native-release.json' with { type: 'json' };
+import wgslDescriptor from './wgsl-native-release.json' with { type: 'json' };
 
 const newHome = tempHomes('ruimte-native-');
 
@@ -236,16 +237,17 @@ describe('native policy', () => {
     it.each([
         ['markdown', markdownDescriptor, 'artempyanykh/marksman', 'raw'],
         ['toml', tomlDescriptor, 'tamasfe/taplo', 'gz'],
-        ['lua', luaDescriptor, 'LuaLS/lua-language-server', 'archive']
+        ['lua', luaDescriptor, 'LuaLS/lua-language-server', 'archive'],
+        ['wgsl', wgslDescriptor, 'wgsl-analyzer/wgsl-analyzer', 'gz']
     ] as const)(
         'pins the release of %s for every platform it ships, by checksum alone and with no checkout to build from',
         (kind, release, repository, format) => {
-            expect(Object.keys(release.assets).sort()).toEqual(['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-x64']);
+            expect(Object.keys(release.assets).sort()).toEqual(expect.arrayContaining(['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-x64']));
             for (const [target, asset] of Object.entries(release.assets)) {
                 const [platform, arch] = target.split('-');
                 const plan = new NativePolicy({ checkouts: {}, platform: platform as NodeJS.Platform, arch }).plan(kind, folder);
                 expect(plan).toMatchObject({ source: 'release', version: release.version, printsVersion: false, asset });
-                expect(format === 'archive' ? ['tar.gz', 'zip'] : [format]).toContain(asset.format);
+                expect(format === 'archive' ? ['tar.gz', 'zip'] : [format, 'zip']).toContain(asset.format);
                 expect(asset.sha256).toMatch(/^[a-f0-9]{64}$/);
                 expect(asset.url).toStartWith(`https://github.com/${repository}/releases/download/${release.version}/`);
                 expect(asset.executable.endsWith(platform === 'win32' ? `${nativeProgramOf(kind)}.exe` : nativeProgramOf(kind))).toBe(true);

@@ -182,7 +182,7 @@ final class SignalingRaceTests: XCTestCase {
         XCTAssertTrue(harness.doors["192.168.1.20"]!.closed)
         XCTAssertFalse(harness.doors["10.0.0.5"]!.closed)
         XCTAssertTrue(harness.scheduler.pending.isEmpty)
-        XCTAssertTrue(harness.brokerSockets.isEmpty)
+        XCTAssertTrue(harness.brokerSockets.allSatisfy(\.closed))
 
         try race.send(candidate)
         let door = harness.doors["10.0.0.5"]!
@@ -212,9 +212,17 @@ final class SignalingRaceTests: XCTestCase {
     @MainActor func testTheBrokerJoinsWhenNoDoorIsReadyWithinTheDelayAndWinsWhenItIsReadyFirst() throws {
         let harness = Harness()
         _ = try harness.race(addresses: ["192.168.1.20"], broker: broker)
-        XCTAssertTrue(harness.brokerSockets.isEmpty)
+        let socket = try XCTUnwrap(harness.brokerSockets.first)
+        try socket.receive(
+            .object([
+                "type": .string("challenge"), "broker": .string(try XCTUnwrap(broker.host)),
+                "nonce": .string(String(repeating: "n", count: 32)),
+            ]))
+        // The broker counts how often a key signs in, so a door that wins costs nothing of that.
+        XCTAssertEqual(socket.writes.compactMap { $0["type"]?.stringValue }, ["hello"])
         harness.scheduler.advance()
         XCTAssertEqual(harness.brokerSockets.count, 1)
+        XCTAssertEqual(socket.writes.compactMap { $0["type"]?.stringValue }, ["hello", "prove", "ice"])
         try harness.brokerReady()
         XCTAssertEqual(harness.routes, [.broker])
         XCTAssertTrue(harness.doors["192.168.1.20"]!.closed)
@@ -286,7 +294,7 @@ final class SignalingRaceTests: XCTestCase {
         try harness.prove("192.168.1.20")
         harness.doors["192.168.1.20"]!.failed?(URLError(.networkConnectionLost))
         XCTAssertEqual(harness.failures.count, 1)
-        XCTAssertTrue(harness.brokerSockets.isEmpty)
+        XCTAssertTrue(harness.brokerSockets.allSatisfy(\.closed))
     }
 }
 

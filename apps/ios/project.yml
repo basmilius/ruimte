@@ -266,6 +266,8 @@ targets:
       # The design harness draws the Live Activity and the widgets as views, which only the extension builds.
       - path: Extensions/ActivityWidget/RuimteActivityWidget.swift
       - path: Extensions/ActivityWidget/NeedsYouWidget.swift
+      - path: Extensions/ActivityWidget/GlassWidgets.swift
+      - path: Shared/Widgets/WaitingAnswerIntents.swift
     dependencies:
       - target: Ruimte
       - package: LucideSwift

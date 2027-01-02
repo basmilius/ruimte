@@ -10,7 +10,6 @@ import {
     DIRECT_COMPRESSION,
     DIRECT_PING_TICK_MS,
     DIRECT_STREAM_COMPRESSION,
-    ICE_GATHER_TIMEOUT_MS,
     directPingFrame,
     DIRECT_CHANNEL_LABEL,
     daemonProvedItself,
@@ -30,12 +29,16 @@ import { jsonOrNull } from '../json-or-null.ts';
 import type { Timers } from '../timers.ts';
 import { readTheLine } from './congestion.ts';
 import { AUTHENTICATED_FRAME_CHARS, directChannel, fromWerift, UNAUTHENTICATED_FRAME_CHARS, type DirectChannel } from './data-channel.ts';
+import { BROKER_GATHER_MS, gatherFirstRoutes } from './first-routes.ts';
 import { preferDirect } from './prefer-direct.ts';
 import { closePeer } from './relay-release.ts';
 import { checkWhenHeard } from './triggered-checks.ts';
 
 // How long a close waits for the channel's stream reset to be answered before the peer goes anyway.
 const CLOSE_GRACE_MS = 2_000;
+
+// Every signal counts against the broker's limit for this machine's address.
+const MAX_LATE_ROUTES = 4;
 
 type PeerPieceAnswer = { kind: 'binary'; size: number; offset: number; bytes: Uint8Array<ArrayBuffer> } | { kind: 'json'; result: unknown };
 
@@ -142,11 +145,10 @@ export class DirectClient {
             // A machine that refuses the offer says so at once, so a refused attempt does not wait out the timeout.
             this.refused = (reason) => reject(new CodedError(reason, `The machine closed the attempt: ${reason}`));
         });
-        await this.peer.setLocalDescription(await this.peer.createOffer());
-        await bestEffort(
-            'waitFor',
-            waitFor(() => this.peer.iceGatheringState === 'complete', ICE_GATHER_TIMEOUT_MS)
-        );
+        const created = await this.peer.createOffer();
+        await gatherFirstRoutes(this.peer, BROKER_GATHER_MS);
+        await this.peer.setLocalDescription(created);
+        const sendLaterRoutes = this.keepLaterRoutes();
         this.offerSdp = this.peer.localDescription!.sdp;
         const offer = this.options.access
             ? { kind: 'offer' as const, sdp: this.offerSdp, access: this.options.access }
@@ -162,6 +164,7 @@ export class DirectClient {
         }
 
         this.pendingCandidates = null;
+        sendLaterRoutes();
         const binding = channelBinding(this.offerSdp, answerSdp);
         // Listening before the channel opens, since the daemon speaks first the moment it does.
         const handshake = this.handshake(channel, binding);
@@ -192,6 +195,42 @@ export class DirectClient {
             this.livenessTimer = setInterval(() => this.liveness?.tick(), DIRECT_PING_TICK_MS);
         }
         return verdict;
+    }
+
+    /*
+     * Holds the routes found after the offer left until the returned function runs, since a machine has no use for
+     * one before it answered. Its own addresses were in the offer, so only the routes a server gives follow.
+     */
+    private keepLaterRoutes(): () => void {
+        const waiting: RTCIceCandidateInit[] = [];
+        let sent = 0;
+        let answered = false;
+
+        const send = ({ candidate = '', sdpMid = null, sdpMLineIndex = null }: RTCIceCandidateInit): void => {
+            if (this.closing || this.channel?.isOpen === true || sent >= MAX_LATE_ROUTES || candidate.includes(' typ host')) {
+                return;
+            }
+
+            sent += 1;
+            this.options.signal({ connectionId: this.connectionId, signal: { kind: 'candidate', candidate, sdpMid, sdpMLineIndex } });
+        };
+
+        this.peer.onIceCandidate.subscribe((candidate) => {
+            if (!candidate) {
+                return;
+            }
+
+            if (answered) {
+                send(candidate);
+            } else {
+                waiting.push(candidate);
+            }
+        });
+
+        return () => {
+            answered = true;
+            waiting.forEach(send);
+        };
     }
 
     get isOpen(): boolean {

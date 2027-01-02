@@ -52,10 +52,14 @@ public enum SignalingRoute: Equatable, Sendable {
     }
 
     /// Away from the machine's network every attempt waits this out. A door slower than this costs nothing: the route
-    /// only carries the signals, and ICE finds the local path whichever one that was.
-    public static let brokerDelayMilliseconds: Double = 300
+    /// only carries the signals, and ICE finds the local path whichever one that was. The broker's socket opens
+    /// meanwhile, without signing in, since the broker counts how often a key does.
+    public static let brokerDelayMilliseconds: Double = 150
     private let doorOpeners: [Opener]
     private var brokerOpener: Opener?
+    /// Makes the broker ready for an attempt that may still need it; answers what lets go of it.
+    private let warmBroker: (@MainActor () -> () -> Void)?
+    private var coolBroker: (() -> Void)?
     private let scheduler: any TransportScheduling
     private var events: Events?
     private var paths: [Candidate: any SignalingPath] = [:]
@@ -64,9 +68,13 @@ public enum SignalingRoute: Equatable, Sendable {
     private var doorError: Error?
     private var brokerError: Error?
 
-    public init(doors: [Opener], broker: Opener?, scheduler: any TransportScheduling, events: Events) {
+    public init(
+        doors: [Opener], broker: Opener?, warmBroker: (@MainActor () -> () -> Void)? = nil,
+        scheduler: any TransportScheduling, events: Events
+    ) {
         doorOpeners = doors
         brokerOpener = broker
+        self.warmBroker = warmBroker
         self.scheduler = scheduler
         self.events = events
     }
@@ -89,6 +97,7 @@ public enum SignalingRoute: Equatable, Sendable {
             // A remembered Wi-Fi address rarely answers here, but a VPN may still reach it.
             startBroker()
         } else if brokerOpener != nil {
+            coolBroker = warmBroker?()
             cancelBrokerDelay = scheduler.after(milliseconds: Self.brokerDelayMilliseconds) { [weak self] in
                 self?.startBroker()
             }
@@ -108,6 +117,12 @@ public enum SignalingRoute: Equatable, Sendable {
         let open = paths.values
         paths.removeAll()
         for path in open { path.close() }
+        letGoOfBroker()
+    }
+
+    private func letGoOfBroker() {
+        coolBroker?()
+        coolBroker = nil
     }
 
     private var hasDoors: Bool { paths.keys.contains { $0 != .broker } }
@@ -144,6 +159,7 @@ public enum SignalingRoute: Equatable, Sendable {
             paths.removeValue(forKey: other)
             path.close()
         }
+        letGoOfBroker()
         events.ready(candidate == .broker ? .broker : .localNetwork, servers)
     }
 
@@ -184,7 +200,9 @@ public enum SignalingRoute: Equatable, Sendable {
     private let connectionID: String
     private var events: SignalingEvents?
     private var membership: BrokerMembership?
-    private var relayIDs = Set<String>()
+    /// A late route the broker refuses costs that route; only a refused offer ends the attempt.
+    private var offerIDs = Set<String>()
+    private var heard = false
 
     init(
         url: URL, sockets: BrokerSockets, signer: any SessionSigner, machineKey: String, connectionID: String,
@@ -205,7 +223,7 @@ public enum SignalingRoute: Equatable, Sendable {
                 ready: { [weak self] servers in self?.events?.ready(servers) },
                 relayed: { [weak self] frame in self?.receive(frame) },
                 refused: { [weak self] frame in
-                    guard let self, let id = frame["id"]?.stringValue, self.relayIDs.contains(id) else { return }
+                    guard let self, self.refusesOffer(frame) else { return }
                     self.fail(
                         TransportFailure.invalid(
                             frame["message"]?.stringValue
@@ -215,7 +233,16 @@ public enum SignalingRoute: Equatable, Sendable {
     }
 
     func send(_ envelope: JSONValue) throws {
-        if let id = try membership?.relay(to: machineKey, envelope: envelope) { relayIDs.insert(id) }
+        guard let id = try membership?.relay(to: machineKey, envelope: envelope),
+            envelope["signal"]?["kind"]?.stringValue == "offer"
+        else { return }
+        offerIDs.insert(id)
+    }
+
+    /// A refusal that names no frame may be about any of them, so an offer nobody answered yet counts as lost.
+    private func refusesOffer(_ frame: JSONValue) -> Bool {
+        guard let id = frame["id"]?.stringValue else { return !heard && !offerIDs.isEmpty }
+        return offerIDs.contains(id)
     }
 
     func close() {
@@ -241,6 +268,7 @@ public enum SignalingRoute: Equatable, Sendable {
                         localized: "Could not verify that this connection comes from the machine.",
                         bundle: .module))
             }
+            heard = true
             events?.signal(envelope)
         } catch { fail(error) }
     }
@@ -297,6 +325,10 @@ public enum SignalingRoute: Equatable, Sendable {
             throw TransportFailure.invalid(
                 String(localized: "The broker needs a secure WebSocket URL.", bundle: .module))
         }
-        return SignalingRace(doors: doors, broker: broker, scheduler: scheduler, events: events)
+        let warmBroker = brokerURL.map { url in
+            { @MainActor [sockets, signer] in sockets.warm(url: url, signer: signer) }
+        }
+        return SignalingRace(
+            doors: doors, broker: broker, warmBroker: warmBroker, scheduler: scheduler, events: events)
     }
 }

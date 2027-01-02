@@ -2,6 +2,7 @@ import Foundation
 import RuimtePulsar
 import RuimteShared
 @preconcurrency import UserNotifications
+import WidgetKit
 
 final class NotificationService: UNNotificationServiceExtension {
     private var completion: ((UNNotificationContent) -> Void)?
@@ -27,6 +28,11 @@ final class NotificationService: UNNotificationServiceExtension {
             guard let id = envelope["id"]?.stringValue, let expires = envelope["expiresAt"]?.numberValue,
                 let machineID = envelope["machineId"]?.stringValue
             else { throw PushCryptoError.invalid }
+            if let widgets = alert.widgets {
+                for kind in WidgetPush.apply(widgets, machineID: machineID) {
+                    WidgetCenter.shared.reloadTimelines(ofKind: kind)
+                }
+            }
             let nodeKey = try PushReplayLedger.nodeKey(machineID: machineID, nodeID: alert.nodeId)
             let receiptKey = try PushReplayLedger.nodeKey(machineID: machineID, nodeID: id)
             let unseen = try store.claim(
