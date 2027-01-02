@@ -1,5 +1,6 @@
 import type { AgentStatus, ChatInfo } from '@adecore/agent-contracts';
 import { EXTENSION_ERROR_CODES } from './extension-vocabularies.generated.ts';
+import { sessionStatus, type SessionReading } from './session-status.ts';
 
 /*
  * A daemon refuses an extension under one of the `ExtensionErrorCode`s of `@ruimte/extension`, and a host turns any other
@@ -29,6 +30,14 @@ export function extensionErrorCodeOf(code: string): ExtensionErrorCode {
         return 'permission-denied';
     }
 
+    if (code === 'stale' || code === 'rev-conflict') {
+        return 'conflict';
+    }
+
+    if (code.endsWith('-exists')) {
+        return 'exists';
+    }
+
     if (code === 'not-connected' || code === 'unknown-request' || code === 'closed' || code === 'extension-unknown') {
         return 'unavailable';
     }
@@ -37,7 +46,7 @@ export function extensionErrorCodeOf(code: string): ExtensionErrorCode {
         return 'timeout';
     }
 
-    if (code === 'too-large') {
+    if (code === 'too-large' || code === 'canvas-full' || code === 'too-many-views') {
         return 'limit';
     }
 
@@ -72,12 +81,33 @@ export function extensionAgentStatus(status: AgentStatus | (string & {}) | null 
     return status === 'idle' ? 'idle' : 'stopped';
 }
 
+/* A terminal as an extension reads it: a shell with no live agent in it rests, since nothing there works for a person. */
+export function extensionTerminalStatus(state: SessionReading | undefined, needsYou = false): ExtensionAgentStatus {
+    const status = sessionStatus(state);
+
+    return extensionAgentStatus(status === 'running' && state?.agent?.live !== true ? 'idle' : status, needsYou);
+}
+
 export interface ExtensionChatSummary {
     id: string;
     provider: string;
     status: ExtensionAgentStatus;
     model: string | null;
     cwd: string;
+}
+
+/* A chat as an extension reads it: what its agent is doing only with `agents.status`, as the agent of a node. */
+export function extensionChatFor<Summary extends { status?: ExtensionAgentStatus }>(
+    summary: Summary,
+    seesStatus: boolean
+): Omit<Summary, 'status'> & { status?: ExtensionAgentStatus } {
+    if (seesStatus) {
+        return summary;
+    }
+
+    const { status: _status, ...rest } = summary;
+
+    return rest;
 }
 
 export function extensionChatOf(

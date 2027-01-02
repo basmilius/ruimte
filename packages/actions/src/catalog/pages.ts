@@ -4,7 +4,6 @@ import { BROWSER_RUN_MAX_STEPS, BrowserStepSchema } from './browser-steps.ts';
 import {
     AGENT,
     PERSON,
-    PERSON_VOICE_AND_AGENT,
     operatedView,
     browserNode,
     browserOutcome,
@@ -71,7 +70,7 @@ export const PAGES_ACTIONS = {
         description: 'Ends a load that is still running, leaving the page as far as it got.',
         effect: 'external',
         domain: 'pages',
-        actors: PERSON_VOICE_AND_AGENT,
+        actors: PERSON_VOICE_AGENT_AND_EXTENSION,
         input: z.object({ nodeId: browserNode, viewId: operatedView }),
         output: browserOutcome
     },

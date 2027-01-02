@@ -21,11 +21,13 @@ describe('a new extension', () => {
             }
         }
 
-        const greeting = /return ('.*');/.exec(scaffoldFiles({ ...answers, name })['server/index.ts'] ?? '')?.[1] ?? '';
+        const greeting = /return ('.*');/.exec(scaffoldFiles({ ...answers, name, parts: 'server', surface: 'none' })['server/index.ts'] ?? '')?.[1] ?? '';
+        const shared = /NAME = ('.*');/.exec(scaffoldFiles({ ...answers, name })['shared/name.ts'] ?? '')?.[1] ?? '';
         const title = /title: ('.*'), icon/.exec(scaffoldFiles({ ...answers, name })['client/index.ts'] ?? '')?.[1] ?? '';
 
         expect(new Function(`return ${greeting};`)()).toBe(`Hello from ${name}`);
         expect(new Function(`return ${title};`)()).toBe(name);
+        expect(new Function(`return ${shared};`)()).toBe(name);
     });
 
     test('refuses answers that would make no extension, before a file is written', () => {

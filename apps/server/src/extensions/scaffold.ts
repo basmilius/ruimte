@@ -43,7 +43,7 @@ const TSCONFIG = `${JSON.stringify(
             skipLibCheck: true,
             types: ['bun']
         },
-        include: ['client', 'server', 'test']
+        include: ['client', 'server', 'shared', 'test']
     },
     null,
     4
@@ -71,11 +71,12 @@ function mainComponent(withServer: boolean, name: string): string {
     if (withServer) {
         return `import { useServer } from '@ruimte/extension/client';
 import type server from '../server';
+import { NAME } from '../shared/name';
 
 export default function Main() {
     const greeting = useServer<typeof server>().greeting.use();
 
-    return <p>{greeting.ok ? greeting.value : greeting.error.message}</p>;
+    return <p title={NAME}>{greeting.ok ? greeting.value : greeting.error.message}</p>;
 }
 `;
     }
@@ -167,7 +168,12 @@ export function scaffoldFiles(answers: ScaffoldAnswers): Record<string, string> 
             {
                 name: answers.id.replace('.', '-'),
                 private: true,
-                scripts: { dev: 'bunx ruimte extension dev', test: 'bunx ruimte extension test', pack: 'bunx ruimte extension pack' },
+                scripts: {
+                    dev: 'bunx ruimte extension dev',
+                    test: 'bunx ruimte extension test',
+                    typecheck: 'tsc --noEmit',
+                    pack: 'bunx ruimte extension pack'
+                },
                 devDependencies: {
                     // A `*.dom.test.tsx` file draws into the page this registers.
                     '@happy-dom/global-registrator': '^21.0.0',
@@ -190,14 +196,21 @@ export function scaffoldFiles(answers: ScaffoldAnswers): Record<string, string> 
     }
 
     if (withServer) {
-        files['server/index.ts'] = `import { defineServer } from '@ruimte/extension/server';
+        const isShared = files['client/Main.tsx'] !== undefined;
 
+        files['server/index.ts'] = `import { defineServer } from '@ruimte/extension/server';
+${isShared ? "import { NAME } from '../shared/name';\n" : ''}
 export default defineServer({
     async greeting() {
-        return ${quoted(`Hello from ${answers.name}`)};
+        return ${isShared ? '`Hello from ${NAME}`' : quoted(`Hello from ${answers.name}`)};
     }
 });
 `;
+
+        // Only the types of `server/` reach `client/`, so a value both use needs a place of its own.
+        if (isShared) {
+            files['shared/name.ts'] = `// What client/ and server/ both use. It imports from neither of them.\nexport const NAME = ${quoted(answers.name)};\n`;
+        }
     }
 
     if (surface !== null || withServer) {

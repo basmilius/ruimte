@@ -3,6 +3,12 @@
         "label": "Pets",
         "description": "Kleine figuurtjes die laten zien wat je agents doen."
     },
+    "manifest": {
+        "description": "Kleine figuurtjes die laten zien wat je agents doen.",
+        "permissions": {
+            "agents.status": "Laat zien wanneer een agent werkt of op je wacht"
+        }
+    },
     "kinds": {
         "chat": "Chat",
         "design": "Design",

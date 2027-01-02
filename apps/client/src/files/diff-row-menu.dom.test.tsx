@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { act } from 'react';
-import { conflictsDialog } from '@/worktrees/dialogs';
+import { conflictsDialog } from '@/registry/conflicts-dialog';
 import { openContextMenu } from '../../testing/canvas-page';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { menuItem } from '../../testing/dom-helpers';

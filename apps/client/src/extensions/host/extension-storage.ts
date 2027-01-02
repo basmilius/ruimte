@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { z } from 'zod';
-import { storedJson, storedText } from '@/state/stored-json';
+import { storedJson, storedKeys, storedText } from '@/state/stored-json';
 
 const PREFIX = 'ruimte.extension.';
 const listeners = new Set<() => void>();
@@ -17,9 +17,26 @@ export function settingKey(id: string, key: string): string {
 }
 
 function announce(): void {
-    for (const listener of listeners) {
+    // A copy, since a `Set` goes on over what it gains: a watch that starts in another one hears from the next change on.
+    for (const listener of [...listeners]) {
         listener();
     }
+}
+
+/* Where a key an extension names itself is kept on this computer. */
+export function computerKey(id: string, key: string): string {
+    return `${PREFIX}${id}.${key}`;
+}
+
+/* Every key the extension named that holds a value on this computer, without what a person chose in its settings. */
+export function computerKeys(id: string): string[] {
+    const prefix = computerKey(id, '');
+    const settings = settingKey(id, '');
+
+    return storedKeys(prefix)
+        .filter((key) => !key.startsWith(settings))
+        .map((key) => key.slice(prefix.length))
+        .toSorted();
 }
 
 /* False when the browser refused it, so the caller can say the value was not kept. Undefined clears the key, as it does on a machine. */

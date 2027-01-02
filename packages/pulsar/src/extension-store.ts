@@ -21,6 +21,8 @@ export const ExtensionStoreEntrySchema = z.object({
     icon: z.string().optional(),
     reviewedAt: z.string().optional(),
     permissions: z.record(z.string(), z.string()).optional(),
+    // What the pack's `locales/` say of its description and reasons, by language, so a row reads it before the pack is here.
+    words: z.record(z.string(), z.object({ description: z.string().optional(), permissions: z.record(z.string(), z.string()).optional() })).optional(),
     path: z.string(),
     sha256: z.string()
 });

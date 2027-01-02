@@ -1,0 +1,77 @@
+.slipway-scroll {
+    height: 100%;
+}
+
+.slipway-panel,
+.slipway-checklist {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px;
+    color: var(--text);
+}
+
+.slipway-checklist {
+    gap: 6px;
+}
+
+.slipway-hint {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--text-2xs);
+    overflow-wrap: anywhere;
+}
+
+.slipway-header,
+.slipway-row,
+.slipway-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.slipway-grow {
+    flex: 1;
+    min-width: 0;
+}
+
+.slipway-notes {
+    min-height: 220px;
+}
+
+.slipway-preview {
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+}
+
+.slipway-steps {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+}
+
+.slipway-step {
+    padding: 8px 10px;
+}
+
+.slipway-step + .slipway-step {
+    border-top: 1px solid var(--border);
+}
+
+.slipway-code {
+    margin: 8px 0;
+    padding: 8px;
+    border-radius: var(--radius-md);
+    background: var(--surface-sunken);
+    font-size: var(--text-2xs);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.slipway-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+    overflow-wrap: anywhere;
+}

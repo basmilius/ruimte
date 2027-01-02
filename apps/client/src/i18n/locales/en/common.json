@@ -26,6 +26,13 @@
         "selectAll": "Select all",
         "undo": "Undo"
     },
+    "held": {
+        "characters_one": "Show all ({{number}} more character)",
+        "characters_other": "Show all ({{number}} more characters)",
+        "variables_one": "Show all ({{number}} more variable)",
+        "variables_other": "Show all ({{number}} more variables)",
+        "less": "Show less"
+    },
     "state": {
         "actionLoadFailed": "Could not load the action. Reload Ruimte and try again.",
         "loading": "Loading",

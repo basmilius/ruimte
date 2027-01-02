@@ -27,3 +27,8 @@ export function registerCell(viewId: string, element: HTMLElement | null): void 
 export function cellElement(viewId: string): HTMLElement | null {
     return cells.get(viewId) ?? null;
 }
+
+/* Whether an element stands in a cell of the grid, rather than in a panel beside it. */
+export function isInCell(element: Element): boolean {
+    return [...cells.values()].some((cell) => cell.contains(element));
+}

@@ -3,7 +3,7 @@ import { fingerprint } from '@adecore/merge';
 import type { GitConflictResult } from '@ruimte/contracts';
 import { act } from 'react';
 import { fileOf } from '@/conflicts/conflict-model';
-import { conflictsDialog } from '@/worktrees/dialogs';
+import { conflictsDialog } from '@/registry/conflicts-dialog';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { buttonWithText, everything } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';

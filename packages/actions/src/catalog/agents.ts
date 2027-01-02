@@ -8,6 +8,7 @@ import {
     nodeId,
     givenName,
     agentField,
+    agentAndExtensionField,
     CLIENT_ACTORS,
     drawnLine,
     uncopied,
@@ -192,7 +193,7 @@ export const AGENTS_ACTIONS = {
             terminal: z.boolean().describe('Makes a terminal node instead of a chat node'),
             prompt: z.string().nullish().describe('What the agent starts working on'),
             promptFile: agentField(z.string().min(1)).describe('The same prompt out of a file, for one with exact bytes'),
-            cwd: agentField(z.string().min(1)).describe('The directory the agent starts in'),
+            cwd: agentAndExtensionField(z.string().min(1)).describe('The directory the agent starts in'),
             reads: agentField(z.array(nodeId)).describe('Nodes the new agent can read from its first turn: a line is drawn from each of them into it'),
             viewId: viewId.nullish().describe('The canvas to add to; null uses your canvas or keeps the agent hidden from a chat view'),
             beside: nodeId.nullish().describe('Puts the node directly right of this node, top edges level'),
@@ -203,16 +204,16 @@ export const AGENTS_ACTIONS = {
             mode: RuntimeModeSchema.nullish().describe(
                 'The permission mode the agent runs in: supervised, auto-accept-edits, auto or full-access, never wider than your own'
             ),
-            worktree: agentField(z.boolean()).describe(
+            worktree: agentAndExtensionField(z.boolean()).describe(
                 'Starts the agent in a git worktree of its own on a new branch: of the repository cwd is in, at the same path inside it, else of every repository of the project'
             ),
-            branch: agentField(z.string().min(1)).describe('The branch of that worktree instead of one named after the task or the title'),
+            branch: agentAndExtensionField(z.string().min(1)).describe('The branch of that worktree instead of one named after the task or the title'),
             requestId: z
                 .string()
                 .regex(START_REQUEST_ID_PATTERN)
                 .nullish()
                 .describe('An id of your choosing; a retry with the same id and the same input answers with what the first call made'),
-            base: agentField(z.string().min(1)).describe('With a worktree: the branch, tag or commit a new branch starts at instead of HEAD'),
+            base: agentAndExtensionField(z.string().min(1)).describe('With a worktree: the branch, tag or commit a new branch starts at instead of HEAD'),
             machine: agentField(z.string().min(1)).describe(
                 'Runs the agent on another machine this project is linked to, named by its name or id; needs a task, and a worktree there is made from your checkout'
             ),
@@ -241,6 +242,8 @@ export const AGENTS_ACTIONS = {
             taskId: z.string().nullable(),
             // The folder of a design agent, relative to the project folder; absent for any other start.
             design: z.string().optional(),
+            // The worktree the start made; absent for a start in a folder that was there.
+            worktree: z.object({ path: z.string(), branch: z.string() }).optional(),
             uncopied: uncopied.optional()
         })
     },

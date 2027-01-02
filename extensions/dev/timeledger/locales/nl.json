@@ -1,0 +1,88 @@
+{
+    "manifest": {
+        "description": "Houdt bij hoeveel uur je agents aan elk project werken, per branch en per dag, ook zonder open venster.",
+        "permissions": {
+            "agents.status": "Ziet welke agents werken en hoort wanneer er een begint of stopt, want dat telt Timeledger",
+            "clock": "Telt elke halve minuut en stuurt de weeksamenvatting op tijd",
+            "git.read": "Zet de uren bij de branch waarop je werkt",
+            "worktrees.read": "Zet de uren van een agent in een worktree bij de branch van die worktree",
+            "projects.read": "Toont de namen van je projecten bij hun uren",
+            "notifications.send": "Stuurt de weeksamenvatting, als je die aanzet",
+            "artifacts.write": "Zet een week in Output als je daarom vraagt",
+            "tools.provide": "Laat je agents de uren lezen van het project waarin ze werken"
+        }
+    },
+    "panel": {
+        "title": "Uren",
+        "range": "{{from}} t/m {{to}}",
+        "previous": "Vorige week",
+        "next": "Volgende week",
+        "thisWeek": "Deze week",
+        "scope": "Projecten",
+        "allProjects": "Alle projecten",
+        "thisProject": "Dit project",
+        "hours": "uur",
+        "empty": "Geen uren in deze week",
+        "emptyNow": "Hier komt tijd te staan zodra een agent een minuut heeft gewerkt.",
+        "emptyThen": "In deze zeven dagen werkte geen agent.",
+        "failed": "De uren konden niet worden gelezen",
+        "retry": "Probeer opnieuw"
+    },
+    "entry": {
+        "noBranch": "geen branch",
+        "running": "Er werkt nu een agent",
+        "corrected": "aangepast",
+        "counted": "Geteld: {{time}}",
+        "edit": "Pas {{project}}, {{branch}} aan",
+        "time": "Gewerkte tijd",
+        "hint": "Geteld: {{time}}. Schrijf 1:30, 1,5 of 90m.",
+        "wrong": "Schrijf een tijd tot 24 uur, zoals 1:30",
+        "save": "Bewaar",
+        "cancel": "Annuleer",
+        "restore": "Gebruik getelde tijd"
+    },
+    "export": {
+        "file": "Bewaar als CSV…",
+        "output": "Publiceer in Output",
+        "saving": "Uren bewaren…",
+        "desktopOnly": "Een bestand bewaren werkt in de desktop-app. Publiceer de week in Output.",
+        "published": "De week staat in Output",
+        "title": "Uren, {{range}}",
+        "day": "Dag",
+        "project": "Project",
+        "branch": "Branch",
+        "hours": "Uren",
+        "counted": "Geteld",
+        "total": "Totaal"
+    },
+    "node": {
+        "title": "Uren",
+        "total": "aan dit project gewerkt",
+        "running": "en de teller loopt",
+        "today": "Vandaag",
+        "week": "Deze week"
+    },
+    "command": {
+        "open": "Toon de uren van deze week"
+    },
+    "settings": {
+        "title": "Weeksamenvatting",
+        "enabled": "Stuur een weeksamenvatting",
+        "enabledHint": "Een melding met de uren van de laatste zeven dagen, per project.",
+        "day": "Dag",
+        "time": "Tijd",
+        "timeHint": "Op de klok van de machine die telt."
+    },
+    "weekday": {
+        "1": "Maandag",
+        "2": "Dinsdag",
+        "3": "Woensdag",
+        "4": "Donderdag",
+        "5": "Vrijdag",
+        "6": "Zaterdag",
+        "7": "Zondag"
+    },
+    "summary": {
+        "title": "{{total}} uur in de laatste zeven dagen"
+    }
+}

@@ -82,6 +82,11 @@ export function agentField<Schema extends z.ZodType>(schema: Schema) {
     return forActors(['agent'], schema);
 }
 
+/* What an agent gives, and an extension as well for the chat it starts. */
+export function agentAndExtensionField<Schema extends z.ZodType>(schema: Schema) {
+    return forActors(['agent', 'extension'], schema);
+}
+
 export function optionalFields<Shape extends z.ZodRawShape>(shape: Shape) {
     return z.object(shape).partial().shape;
 }
@@ -115,11 +120,18 @@ export const PERSON_AND_VOICE: readonly ActionActorKind[] = ['person', 'voice'];
 export const PERSON_VOICE_AND_AGENT: readonly ActionActorKind[] = ['person', 'voice', 'agent'];
 /* Every actor of a project's own: an extension runs only the actions that name it. */
 export const PERSON_VOICE_AGENT_AND_AUTOMATION: readonly ActionActorKind[] = ['person', 'voice', 'agent', 'automation'];
+/* Everyone a canvas is open to. */
+export const EVERY_ACTOR: readonly ActionActorKind[] = ['person', 'voice', 'agent', 'automation', 'extension'];
+/* What an extension with the permission may run, as an agent's verb, held to the fields an agent gives. */
+export const AGENT_AND_EXTENSION: readonly ActionActorKind[] = ['agent', 'extension'];
 export const PERSON_VOICE_AGENT_AND_EXTENSION: readonly ActionActorKind[] = ['person', 'voice', 'agent', 'extension'];
+/* What a person and Voice do and no agent has a verb for, and an extension with the permission does too, held to less of it where its call says so. */
+export const PERSON_VOICE_AND_EXTENSION: readonly ActionActorKind[] = ['person', 'voice', 'extension'];
 /* What a person's gesture, an agent's verb and an extension may all do, held to the fields an agent gives. */
 export const PERSON_AGENT_AND_EXTENSION: readonly ActionActorKind[] = ['person', 'agent', 'extension'];
 /* What a person, Voice and automation run and an agent does not. */
 export const CLIENT_ACTORS: readonly ActionActorKind[] = ['person', 'voice', 'automation'];
+export const CLIENT_ACTORS_AND_EXTENSION: readonly ActionActorKind[] = ['person', 'voice', 'automation', 'extension'];
 export const AGENT: readonly ActionActorKind[] = ['agent'];
 export const PERSON: readonly ActionActorKind[] = ['person'];
 /* What a person's gesture and an agent's verb both do, and Voice has no words for yet. */
@@ -332,7 +344,7 @@ export const drawnLine = z.object({ edgeId: z.string().nullable(), from: nodeId,
 export const uncopied = z.array(UncopiedFileSchema);
 export const canvasLine = z.object({ edgeId: z.string(), from: nodeId, to: nodeId, label: z.string().nullable() });
 export const worktreeBranch = z.string().min(1).describe('The branch of the worktree');
-export const worktreeRepo = agentField(z.string().min(1)).describe(
+export const worktreeRepo = forActors(AGENT_AND_EXTENSION, z.string().min(1)).describe(
     'The repository of the worktree as worktree list names it; without it every repository is looked in'
 );
 

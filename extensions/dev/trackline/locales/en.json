@@ -1,0 +1,42 @@
+{
+    "accountConnected": "Connected as {{name}}",
+    "accountDescription": "Trackline keeps your key on the machine, where only you can read it.",
+    "accountDisconnect": "Disconnect",
+    "accountNone": "Not connected",
+    "accountTitle": "Trackline account",
+    "actions": {
+        "add": "Add a Trackline issue",
+        "chat": "Start a chat on this issue",
+        "chatShort": "Start a chat",
+        "connect": "Connect Trackline",
+        "show": "Show in Trackline"
+    },
+    "ask": {
+        "issue": "Which issue?",
+        "key": "Your Trackline key"
+    },
+    "commands": {
+        "issue": "Puts a Trackline issue in the prompt, by its key",
+        "triage": "Asks for a Trackline issue written from what you describe"
+    },
+    "connect": "Connect your account with Connect Trackline in the command palette.",
+    "issueNode": "Trackline issue",
+    "issues": "Trackline issues",
+    "none": "No issues to show.",
+    "open_one": "{{count}} open issue",
+    "open_other": "{{count}} open issues",
+    "pick": "Add an issue from the canvas menu.",
+    "place": "Put on the canvas",
+    "settings": {
+        "account": "Account",
+        "asListed": "As Trackline lists them",
+        "byKey": "By key",
+        "closed": "Closed issues",
+        "issues": "Issues",
+        "issuesDescription": "Which issues the card and the panel list.",
+        "mine": "Only mine",
+        "mineDescription": "Leaves out issues assigned to someone else",
+        "order": "Order"
+    },
+    "working": "a chat is working on it"
+}

@@ -8,7 +8,7 @@ import type { WorktreePort } from '../git/worktree-ports.ts';
 import { MAX_CARDS, MAX_CARDS_PER_CHAT, type ProposalChats, type ProposalWake } from '../proposal-cards.ts';
 import { realTimers, type Timers } from '../timers.ts';
 import { exitedChatOf, type SessionEvent, type SessionSink } from '../wire.ts';
-import { launchDigest, launchHeldOf, startedMembersOf, type ResolvedLaunch } from './store.ts';
+import { launchDigest, launchHeldOf, sourceWaitingOf, startedMembersOf, type ResolvedLaunch } from './store.ts';
 
 /* A card about a command this machine would run is decided on now; whoever still wants the launch starts it again. */
 export const LAUNCH_APPROVAL_CARD_MS = 60 * 60_000;
@@ -38,6 +38,8 @@ export interface HeldStart {
     port: WorktreePort | null;
     /* Every launch the start runs: the launch, or every launch of a group, approved ones too; the card asks about those that wait. */
     members: readonly ResolvedLaunch[];
+    /* How many launches of their source wait, when those that wait all come from one. */
+    sourceWaiting?: number;
 }
 
 /* A start whose `approve` was the person's yes: what it came to, or null when it approved nothing after all. */
@@ -324,6 +326,7 @@ export class LaunchApprovalRequests implements LaunchHolds {
                 launchId: start.launchId,
                 name: start.name,
                 held: heldOf(start),
+                ...(start.sourceWaiting === undefined ? {} : { sourceWaiting: start.sourceWaiting }),
                 restart: start.restart || standing?.card.restart === true,
                 ...where,
                 createdAt: now,
@@ -502,9 +505,14 @@ export class LaunchApprovalRequests implements LaunchHolds {
                 this.close(pending);
                 this.leaveUnheard(pending, 'changed');
                 moved = true;
-            } else if (pending.changed === same) {
-                pending.changed = !same;
-                moved = true;
+            } else {
+                const sourceWaiting = sourceWaitingOf(pending.card.held, all);
+
+                if (pending.changed === same || pending.card.sourceWaiting !== sourceWaiting) {
+                    pending.changed = !same;
+                    pending.card = { ...pending.card, sourceWaiting };
+                    moved = true;
+                }
             }
         }
 

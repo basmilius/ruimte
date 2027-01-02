@@ -13,6 +13,7 @@ function quietFacts(overrides: Partial<ChatFacts> = {}): ChatFacts {
         promptSuggestions: () => false,
         memoryFolder: () => undefined,
         databases: () => false,
+        extensionUiSources: () => [],
         openingAgent: () => undefined,
         contextSources: () => [],
         reference: () => null,

@@ -22,7 +22,6 @@ import { useReachedProjects, useReachedReferables } from '@/chat/reached-referab
 import { useExtensionReferables } from '@/extensions/chat-references';
 import { useChatDrawers } from '@/extensions/drawn-chats';
 import { listedArtifacts, useArtifactList } from '@/output/artifacts';
-import { openArtifact } from '@/output/open';
 import { showInProject } from '@/project/open';
 import { readProjectSource, subscribeProjectSource, type ProjectSource } from '@/project/project-source';
 import { revealNode, showView } from '@/project/views';
@@ -30,6 +29,7 @@ import { loadedCanvas, type TextElement } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 import { memoByIdentity } from '@/state/identity-memo';
 import { isThisMachine } from '@/state/local-machine';
+import { openArtifact } from '@/state/open-artifact';
 import { useProject } from '@/state/project';
 import { useServers } from '@/state/server';
 import { useUi } from '@/state/ui';

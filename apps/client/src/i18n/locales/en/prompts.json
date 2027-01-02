@@ -50,14 +50,6 @@
         "confirming": "Confirming…",
         "decline": "Decline"
     },
-    "browserRun": {
-        "heading": "Let an agent open {{host}}?",
-        "body": "{{node}} in {{project}} wants to reach public addresses with a browser of its own.",
-        "bodyNoProject": "{{node}} wants to reach public addresses with a browser of its own.",
-        "scope": "The browser starts empty, without your sign-ins. Your answer holds for every public address until this browser closes.",
-        "allow": "Allow",
-        "deny": "Don't allow"
-    },
     "mergeProposal": {
         "merge": "Merge {{branch}} into {{into}}",
         "squash": "Squash {{branch}} into {{into}}",
@@ -87,18 +79,41 @@
     },
     "launchApproval": {
         "heading": "Run {{name}} on this machine?",
-        "headingInWorktree": "Run {{name}} in the worktree {{worktree}}?",
         "headingUnnamed": "Run this launch on this machine?",
         "body": "It runs only once you approve it:",
         "group": "{{name}} starts these once you approve them:",
         "again": "You approve it again after a change to a command, folder or variable.",
-        "everyWorktree": "Agents may then start it in every worktree of this project. You approve it again after a change to a command, folder or variable.",
+        "source": "\"{{name}}\", from an extension, read this from a file in the project. It asks again when that file changes.",
+        "approveSource": "Approve all {{total}} from {{name}}",
+        "sourceHeading": "Approve all {{total}} from {{name}}?",
+        "sourceBody": "You approve every launch below. Only {{name}} starts now.",
+        "confirmSource": "Approve all and start",
+        "confirmSourceRestart": "Approve all and restart",
+        "back": "Back",
+        "leftOut": "Not everything from {{name}} is approved",
+        "nothingApproved": "Nothing from {{name}} is approved or started",
+        "notStarted": "{{name}} did not start.",
+        "leftOutGone": "No longer listed: {{names}}.",
+        "heldAgain": "{{name}} is not approved and did not start",
+        "heldAgainWhy": "What it runs changed while you read it, so it asks again.",
+        "leftOutNames": "Changed while you read the list, so still waiting: {{names}}",
+        "approveSourceFailed": "Could not approve all from {{name}}",
         "changed": "{{name}} changed after this card appeared. Start it again to see what it runs now.",
         "gone": "This card is gone or was answered elsewhere.",
         "confirm": "Approve and start",
         "confirmRestart": "Approve and restart",
         "confirming": "Approving…",
         "decline": "Not now",
-        "owner": "Launches"
+        "owner": "Launches",
+        "headingInWorktree": "Run {{name}} in the worktree {{worktree}}?",
+        "everyWorktree": "Agents may then start it in every worktree of this project. You approve it again after a change to a command, folder or variable."
+    },
+    "browserRun": {
+        "heading": "Let an agent open {{host}}?",
+        "body": "{{node}} in {{project}} wants to reach public addresses with a browser of its own.",
+        "bodyNoProject": "{{node}} wants to reach public addresses with a browser of its own.",
+        "scope": "The browser starts empty, without your sign-ins. Your answer holds for every public address until this browser closes.",
+        "allow": "Allow",
+        "deny": "Don't allow"
     }
 }

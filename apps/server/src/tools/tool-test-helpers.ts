@@ -83,6 +83,7 @@ export function launchReading(launchId: string, overrides: Partial<LaunchReading
         cwd: '/tmp/p1',
         ranIn: null,
         status: null,
+        source: null,
         ...overrides
     };
 }

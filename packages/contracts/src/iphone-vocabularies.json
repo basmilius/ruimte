@@ -1525,6 +1525,7 @@
     "request.extension.chatDocument.result #/properties/items/items/oneOf/8/properties/level": ["error", "info", "warning"],
     "request.extension.chatDocument.result #/properties/items/items/oneOf/8/properties/limit/properties/kind": ["overload", "usage"],
     "request.extension.chatDocument.result #/properties/items/items/oneOf/8/properties/message/properties/state": ["dropped", "waiting"],
+    "request.extension.fileCheck.result #/properties/kind": ["directory", "file", "missing"],
     "request.extension.install.result #/properties/status": ["crashed", "disabled", "idle", "running"],
     "request.extension.list.result #/properties/extensions/items/properties/status": ["crashed", "disabled", "idle", "running"],
     "request.fs.list.result #/properties/entries/items/properties/kind": ["directory", "file", "other", "symlink"],

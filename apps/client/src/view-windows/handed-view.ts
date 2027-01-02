@@ -1,7 +1,6 @@
 import type { ChatUiLinkReading } from '@ruimte/contracts';
 import { visitWait } from '@/attention/next-waiting';
 import { desktop } from '@/desktop/bridge';
-import { openArtifact } from '@/output/open';
 import { isOpenHere, openProject, projectSwitch } from '@/project/open';
 import { revealSidebarTarget, showInChat } from '@/project/sidebar-navigation';
 import { designChatInFront, showView } from '@/project/views';
@@ -9,6 +8,7 @@ import { useDocument } from '@/state/document';
 import { artifactIdOfKey } from '@/state/files';
 import { dropHandedView, holdHandedView, isUiLinkKey, uiLinkOfKey, useHandedView, waitOfKey, type HandedView } from '@/state/handed-view';
 import { splitKey } from '@/state/keys';
+import { openArtifact } from '@/state/open-artifact';
 import { currentProjectKey, useProject } from '@/state/project';
 import { leaveRoutines, useRoutinesStage } from '@/state/routines-stage';
 import { isElsewhere } from '@/state/view-homes';

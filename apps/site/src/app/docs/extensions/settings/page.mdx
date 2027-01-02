@@ -36,7 +36,15 @@ defineExtensionSettings({
 });
 ```
 
-A field is `boolean` (a switch), `text` (an input) or `select` (a menu with `options`). `default` is the value until the person changes it.
+| Type | What the person gets | What it keeps |
+| --- | --- | --- |
+| `boolean` | A switch | A boolean |
+| `text` | An input | A string |
+| `select` | A menu of its `options` | The `value` of the option |
+| `number` | An input for a number, between `min` and `max`, in steps of `step` | A number |
+| `time` | An input for a time of day | `HH:MM` in 24 hours, such as `17:30` |
+
+`default` is the value until the person changes it.
 
 With more than a few fields, sort them into groups. Each group is a card with its title above it, as in Ruimte's own settings:
 
@@ -90,7 +98,35 @@ export default function Summary() {
 }
 ```
 
-Settings live on the computer the person changed them on. The server part does not see them; pass what it needs as an argument when you call it.
+### A setting the server part reads
+
+A setting lives on the computer the person changed it on. Give a field `scope: 'machine'` when your server part needs it, and the machine that runs your server part keeps it instead:
+
+```ts
+defineExtensionSettings({
+    fields: [
+        {
+            key: 'reminder',
+            type: 'time',
+            label: 'Remind me at',
+            default: '17:30',
+            scope: 'machine'
+        }
+    ]
+});
+```
+
+`useSetting` reads it as before. In the server part, `settings.get` answers what the person chose and `settings.watch` calls back when they change it:
+
+```ts
+import { settings, unwrap } from '@ruimte/extension/server';
+
+const reminder = unwrap(await settings.get<string>('reminder')) ?? '17:30';
+
+settings.watch('reminder', () => plan());
+```
+
+`get` answers `undefined` for a field nobody changed, since the default lives in your client part. Keep the defaults in one file both parts import.
 
 For more than fields, draw the page yourself:
 
@@ -105,7 +141,46 @@ defineExtensionSettings({
 
 <SettingsOwnPage />
 
-One call takes `component`, `fields` or `groups`, never two of them. With `fields` or `groups` beside it, Ruimte leaves `component` out and draws only the fields. For fields and a component of your own on one page, call `defineExtensionSettings` twice. Ruimte draws the fields first and your component below them.
+One call takes `component`, `fields`, `groups` or `tabs`, never two of them. With `fields`, `groups` or `tabs` beside it, Ruimte leaves `component` out and draws only the fields. For fields and a component of your own on one page, call `defineExtensionSettings` twice. Ruimte draws the fields first and your component below them.
+
+### Tabs
+
+A page with more to set than fits one screen gets tabs, as Ruimte's own pages have. Each tab holds `fields`, `groups` or a `component` of your own:
+
+```ts
+defineExtensionSettings({
+    tabs: [
+        {
+            id: 'summaries',
+            label: 'Summaries',
+            groups: [
+                {
+                    title: 'Length',
+                    fields: [
+                        {
+                            key: 'summaryLength',
+                            type: 'select',
+                            label: 'Length',
+                            default: 'short',
+                            options: [
+                                { value: 'short', label: 'Short' },
+                                { value: 'long', label: 'Long' }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            id: 'account',
+            label: 'Account',
+            component: () => import('./AccountSettings')
+        }
+    ]
+});
+```
+
+The first tab is in front when the page opens. A page has at most eight tabs, each with an id of its own, and a key is unique across all of them. `useSetting` reads a field of any tab. The tabs stand on your page under Settings, Extensions, below its permissions.
 
 [Add a settings page](/docs/extensions/how-to/settings) builds both kinds of page.
 
@@ -120,22 +195,79 @@ defineExtensionSettings({
         group: 'workspace',
         after: 'views',
         icon: 'paw-print',
-        label: 'section.label',
-        description: 'section.description',
+        label: { t: 'section.label' },
+        description: { t: 'section.description' },
         search: [
             {
                 id: 'pets.enabled',
-                label: 'search.enabled.label',
-                description: 'search.enabled.description'
+                label: { t: 'search.enabled.label' },
+                description: { t: 'search.enabled.description' }
             }
         ]
     }
 });
 ```
 
-`group` is `workspace` or `ai`. `after` names the section of Ruimte it follows; without it, or when Ruimte has no section of that id, it goes at the end of its group. `icon` is a Lucide name, and your mark without one. `label`, `description` and the words of each `search` row are keys of your `locales/`, and a row leads to the `SettingsRow` of your page with that `searchId`.
+`group` is `workspace` or `ai`. `after` names the section of Ruimte it follows; without it, or when Ruimte has no section of that id, it goes at the end of its group. `icon` is a Lucide name, and your mark without one. A `search` row leads to the `SettingsRow` of your page with that `searchId`.
 
 For now Ruimte gives a section only to the extensions it ships itself. For any other extension the same call puts the page under Settings, Extensions, as without `section`, and `ruimte extension dev` says so once. The test host shows the page under Extensions too.
+
+### Settings of a project
+
+A choice that belongs to one project, such as the service its shells open in, goes in the settings of that project. `defineProjectSettings` adds a section there, after Ruimte's own, with fields or groups as above:
+
+```ts
+import { defineProjectSettings } from '@ruimte/extension/client';
+
+defineProjectSettings({
+    id: 'service',
+    title: 'Harbor',
+    description: 'The service a Harbor shell opens in.',
+    icon: 'container',
+    fields: [
+        {
+            key: 'service',
+            type: 'select',
+            label: 'Service for shells',
+            default: 'web',
+            options: [
+                { value: 'web', label: 'web' },
+                { value: 'db', label: 'db' }
+            ]
+        }
+    ]
+});
+```
+
+`id` is what the manifest lists under `provides.projectSettings`. `title` is the name of the section, and your extension's name without one. `icon` is a Lucide name, and your mark without one. The section shows for the project the window has open.
+
+Ruimte keeps what a person chooses on the machine, per project, with what your extension stores there. Nothing goes into the project file, and every computer that opens the project reads the same value. Read a field in a component with `useProjectSetting`, which answers for the project in front and gives the default until someone chose:
+
+```tsx
+const service = useProjectSetting<string>('service');
+```
+
+The server part reads the same field with `projectSettings.get`, in the project you name. It answers `undefined` for a field nobody changed, since `defineProjectSettings` runs in your client part. Keep the default in [`shared/`](/docs/extensions/server#code-both-parts-use), so the field and the server part cannot come to differ:
+
+```ts
+// shared/settings.ts
+export const DEFAULT_SERVICE = 'web';
+```
+
+```ts
+// server/index.ts
+import { inProject, unwrap } from '@ruimte/extension/server';
+import { DEFAULT_SERVICE } from '../shared/settings';
+
+const { projectSettings } = inProject(project);
+const service = unwrap(await projectSettings.get<string>('service')) ?? DEFAULT_SERVICE;
+```
+
+The field in `client/` then says `default: DEFAULT_SERVICE`. A field with the `machine` scope of `defineExtensionSettings` works the same way.
+
+The keys of all your sections are one set, so `useProjectSetting` finds a field in any of them.
+
+List the id under `provides.projectSettings` and ask for `projectSettings.provide`. `defineProjectSettings` throws without the permission or for an id the manifest does not list. In a test, `host.setProjectSetting(key, value)` and `server.setProjectSetting(key, value)` choose a value as a person would.
 
 ## Storage
 
@@ -145,25 +277,39 @@ For now Ruimte gives a section only to the extensions it ships itself. For any o
 const [count, setCount] = useStorage('count', 0, 'project');
 ```
 
-The third argument says where the value lives:
+The setter takes the next value, or a function that makes it from the last one. Use the function where the next value builds on what is there, since it waits until the machine said what that is:
+
+```tsx
+setCount((last) => last + 1);
+```
+
+A write lands in the project or on the machine the component was drawn for, also when the window went to another one before the click. If the machine refuses a write, the value goes back to what was kept and the person reads why.
+
+The third argument says where the value lives, and every call names it:
 
 | Scope | Where | Use it for |
 | --- | --- | --- |
-| `computer` (default) | This computer only | View preferences, what was last open |
+| `computer` | This computer only | View preferences, what was last open |
 | `project` | The machine, per project | Data that belongs to a project, on every computer that opens it |
-| `machine` | The machine, for all projects | Data the server part also reads |
+| `machine` | The machine that runs your server part, for all projects | Data the server part also reads |
 
-The server part reads and writes `machine` values with `storage.get` and `storage.set`.
+Your server part runs on the machine in front. An app without a machine of its own runs it on a small machine Ruimte starts on that computer, and the `machine` values live there with it. The `project` values stay on the machine that has the project.
 
-Outside a component, such as in `client/index.ts` or a store of your own, `storage` from `@ruimte/extension/client` reads and writes the `computer` values:
+Outside a component, `storage` names the scope the same way. In `client/index.ts` or a store of your own, `storage.computer`, `storage.machine` and `storage.project` from `@ruimte/extension/client` read and write the values of each scope, and the server part reads and writes the `machine` values with `storage.machine`:
 
 ```ts
 import { storage } from '@ruimte/extension/client';
 
-const stop = storage.watch('layout', () => reload(storage.get('layout')));
+const stop = storage.computer.watch('layout', async () => {
+    const layout = await storage.computer.get('layout');
+
+    if (layout.ok) {
+        reload(layout.value);
+    }
+});
 ```
 
-`set` and `delete` answer a `Result`, with `limit` when the computer refused to keep the value. `watch` calls back when any window changed the key, this one included, and answers a function that stops it.
+`get`, `set`, `delete` and `keys` answer a promise of a `Result` in every store, also on this computer, where the answer comes at once. `get` holds `undefined` for a key nobody wrote. `keys` answers every key that holds a value, so you need no list of your own. On a machine one value is at most 4 MB of JSON, and everything your extension keeps there 32 MB. A `set` past either answers `limit` and leaves what was there, and so does one the computer has no room for. `watch` calls back when anyone changed the key, this window included, and answers a function that stops it. `storage.project` reaches the project in front when you call it, and answers `no-project` without one.
 
 A node keeps its own data with `useNodeData`, in the project itself. See [Surfaces](/docs/extensions/surfaces#nodes).
 
@@ -172,12 +318,14 @@ A node keeps its own data with `useNodeData`, in the project itself. See [Surfac
 `secrets` keeps strings, such as an API key, on the machine in a file only the person who runs it can read. Only the server part has it.
 
 ```ts
-import { secrets } from '@ruimte/extension/server';
+import { secrets, unwrap } from '@ruimte/extension/server';
 
-const token = await secrets.get('token');
+const token = unwrap(await secrets.get('token'));
 ```
 
-Ask for the value in a component of your settings page, and send it to the server part, which stores it with `secrets.set`.
+Ask for the value in a component of your settings page, or with `host.prompt({ title, masked: true })`, and send it to the server part, which stores it with `secrets.set`. `secrets.delete` forgets it again. A field of `defineExtensionSettings` has no secret kind: settings stay on the computer, where the client reads them, and a secret belongs on the machine.
+
+The client part has no `secrets`, also for an extension that is a client part alone. Your client part runs in every window that loads it, on other computers too and in a browser, so a key it could read would travel to each of those pages. Keep it out of `storage` as well: the computer's storage is the page's, which every extension in it can read. Give the extension a small server part instead, which keeps the key with `secrets` and makes the calls that need it, so only their answers leave the machine. [Server and secrets](/docs/extensions/how-to/server) builds one.
 
 ## Words
 
@@ -203,3 +351,33 @@ const { t, format } = useLocale();
 
 return <span>{t('notes', { count: 3 })}</span>;
 ```
+
+`useLocale` is a hook, so it works in a component. Outside one, name the key as `{ t: 'key' }` and Ruimte looks it up. Every `title` of a `define*` call takes one, and so does every label, placeholder, confirm text and toast:
+
+```ts
+defineAction({
+    id: 'summarize',
+    title: { t: 'summarize' },
+    slots: { canvasMenu: true },
+    run: () => host.notify({ t: 'notes', values: { count: 3 } })
+});
+```
+
+`values` fills in each `{{name}}` of the word. When the person picks another language, Ruimte looks the titles up again. A plain string is shown as you wrote it, in every language. A key you have in no language shows as itself, so a misspelled one stands out.
+
+The manifest stays in English. Translate its `description` and the reasons of its permissions in the same files, under `manifest`:
+
+```json
+{
+    "manifest": {
+        "description": "Vat je notities samen",
+        "permissions": {
+            "canvas.write": "Zet de samenvatting als notitie op het canvas"
+        }
+    }
+}
+```
+
+A person reads those before they install, in Settings and in the store. `ruimte extension pack` stops at a file that is no JSON, at a reason for a permission the manifest does not ask for, and at a text longer than the manifest allows.
+
+What your extension writes into a project stays a plain string too, such as the name of a view or the title of a node, since others read it without your words. So does what an agent or a model reads, such as the description of a tool, the title of a problem source and what your own functions answer. The iPhone app shows the English titles.

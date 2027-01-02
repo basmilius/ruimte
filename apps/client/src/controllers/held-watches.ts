@@ -40,12 +40,15 @@ export abstract class HeldWatches<A = unknown> {
         this.linkFor = linkFor;
     }
 
-    /* Re-registration refreshes readers because changes during the gap were not reported. */
-    watch(endpointId: string, path: string, renewed?: () => void): HeldWatch<A> {
+    /*
+     * Re-registration refreshes readers because changes during the gap were not reported. `ask` opens a watch nobody holds
+     * yet in a way of this reader's own.
+     */
+    watch(endpointId: string, path: string, renewed?: () => void, ask?: (link: Transport) => Promise<A>): HeldWatch<A> {
         const key = endpointKey(endpointId, path);
         const link = this.linkFor(endpointId);
         const open = this.held.get(key);
-        const held = open ?? this.track({ endpointId, path, count: 0, ...this.request(link, path), landed: false, renewed: new Set() });
+        const held = open ?? this.track({ endpointId, path, count: 0, ...this.request(link, path, ask), landed: false, renewed: new Set() });
         held.count += 1;
         this.held.set(key, held);
         this.follow(endpointId, link);
@@ -141,8 +144,12 @@ export abstract class HeldWatches<A = unknown> {
         return held;
     }
 
-    private request(link: Transport, path: string): { ready: Promise<void>; answer: Promise<A | undefined> } {
-        const asked = this.ask(link, path);
+    private request(
+        link: Transport,
+        path: string,
+        ask: (link: Transport) => Promise<A> = () => this.ask(link, path)
+    ): { ready: Promise<void>; answer: Promise<A | undefined> } {
+        const asked = ask(link);
         return {
             ready: asked.then(
                 () => undefined,

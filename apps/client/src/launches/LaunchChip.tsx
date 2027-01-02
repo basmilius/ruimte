@@ -4,6 +4,7 @@ import type { GitRepo, LaunchBusy, LaunchesDocument } from '@ruimte/contracts';
 import { GitBranch, Pencil, Play, Plus, Search, ShieldCheck, SquareTerminal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useProjectRepos } from '@/controllers/git-repos';
+import { titleHere } from '@/i18n/title-here';
 import type { Translate } from '@/i18n/translate';
 import {
     approveForWorktrees,
@@ -18,7 +19,8 @@ import {
 import { foundText, newSuggestions } from '@/launches/editing';
 import { LaunchApprovalDialog } from '@/launches/LaunchApprovalDialog';
 import { LaunchDot, LaunchStatusIcon } from '@/launches/LaunchControls';
-import { headlineOf, launchSections, type LaunchView } from '@/launches/model';
+import { headlineOf, launchSections, shownLaunches, sourceSections, type LaunchView } from '@/launches/model';
+import { SourceFailures } from '@/launches/SourceFailures';
 import { useLaunches, useLaunchMenuOpen, useLaunchSuggestions, useProjectLaunches, type LaunchOwner } from '@/launches/state';
 import { basenameOf } from '@/paths/file-path';
 import { useEndpointId } from '@/state/current-endpoint';
@@ -42,7 +44,8 @@ export function LaunchChip() {
         return null;
     }
 
-    const askedName = ask === null ? '' : (document?.launches.find((launch) => launch.id === ask.launchId)?.name ?? '');
+    const launches = document === null ? [] : shownLaunches(document);
+    const askedName = ask === null ? '' : (launches.find((launch) => launch.id === ask.launchId)?.name ?? '');
     const busyPort = ask?.kind === 'busy' ? ask.busy.port : '';
 
     return (
@@ -130,6 +133,8 @@ export function LaunchMenu({ repos, showOutput = true }: { repos: readonly GitRe
     // One a person stopped, or whose worktree is gone, is no news any more.
     const runs = [...worktreeViews].filter(([, view]) => view.phase !== 'idle');
     const sections = document === null || folder === null ? [] : launchSections(document.launches, folder, repos);
+    const listed = document === null ? [] : sourceSections(document);
+    const any = sections.length > 0 || listed.length > 0;
 
     return (
         <>
@@ -144,6 +149,17 @@ export function LaunchMenu({ repos, showOutput = true }: { repos: readonly GitRe
                     })}
                 </Menu.Group>
             ))}
+            {listed.map((section) => (
+                <Menu.Group key={`${section.source.extension}/${section.source.id}`}>
+                    <Menu.GroupLabel>{t('source.from', { name: titleHere(section.source) })}</Menu.GroupLabel>
+                    {section.launches.map((launch) => {
+                        const view = views.get(launch.id);
+                        // An extension lists it, so there is nothing of it to edit here.
+                        return view === undefined ? null : <LaunchRow key={launch.id} view={view} listed />;
+                    })}
+                </Menu.Group>
+            ))}
+            {document !== null && <SourceFailures document={document} className="flex max-w-72 flex-col gap-1 px-2 py-1.5" />}
             {runs.length > 0 && (
                 <Menu.Group>
                     <Menu.GroupLabel>{t('worktrees.running')}</Menu.GroupLabel>
@@ -152,10 +168,10 @@ export function LaunchMenu({ repos, showOutput = true }: { repos: readonly GitRe
                     ))}
                 </Menu.Group>
             )}
-            {sections.length > 0 && <Menu.Separator />}
+            {(any || (document?.sourceFailures ?? []).length > 0) && <Menu.Separator />}
             {document !== null && <WorktreeApprovals document={document} />}
             {document !== null && <WorktreeTasks document={document} />}
-            {sections.length > 0 && showOutput && (
+            {any && showOutput && (
                 <Menu.Item onClick={() => showLaunchOutput()}>
                     <Icon icon={SquareTerminal} size={14} /> {t('showOutput')}
                 </Menu.Item>
@@ -310,7 +326,7 @@ function rowHint(view: LaunchView, now: number, t: Translate): string | null {
     return null;
 }
 
-function LaunchRow({ view }: { view: LaunchView }) {
+function LaunchRow({ view, listed = false }: { view: LaunchView; listed?: boolean }) {
     const { t } = useTranslation('launches');
     const now = useNow(30_000);
     const { launch, worktree } = view;
@@ -334,7 +350,7 @@ function LaunchRow({ view }: { view: LaunchView }) {
                     onClick={action.run}
                 />
             ))}
-            {worktree === undefined && (
+            {!listed && worktree === undefined && (
                 <Menu.RowAction
                     icon={Pencil}
                     label={t('editLaunch', { name: launch.name })}

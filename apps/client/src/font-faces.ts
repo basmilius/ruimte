@@ -1,4 +1,4 @@
-import { base64Of } from '@/base64';
+import { base64Of } from '@ruimte/contracts/base64';
 
 /* What a page's `@font-face` rules say, read from their text, for whatever takes a face along as a data URL. */
 

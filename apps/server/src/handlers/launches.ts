@@ -45,6 +45,13 @@ function registerRequests(dispatcher: Dispatcher, { store, runner, approvals, be
         return {};
     });
 
+    dispatcher.register('launches.sourceWaiting', async (payload) => ({
+        launches: await store.sourceWaiting(payload.projectId, payload.extension, payload.source)
+    }));
+
+    dispatcher.register('launches.approveSource', async (payload) => ({
+        changed: await store.approveSource(payload.projectId, payload.extension, payload.source, payload.launches)
+    }));
     dispatcher.register('launch.beforeStart', async (payload) => {
         await store.chooseBeforeStart(payload.projectId, payload.launchId);
         beforeStart.choiceChanged(payload.projectId);

@@ -3,9 +3,9 @@
     "description": "How Ruimte works, your agents and computer use.",
     "welcome": {
         "title": "Welcome to Ruimte",
-        "body": "Space for AI Engineering. Start with a few short tasks, in any order, now or later.",
         "start": "Get started",
-        "notNow": "Not now"
+        "notNow": "Not now",
+        "body": "Space for AI Engineering. Start with a few short tasks, in any order, now or later."
     },
     "hub": {
         "title": "Set up Ruimte",
@@ -30,17 +30,17 @@
             "sub": "Not set up yet",
             "done": "{{clis}} logged in"
         },
-        "integrations": {
-            "title": "CLI settings",
-            "header": "See when an agent in a terminal works, is done or needs you.",
-            "sub": "Needs your answer",
-            "done": "Answered"
-        },
         "computer": {
             "title": "Computer use",
             "header": "Optional. You can turn it on later.",
             "sub": "Optional · needs permission",
             "done": "Allowed"
+        },
+        "integrations": {
+            "title": "CLI settings",
+            "header": "See when an agent in a terminal works, is done or needs you.",
+            "sub": "Needs your answer",
+            "done": "Answered"
         }
     },
     "intro": {
@@ -66,11 +66,11 @@
         "notLoggedIn": "Not logged in.",
         "chatAndTerminal": "chat and terminal",
         "terminalOnly": "terminal only",
+        "doneWhen": "Done once one provider is logged in",
         "install": "Install",
         "installNamed": "Install {{name}}",
         "installTitle": "Install an agent CLI",
-        "notFound": "Installed but not found? Check again. If that does not help, restart Ruimte.",
-        "doneWhen": "Done once one provider is logged in"
+        "notFound": "Installed but not found? Check again. If that does not help, restart Ruimte."
     },
     "computer": {
         "info": "Agents can see and operate the apps on this machine, once you allow each app."
@@ -95,15 +95,15 @@
         "description": "How Ruimte works, your agents and computer use."
     },
     "firstRun": {
-        "body": "Run projects and agents on this computer, or only open the machines on your account.",
+        "body": "Run projects and agents on this computer, or only open containers and the machines on your account.",
         "choices": "How Ruimte runs on this computer",
         "local": {
             "title": "Run agents on this computer",
             "description": "You can also open them from your other computers and your phone."
         },
         "none": {
-            "title": "Only connect to my machines",
-            "description": "Sign in to open them. No agents run on this computer."
+            "title": "Only containers and my machines",
+            "description": "Sign in to open them, or a folder in a container. No agents run on this computer itself."
         },
         "note": "Ruimte restarts once. You can change this later under Settings › Account.",
         "continue": "Continue",

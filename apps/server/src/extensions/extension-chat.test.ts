@@ -3,15 +3,15 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { ManualClock } from '@adecore/agents/testing';
-import { EXTENSION_API_VERSION, type ProjectContent } from '@ruimte/contracts';
+import { EXTENSION_API_VERSION, type ProjectContent, type RuntimeMode } from '@ruimte/contracts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import { markDrawnChat } from '../projects/drawn-chat.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
-import { NO_MACHINE } from '../testing/extensions.ts';
 import { bootTestDaemon, releasedProject, stopAll, type TestDaemon } from '../testing/test-daemon.ts';
 import { extensionChatStarter } from './extension-chat.ts';
 import { ExtensionHost } from './extension-host.ts';
+import { machineWith } from './project-calls-test-helpers.ts';
 import { ExtensionStore } from './store.ts';
 
 /*
@@ -50,16 +50,17 @@ beforeEach(async () => {
 
 afterEach(() => stopAll([daemon], store, root));
 
-async function extensionOn(host: AgentHost): Promise<ExtensionHost> {
+async function extensionOn(host: AgentHost, pickedMode: () => RuntimeMode | undefined = () => undefined): Promise<ExtensionHost> {
     const extensions = new ExtensionStore(home);
     const starter = extensionChatStarter({
         host,
         actions: serverActions,
         folderOf: (id) => store.index.folderOf(id),
         projectOfFolder: (folder) => store.index.projectOfFolder(folder),
+        pickedMode,
         markDrawn: (id, viewId, extensionId) => markDrawnChat(store, id, viewId, extensionId)
     });
-    const extensionHost = new ExtensionHost({ ...NO_MACHINE, store: extensions, startChat: starter });
+    const extensionHost = new ExtensionHost({ store: extensions, machine: machineWith({ chats: { start: starter } }) });
 
     await extensions.install(packOf({ 'agents.start': 'Starts a chat' }));
 
@@ -75,12 +76,26 @@ async function nodesOnCanvas(): Promise<string[]> {
 describe('an extension starts a chat', () => {
     test('on the canvas, as an AI Chat under the CLI of the machine, in the mode it names and with no ceiling a person has to fight', async () => {
         const extensions = await extensionOn(daemon.host);
-        const { nodeId } = await extensions.startAgent(ID, { projectId, viewId: 'main', prompt: 'Hello', title: 'Helper', mode: 'full-access' });
+        const { nodeId } = await extensions.calls.startAgent(ID, { projectId, viewId: 'main', prompt: 'Hello', title: 'Helper', mode: 'full-access' });
 
         expect(await nodesOnCanvas()).toEqual([nodeId]);
         expect(daemon.outbox.owed('start-agent', nodeId)).toMatchObject({
             payload: { node: 'chat', provider: 'claude', runtimeMode: 'full-access', ceiling: 'full-access' }
         });
+    });
+
+    test('in the mode the person picked for new chats when it names none, and in the one of the CLI until a person picked', async () => {
+        const modes: (RuntimeMode | undefined)[] = [];
+
+        for (const picked of ['auto', undefined] as const) {
+            const extensions = await extensionOn(daemon.host, () => picked);
+            const { nodeId } = await extensions.calls.startAgent(ID, { projectId, prompt: 'Hello' });
+            const owed = daemon.outbox.owed('start-agent', nodeId) as { payload: { runtimeMode?: RuntimeMode } };
+
+            modes.push(owed.payload.runtimeMode);
+        }
+
+        expect(modes).toEqual(['auto', undefined]);
     });
 
     test("in another project's folder, as a view of that project, and in none it does not know", async () => {
@@ -94,18 +109,24 @@ describe('an extension starts a chat', () => {
         store.release(plans.summary.projectId);
 
         const extensions = await extensionOn(daemon.host);
-        const { nodeId } = await extensions.startAgent(ID, { projectId, viewId: 'main', beside: 'main', folder: `${plansFolder}/`, prompt: 'Write it down' });
+        const { nodeId } = await extensions.calls.startAgent(ID, {
+            projectId,
+            viewId: 'main',
+            beside: 'main',
+            folder: `${plansFolder}/`,
+            prompt: 'Write it down'
+        });
         const plansViews = (await store.read(plans.summary.projectId)).views;
 
         expect(await nodesOnCanvas()).toEqual([]);
         expect(plansViews.find((view) => view.id === nodeId)).toMatchObject({ kind: 'chat' });
         expect(daemon.outbox.owed('start-agent', nodeId)?.projectId).toBe(plans.summary.projectId);
-        await expect(extensions.startAgent(ID, { projectId, folder: join(root, 'nowhere') })).rejects.toMatchObject({ code: 'not-found' });
+        await expect(extensions.calls.startAgent(ID, { projectId, folder: join(root, 'nowhere') })).rejects.toMatchObject({ code: 'not-found' });
     });
 
     test('that the extension draws itself, out of the sidebar and on no canvas, as an ordinary chat and never an inline edit', async () => {
         const extensions = await extensionOn(daemon.host);
-        const { nodeId } = await extensions.startAgent(ID, { projectId, viewId: 'main', hidden: true, prompt: 'Hello' });
+        const { nodeId } = await extensions.calls.startAgent(ID, { projectId, viewId: 'main', hidden: true, prompt: 'Hello' });
         const view = (await store.read(projectId)).views.find((candidate) => candidate.id === nodeId);
 
         expect(await nodesOnCanvas()).toEqual([]);
@@ -140,7 +161,7 @@ describe('an extension starts a chat', () => {
             get: (target, property, receiver) => (property === 'starts' ? gated : Reflect.get(target, property, receiver))
         });
         const extensions = await extensionOn(host);
-        const starting = extensions.startAgent(ID, { projectId, viewId: 'main', prompt: 'Hello' });
+        const starting = extensions.calls.startAgent(ID, { projectId, viewId: 'main', prompt: 'Hello' });
 
         await reached.promise;
         await extensions.setEnabled(ID, false);
@@ -183,7 +204,7 @@ describe('an extension starts a chat', () => {
                 )
             };
             const extensions = await extensionOn(gated);
-            const starting = extensions.startAgent(ID, { projectId, viewId: 'main', prompt: 'Hello' });
+            const starting = extensions.calls.startAgent(ID, { projectId, viewId: 'main', prompt: 'Hello' });
 
             await reached.promise;
             await extensions.setEnabled(ID, false);
@@ -244,7 +265,7 @@ describe('an extension starts a chat', () => {
             })
         };
         const extensions = await extensionOn(gated);
-        const starting = extensions.startAgent(ID, { projectId, viewId: 'main', prompt: 'Hello' });
+        const starting = extensions.calls.startAgent(ID, { projectId, viewId: 'main', prompt: 'Hello' });
 
         await reached.promise;
         await extensions.setEnabled(ID, false);

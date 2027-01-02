@@ -132,8 +132,8 @@ export async function planRename(
     if (roots.includes(source)) {
         throw new RenameError('project-root', 'A project folder is moved outside Ruimte, not from here');
     }
-    assertOpenGround(sourceRoot, source, path, 'moved');
-    assertOpenGround(targetRoot, target, to, 'moved');
+    assertOpenGround(sourceRoot, source, path, 'moved', boundary.closed);
+    assertOpenGround(targetRoot, target, to, 'moved', boundary.closed);
     // `relative` ignores case on Windows, so a case-only change answers '' there.
     if (relative(source, target) !== '' && isWithin(source, target)) {
         throw new RenameError('into-itself', `${path} cannot be moved into itself`);

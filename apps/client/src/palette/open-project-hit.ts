@@ -1,11 +1,11 @@
 import type { ProjectSearchHit } from '@ruimte/contracts';
-import { openArtifact } from '@/output/open';
 import { openChatHit } from '@/palette/palette-chats';
 import { focusChat, planViewKey, revealPlanStep } from '@/plan/plan-actions';
 import { openPlanFromPill } from '@/plan/plan-panel-watch';
 import { findPlan } from '@/plan/plans';
 import { useFiles } from '@/state/files';
 import { hiddenAgents } from '@/state/hidden-agents';
+import { openArtifact } from '@/state/open-artifact';
 import { useSettings } from '@/state/settings';
 import { foundTextDialog } from '@/surface/found-text';
 

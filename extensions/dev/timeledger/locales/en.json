@@ -1,0 +1,75 @@
+{
+    "panel": {
+        "title": "Hours",
+        "range": "{{from}} to {{to}}",
+        "previous": "Previous week",
+        "next": "Next week",
+        "thisWeek": "This week",
+        "scope": "Projects",
+        "allProjects": "All projects",
+        "thisProject": "This project",
+        "hours": "hours",
+        "empty": "No hours this week",
+        "emptyNow": "Time shows here once an agent has worked for a minute.",
+        "emptyThen": "No agent worked in these seven days.",
+        "failed": "The hours could not be read",
+        "retry": "Try again"
+    },
+    "entry": {
+        "noBranch": "no branch",
+        "running": "An agent is working now",
+        "corrected": "corrected",
+        "counted": "Counted {{time}}",
+        "edit": "Correct {{project}}, {{branch}}",
+        "time": "Time worked",
+        "hint": "Counted {{time}}. Write 1:30, 1.5 or 90m.",
+        "wrong": "Write a time up to 24 hours, such as 1:30",
+        "save": "Save",
+        "cancel": "Cancel",
+        "restore": "Use counted time"
+    },
+    "export": {
+        "file": "Save as CSV…",
+        "output": "Publish to Output",
+        "saving": "Saving the hours…",
+        "desktopOnly": "Saving a file works in the desktop app. Publish to Output instead.",
+        "published": "The week is in Output",
+        "title": "Hours, {{range}}",
+        "day": "Day",
+        "project": "Project",
+        "branch": "Branch",
+        "hours": "Hours",
+        "counted": "Counted",
+        "total": "Total"
+    },
+    "node": {
+        "title": "Hours",
+        "total": "worked on this project",
+        "running": "and counting",
+        "today": "Today",
+        "week": "This week"
+    },
+    "command": {
+        "open": "Show the hours of this week"
+    },
+    "settings": {
+        "title": "Weekly summary",
+        "enabled": "Send a weekly summary",
+        "enabledHint": "A notification with the hours of the last seven days, per project.",
+        "day": "Day",
+        "time": "Time",
+        "timeHint": "On the clock of the machine that counts."
+    },
+    "weekday": {
+        "1": "Monday",
+        "2": "Tuesday",
+        "3": "Wednesday",
+        "4": "Thursday",
+        "5": "Friday",
+        "6": "Saturday",
+        "7": "Sunday"
+    },
+    "summary": {
+        "title": "{{total}} hours in the last seven days"
+    }
+}

@@ -11,6 +11,7 @@ import type { PendingPromptStore } from '../agent-calls/pending-prompts.ts';
 import type { Area } from '../area.ts';
 import type { ChatManager } from '../chat/chat-manager.ts';
 import type { Dispatcher } from '../dispatcher.ts';
+import type { MachineBuiltIn } from '../extensions/built-ins.ts';
 import type { Checkpoints } from '../git/checkpoints.ts';
 import type { Worktrees } from '../git/worktrees.ts';
 import type { EndChildrenWiring } from '../outbox/end-children.ts';
@@ -35,7 +36,7 @@ import type { OutboxLink } from '../wiring/outbox.ts';
 import { testRuntime, testSeams, type TestFakes, type TestSeamChoices, type TestSeams } from './test-seams.ts';
 
 /* One run of the daemon over a home, wired by `wireDaemon` with the seams of `test-seams.ts` where a process or the outside world would be. */
-export interface TestDaemon extends Pick<TestFakes, 'adapter' | 'claude' | 'codex' | 'chatEnvs' | 'chatCommands' | 'alerts' | 'enqueued'> {
+export interface TestDaemon extends Pick<TestFakes, 'adapter' | 'claude' | 'codex' | 'chatEnvs' | 'chatCommands' | 'alerts' | 'enqueued' | 'machineSteps'> {
     tasks: TaskStore;
     movedTasks: MovedTaskStore;
     notices: NoticeStore;
@@ -105,6 +106,10 @@ interface TestDaemonOptions extends TestSeamChoices {
     providers?: readonly ChatProvider[];
     /* Where the skills Ruimte ships are written; an empty disk in memory unless a test needs one that fails. */
     skillDisk?: SkillDisk;
+    /* The built-ins this daemon carries; none unless a test brings a fixture. */
+    builtIns?: readonly MachineBuiltIn[];
+    /* Runs it as the quiet machine of a desktop app in machine mode `none` (`--host-role`). */
+    hostRole?: boolean;
     /* The pages of the web a feed is read from; without it no site answers. */
     web?: PublicWeb;
 }
@@ -126,10 +131,11 @@ export async function bootTestDaemon(options: TestDaemonOptions): Promise<TestDa
         ...(remote ? { remote: { connections: () => remote.connections, reconnect: () => remote.reconnect } } : {}),
         ...(peer ? { peerNotify: () => peer.notify } : {}),
         ...(options.skillDisk ? { skillDisk: options.skillDisk } : {}),
+        ...(options.builtIns ? { builtIns: options.builtIns } : {}),
         ...(options.web ? { web: options.web } : {}),
         ...(options.nameChat ? { nameChat: options.nameChat } : {})
     };
-    const wired = await wireDaemon({ runtime: testRuntime(home), launcher: 'standalone', seams, shutdown: async () => undefined });
+    const wired = await wireDaemon({ runtime: testRuntime(home, options.hostRole === true), launcher: 'standalone', seams, shutdown: async () => undefined });
     const { stores, agents, work, agentHost: host, machine: machineBundle } = wired.bundles;
     const { sessions, chats, chatManager } = agents;
     const { fakes } = seams;
@@ -185,6 +191,7 @@ export async function bootTestDaemon(options: TestDaemonOptions): Promise<TestDa
         bundles: wired.bundles,
         alerts: fakes.alerts,
         enqueued: fakes.enqueued,
+        machineSteps: fakes.machineSteps,
         request: async (type, payload) => {
             const frames: ServerFrame[] = [];
             await wired.dispatcher.handle({ id: 'client-1', send: (frame) => frames.push(frame) }, JSON.stringify({ id: 'request', type, payload }));

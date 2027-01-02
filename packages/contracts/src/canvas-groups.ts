@@ -119,20 +119,21 @@ export function groupUnder<T extends NodeRect & Pick<ProjectNode, 'id' | 'kind' 
 }
 
 /*
- * The nodes with `id` written into the group its center stands in and out of any other open group that
+ * The nodes with `id` written into the group its center stands in, or the point a text sits on, and out of any other open group that
  * spells it out, the way a drop on the canvas puts it there. A group that still reads its members off
  * positions holds it, or lets it go, without being written.
  */
 export function joinGroupUnder(canvas: Pick<ProjectCanvasView, 'nodes' | 'texts'>, id: string): ProjectNode[] {
     const node = canvas.nodes.find((candidate) => candidate.id === id);
+    const point = node === undefined ? canvas.texts.find((text) => text.id === id) : { x: node.x + node.w / 2, y: node.y + node.h / 2 };
 
-    if (node === undefined) {
+    if (point === undefined) {
         return canvas.nodes;
     }
 
     const items = [...canvas.nodes, ...canvas.texts];
     const excluded = new Set([id, ...heldIds(canvas.nodes, items, [id]), ...hiddenIds(canvas.nodes, items)]);
-    const target = groupUnder(canvas.nodes, { x: node.x + node.w / 2, y: node.y + node.h / 2 }, excluded);
+    const target = groupUnder(canvas.nodes, point, excluded);
 
     return inGroup(canvas.nodes, id, target?.id ?? null, excluded);
 }

@@ -1,6 +1,6 @@
 import { Button, Icon } from '@adecore/ui';
 import clsx from 'clsx';
-import { FolderOpen, LogIn, MessageSquarePlus, MessagesSquare, MonitorSmartphone, type LucideIcon } from 'lucide-react';
+import { Container, FolderOpen, LogIn, MessageSquarePlus, MessagesSquare, MonitorSmartphone, type LucideIcon } from 'lucide-react';
 import { type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SignInButtons } from '@/machine-ui/SignInButtons';
@@ -19,7 +19,7 @@ import { RowKbd } from '@/surface/RowKbd';
 import { useEndpointConnection } from '@/transport/status';
 import { FoldingSection } from './FoldingSection';
 import { ROW } from './row-style';
-import { addMachineDialog, useWays } from './ways';
+import { addMachineDialog, openInContainer, useWays } from './ways';
 
 function Way({
     icon,
@@ -97,7 +97,7 @@ function MachineRow({ entry }: { entry: MachineEntry }) {
  */
 export function OwnWays({ startsOnPage }: { startsOnPage: boolean }) {
     const { t } = useTranslation(['home', 'shell']);
-    const { before, offersSignIn, offersChat, chats } = useWays();
+    const { before, offersSignIn, offersChat, offersContainer, chats } = useWays();
     const machines = useKeptMachineEntries();
     const waits = before !== null;
 
@@ -128,6 +128,9 @@ export function OwnWays({ startsOnPage }: { startsOnPage: boolean }) {
                     ))}
                     {!startsOnPage && (
                         <Way icon={MonitorSmartphone} label={t('shell:start.connectMachine')} disabled={waits} onClick={() => addMachineDialog.set('add')} />
+                    )}
+                    {!startsOnPage && offersContainer && (
+                        <Way icon={Container} label={t('shell:start.devcontainer')} disabled={waits} onClick={openInContainer} />
                     )}
                 </FoldingSection>
             )}

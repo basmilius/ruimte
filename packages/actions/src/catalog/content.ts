@@ -10,6 +10,7 @@ import {
     revision,
     forActors,
     PERSON_VOICE_AND_AGENT,
+    PERSON_VOICE_AGENT_AND_EXTENSION,
     diagramDocument,
     drawingView,
     diagramView,
@@ -32,7 +33,7 @@ export const CONTENT_ACTIONS = {
         description: 'Writes the body of a note on a canvas on screen; append puts the text under what is there instead of over it.',
         effect: 'shared',
         domain: 'content',
-        actors: PERSON_VOICE_AND_AGENT,
+        actors: PERSON_VOICE_AGENT_AND_EXTENSION,
         input: z.object({
             viewId,
             nodeId,

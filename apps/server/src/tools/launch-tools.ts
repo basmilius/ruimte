@@ -1,4 +1,5 @@
 import type { ActionOutput } from '@ruimte/actions';
+import type { LaunchSourceFailure } from '@ruimte/contracts';
 import { z } from 'zod';
 import { heldLine } from '../actions/launch-actions.ts';
 import { field, orNote, requiredField } from '../agent-calls/host.ts';
@@ -136,7 +137,7 @@ const launchList = defineActionTool('launches', {
     annotations: { readOnly: true },
     input: z.object({}),
     async run(_input, call) {
-        const { launches, ownWorktree, outsideWorktree } = await runAction(call, 'launch.list', {});
+        const { launches, failures = [], ownWorktree, outsideWorktree } = await runAction(call, 'launch.list', {});
         const rows = orNote(
             launches.map((launch) =>
                 [
@@ -148,15 +149,36 @@ const launchList = defineActionTool('launches', {
                     launch.port === null ? '-' : String(launch.port),
                     launch.url === null ? '-' : field(launch.url),
                     launch.members.length === 0 ? '-' : launch.members.map(field).join(','),
-                    launch.worktree === null ? '-' : `worktree:${field(launch.worktree)}`
+                    launch.worktree === null ? '-' : `worktree:${field(launch.worktree)}`,
+                    launch.source == null ? '-' : field(launch.source)
                 ].join('\t')
             ),
             'This project has no launches; a person adds them from the launch chip in the toolbar, and launch_new adds one'
         );
 
-        return [...rows, ...ownWorktreeLines(ownWorktree), ...outsideLines(outsideWorktree, ONE_OF_THESE)];
+        return [
+            ...rows,
+            ...ownWorktreeLines(ownWorktree),
+            ...outsideLines(outsideWorktree, ONE_OF_THESE),
+            ...failures.map((failure) => `note\t${field(sourceFailureLine(failure))}`)
+        ];
     }
 });
+
+/* Why launches of an extension may be missing from the list above it. */
+function sourceFailureLine({ name, source, reason, said }: LaunchSourceFailure): string {
+    const who = `The launches of the extension ${name}${source === undefined ? '' : ` (${source})`}`;
+
+    if (said !== undefined) {
+        return `${who} are missing, it said: ${said.title}`;
+    }
+
+    if (reason === 'unreadable') {
+        return `${who} are incomplete: some of what it listed is no launch, and its log says which`;
+    }
+
+    return `${who} are missing: it ${reason === 'timeout' ? 'did not answer in time' : reason === 'stopped' ? 'stopped' : 'failed'}, and its log says more`;
+}
 
 const launchRead = defineActionTool('launches', {
     name: 'launch_read',

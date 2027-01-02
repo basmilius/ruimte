@@ -137,6 +137,9 @@ export class ProjectIndex {
        prompt waiting for its session) goes the moment the node does. */
     onPlaces: ((projectId: string, ids: ReadonlySet<string>) => void) | null = null;
 
+    /* Told how the views of a project it already knew moved, by a write of this daemon or an edit from outside. */
+    onViews: ((projectId: string, before: readonly ProjectView[], after: readonly ProjectView[]) => void) | null = null;
+
     constructor(hiddenAgents: HiddenAgentStore) {
         this.hiddenAgents = hiddenAgents;
         hiddenAgents.onChange = (projectId) => this.changedPlaces(projectId);
@@ -151,9 +154,14 @@ export class ProjectIndex {
 
     /* The content in its daemon-side form: cwds absolute, file paths still as stored. */
     set(projectId: string, folder: string, content: IndexedProject['content']): void {
+        const before = this.projects.get(projectId)?.content.views;
         const sources = flaggedSources(deriveProjectContextSources(content.views, folder), content.flags);
         this.projects.set(projectId, { folder, content, sources, places: placesOf(content.views) });
         this.changedPlaces(projectId);
+
+        if (before !== undefined) {
+            this.onViews?.(projectId, before, content.views);
+        }
     }
 
     remove(projectId: string): void {

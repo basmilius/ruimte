@@ -26,6 +26,13 @@
         "selectAll": "Alles selecteren",
         "undo": "Ongedaan maken"
     },
+    "held": {
+        "characters_one": "Alles tonen (nog {{number}} teken)",
+        "characters_other": "Alles tonen (nog {{number}} tekens)",
+        "variables_one": "Alles tonen (nog {{number}} variabele)",
+        "variables_other": "Alles tonen (nog {{number}} variabelen)",
+        "less": "Minder tonen"
+    },
     "state": {
         "actionLoadFailed": "Kon de actie niet laden. Laad Ruimte opnieuw en probeer het nog eens.",
         "loading": "Laden",

@@ -1,6 +1,6 @@
 import { lazyDialog } from '@adecore/ui';
+import { conflictsDialog } from '@/registry/conflicts-dialog';
 import type { DialogContribution } from '@/registry/dialogs';
-import { conflictsDialog } from '@/worktrees/dialogs';
 
 const ConflictOverlay = lazyDialog(
     () => import('@/conflicts/ConflictOverlay'),

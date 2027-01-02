@@ -282,10 +282,12 @@ export const launchActions: ActionHandlers<ServerActionContext> = {
         const { projectId } = context.place;
         const place = await launchPlace(context, actor);
         const launches = await host.list(projectId, place);
+        const failures = await host.failures(projectId);
         const port = place === null ? null : await host.portOf(projectId, place);
 
         return {
             output: {
+                ...(failures.length === 0 ? {} : { failures }),
                 ...(place === null ? {} : { ownWorktree: { path: place.path, port } }),
                 launches: launches.map((launch) => ({
                     launchId: launch.launchId,
@@ -297,6 +299,7 @@ export const launchActions: ActionHandlers<ServerActionContext> = {
                     port: launch.port,
                     url: launch.url,
                     members: launch.members,
+                    source: launch.source,
                     worktree: launch.status?.worktree ?? null
                 })),
                 ...(await outsideWorktree(

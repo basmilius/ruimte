@@ -1,4 +1,4 @@
-import type { LaunchConfig, LaunchConfigEntry, LaunchConfigKind, LaunchStartResult, LaunchStatus } from '@ruimte/contracts';
+import type { LaunchConfig, LaunchConfigEntry, LaunchConfigKind, LaunchSourceFailure, LaunchStartResult, LaunchStatus } from '@ruimte/contracts';
 import type { WorktreePlace } from '../git/worktree-place.ts';
 import type { WorktreePort } from '../git/worktree-ports.ts';
 import { worktreeOf, type LaunchApprovalRequests, type UnheardOutcome } from './approval-requests.ts';
@@ -21,6 +21,8 @@ export interface LaunchReading {
     ranIn: string | null;
     /* Null for one that has not run since the daemon started, and for a group. */
     status: LaunchStatus | null;
+    /* What a person calls the source of an extension that lists it; null for a launch of the project's own files. */
+    source: string | null;
 }
 
 /* What an agent's save came to, as the store says it (`AgentSave`), without the rev the tools never show. */
@@ -42,6 +44,8 @@ export interface AgentLaunchStart extends LaunchStartResult {
  */
 export interface LaunchHost {
     list(projectId: string, place?: WorktreePlace | null): Promise<LaunchReading[]>;
+    /* The launch sources of extensions that failed, so an agent does not read a missing launch as one that does not exist. */
+    failures(projectId: string): Promise<LaunchSourceFailure[]>;
     /* The port the launches of a worktree get and the variable they read it from; null when the project gives none. */
     portOf(projectId: string, place: WorktreePlace): Promise<WorktreePort | null>;
     /* The screen and scrollback of the launch's terminal; null when it has not run since the daemon started. */
@@ -106,11 +110,13 @@ export function agentLaunches(
                         members: launch.kind === 'group' ? (launch.launches ?? []) : [],
                         cwd: launch.kind === 'group' ? null : cwd,
                         ranIn: runner.ranIn(projectId, launch.id, runIn(entry, place)),
-                        status: launch.kind === 'group' ? null : status
+                        status: launch.kind === 'group' ? null : status,
+                        source: entry.sourced?.source.title ?? null
                     };
                 })
             );
         },
+        failures: async (projectId) => (await store.read(projectId)).sourceFailures ?? [],
         portOf: (projectId, place) => runner.portOf(projectId, place.path),
         text: async (projectId, launchId, place = null) => {
             const entry = place === null ? undefined : (await store.resolveAll(projectId, place)).find(({ launch }) => launch.id === launchId);

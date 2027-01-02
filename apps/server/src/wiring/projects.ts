@@ -47,7 +47,7 @@ interface ProjectsInput {
     stores: AgentStores;
     agents: AgentsBundle;
     seams: Pick<DaemonSeams, 'projectStore' | 'clock'>;
-    later: Later<Pick<DaemonBundles, 'launches' | 'work' | 'databases' | 'language' | 'templates'>>;
+    later: Later<Pick<DaemonBundles, 'launches' | 'extensions' | 'work' | 'databases' | 'language' | 'templates'>>;
 }
 
 export async function wireProjects({ home, machineId, machineHome, stores, agents, seams, later }: ProjectsInput): Promise<ProjectsBundle> {
@@ -106,10 +106,18 @@ export async function wireProjects({ home, machineId, machineHome, stores, agent
                     .catch((e: unknown) => console.error(`Approving the mode of ${nodeId} failed:`, errorText(e)));
             }
         },
+        // The two moments a project starts and stops running anything here, which an extension that follows projects hears as well.
         launches: {
-            opened: (projectId) => void later.launches().runner.opened(projectId),
+            opened: (projectId) => {
+                later.extensions().projectOpened(projectId);
+                void later.launches().runner.opened(projectId);
+            },
             running: (projectId) => later.launches().runner.running(projectId),
-            end: (projectId) => later.launches().runner.end(projectId)
+            end: (projectId) => {
+                later.extensions().projectClosed(projectId);
+
+                return later.launches().runner.end(projectId);
+            }
         },
         language: { end: (projectId) => later.language().host.end(projectId) },
         provenance: { forget: (projectId) => later.language().provenance.forget(projectId) },

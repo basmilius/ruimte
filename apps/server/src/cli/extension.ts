@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { isNotFound } from '@adecore/utils/errors';
 import * as prompts from '@clack/prompts';
-import { EXTENSION_LINK_PATH, EXTENSION_UNLINK_PATH, ExtensionIdSchema, slugOf } from '@ruimte/contracts';
+import { EXTENSION_LINK_PATH, EXTENSION_UNLINK_PATH, extensionApiText, ExtensionIdSchema, proposedPackWarning, slugOf } from '@ruimte/contracts';
 import { Command } from 'commander';
 import { bestEffort } from '../best-effort.ts';
 import { describeError } from '../error-text.ts';
@@ -22,6 +22,7 @@ import { askLocalDaemon, homeSecret, startFirst, type LocalDaemonOptions } from 
 
 const STORE_REPOSITORY = 'ruimte-app/extensions';
 const WATCH_DEBOUNCE_MS = 150;
+const CHECKS = 'Before you share it: bun run typecheck && bun run test && bun run pack';
 const LOG_POLL_MS = 250;
 
 async function askDaemon(options: LocalDaemonOptions, path: string, body: object): Promise<Record<string, unknown>> {
@@ -53,7 +54,8 @@ function unwrap<Value>(value: Value): Exclude<Value, symbol> {
     return value as Exclude<Value, symbol>;
 }
 
-interface CreateFlags {
+/* What the options of `create` say already. */
+interface CreateOptions {
     name?: string;
     id?: string;
     description?: string;
@@ -61,16 +63,18 @@ interface CreateFlags {
     surface?: ScaffoldAnswers['surface'];
     yes?: boolean;
     git?: boolean;
+    install?: boolean;
 }
 
-async function askAnswers(given: CreateFlags): Promise<ScaffoldAnswers> {
+/* Asks what no option says. */
+async function askAnswers(values: CreateOptions): Promise<ScaffoldAnswers> {
     prompts.intro('New Ruimte extension');
 
     const name =
-        given.name ??
+        values.name ??
         unwrap(await prompts.text({ message: 'Name', placeholder: 'Builds', validate: (value) => (value?.trim() ? undefined : 'A name, please') }));
     const id =
-        given.id ??
+        values.id ??
         unwrap(
             await prompts.text({
                 message: 'Id',
@@ -78,9 +82,10 @@ async function askAnswers(given: CreateFlags): Promise<ScaffoldAnswers> {
                 validate: (value) => (ExtensionIdSchema.safeParse(value).success ? undefined : 'publisher.name, in lowercase')
             })
         );
-    const description = given.description ?? unwrap(await prompts.text({ message: 'Description', placeholder: 'What it does, in one line', defaultValue: '' }));
+    const description =
+        values.description ?? unwrap(await prompts.text({ message: 'Description', placeholder: 'What it does, in one line', defaultValue: '' }));
     const parts =
-        given.parts ??
+        values.parts ??
         (unwrap(
             await prompts.select({
                 message: 'Parts',
@@ -92,7 +97,7 @@ async function askAnswers(given: CreateFlags): Promise<ScaffoldAnswers> {
             })
         ) as ScaffoldAnswers['parts']);
     const surface =
-        given.surface ??
+        values.surface ??
         (parts === 'server'
             ? 'none'
             : (unwrap(
@@ -107,12 +112,12 @@ async function askAnswers(given: CreateFlags): Promise<ScaffoldAnswers> {
                   })
               ) as ScaffoldAnswers['surface']));
     // Commander hands over true when the flag is absent, so only false is an answer.
-    const git = given.git === false ? false : unwrap(await prompts.confirm({ message: 'Git repository', initialValue: true }));
+    const git = values.git !== false && unwrap(await prompts.confirm({ message: 'Git repository', initialValue: true }));
 
     return { name: name.trim(), id, description, parts, surface, git };
 }
 
-async function create(values: CreateFlags): Promise<void> {
+async function create(values: CreateOptions): Promise<void> {
     const answers: ScaffoldAnswers = values.yes
         ? {
               name: values.name ?? 'My extension',
@@ -148,13 +153,21 @@ async function create(values: CreateFlags): Promise<void> {
         }
     }
 
+    if (values.install === false) {
+        console.log(`Created ${folder}\n\nNext: cd ${basename(folder)} && bun install && bun run dev\n${CHECKS}`);
+
+        return;
+    }
+
+    console.log(`Created ${folder}\nInstalling its packages with bun install`);
+
     const failed = installFailure(folder);
 
     if (failed !== null) {
         throw new Error(`Created ${folder}, but \`bun install\` failed:\n${failed}\n\nOnce that is fixed: cd ${basename(folder)} && bun install`);
     }
 
-    console.log(`Created ${folder}\n\nNext: cd ${basename(folder)} && bun run dev`);
+    console.log(`\nNext: cd ${basename(folder)} && bun run dev\n${CHECKS}`);
 }
 
 export function installFailure(folder: string, run: typeof spawnSync = spawnSync): string | null {
@@ -336,6 +349,13 @@ async function test(args: string[]): Promise<number> {
 async function publish(): Promise<void> {
     const packed = await packExtension('.');
     const { manifest } = packed;
+    const proposed = proposedPackWarning(manifest);
+
+    // The store installs what it lists, so a pack an install refuses has no place there.
+    if (proposed !== null) {
+        throw new Error(proposed);
+    }
+
     const fork = spawnSync('gh', ['repo', 'fork', STORE_REPOSITORY, '--clone=false', '--default-branch-only'], { encoding: 'utf8' });
 
     if (fork.status !== 0 && !/already exists/.test(`${fork.stdout}${fork.stderr}`)) {
@@ -401,14 +421,15 @@ export async function runExtension(args: readonly string[], options: LocalDaemon
 
     program
         .command('create')
-        .description('Create a new extension project')
-        .option('--name <name>')
-        .option('--id <id>')
-        .option('--description <text>')
-        .option('--parts <parts>', 'client, server or both')
-        .option('--surface <surface>', 'panel, node, view or card')
-        .option('--no-git')
-        .option('--yes', 'skip the questions')
+        .description('Create a project in a new folder here, asking what no option says, and install its packages')
+        .option('--name <name>', 'the name a person reads, such as "Builds"')
+        .option('--id <id>', 'publisher.name in lowercase, such as acme.builds; the folder gets the part after the dot')
+        .option('--description <text>', 'what it does, in one line')
+        .option('--parts <parts>', 'what it runs: client, server or both')
+        .option('--surface <surface>', 'what client/ starts with: panel, node, view or card')
+        .option('--no-git', 'do not make the folder a git repository')
+        .option('--no-install', 'do not run bun install in it')
+        .option('--yes', 'ask nothing: what no option says is "My extension", acme.my-extension, both parts, a panel and git')
         .action(create);
     program
         .command('dev')
@@ -417,7 +438,7 @@ export async function runExtension(args: readonly string[], options: LocalDaemon
         .action((values: { port?: string }) => dev(values.port === undefined ? options : { ...options, port: Number(values.port) }));
     program
         .command('test')
-        .description('Run the tests against a fake host')
+        .description('Run the tests with bun test, against a fake Ruimte; what follows goes to bun test')
         .allowUnknownOption()
         .argument('[args...]')
         .action(async (rest: string[]) => {
@@ -425,16 +446,23 @@ export async function runExtension(args: readonly string[], options: LocalDaemon
         });
     program
         .command('pack')
-        .description('Build a .rex')
+        .description('Check the manifest and build the .rex a person installs, in dist/')
         .action(async () => {
             const packed = await packExtension('.');
+            const proposed = proposedPackWarning(packed.manifest);
 
-            console.log(`Checked manifest.json, api ${packed.manifest.api}\n${packed.path} (${Math.ceil(packed.bytes / 1024)} KB)\nsha256 ${packed.sha256}`);
+            console.log(
+                `Checked manifest.json, api ${extensionApiText(packed.manifest.api)}\n${packed.path} (${Math.ceil(packed.bytes / 1024)} KB)\nsha256 ${packed.sha256}`
+            );
+
+            if (proposed !== null) {
+                console.warn(proposed);
+            }
         });
-    program.command('publish').description('Pack and open a pull request on the store').action(publish);
+    program.command('publish').description('Pack it and open a pull request on the store, with your own gh').action(publish);
     program
         .command('logs')
-        .description('Show what server/ wrote')
+        .description('Show what server/ wrote with log, and what Ruimte said of it')
         .action(async () => {
             const { id } = readManifest('.');
 

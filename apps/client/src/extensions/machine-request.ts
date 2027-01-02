@@ -1,6 +1,9 @@
 import type { ReadRequestMap, RequestType } from '@ruimte/contracts';
-import { TransportError, type Transport } from '@/transport';
+import { TransportError, type ConnectionState, type Transport } from '@/transport';
 import { machineAnswers } from '@/transport/features';
+
+/* What a request of the extension API needs of a link: the requests its machine answers beside the way to ask one. */
+export type AskedLink = Pick<Transport, 'request'> & { readonly connection?: Pick<ConnectionState, 'features'> };
 
 /*
  * A request of the extension API, which no machine of 0.18.0 answers. It goes only to a machine that names it, so an
@@ -8,7 +11,7 @@ import { machineAnswers } from '@/transport/features';
  * answers as its Result.
  */
 export function extensionRequest<Type extends RequestType>(
-    link: Pick<Transport, 'request' | 'connection'>,
+    link: AskedLink,
     type: Type,
     payload: ReadRequestMap[Type]['payload']
 ): Promise<ReadRequestMap[Type]['result']> {

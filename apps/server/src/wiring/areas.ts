@@ -30,6 +30,7 @@ import { homeArea } from '../handlers/home.ts';
 import { hostArea } from '../handlers/host.ts';
 import { languageArea } from '../handlers/language.ts';
 import { launchesArea } from '../handlers/launches.ts';
+import { machineSourcesArea } from '../handlers/machine-sources.ts';
 import { mergeProposalsArea } from '../handlers/merge-proposals.ts';
 import { planArea } from '../handlers/plan.ts';
 import { portsArea } from '../handlers/ports.ts';
@@ -172,6 +173,7 @@ export function daemonAreas(input: AreaInput, later: AreaLater): Area[] {
         projectFoldersArea({ folders: input.git.addedFolders, folderOf: (projectId) => store.index.folderOf(projectId), changed: () => forgetRepos() }),
         drawingArea({ store: projects.drawings }),
         diagramArea({ store: projects.diagrams }),
+        machineSourcesArea({ sources: extensions.machineSources, folders: extensions.hostFolders }),
         launchesArea({ store: launches.store, runner: launches.runner, approvals: launches.approvals, beforeStart: launches.beforeStart }),
         databaseConnectionsLifecycle(databases.connections),
         templateArea({ store: templates.store }),
@@ -182,7 +184,7 @@ export function daemonAreas(input: AreaInput, later: AreaLater): Area[] {
             changes: databases.changes,
             sql: databases.sqlAnalysis
         }),
-        languageArea({ host: language.host }),
+        languageArea({ host: language.host, reported: extensions.problems }),
         editorAssistArea({ model: language.editorAssist }),
         provenanceArea({ provenance: language.provenance, origins: language.origins, machineHome: machine.machineHome }),
         fsArea(fsDeps(input)),

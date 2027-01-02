@@ -52,7 +52,7 @@ export function writeExtension(folder: string, id: string, module: string): Inst
     writeFileSync(join(base, 'client', 'index.js'), module);
 
     return {
-        manifest: { id, name: id, version: '0.1.0', api: 1, permissions: {} },
+        manifest: { id, name: id, version: '0.1.0', api: '1.0', permissions: {} },
         base: `${base}/`,
         enabled: true,
         hasClient: true,

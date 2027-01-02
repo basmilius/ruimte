@@ -13,6 +13,8 @@ import { LAYOUT_GAP_MAX, MAX_PER_CALL } from '../limits.ts';
 import {
     PERSON_AND_VOICE,
     AGENT,
+    AGENT_AND_EXTENSION,
+    EVERY_ACTOR,
     PERSON,
     PERSON_VOICE_AGENT_AND_AUTOMATION,
     ActionViewKindSchema,
@@ -29,9 +31,12 @@ import {
     OUTPUT_NODE_KINDS,
     worldPoint,
     LOCK_GESTURES,
-    PERSON_VOICE_AND_AGENT,
+    PERSON_VOICE_AGENT_AND_EXTENSION,
+    PERSON_VOICE_AND_EXTENSION,
     CLIENT_ACTORS,
+    CLIENT_ACTORS_AND_EXTENSION,
     PERSON_AND_AGENT,
+    PERSON_AGENT_AND_EXTENSION,
     resumedSession,
     drawnLine,
     routineId,
@@ -71,7 +76,7 @@ export const CANVAS_ACTIONS = {
         description: 'Changes the shared visible title of a node on the active canvas.',
         effect: 'shared',
         domain: 'canvas',
-        actors: PERSON_VOICE_AGENT_AND_AUTOMATION,
+        actors: EVERY_ACTOR,
         input: z.object({ viewId, nodeId, name: givenName }),
         output: z.object({
             viewId,
@@ -106,7 +111,7 @@ export const CANVAS_ACTIONS = {
         description: 'Gives a node on a canvas one of the colors, or takes its color off with null. A note takes its paper from it.',
         effect: 'shared',
         domain: 'canvas',
-        actors: PERSON_VOICE_AND_AGENT,
+        actors: PERSON_VOICE_AGENT_AND_EXTENSION,
         input: z.object({
             viewId,
             nodeId: nodeId.describe('The node, by id'),
@@ -131,7 +136,7 @@ export const CANVAS_ACTIONS = {
             'Creates a node on the active canvas, centered on a world position or in free space near the middle of the screen. A chat or terminal can run a specific agent CLI; a file node shows the file at a path, relative to the project folder or absolute, read-only.',
         effect: 'shared',
         domain: 'canvas',
-        actors: PERSON_VOICE_AGENT_AND_AUTOMATION,
+        actors: EVERY_ACTOR,
         input: z.object({
             viewId,
             kind: z.union([
@@ -155,7 +160,7 @@ export const CANVAS_ACTIONS = {
                 'The id of a view of this project of the same kind as the node, a drawing for a drawing and a diagram for a diagram'
             ),
             cwd: forActors(PERSON_AND_AGENT, z.string().min(1)).describe('The directory the shell starts in'),
-            beside: agentField(nodeId).describe('Puts the node directly right of this node, top edges level, whatever is there already'),
+            beside: forActors(AGENT_AND_EXTENSION, nodeId).describe('Puts the node directly right of this node, top edges level, whatever is there already'),
             side: agentField(z.enum(PLACEMENT_SIDES)).describe(
                 'The side of beside the node goes on, in the group beside stands in. Without beside it is a side of the caller, past whatever is in the way'
             ),
@@ -165,7 +170,7 @@ export const CANVAS_ACTIONS = {
             h: agentField(z.number()).describe('The height, up to the next step of the grid'),
             device: agentField(z.string().min(1)).describe('The device a device node shows, by the id device.list gives it'),
             resume: resumedSession,
-            color: agentField(z.enum(NODE_ACCENT_NAMES)).describe('The color of the node; a note takes its paper from it'),
+            color: forActors(AGENT_AND_EXTENSION, z.enum(NODE_ACCENT_NAMES)).describe('The color of the node; a note takes its paper from it'),
             artifact: forActors(PERSON_AND_AGENT, ArtifactIdSchema).describe("The artifact of this project's Output an artifact node shows"),
             artifactVersion: forActors(PERSON_AND_AGENT, ArtifactVersionIdSchema).describe(
                 'The version an artifact node stays on; without it the node follows the latest'
@@ -232,7 +237,7 @@ export const CANVAS_ACTIONS = {
         description: 'Duplicates one node on the active canvas and selects the copy.',
         effect: 'shared',
         domain: 'canvas',
-        actors: CLIENT_ACTORS,
+        actors: CLIENT_ACTORS_AND_EXTENSION,
         input: z.object({ viewId, nodeId }),
         output: z.object({
             viewId,
@@ -281,7 +286,7 @@ export const CANVAS_ACTIONS = {
         description: 'Creates a group frame around one or more nodes on the active canvas.',
         effect: 'shared',
         domain: 'canvas',
-        actors: PERSON_VOICE_AGENT_AND_AUTOMATION,
+        actors: EVERY_ACTOR,
         input: z.object({
             viewId,
             nodeIds: z.array(nodeId).min(1),
@@ -349,7 +354,7 @@ export const CANVAS_ACTIONS = {
         description: 'Adds a text element to the active canvas at a world position or near the middle of the screen. Without text it opens for typing.',
         effect: 'shared',
         domain: 'canvas',
-        actors: PERSON_AND_VOICE,
+        actors: PERSON_VOICE_AND_EXTENSION,
         input: z.object({ viewId, text: z.string().trim().min(1).nullable(), at: worldPoint.nullable() }),
         output: z.object({ viewId, view: viewName, textId: z.string().min(1) })
     },
@@ -379,7 +384,7 @@ export const CANVAS_ACTIONS = {
             'Moves nodes, texts and lines of a canvas, with everything the groups among them hold, to another canvas or to a new one made in the same change, keeping every id and session. Lines between what moves and what stays are removed, after confirmation.',
         effect: 'shared',
         domain: 'canvas',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z
             .object({
                 viewId,
@@ -391,8 +396,10 @@ export const CANVAS_ACTIONS = {
                 at: forActors(PERSON, worldPoint).describe(
                     'Where the top left corner of what moves lands on the target; without it, to the right of what is there'
                 ),
-                // A person confirms the lines that go; an agent, which cannot, says so up front.
-                dropLines: agentField(z.boolean()).describe('Removes the lines between what moves and what stays; without it a move that cuts one is refused')
+                // A person confirms the lines that go; an agent and an extension, which cannot, say so up front.
+                dropLines: forActors(AGENT_AND_EXTENSION, z.boolean()).describe(
+                    'Removes the lines between what moves and what stays; without it a move that cuts one is refused'
+                )
             })
             .refine((input) => (input.targetViewId === null) !== (input.newViewName === null), 'Name either a canvas or a new canvas'),
         output: z.object({
@@ -463,7 +470,7 @@ export const CANVAS_ACTIONS = {
             'Lays nodes and groups out in a grid, a row or a column without overlap, or only spreads apart the ones that stand too close. A group moves with what it holds.',
         effect: 'shared',
         domain: 'canvas',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({
             viewId,
             nodeIds: z.array(nodeId).min(1).describe('The nodes to tidy; they are laid out in the order they are named'),
@@ -487,7 +494,7 @@ export const CANVAS_ACTIONS = {
             'Moves and resizes nodes and groups of one canvas in one write: each to a position, to a side of another node, to a size, or any of these together. Every node is checked before any changes, so a refusal changes none.',
         effect: 'shared',
         domain: 'canvas',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({
             viewId,
             nodes: z
@@ -522,7 +529,7 @@ export const CANVAS_ACTIONS = {
         description: 'Lists the lines of a canvas.',
         effect: 'read',
         domain: 'canvas',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({ viewId }),
         // The revision is that of the project file.
         output: z.object({ viewId, edges: z.array(canvasLine), revision })
@@ -532,7 +539,7 @@ export const CANVAS_ACTIONS = {
         description: 'Draws a context line between nodes of one canvas; between two agents it draws both ways.',
         effect: 'shared',
         domain: 'canvas',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({
             viewId,
             from: nodeId.nullable().describe('Where the line starts; without it, you'),
@@ -559,7 +566,7 @@ export const CANVAS_ACTIONS = {
         description: 'Removes lines of one canvas whose ends are both yours, in one write. Every line is checked before any goes, so a refusal removes none.',
         effect: 'shared',
         domain: 'canvas',
-        actors: PERSON_AND_AGENT,
+        actors: PERSON_AGENT_AND_EXTENSION,
         input: z.object({ viewId, edgeIds: z.array(z.string().min(1)).min(1).max(MAX_PER_CALL) }),
         output: z.object({ viewId, edges: z.array(canvasLine) })
     }

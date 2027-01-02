@@ -21,6 +21,7 @@ import type {
 import type { Area, EventSource } from '../area.ts';
 import { lastLineOf } from '../chat/last-line.ts';
 import { leanAttach, leanChatEvent, leanHistory } from '../chat/lean-events.ts';
+import type { NewChatModeStore } from '../chat/new-chat-mode.ts';
 import type { Dispatcher } from '../dispatcher.ts';
 import { refuseBoundNode, type MachineOfNode } from '../peer/giver/bound-nodes.ts';
 import type { ProviderRegistry } from '../providers/registry.ts';
@@ -54,6 +55,8 @@ export interface ChatDeps {
     starting(chatId: string): boolean;
     /* Whether this client asks for the rest of an output it got the beginning of. */
     readsLeanChats(clientId: string): boolean;
+    /* Keeps the mode a client says the person picked for new chats, past its connection. */
+    newChatMode: Pick<NewChatModeStore, 'told'>;
 }
 
 /* The events of every chat, cut for a client that reads lean ones. A client says so after it is subscribed, so each event asks. */
@@ -81,7 +84,7 @@ export function chatArea(deps: ChatDeps): Area {
 
 function registerRequests(
     dispatcher: Dispatcher,
-    { manager, providers, beforeKill, stopNode, forks, moves, machineOf, storedHidden, starting, readsLeanChats }: ChatDeps
+    { manager, providers, beforeKill, stopNode, forks, moves, machineOf, storedHidden, starting, readsLeanChats, newChatMode }: ChatDeps
 ): void {
     // What the daemon answers differently from a host of chats alone: a task's row stops its node, a stop or a
     // removal first owes the end of the agents a chat opened, and a fork lands on the canvas.
@@ -112,6 +115,11 @@ function registerRequests(
         };
     registerAgentHandlers(dispatcher, {
         ...shared,
+        'chat.setPreferences': (payload, clientId) => {
+            newChatMode.told(payload);
+
+            return shared['chat.setPreferences'](payload, clientId);
+        },
         'chat.list': async (payload, clientId) => {
             const stored = await storedHidden();
             const answer = await shared['chat.list'](payload, clientId);

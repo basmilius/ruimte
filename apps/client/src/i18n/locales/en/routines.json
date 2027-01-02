@@ -49,8 +49,8 @@
         "waits": "Needs you since {{time}}",
         "held": "Needs your approval",
         "declined": "Denied",
-        "failed": "Failed {{time}}",
-        "ended": "Not scheduled"
+        "ended": "Not scheduled",
+        "failed": "Failed {{time}}"
     },
     "looks": {
         "done": "Done",
@@ -105,14 +105,15 @@
         "label": "Approvals and runs",
         "approvals": "Needs approval",
         "needsYou": "Needs you",
-        "failed": "Failed",
         "waitsSince": "Since {{time}}",
-        "legend": "What the blocks mean"
+        "legend": "What the blocks mean",
+        "failed": "Failed"
     },
     "approval": {
         "fromOutside": "Added through the project file",
         "byAgent": "Added by an agent in \"{{title}}\"",
         "byClient": "Added by {{title}}",
+        "byExtension": "Added by the extension \"{{title}}\"",
         "deny": "Deny",
         "approve": "Approve",
         "failed": "Could not send your answer to the machine.",
@@ -178,9 +179,9 @@
         "remove": "Remove",
         "runHeld": "Approve this routine before it can run.",
         "runBusy": "The previous run has not finished yet.",
+        "failed": "The machine could not do this.",
         "launchHeld": "Approve the launch of this routine first.",
-        "launchBusy": "The previous run is still going, or another launch uses its port.",
-        "failed": "The machine could not do this."
+        "launchBusy": "The previous run is still going, or another launch uses its port."
     },
     "remove": {
         "title": "Remove \"{{title}}\"?",
@@ -191,7 +192,6 @@
     "form": {
         "newTitle": "New routine",
         "editTitle": "Edit routine",
-        "machine": "Machine",
         "project": "Project",
         "kind": "What it runs",
         "title": "Name",
@@ -240,17 +240,13 @@
         "create": "Create routine",
         "save": "Save",
         "failed": "Could not save the routine.",
+        "outputAgent": "Results go to Output, not into the project.",
+        "outputPrinted": "What it prints goes to Output.",
+        "machine": "Machine",
         "changedMeanwhile": "The routines changed in the meantime. Try again.",
         "machineAway": "{{machine}} is not connected, so you cannot save yet.",
         "changedElsewhere": "This list changed elsewhere. Saving overwrites changes to this routine.",
-        "saveAnyway": "Save anyway",
-        "outputAgent": "Results go to Output, not into the project.",
-        "outputPrinted": "What it prints goes to Output."
-    },
-    "accountTrouble": {
-        "gone": "This account is no longer on this machine. Pick another one.",
-        "off": "This account is turned off. Turn it on or pick another one.",
-        "offInProject": "This project does not use this account. Pick another one."
+        "saveAnyway": "Save anyway"
     },
     "detail": {
         "definition": "What this routine does",
@@ -273,7 +269,6 @@
         "noRunsYet": "It has not run yet.",
         "noRuns": "Nothing is planned for this routine.",
         "firstRun": "First run {{time}}.",
-        "timePassed": "Its time has passed. Click Run now to run it.",
         "version": "v{{number}}",
         "versionOf": "{{title}} v{{number}}",
         "runAt": "Run of {{time}}",
@@ -282,7 +277,8 @@
         "chat": "Chat",
         "output": "Output",
         "runFailed": "Could not show this run",
-        "showOnCanvas": "Show on canvas"
+        "showOnCanvas": "Show on canvas",
+        "timePassed": "Its time has passed. Click Run now to run it."
     },
     "node": {
         "noRoutines": "Update this machine to use routines.",
@@ -314,5 +310,10 @@
         "output": "Output",
         "noVersion": "This run saved no version.",
         "noVersionShowing": "This run saved nothing. You see the version of {{date}}."
+    },
+    "accountTrouble": {
+        "gone": "This account is no longer on this machine. Pick another one.",
+        "off": "This account is turned off. Turn it on or pick another one.",
+        "offInProject": "This project does not use this account. Pick another one."
     }
 }

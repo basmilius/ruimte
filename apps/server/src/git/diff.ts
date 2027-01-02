@@ -253,6 +253,10 @@ export interface DiffOptions {
     ignoreWhitespace: boolean;
     /* The client rebuilds `newText` from the patch, so it is left out wherever the patch gives it back whole. */
     omitNewText?: boolean;
+    /* Worktree scope only: pathspecs a folder leaves out. */
+    except?: readonly string[];
+    /* Whether a rename may show the text of the file it came from; without it every one may. */
+    mayShow?(oldPath: string): boolean;
 }
 
 /* How the index has a path: not at all, as one version, or as the sides of a conflict. */
@@ -312,7 +316,7 @@ async function diffArgs(
     }
     const paths = oldPath === null ? [path] : [oldPath, path];
 
-    return ['diff', ...args, ...(options.staged ? ['--cached'] : []), '--', ...paths.map((entry) => `:(literal)${entry}`)];
+    return ['diff', ...args, ...(options.staged ? ['--cached'] : []), '--', ...paths.map((entry) => `:(literal)${entry}`), ...(options.except ?? [])];
 }
 
 /* The same call with `--numstat` in it, which is where the counts and the binary flag come from. */
@@ -468,7 +472,8 @@ export async function diffFile(cwd: string, path: string, options: DiffOptions, 
         return await diffFile(top, path, { ...options, scope: 'base', staged: false }, 'HEAD');
     }
 
-    const oldPath = options.scope === 'worktree' && options.staged ? ((await stagedRenames(top)).get(path) ?? null) : null;
+    const renamed = options.scope === 'worktree' && options.staged ? ((await stagedRenames(top)).get(path) ?? null) : null;
+    const oldPath = renamed !== null && options.mayShow?.(renamed) === false ? null : renamed;
     // A staged deletion is absent from the index as well, and is read from there all the same.
     const args = await diffArgs(top, path, options, mergeBase, oldPath, state === 'absent' && !options.staged);
     const result = await cappedPatch(top, path, args);
@@ -550,8 +555,8 @@ export async function diffCommit(cwd: string, commit: string, leftOut: LeftOut =
  * Every file that differs between two commits, under the panel's caps. Both are read from the object
  * store, so the working tree and the index stay out of it.
  */
-export async function diffCommits(top: string, from: string, to: string, leftOut: LeftOut = LEAVE_NOTHING_OUT): Promise<GitDiffResult> {
-    return filesResult(await diffTrees(top, from, to, '', PANEL_CAPS, await leftOut(top)));
+export async function diffCommits(top: string, from: string, to: string, leftOut: LeftOut = LEAVE_NOTHING_OUT, path = ''): Promise<GitDiffResult> {
+    return filesResult(await diffTrees(top, from, to, path, PANEL_CAPS, await leftOut(top)));
 }
 
 function filesResult(diff: ChatCheckpointDiff | null): GitDiffResult {

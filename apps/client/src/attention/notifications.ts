@@ -1,6 +1,7 @@
 import type { EventMap } from '@ruimte/contracts';
 import i18next from 'i18next';
-import { openSidebarTarget } from '@/project/sidebar-navigation';
+import { titleHere } from '@/i18n/title-here';
+import { openSidebarTarget, showSidebarProject } from '@/project/sidebar-navigation';
 import { watchSidebarMachine } from '@/project/sidebar-projects';
 import { revealNode } from '@/project/views';
 import { goHome } from '@/project/windows';
@@ -19,6 +20,7 @@ import { useSettings } from '@/state/settings';
 import { useSnoozes } from '@/state/snooze';
 import { soundFor, type SoundChoice, type SoundEvent } from '@/state/sounds';
 import { useTasks } from '@/state/tasks';
+import { useUi } from '@/state/ui';
 import { nodesOfView, projectNodes } from '@/state/view-nodes';
 import { waitAskLine } from '@/state/wait-ask';
 import { auxWindowId } from '@/state/window-target';
@@ -108,6 +110,57 @@ export function notifyRequested(endpointId: string, alert: EventMap['push.notifi
             playEventSound('alert', { endpointId, projectId: alert.projectId });
         })
         .catch((e: unknown) => console.warn('An alert was not announced', e));
+}
+
+/*
+ * What an extension's `server/` tells the person, always under the name of the extension. Nobody asked for it, so unlike a
+ * requested alert it stays away in quiet hours, and nothing brings it back when they end.
+ */
+export function notifyFromExtension(endpointId: string, notice: EventMap['extension.notification'], now: number): void {
+    const settings = useSettings.getState();
+    const { id, name, projectId, viewId, nodeId, panel, title, body } = notice;
+    const about = nodeId ?? viewId;
+    const seen = about !== undefined && endpointId === currentEndpointId() && seenNodeIds().has(about);
+
+    // An auxiliary window has no panels and no project of its own to show, so it leaves this to a window that does.
+    if (auxWindowId() !== null && viewId === undefined) {
+        return;
+    }
+
+    if (!mayNotify() || !settings.notifyEvents.alert || clientQuietState(settings, now).quiet || seen) {
+        return;
+    }
+
+    void claimAnnouncement(`ruimte-extension-${endpointId}-${id}-${about ?? panel ?? projectId}-${title}-${body}`)
+        .then((claimed) => {
+            if (!claimed) {
+                return;
+            }
+
+            // The system shows it under Ruimte's own icon, and an extension picks its name itself.
+            raiseNotification(
+                i18next.t('shell:notifications.fromExtension', { name, title: titleHere(notice) }),
+                { body: titleHere({ title: body, titles: notice.bodies }), silent: true },
+                () => {
+                    void openNotice(endpointId, notice);
+                }
+            );
+            playEventSound('alert', { endpointId, projectId });
+        })
+        .catch((e: unknown) => console.warn('A notification of an extension was not shown', e));
+}
+
+/* The project a notification of an extension is about, and in it the view, the node or the extension's own panel it names. */
+async function openNotice(endpointId: string, { id, projectId, viewId, nodeId, panel }: EventMap['extension.notification']): Promise<void> {
+    if (viewId !== undefined) {
+        await openSidebarTarget({ endpointId, projectId, viewId, nodeId });
+
+        return;
+    }
+
+    if ((await showSidebarProject(endpointId, projectId)) && panel !== undefined) {
+        useUi.getState().setPanel({ open: true, kind: `extension:${id}/${panel}` });
+    }
 }
 
 function soundOf(event: SoundEvent, { project }: AnnouncedNode): SoundChoice | null {
@@ -394,7 +447,11 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
         return { subscriptions: endpoint ? [watchSidebarMachine(endpoint, check, false)] : [] };
     });
     const offPush = watchEveryMachine((endpointId, transport) => transport.on('push.notification', (alert) => notifyRequested(endpointId, alert)));
+    const offExtensions = watchEveryMachine((endpointId, transport) =>
+        transport.on('extension.notification', (notice) => notifyFromExtension(endpointId, notice, now()))
+    );
     return () => {
+        offExtensions();
         ended = true;
         window.removeEventListener('pointerdown', askOnce);
         offHome();

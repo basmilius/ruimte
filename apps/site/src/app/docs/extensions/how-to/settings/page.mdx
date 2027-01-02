@@ -10,7 +10,7 @@ Every extension has a page there with its name, an On switch and its permissions
 
 ## Describe the fields
 
-In `client/index.ts`, call `defineExtensionSettings` once. Put fields that belong together in a group:
+`defineExtensionSettings` in `client/index.ts` describes the whole page, so an extension calls it once. Put fields that belong together in a group:
 
 ```ts
 import { defineExtensionSettings } from '@ruimte/extension/client';
@@ -45,15 +45,17 @@ defineExtensionSettings({
             fields: [
                 {
                     key: 'time',
-                    type: 'text',
+                    type: 'time',
                     label: 'Time',
-                    default: '09:00'
+                    default: '09:00',
+                    scope: 'machine'
                 },
                 {
                     key: 'weekdaysOnly',
                     type: 'boolean',
                     label: 'Weekdays only',
-                    default: true
+                    default: true,
+                    scope: 'machine'
                 }
             ]
         }
@@ -65,18 +67,19 @@ Save, and with `bun run dev` running, open Settings, Extensions and pick your ex
 
 <SettingsFields />
 
-Each group is a section with its title and description above a card of rows. A `boolean` is a switch, `select` a menu with `options`, and `text` an input. Until the person changes a field, it holds `default`.
+Each group is a section with its title and description above a card of rows. A `boolean` is a switch, `select` a menu with `options`, `time` an input for a time of day, and `text` and `number` are inputs. Until the person changes a field, it holds `default`.
 
-With one group and no title, pass `fields` instead of `groups`:
+A page with one group and no title takes `fields` instead of `groups`:
 
 ```ts
 defineExtensionSettings({
     fields: [
         {
             key: 'time',
-            type: 'text',
+            type: 'time',
             label: 'Time',
-            default: '09:00'
+            default: '09:00',
+            scope: 'machine'
         }
     ]
 });
@@ -101,11 +104,21 @@ export default function Summary() {
 }
 ```
 
-Keys are unique across all groups. Settings stay on the computer where the person set them. The server part cannot read them, so pass what it needs as an argument when you call it.
+Keys are unique across all groups.
+
+A setting stays on the computer where the person set it, out of reach of the server part. The two fields of the schedule have `scope: 'machine'`, so the machine keeps them and `server/index.ts` reads them:
+
+```ts
+import { settings, unwrap } from '@ruimte/extension/server';
+
+const time = unwrap(await settings.get<string>('time')) ?? '09:00';
+```
+
+`settings.get` answers `undefined` until the person changes the field, so name the default there too. `settings.watch('time', listener)` calls back when they do.
 
 ## Draw a page of your own
 
-When fields are not enough, give a component instead. Ruimte draws it under the permissions, where the fields would go:
+When fields are not enough, give that one call a component instead. Ruimte draws it under the permissions, where the fields would go:
 
 ```ts
 defineExtensionSettings({
@@ -119,12 +132,20 @@ defineExtensionSettings({
 ```tsx
 import { useState } from 'react';
 import { Button, Field, Input } from '@ruimte/extension/ui';
-import { useServer } from '@ruimte/extension/client';
+import { host, useServer } from '@ruimte/extension/client';
 import type { Api } from '../server';
 
 export default function Settings() {
     const server = useServer<Api>();
     const [key, setKey] = useState('');
+
+    const save = async () => {
+        const saved = await server.saveKey(key);
+
+        host.notify(saved.ok ? 'Saved the tracker key' : saved.error.message, {
+            tone: saved.ok ? 'neutral' : 'error'
+        });
+    };
 
     return (
         <Field
@@ -139,7 +160,7 @@ export default function Settings() {
                 />
                 <Button
                     variant="secondary"
-                    onClick={() => void server.saveKey(key)}
+                    onClick={() => void save()}
                 >
                     Save
                 </Button>

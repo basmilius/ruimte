@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { connect } from 'node:net';
 import { KeyedSerializer } from '@adecore/utils/async';
-import type { LaunchConfigKind, LaunchStartResult, LaunchState, LaunchStatus } from '@ruimte/contracts';
+import { oneSourceOf, type LaunchConfigKind, type LaunchStartResult, type LaunchState, type LaunchStatus } from '@ruimte/contracts';
 import { bestEffort } from '../best-effort.ts';
 import { ClientSinks } from '../client-sinks.ts';
 import { errorText } from '../error-text.ts';
@@ -11,7 +11,7 @@ import { countUsage } from '../stats/usage-stats.ts';
 import { realTimers } from '../timers.ts';
 import type { SessionSink } from '../wire.ts';
 import { partsOf, sameParts, worktreeOf, type LaunchHolds, type LaunchPart } from './approval-requests.ts';
-import { LaunchError, launchHeldOf, startedMembersOf, withWorktreePort, type LaunchStore, type ResolvedLaunch } from './store.ts';
+import { LaunchError, launchHeldOf, sourceWaitingOf, startedMembersOf, withWorktreePort, type LaunchStore, type ResolvedLaunch } from './store.ts';
 
 export const STOP_GRACE_MS = 5_000;
 // How often a service that has not answered yet is asked again.
@@ -137,6 +137,7 @@ export class LaunchRunner {
     private readonly worktreePort: (projectId: string, worktree: string) => Promise<WorktreePort | null>;
     private readonly holds: LaunchHolds | null;
     private readonly sinks = new ClientSinks();
+    private readonly observers = new Set<(status: LaunchStatus) => void>();
     private readonly runs = new Map<string, Run>();
     // Per project, since a group starts several launches: a start checks what runs and only sets its run after awaits.
     private readonly starts = new KeyedSerializer();
@@ -284,9 +285,8 @@ export class LaunchRunner {
      * goes first, and the worktrees when the launch does not run there.
      */
     async stop(projectId: string, launchId: string, options: { force?: boolean; worktree?: string | null } = {}): Promise<number> {
-        const { members } = await this.launchAndMembers(projectId, launchId);
-        const running = members.flatMap((member) => {
-            const live = [...this.runs.values()].filter((run) => run.projectId === projectId && run.launchId === member.launch.id && run.state !== 'exited');
+        const running = (await this.stoppable(projectId, launchId)).flatMap((id) => {
+            const live = [...this.runs.values()].filter((run) => run.projectId === projectId && run.launchId === id && run.state !== 'exited');
             const inProject = live.filter((run) => run.worktree === null);
 
             if (options.worktree !== undefined) {
@@ -447,6 +447,8 @@ export class LaunchRunner {
 
     private async runNow(projectId: string, launchId: string, options: LaunchStartOptions, restart: boolean): Promise<LaunchStartResult> {
         this.requireOpen(projectId);
+        await this.store.fresh(projectId, launchId);
+
         const { launch, members } = await this.launchAndMembers(projectId, launchId, options.place);
 
         for (const member of members) {
@@ -464,6 +466,8 @@ export class LaunchRunner {
             if (options.actor !== 'person' || options.approve !== true) {
                 const { worktree } = worktreeOf(members);
                 const port = worktree === undefined ? null : await this.worktreePort(projectId, worktree);
+                const held = unapproved.map((member) => launchHeldOf(member, port));
+                const sourceWaiting = oneSourceOf(held) === null ? undefined : sourceWaitingOf(held, await this.store.resolveAll(projectId));
 
                 // A close that began while this start read the launches must not leave a card behind for a project that is gone.
                 this.requireOpen(projectId);
@@ -477,10 +481,11 @@ export class LaunchRunner {
                         chatId: options.chatId ?? null,
                         place: options.place ?? null,
                         port,
-                        members
+                        members,
+                        sourceWaiting
                     }) ?? null;
 
-                return { outcome: 'held', held: unapproved.map((member) => launchHeldOf(member, port)), ...(requestId === null ? {} : { requestId }) };
+                return { outcome: 'held', held, ...(requestId === null ? {} : { requestId }) };
             }
 
             return this.approveAndStart(projectId, launchId, members, options, restart);
@@ -597,6 +602,22 @@ export class LaunchRunner {
 
         if (still) {
             throw new LaunchError('launch-stuck', `${still.name} did not stop within ${STOP_WAIT_MS / 1_000} seconds; Force stop ends it`);
+        }
+    }
+
+    /*
+     * The launches a stop reaches. One that still runs after its source stopped listing it is in no list any more, and
+     * it is then all there is to stop.
+     */
+    private async stoppable(projectId: string, launchId: string): Promise<string[]> {
+        try {
+            return (await this.launchAndMembers(projectId, launchId)).members.map((member) => member.launch.id);
+        } catch (e) {
+            if (e instanceof LaunchError && e.code === 'launch-not-found' && this.liveRun(projectId, launchId) !== undefined) {
+                return [launchId];
+            }
+
+            throw e;
         }
     }
 
@@ -738,6 +759,15 @@ export class LaunchRunner {
         run.markExited();
     }
 
+    /* Hears every change of what a launch does, as each client does. */
+    observe(listener: (status: LaunchStatus) => void): () => void {
+        this.observers.add(listener);
+
+        return () => {
+            this.observers.delete(listener);
+        };
+    }
+
     private emit(run: Run): void {
         const payload = statusOf(run);
 
@@ -748,6 +778,10 @@ export class LaunchRunner {
         // A client that knows one run per launch would take this one for the run in the project folder.
         if (run.worktree === null || this.liveRun(run.projectId, run.launchId, null) === undefined) {
             this.sinks.emit({ event: 'launch.status', payload });
+
+            for (const observer of this.observers) {
+                observer(payload);
+            }
         }
     }
 }

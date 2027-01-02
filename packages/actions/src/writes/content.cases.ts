@@ -20,7 +20,7 @@ const update: ActionInput<'drawing.updateElements'> = { viewId: 'sketch', elemen
 
 export const cases: WriteCases = {
     'node.update': {
-        actors: ['person', 'voice', 'agent'],
+        actors: ['person', 'voice', 'agent', 'extension'],
         input: { viewId: 'board', nodeId: 'note-1', text: 'Second line', append: true },
         refused: {
             'no answer to append': { viewId: 'board', nodeId: 'note-1', text: 'Hi' },

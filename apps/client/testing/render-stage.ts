@@ -36,6 +36,10 @@ export class TurnClock implements RenderClock {
     }
 }
 
+// How many calls run outside `act` now, and the flag from before the first of them.
+let outside = 0;
+let flagBefore: boolean | undefined;
+
 /*
  * Runs a call that renders on the stage the way a page does, with React drawing on its own schedule rather than inside
  * `act`, for a caller that awaits the call whole: inside `act` React would hold the stage's commits until the call
@@ -44,11 +48,21 @@ export class TurnClock implements RenderClock {
  */
 export function outsideAct<Value>(run: () => Promise<Value>): Promise<Value> {
     const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
-    const before = scope.IS_REACT_ACT_ENVIRONMENT;
+
+    // Calls overlap, and one that starts within another must not take that one's flag for the test's own.
+    if (outside === 0) {
+        flagBefore = scope.IS_REACT_ACT_ENVIRONMENT;
+    }
+
     const restore = (): void => {
-        scope.IS_REACT_ACT_ENVIRONMENT = before;
+        outside -= 1;
+
+        if (outside === 0) {
+            scope.IS_REACT_ACT_ENVIRONMENT = flagBefore;
+        }
     };
 
+    outside += 1;
     scope.IS_REACT_ACT_ENVIRONMENT = false;
 
     try {

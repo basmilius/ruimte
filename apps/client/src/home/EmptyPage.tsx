@@ -1,6 +1,6 @@
 import { Button, Icon, SectionLabel, Tile } from '@adecore/ui';
 import type { HomeState } from '@ruimte/contracts';
-import { FolderOpen, MessageCircle, MessageSquarePlus, MonitorSmartphone, RotateCw } from 'lucide-react';
+import { Container, FolderOpen, MessageCircle, MessageSquarePlus, MonitorSmartphone, RotateCw } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MachineGlyph } from '@/machines/MachineGlyph';
@@ -16,7 +16,7 @@ import type { HomeMachine } from './home-machine';
 import { useOtherDevices } from './other-devices';
 import { retryHomePage, type HomePage } from './pages';
 import { takeOver } from './take-over';
-import { addMachineDialog, useWays } from './ways';
+import { addMachineDialog, openInContainer, useWays } from './ways';
 
 const EXAMPLES = ['morning', 'open', 'week'] as const;
 /* What a person without a project can ask, whose agents and projects have nothing to tell yet. */
@@ -38,7 +38,7 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
 /* The ways to start, large, for a page nobody wrote yet. */
 export function StartTiles() {
     const { t } = useTranslation('shell');
-    const { before, offersChat } = useWays();
+    const { before, offersChat, offersContainer } = useWays();
     const waits = before !== null;
     const newChatKey = useKeyOf('chat-new');
 
@@ -69,6 +69,15 @@ export function StartTiles() {
                 disabled={waits}
                 onClick={() => addMachineDialog.set('add')}
             />
+            {offersContainer && (
+                <Tile
+                    icon={<Icon icon={Container} size={16} />}
+                    title={t('start.devcontainer')}
+                    description={t('start.devcontainerHint')}
+                    disabled={waits}
+                    onClick={openInContainer}
+                />
+            )}
         </Group>
     );
 }

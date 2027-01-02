@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
     PERSON_AND_VOICE,
     PERSON,
+    EVERY_ACTOR,
     PERSON_VOICE_AGENT_AND_AUTOMATION,
     ActionViewKindSchema,
     CREATABLE_VIEW_KINDS,
@@ -16,7 +17,8 @@ import {
     forActors,
     agentField,
     PERSON_VIEW_KINDS,
-    PERSON_VOICE_AND_AGENT,
+    PERSON_VOICE_AGENT_AND_EXTENSION,
+    PERSON_VOICE_AND_EXTENSION,
     PERSON_AND_AGENT,
     resumedSession,
     flagColor
@@ -43,7 +45,7 @@ export const VIEWS_ACTIONS = {
         description: 'Changes the shared visible name of an existing view without changing its identity.',
         effect: 'shared',
         domain: 'views',
-        actors: PERSON_VOICE_AGENT_AND_AUTOMATION,
+        actors: EVERY_ACTOR,
         input: z.object({ viewId, name: givenName }),
         output: z.object({
             viewId,
@@ -59,7 +61,7 @@ export const VIEWS_ACTIONS = {
             'Creates and focuses a new canvas, drawing, diagram, terminal, browser, AI Chat, file, database or design view, or adds a separator or subheader to the view list. A chat or terminal can run a specific agent CLI; a file view shows the file at a path, relative to the project folder or absolute; a database view shows one table of a database connection, as its rows or its structure; a design is an AI Chat that works on the HTML files of the folder at the path, relative to the project folder, and shows them beside its thread.',
         effect: 'shared',
         domain: 'views',
-        actors: PERSON_VOICE_AGENT_AND_AUTOMATION,
+        actors: EVERY_ACTOR,
         input: z.object({
             kind: z.union([ActionCreatableViewKindSchema, z.enum(PERSON_VIEW_KINDS).meta({ actors: [...PERSON] })]),
             name: givenName.nullable(),
@@ -106,7 +108,7 @@ export const VIEWS_ACTIONS = {
         description: 'Copies a canvas, drawing or diagram view with everything it holds. The copy goes right under it and is not opened.',
         effect: 'shared',
         domain: 'views',
-        actors: PERSON_AND_VOICE,
+        actors: PERSON_VOICE_AND_EXTENSION,
         input: z.object({ viewId }),
         output: z.object({ sourceViewId: viewId, viewId, view: viewName, kind: ActionViewKindSchema })
     },
@@ -173,7 +175,7 @@ export const VIEWS_ACTIONS = {
         description: 'Gives a view a mark of its own from the Lucide names the picker has, or takes its mark away with null.',
         effect: 'shared',
         domain: 'views',
-        actors: PERSON_VOICE_AND_AGENT,
+        actors: PERSON_VOICE_AGENT_AND_EXTENSION,
         input: z.object({ viewId, icon: z.string().min(1).nullable().describe('A Lucide name from the set the picker has') }),
         output: z.object({ viewId, kind: ActionViewKindSchema, icon: z.object({ kind: z.literal('lucide'), value: z.string() }).nullable() })
     },

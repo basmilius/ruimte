@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { ChatCore } from '@adecore/agents/chat';
 import type { ChatToolItem, ServerFrame } from '@ruimte/contracts';
+import { NewChatModeStore } from '../chat/new-chat-mode.ts';
 import { Dispatcher } from '../dispatcher.ts';
 import type { ProviderRegistry } from '../providers/registry.ts';
 import type { ClientAccess, SessionEvent } from '../wire.ts';
@@ -9,9 +10,10 @@ import { askOnce } from './test-helpers.ts';
 
 const LONG_CALL = { id: 'tool-1', kind: 'tool', name: 'Bash', input: {}, state: 'done', output: 'a line\n'.repeat(3000) } as ChatToolItem;
 
-function register(started: string[], heard: Record<string, SessionEvent[]> = {}): Dispatcher {
+function register(started: string[], heard: Record<string, SessionEvent[]> = {}, newChatMode = new NewChatModeStore()): Dispatcher {
     const dispatcher = new Dispatcher();
     const manager = {
+        composerPreferences: { set: () => undefined },
         create: async (payload: { chatId: string }) => {
             started.push(payload.chatId);
             return { chatId: payload.chatId };
@@ -48,7 +50,8 @@ function register(started: string[], heard: Record<string, SessionEvent[]> = {})
         machineOf: (nodeId) => (nodeId === 'remote' ? 'machine-b' : null),
         storedHidden: async () => [],
         starting: () => false,
-        readsLeanChats: (clientId) => clientId === 'lean'
+        readsLeanChats: (clientId) => clientId === 'lean',
+        newChatMode
     });
     area.handlers?.(dispatcher);
 
@@ -62,6 +65,14 @@ function register(started: string[], heard: Record<string, SessionEvent[]> = {})
 function ask(dispatcher: Dispatcher, type: string, payload: unknown, access?: ClientAccess): Promise<ServerFrame> {
     return askOnce(dispatcher, { id: 'client', access }, type, payload);
 }
+
+test('the mode a client says the person picked for new chats is kept', async () => {
+    const newChatMode = new NewChatModeStore();
+    const dispatcher = register([], {}, newChatMode);
+
+    expect(await ask(dispatcher, 'chat.setPreferences', { runtimeMode: 'auto', changedAt: 1 })).toMatchObject({ ok: true });
+    expect(newChatMode.get()).toBe('auto');
+});
 
 describe('a chat that runs on another machine', () => {
     test('is neither created nor attached here, while a local chat is', async () => {

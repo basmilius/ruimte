@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { isAbsolute, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { narrowerMode } from '@adecore/agents/providers';
 import { isWithin } from '@adecore/utils/path';
 import {
@@ -352,10 +353,14 @@ export class Routines {
     /*
      * An agent's save, through a tool: never an approval, and never a mode wider than the agent's own.
      * The chat that made it is written down here, so the person who approves it sees where it came from.
+     * `builtFrom` is the routine as the agent read it, or null for a new one: a save says nothing of what
+     * changed in between, so it writes over no other change and brings back no routine that was removed.
+     * Compared whole, since a digest leaves out the title.
      */
     async saveByAgent(
         projectId: string,
         routine: Routine,
+        builtFrom: Routine | null,
         ceiling: RuntimeMode,
         madeBy: RoutineMadeBy,
         shared = false
@@ -363,6 +368,14 @@ export class Routines {
         const bounded = routine.kind === 'agent' ? { ...routine, mode: narrowerMode(routine.mode, ceiling) } : routine;
         const before = await this.deps.store.fresh(projectId);
         const existing = before.routines.find((candidate) => candidate.routine.id === routine.id);
+
+        if (!isDeepStrictEqual(existing?.routine ?? null, builtFrom)) {
+            throw new RoutineError(
+                'rev-conflict',
+                builtFrom === null ? `There is a routine ${routine.id} already` : `The routine ${builtFrom.title} changed since it was read; read it again`
+            );
+        }
+
         this.check(bounded, existing?.routine);
         const placed = existing?.shared ?? shared;
         const document = await this.deps.store.put(projectId, before.rev, bounded, placed);

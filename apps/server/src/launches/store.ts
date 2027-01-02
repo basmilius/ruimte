@@ -15,6 +15,7 @@ import {
     launchGap,
     launchPortOf,
     launchUrlOf,
+    oneSourceOf,
     readLaunchEntries,
     type LaunchConfig,
     type LaunchConfigEntry,
@@ -22,7 +23,10 @@ import {
     type LaunchFileEntry,
     type LaunchHeld,
     type LaunchesDocument,
+    type LaunchSourceFailure,
+    type LaunchSourceRef,
     type LaunchSuggestion,
+    type LaunchWaiting,
     type LaunchesPrivateFile,
     type LaunchesSharedFile
 } from '@ruimte/contracts';
@@ -53,6 +57,7 @@ import {
 import type { ProjectWriteIO } from '../projects/project-write.ts';
 import type { SessionSink } from '../wire.ts';
 import { detectLaunches } from './detect.ts';
+import type { ListedLaunch } from './sources.ts';
 
 const LAUNCHES_FILE = 'launches.json';
 const PENDING_FILE = 'pending-launches.json';
@@ -141,6 +146,21 @@ export interface ResolvedLaunch {
     approved: boolean;
     /* The worktree it runs in, or the folder of a worktree set; absent where its own folder says. */
     worktree?: string;
+    /* Set for a launch a source of an extension lists: the source, and the digest of what it read, which the approval covers as well. */
+    sourced?: { source: LaunchSourceRef; fingerprint: string };
+}
+
+/*
+ * What the store needs of the launch sources of extensions (`sources.ts`): what they list in a project, read when the
+ * project's launches load and kept until the project is let go of.
+ */
+interface SourcedLaunches {
+    follow(projectId: string): void;
+    settled(projectId: string): Promise<void>;
+    refresh(projectId: string): Promise<void>;
+    listed(projectId: string): readonly ListedLaunch[];
+    failures(projectId: string): readonly LaunchSourceFailure[];
+    release(projectId: string): void;
 }
 
 interface LoadedLaunches {
@@ -203,10 +223,15 @@ function worktreesKeyOf(launchId: string): string {
 
 /*
  * What a run in a worktree is approved as: the command, the environment and the folder relative to the
- * project, since the worktree itself differs from run to run. Null for a launch that runs outside the
- * project folder, which has no place in a worktree.
+ * project, since the worktree itself differs from run to run. Null for a launch that has no place in a
+ * worktree: one that runs outside the project folder, and one of a source, which read its files in the
+ * project folder and not in the worktree, where an agent may have changed them.
  */
-function worktreesDigestOf(resolved: Pick<ResolvedLaunch, 'folder' | 'command' | 'cwd' | 'env'>): string | null {
+function worktreesDigestOf(resolved: Pick<ResolvedLaunch, 'folder' | 'command' | 'cwd' | 'env' | 'sourced'>): string | null {
+    if (resolved.sourced !== undefined) {
+        return null;
+    }
+
     const inside = relative(resolved.folder, resolved.cwd);
     if (climbsOut(inside)) {
         return null;
@@ -220,6 +245,14 @@ function sortedEnv(env: Record<string, string>): [string, string][] {
 
 /* The digest of a launch that may run in a worktree at all, refused for any other. */
 function worktreesDigestIn(resolved: ResolvedLaunch): string {
+    // The approval for worktrees covers no fingerprint, so what a source read could change under it.
+    if (resolved.sourced !== undefined) {
+        throw new LaunchError(
+            'launch-not-a-task',
+            `${resolved.launch.name} comes from an extension, and only a task of the project's own runs in a worktree on its own`
+        );
+    }
+
     if (resolved.launch.kind !== 'task' || resolved.command.trim() === '') {
         throw new LaunchError('launch-not-a-task', `${resolved.launch.name} is no task with a command, and only a task runs in a worktree on its own`);
     }
@@ -244,9 +277,14 @@ export function withWorktreePort(resolved: ResolvedLaunch, { port, variable }: W
     return { ...resolved, env, ...addressOf(resolved.launch, env) };
 }
 
-/* Everything that decides what runs, approved as one, so a change to any of it asks again. */
-function digestOf(resolved: Pick<ResolvedLaunch, 'command' | 'cwd' | 'env'>): string {
-    return JSON.stringify([resolved.command, resolved.cwd, sortedEnv(resolved.env)]);
+/*
+ * Everything that decides what runs, approved as one, so a change to any of it asks again. For a launch of a source
+ * that is also what the source read to describe it: the command can stay the same while the file behind it changed.
+ */
+function digestOf(resolved: Pick<ResolvedLaunch, 'command' | 'cwd' | 'env' | 'sourced'>): string {
+    const run = [resolved.command, resolved.cwd, sortedEnv(resolved.env)];
+
+    return JSON.stringify(resolved.sourced === undefined ? run : [...run, 'source', resolved.sourced.fingerprint]);
 }
 
 /* What starting a launch runs: the launch itself, or the launches of a group the project still has, each once and in its order. */
@@ -275,13 +313,29 @@ export function launchHeldOf(resolved: ResolvedLaunch, port: WorktreePort | null
         command: resolved.command,
         cwd: resolved.cwd,
         ...(Object.keys(resolved.env).length > 0 ? { env: resolved.env } : {}),
+        ...(resolved.sourced === undefined ? {} : { source: resolved.sourced.source }),
         name: resolved.launch.name,
         ...(port === null || resolved.worktree === undefined ? {} : { worktreePort: { port: port.port, variable: port.variable } })
     };
 }
 
+/* How many launches of the one source of `held` wait on a person; undefined when they do not all come from one. */
+export function sourceWaitingOf(held: readonly LaunchHeld[], all: readonly ResolvedLaunch[]): number | undefined {
+    const source = oneSourceOf(held);
+
+    return source === null ? undefined : waitingIn(all, source.extension, source.id).length;
+}
+
+function waitingIn(all: readonly ResolvedLaunch[], extension: string, source: string): ResolvedLaunch[] {
+    return all.filter((resolved) => isOfSource(resolved, extension, source) && !resolved.approved);
+}
+
+function isOfSource({ sourced }: ResolvedLaunch, extension: string, source: string): boolean {
+    return sourced?.source.extension === extension && sourced.source.id === source;
+}
+
 /* A short fingerprint of everything a launch's approval covers, for an id that has to name exactly what was listed. */
-export function launchDigest(resolved: Pick<ResolvedLaunch, 'command' | 'cwd' | 'env'>): string {
+export function launchDigest(resolved: Pick<ResolvedLaunch, 'command' | 'cwd' | 'env' | 'sourced'>): string {
     return createHash('sha256').update(digestOf(resolved)).digest('hex').slice(0, 32);
 }
 
@@ -298,6 +352,7 @@ export class LaunchStore {
     private readonly secrets: LaunchSecrets | null;
     private readonly afterSettle: WorktreeTaskChoices;
     private readonly beforeStart: WorktreeTaskChoices;
+    private readonly sources: SourcedLaunches | null;
     private readonly seams: WatchSeams;
     private readonly io: ProjectWriteIO | undefined;
     private readonly sinks = new ClientSinks();
@@ -310,6 +365,7 @@ export class LaunchStore {
         secrets?: LaunchSecrets;
         afterSettle: WorktreeTaskChoices;
         beforeStart: WorktreeTaskChoices;
+        sources?: SourcedLaunches;
         seams?: WatchSeams;
         io?: ProjectWriteIO;
     }) {
@@ -318,6 +374,7 @@ export class LaunchStore {
         this.secrets = options.secrets ?? null;
         this.afterSettle = options.afterSettle;
         this.beforeStart = options.beforeStart;
+        this.sources = options.sources ?? null;
         this.seams = options.seams ?? SYSTEM_WATCH;
         this.io = options.io;
     }
@@ -552,7 +609,8 @@ export class LaunchStore {
             const state = await this.load(projectId);
             await this.takeBeforeWrite(projectId, state);
             const current = this.resolvedAll(projectId, state).find((resolved) => resolved.launch.id === launchId);
-            if (!current || current.launch.kind === 'group') {
+            // A launch of a source is in no file, so there is nowhere to write the reference.
+            if (!current || current.launch.kind === 'group' || current.sourced !== undefined) {
                 throw new LaunchError('launch-not-found', `This project has no launch ${launchId} to keep a secret for`);
             }
             if (isSecretReference(current.env[variable])) {
@@ -573,6 +631,78 @@ export class LaunchStore {
             }
             this.emitChanged(projectId, state);
         });
+    }
+
+    /* Every launch of a source that waits on a person, as the source reads it now, each with the digest a yes to it has to name. */
+    async sourceWaiting(projectId: string, extension: string, source: string): Promise<LaunchWaiting[]> {
+        const all = await this.reread(projectId);
+
+        return waitingIn(all, extension, source).map((resolved) => ({ ...launchHeldOf(resolved, null), digest: launchDigest(resolved) }));
+    }
+
+    /*
+     * A person's yes to launches of one source as `sourceWaiting` listed them. Approves each that still is what the
+     * person read, and answers the ids of the others, which keep waiting.
+     */
+    async approveSource(projectId: string, extension: string, source: string, launches: readonly { launchId: string; digest: string }[]): Promise<string[]> {
+        // A source without a watch never said that its file changed while the list was open.
+        await this.reread(projectId);
+
+        return this.writes.run(async () => {
+            const state = await this.load(projectId);
+            const all = this.resolvedAll(projectId, state);
+            const changed: string[] = [];
+
+            for (const { launchId, digest } of launches) {
+                const resolved = all.find((candidate) => candidate.launch.id === launchId);
+
+                if (resolved === undefined || !isOfSource(resolved, extension, source) || launchDigest(resolved) !== digest) {
+                    changed.push(launchId);
+                    continue;
+                }
+
+                await this.approvals.approve(state.folder, approvalKeyOf(launchId), digestOf(resolved));
+            }
+
+            this.emitChanged(projectId, state);
+
+            return changed;
+        });
+    }
+
+    /* Every launch, after the sources of the project were asked again. */
+    private async reread(projectId: string): Promise<ResolvedLaunch[]> {
+        // Loading comes first: the sources of a project nobody read yet are not followed, and have nothing to ask again.
+        await this.writes.run(() => this.load(projectId));
+        await this.sources?.refresh(projectId);
+
+        return this.resolveAll(projectId);
+    }
+
+    /* What a source lists in a project changed, so every client reads the launches again. */
+    sourcesChanged(projectId: string): void {
+        const state = this.loaded.get(projectId);
+
+        if (state !== undefined) {
+            this.emitChanged(projectId, state);
+        }
+    }
+
+    /*
+     * Before a start: a launch of a source is read from its source again, so what starts and what a person approved is
+     * what the source reads now, also for one that has no watch and for one a group of the project starts.
+     */
+    async fresh(projectId: string, launchId: string): Promise<void> {
+        if (this.sources === null || this.sources.listed(projectId).length === 0) {
+            return;
+        }
+
+        const all = await this.resolveAll(projectId);
+        const launch = all.find((resolved) => resolved.launch.id === launchId);
+
+        if (launch !== undefined && startedMembersOf(launch, all).some((member) => member.sourced !== undefined)) {
+            await this.sources.refresh(projectId);
+        }
     }
 
     /*
@@ -631,7 +761,12 @@ export class LaunchStore {
             const inside = startedMembersOf(launch, all).filter((member) => worktreesDigestOf(member) !== null);
 
             if (inside.length === 0) {
-                throw new LaunchError('cwd-outside-project', `${launch.launch.name} runs outside the project folder, so it has no place in a worktree`);
+                throw new LaunchError(
+                    'cwd-outside-project',
+                    launch.sourced === undefined
+                        ? `${launch.launch.name} runs outside the project folder, so it has no place in a worktree`
+                        : `${launch.launch.name} comes from an extension, which read it in the project folder, so it runs only there`
+                );
             }
 
             for (const member of inside) {
@@ -659,7 +794,7 @@ export class LaunchStore {
 
     /*
      * The launches as they run in a worktree: each at the same folder there, under the approval for worktrees. One that
-     * runs outside the project folder has no place in it and stays as it is.
+     * runs outside the project folder, or that a source lists, has no place in it and stays as it is.
      */
     private async placed(all: readonly ResolvedLaunch[], place: WorktreePlace | null): Promise<ResolvedLaunch[]> {
         if (place === null) {
@@ -716,8 +851,14 @@ export class LaunchStore {
         });
     }
 
-    /* With `place`, the launches as they run in that worktree. */
-    resolveAll(projectId: string, place: WorktreePlace | null = null): Promise<ResolvedLaunch[]> {
+    /*
+     * With `place`, the launches as they run in that worktree. What the sources of extensions list is waited for outside
+     * the queue of writes: a slow source holds up no save.
+     */
+    async resolveAll(projectId: string, place: WorktreePlace | null = null): Promise<ResolvedLaunch[]> {
+        await this.writes.run(() => this.load(projectId));
+        await this.sources?.settled(projectId);
+
         return this.writes.run(async () => this.placed(this.resolvedAll(projectId, await this.load(projectId)), place));
     }
 
@@ -735,13 +876,17 @@ export class LaunchStore {
         );
     }
 
-    resolve(projectId: string, launchId: string): Promise<ResolvedLaunch> {
+    async resolve(projectId: string, launchId: string): Promise<ResolvedLaunch> {
+        await this.writes.run(() => this.load(projectId));
+        await this.sources?.settled(projectId);
+
         return this.writes.run(async () => this.resolvedOne(projectId, await this.load(projectId), launchId));
     }
 
     /* Stops watching a project the last client closed; the next read loads it again. */
     closeProject(projectId: string): void {
         closeLoaded(this.loaded, projectId);
+        this.sources?.release(projectId);
     }
 
     closeAll(): void {
@@ -751,6 +896,44 @@ export class LaunchStore {
     }
 
     private resolvedAll(projectId: string, state: LoadedLaunches): ResolvedLaunch[] {
+        const own = this.resolvedOwn(projectId, state);
+        const taken = new Set(own.map((resolved) => resolved.launch.id));
+        // A launch of the project's own files keeps its id against one a source lists under the same.
+        const sourced = (this.sources?.listed(projectId) ?? [])
+            .filter((listed) => !taken.has(listed.id))
+            .map((listed) => this.resolvedSourced(projectId, state, listed));
+
+        return [...own, ...sourced];
+    }
+
+    private resolvedSourced(projectId: string, state: LoadedLaunches, listed: ListedLaunch): ResolvedLaunch {
+        const { id, name, kind, command, cwd, env, url, port, source, fingerprint } = listed;
+        const inside = toPosix(relative(state.folder, cwd));
+        const resolved = {
+            projectId,
+            folder: state.folder,
+            launch: {
+                id,
+                name,
+                kind,
+                command,
+                ...(inside === '' ? {} : { cwd: inside }),
+                ...(Object.keys(env).length === 0 ? {} : { env }),
+                ...(url === null ? {} : { url })
+            },
+            shared: false,
+            cwd,
+            command,
+            env,
+            url,
+            port,
+            sourced: { source, fingerprint }
+        };
+
+        return { ...resolved, approved: this.approvals.has(state.folder, approvalKeyOf(id), digestOf(resolved)) };
+    }
+
+    private resolvedOwn(projectId: string, state: LoadedLaunches): ResolvedLaunch[] {
         const sharedIds = new Set(launchesOf(state.shared).map((launch) => launch.id));
         return ordered(state).map((launch) => {
             const shared = sharedIds.has(launch.id);
@@ -778,17 +961,28 @@ export class LaunchStore {
         const beforeStart = this.worktreeTaskOf(this.beforeStart, projectId, state.folder, resolved);
         const forWorktrees = resolved.map((entry) => ({ ...entry, approved: this.approvedForWorktrees(entry) }));
         const worktrees = forWorktrees.filter((entry) => startsApproved(entry, forWorktrees)).map((entry) => entry.launch.id);
+        const sourced = resolved.flatMap(({ launch, sourced: from }) =>
+            from === undefined || launch.kind === 'group'
+                ? []
+                : [{ id: launch.id, name: launch.name, kind: launch.kind, command: launch.command ?? '', ...sourcedRest(launch), source: from.source }]
+        );
+        const sourceFailures = this.sources?.failures(projectId) ?? [];
 
         return {
             rev: state.rev,
-            launches: resolved.map(({ launch, shared }) => {
-                const overlay = shared ? state.overlays[launch.id] : undefined;
-                return { ...launch, shared, ...(overlay ? { overlay } : {}) };
-            }),
+            // Only what the files hold: a client saves this list whole, and a launch of a source is in no file.
+            launches: resolved
+                .filter((entry) => entry.sourced === undefined)
+                .map(({ launch, shared }) => {
+                    const overlay = shared ? state.overlays[launch.id] : undefined;
+                    return { ...launch, shared, ...(overlay ? { overlay } : {}) };
+                }),
             approved: resolved.filter((entry) => startsApproved(entry, resolved)).map((entry) => entry.launch.id),
             ...(afterSettle === null ? {} : { afterSettle }),
             ...(beforeStart === null ? {} : { beforeStart }),
-            ...(worktrees.length === 0 ? {} : { worktrees })
+            ...(worktrees.length === 0 ? {} : { worktrees }),
+            ...(sourced.length === 0 ? {} : { sourced }),
+            ...(sourceFailures.length === 0 ? {} : { sourceFailures: [...sourceFailures] })
         };
     }
 
@@ -845,6 +1039,7 @@ export class LaunchStore {
         takePrivate(state, own);
         this.loaded.set(projectId, state);
         this.watch(projectId, state);
+        this.sources?.follow(projectId);
         return state;
     }
 
@@ -887,6 +1082,14 @@ export class LaunchStore {
         state.settle = settle;
         state.watchers = watchers;
     }
+}
+
+function sourcedRest(launch: LaunchConfig): Pick<LaunchConfig, 'cwd' | 'env' | 'url'> {
+    return {
+        ...(launch.cwd === undefined ? {} : { cwd: launch.cwd }),
+        ...(launch.env === undefined ? {} : { env: launch.env }),
+        ...(launch.url === undefined ? {} : { url: launch.url })
+    };
 }
 
 /* The secrets the launches refer to, and those of an overlay whose launch the project does not have now. */

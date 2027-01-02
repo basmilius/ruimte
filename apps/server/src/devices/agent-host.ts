@@ -5,6 +5,7 @@ export type DeviceDriveHost = Pick<
     | 'list'
     | 'find'
     | 'claim'
+    | 'assertFree'
     | 'start'
     | 'pathFolders'
     | 'screen'

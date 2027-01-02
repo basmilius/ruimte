@@ -13,7 +13,7 @@ import { HiddenChat } from '@/nodes/HiddenChat';
 import { ArtifactOpenerContext } from '@/output/artifact-opener';
 import { ArtifactView } from '@/output/ArtifactView';
 import { openArtifactFrom } from '@/output/open-in-project';
-import { lookOfRun } from '@/routines/agenda';
+import { canBeApproved, lookOfRun } from '@/routines/agenda';
 import { useAgentPick } from '@/routines/agent-pick';
 import { LookIcon } from '@/routines/look';
 import { useRoutineApproval } from '@/routines/routine-approval';
@@ -29,7 +29,9 @@ import { useEndpointLabel } from '@/state/endpoints';
 import { isThisMachine } from '@/state/local-machine';
 import { useProject } from '@/state/project';
 import { leaveRoutines, showRoutine } from '@/state/routines-stage';
+import { HeldText } from '@/surface/HeldText';
 import { FileToolbarSlotProvider, fixedSlot } from '@/surface/panels/file-toolbar-slot';
+import { visibleText } from '@/surface/visible-text';
 import { TransportError } from '@/transport-api/transport';
 import { chatClientFor } from '@/workspace/connections';
 
@@ -89,11 +91,13 @@ function Definition({ endpointId, entry, rev, timeZone }: { endpointId: string; 
     const what = useRoutineWhat(entry);
     return (
         <section className="flex flex-col gap-3 border-b border-border p-4" aria-label={t('detail.definition')}>
-            {(entry.held !== undefined || isDeclined(entry)) && <ApprovalBanner endpointId={endpointId} entry={entry} />}
+            {canBeApproved(entry) && <ApprovalBanner endpointId={endpointId} entry={entry} />}
             {routine.kind === 'command' && (
                 <div className="flex flex-col gap-1.5">
                     <SectionLabel render={<h3 />}>{t('form.command')}</SectionLabel>
-                    <p className="font-mono text-code whitespace-pre-wrap text-text select-text">{routine.command}</p>
+                    <p className="font-mono text-code whitespace-pre-wrap text-text select-text">
+                        {canBeApproved(entry) ? <HeldText text={routine.command} /> : visibleText(routine.command)}
+                    </p>
                 </div>
             )}
             {routine.kind === 'agent' ? (

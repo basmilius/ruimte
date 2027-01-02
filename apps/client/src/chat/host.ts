@@ -22,7 +22,7 @@ import { codeHighlighter } from '@/code-highlighter';
 import { CODE_THEMES } from '@/code-themes';
 import { desktop, openInSystemBrowser } from '@/desktop/bridge';
 import { downloadBlob } from '@/download';
-import { renderEmptyThread, renderMessageActions, renderToolActions, renderToolResult, useExpandingCommands } from '@/extensions/chat-seams';
+import { renderEmptyThread, renderMessageActions, renderToolActions, renderToolResult } from '@/extensions/chat-seams';
 import { renderCodeFence } from '@/extensions/code-fences';
 import { ProjectGlyph } from '@/project/ProjectGlyph';
 import { useUiProjects } from '@/project/ui-projects';
@@ -181,7 +181,6 @@ export const CHAT_HOST: ChatHostLayer = {
     renderMessageActions,
     renderToolActions,
     renderToolResult,
-    useExpandingCommands,
     notify: (toast) => void useToasts.getState().show(toast),
     actions: PERSON_CHAT_ACTIONS,
     intelligentUi: {

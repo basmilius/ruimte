@@ -25,7 +25,7 @@ A node needs no permission. The person adds it, and its data is the node's own:
     "id": "acme.counter",
     "name": "Counter",
     "version": "1.0.0",
-    "api": 1,
+    "api": "1.0",
     "publisher": "Acme",
     "description": "A number on the canvas you can count up.",
     "color": "#7c3aed"
@@ -54,7 +54,7 @@ defineNode<{ count: number }>({
 });
 ```
 
-`size` is the size of a new node, 420 by 300 when you leave it out. `initialData` is what a new node holds. Ruimte draws the frame with the `icon`, the `title` and the zoom and close buttons; your component fills the body.
+`size` is the size of a new node, 420 by 300 when you leave it out. `initialData` is what a new node holds, or a function that makes it for each new node, such as `() => ({ id: crypto.randomUUID() })`. Ruimte draws the frame with the `icon`, the `title` and the zoom and close buttons; your component fills the body.
 
 ## Draw the body
 
@@ -72,7 +72,7 @@ export default function Counter() {
             <strong style={{ fontSize: 36 }}>{data.count}</strong>
             <Button
                 variant="secondary"
-                onClick={() => setData({ count: data.count + 1 })}
+                onClick={() => setData((last) => ({ count: last.count + 1 }))}
             >
                 +1
             </Button>
@@ -81,7 +81,33 @@ export default function Counter() {
 }
 ```
 
+The setter takes a function, so two quick clicks count twice, also when another window changed the count in between.
+
 The data goes into the project file with the node. It survives a reload, shows on every computer that opens the project, and goes to git with the project if the view is shared. Keep it to what JSON can hold.
+
+## Act on the node itself
+
+The component gets its own node as `node`. Hand it to any call that takes one, here to name the node after its count:
+
+```tsx
+import { Button } from '@ruimte/extension/ui';
+import { canvas, useNodeData, type NodeRef } from '@ruimte/extension/client';
+
+export default function Counter({ node }: { node: NodeRef }) {
+    const [data] = useNodeData<{ count: number }>();
+
+    return (
+        <Button
+            variant="secondary"
+            onClick={() => canvas.update(node, { title: `Counter at ${data.count}` })}
+        >
+            Name it after its count
+        </Button>
+    );
+}
+```
+
+`canvas.update` needs `canvas.write`. `useNode(node)` reads where the node stands and how large it is, and `node.id` is a key for what you keep per node in `useStorage`.
 
 ## Add one
 
@@ -94,11 +120,17 @@ The command palette offers "Add Counter" as well. To offer it elsewhere, give `a
 Your code can add one as well, with `canvas.write`. It answers the new node, or `no-canvas` when no canvas is in front:
 
 ```ts
-const counter = canvas.createNode('counter', {
+const counter = await canvas.createNode('counter', {
     data: {
         count: 10
     }
 });
+
+if (!counter.ok) {
+    host.notify(counter.error.message, {
+        tone: 'error'
+    });
+}
 ```
 
 ## Let agents read it

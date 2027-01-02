@@ -1,7 +1,7 @@
-import type { LaunchBusy, LaunchesDocument, LaunchHeld, LaunchStatus, LaunchSuggestion } from '@ruimte/contracts';
+import type { FromMachine, LaunchBusy, LaunchesDocument, LaunchHeld, LaunchStatus, LaunchSuggestion } from '@ruimte/contracts';
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
-import { EMPTY_DOCUMENT, launchViews, worktreeRunKey, worktreeRunViews, type LaunchView } from '@/launches/model';
+import { documentRead, EMPTY_DOCUMENT, launchViews, worktreeRunKey, worktreeRunViews, type LaunchView } from '@/launches/model';
 import { launchServing } from '@/launches/page-launch';
 import { useEndpointId } from '@/state/current-endpoint';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
@@ -40,7 +40,7 @@ export interface LaunchesState {
     shownRuns: Record<string, string | null>;
     ask: LaunchAsk | null;
     dialog: LaunchDialog | null;
-    setDocument(endpointId: string, projectId: string, document: LaunchesDocument): void;
+    setDocument(endpointId: string, projectId: string, document: FromMachine<LaunchesDocument>): void;
     setStatus(endpointId: string, status: LaunchStatus): void;
     setWorktreeStatus(endpointId: string, status: LaunchStatus): void;
     /* Everything one machine says runs, in place of what was known before. */
@@ -59,7 +59,7 @@ export const useLaunches = create<LaunchesState>((set, get) => ({
     ask: null,
     dialog: null,
     setDocument(endpointId, projectId, document) {
-        set({ documents: { ...get().documents, [endpointKey(endpointId, projectId)]: document } });
+        set({ documents: { ...get().documents, [endpointKey(endpointId, projectId)]: documentRead(document) } });
     },
     setStatus(endpointId, status) {
         const key = endpointKey(endpointId, status.projectId);

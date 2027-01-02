@@ -10,6 +10,7 @@ import {
     type ChatSearchResult,
     type ProjectView
 } from '@ruimte/contracts';
+import type { ProjectIndex } from '../projects/project-index.ts';
 
 export class ChatSearchError extends CodedError<'not-open'> {}
 
@@ -159,4 +160,18 @@ export class ProjectChatSearch {
             this.cancelled.delete(key);
         }
     }
+}
+
+/* The search over the chats this daemon runs and keeps, for whoever `holds` lets look in a project. */
+export function projectChatSearch(
+    index: Pick<ProjectIndex, 'viewsOf' | 'locate'>,
+    chats: Parameters<typeof chatThreadsOf>[0],
+    holds: ProjectChatSearchDeps['holds']
+): ProjectChatSearch {
+    return new ProjectChatSearch({
+        holds,
+        // The same rule holdsProject applies: a chat id written into this project's file may be another project's chat.
+        chatsOf: (projectId) => chatsLocatedIn(chatsOfViews(index.viewsOf(projectId) ?? []), projectId, (chatId) => index.locate(chatId)),
+        ...chatThreadsOf(chats)
+    });
 }

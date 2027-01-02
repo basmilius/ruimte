@@ -1,10 +1,11 @@
 import { constants } from 'node:fs';
 import { open, realpath, stat } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { isWithin } from '@adecore/utils/path';
 import { holdsMachineHome, isMachineStatePath, type MachineHomePolicy } from '../disk/machine-home.ts';
 import { realOrNull, realOrSelf } from '../disk/real-path.ts';
 import { MAX_FILE_BYTES } from './grep-lines.ts';
+import { isRepositoryState } from './project-state.ts';
 
 // Windows has neither flag; there the check on the opened file below is all the guard.
 const OPEN_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
@@ -16,11 +17,18 @@ export interface SearchRoot {
     cwd: string;
     realCwd: string;
     policy: MachineHomePolicy;
+    /* Whether it passes by `.git` and `.ruimte` too, as a search for an extension does. A flag, since the root crosses to the worker. */
+    stateClosed: boolean;
 }
 
-export async function searchRoot(cwd: string, policy: MachineHomePolicy): Promise<SearchRoot> {
+export async function searchRoot(cwd: string, policy: MachineHomePolicy, stateClosed = false): Promise<SearchRoot> {
     const lexical = resolve(cwd);
-    return { cwd: lexical, realCwd: await realOrSelf(lexical), policy };
+    return { cwd: lexical, realCwd: await realOrSelf(lexical), policy, stateClosed };
+}
+
+/* Whether a place on disk is closed to this search, wherever the name that led there stands. */
+function isClosedPlace(root: SearchRoot, real: string): boolean {
+    return isMachineStatePath(root.policy, real) || (root.stateClosed && isRepositoryState(relative(root.realCwd, real).split(sep).join('/')));
 }
 
 /* Whether the folder searched holds the machine's home or lies in it. Elsewhere no name under it can be the machine's by its spelling alone. */
@@ -30,7 +38,7 @@ export function meetsMachineHome({ cwd, realCwd, policy }: SearchRoot): boolean 
 
 /* Whether a listed name may be named at all, judged before anything under it is read. */
 export function isOpenName(root: SearchRoot, path: string): boolean {
-    return !isMachineStatePath(root.policy, join(root.cwd, path)) && !isMachineStatePath(root.policy, join(root.realCwd, path));
+    return !isMachineStatePath(root.policy, join(root.cwd, path)) && !isClosedPlace(root, join(root.realCwd, path));
 }
 
 /*
@@ -42,7 +50,7 @@ export async function isOpenPath(root: SearchRoot, path: string): Promise<boolea
         return false;
     }
     const real = await realOrNull(join(root.cwd, path));
-    return real !== null && !isMachineStatePath(root.policy, real);
+    return real !== null && !isClosedPlace(root, real);
 }
 
 /*
@@ -68,7 +76,7 @@ export async function readSearchable(root: SearchRoot, path: string, afterOpen?:
         }
         const real = await realpath(full);
         const there = await stat(real, { bigint: true });
-        if (there.dev !== opened.dev || there.ino !== opened.ino || !isWithin(root.realCwd, real) || isMachineStatePath(root.policy, real)) {
+        if (there.dev !== opened.dev || there.ino !== opened.ino || !isWithin(root.realCwd, real) || isClosedPlace(root, real)) {
             return null;
         }
 

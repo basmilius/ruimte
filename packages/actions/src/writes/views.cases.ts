@@ -10,7 +10,7 @@ export const cases: WriteCases = {
         refused: { 'an empty view': { viewId: '' }, 'no view': {} }
     },
     'view.rename': {
-        actors: ['person', 'voice', 'agent', 'automation'],
+        actors: ['person', 'voice', 'agent', 'automation', 'extension'],
         input: { viewId: 'board', name: 'Plan' },
         refused: {
             'a blank name': { viewId: 'board', name: '   ' },
@@ -19,7 +19,7 @@ export const cases: WriteCases = {
         }
     },
     'view.create': {
-        actors: ['person', 'voice', 'agent', 'automation'],
+        actors: ['person', 'voice', 'agent', 'automation', 'extension'],
         input: created,
         refused: {
             'a kind nobody may make': { ...created, kind: 'files' },
@@ -44,7 +44,7 @@ export const cases: WriteCases = {
         refused: { 'an empty view': { viewId: '' } }
     },
     'view.duplicate': {
-        actors: ['person', 'voice'],
+        actors: ['person', 'voice', 'extension'],
         input: { viewId: 'board' },
         refused: { 'an empty view': { viewId: '' } }
     },
@@ -64,7 +64,7 @@ export const cases: WriteCases = {
         refused: { 'no answer to shared': { viewId: 'board' }, 'shared as a word': { viewId: 'board', shared: 'yes' } }
     },
     'view.setIcon': {
-        actors: ['person', 'voice', 'agent'],
+        actors: ['person', 'voice', 'agent', 'extension'],
         input: { viewId: 'board', icon: 'rocket' },
         refused: { 'an empty icon': { viewId: 'board', icon: '' }, 'no icon at all': { viewId: 'board' } }
     },

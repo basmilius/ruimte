@@ -1,6 +1,6 @@
 import { BYTES_CHUNK_MAX, type GitBundlePayload, type GitFetchBundleResult } from '@ruimte/contracts';
+import { base64Of } from '@ruimte/contracts/base64';
 import i18next from 'i18next';
-import { base64Of } from '@/base64';
 import { readPiece } from '@/transport-api/piece';
 import type { Transport } from '@/transport-api/transport';
 

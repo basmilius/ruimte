@@ -10,54 +10,140 @@ export const EXTENSION_ACTIONS: Readonly<Record<ExtensionActionName, string>> = 
     'launch.start': 'launches.run',
     'launch.restart': 'launches.run',
     'launch.stop': 'launches.run',
+    'launch.create': 'launches.write',
+    'launch.edit': 'launches.write',
     'routine.list': 'routines.read',
     'routine.run': 'routines.run',
     'routine.pause': 'routines.run',
     'routine.resume': 'routines.run',
+    'routine.create': 'routines.write',
+    'routine.edit': 'routines.write',
     'artifact.list': 'artifacts.read',
     'artifact.read': 'artifacts.read',
     'artifact.publish': 'artifacts.write',
-    'browser.inspect': 'browser.control',
+    'browser.inspect': 'browser.read',
     'browser.navigate': 'browser.control',
     'browser.back': 'browser.control',
     'browser.forward': 'browser.control',
     'browser.reload': 'browser.control',
-    'browser.screenshot': 'browser.control',
-    'device.list': 'devices.control',
-    'device.inspect': 'devices.control',
-    'device.screenshot': 'devices.control',
+    'browser.stop': 'browser.control',
+    'browser.screenshot': 'browser.read',
+    'device.list': 'devices.read',
+    'device.inspect': 'devices.read',
+    'device.screenshot': 'devices.read',
+    'device.record': 'devices.read',
     'device.tap': 'devices.control',
-    'device.launch': 'devices.control'
+    'device.swipe': 'devices.control',
+    'device.button': 'devices.control',
+    'device.type': 'devices.control',
+    'device.set': 'devices.control',
+    'device.open': 'devices.control',
+    'device.permission': 'devices.control',
+    'device.push': 'devices.control',
+    'device.biometric': 'devices.control',
+    'device.clipboard': 'devices.control',
+    'device.install': 'devices.control',
+    'device.media': 'devices.control',
+    'device.start': 'devices.control',
+    'device.launch': 'devices.control',
+    'device.terminate': 'devices.control',
+    'database.tables': 'database.read',
+    'database.describe': 'database.read',
+    'language.diagnostics': 'language.read',
+    'language.hover': 'language.read',
+    'language.definition': 'language.read',
+    'language.references': 'language.read',
+    'language.symbols': 'language.read',
+    'language.problems': 'language.read',
+    'chat.inspect': 'chats.read',
+    'worktree.list': 'worktrees.read',
+    'worktree.diff': 'worktrees.read'
 };
 
-/* Every permission a manifest may ask for, beside `net:<host>`. Each opens something; a name not here opens nothing. */
+/*
+ * Every permission a manifest may ask for, beside `net:<host>`. Each opens something; a name not here opens nothing. One
+ * that lets an extension supply something is named after what it supplies: `<point>.provide` for a provider point, the
+ * key `provides` lists its ids under, and `tools.provide` and `languageServers.provide` for the two that are no point. An area an extension both reads and drives splits them
+ * into `<area>.read` and `<area>.control`, and neither opens the other.
+ */
 export const EXTENSION_PERMISSIONS: readonly string[] = [
     'canvas.write',
     'views.write',
     'artifacts.read',
     'artifacts.write',
+    'browser.read',
     'browser.control',
     'context.read',
     'database.read',
+    'devices.read',
     'devices.control',
-    'languages.servers',
+    'editorDecorations.provide',
+    'language.read',
+    'languages.provide',
+    'languageServers.provide',
     'launches.read',
     'launches.run',
+    'launches.write',
+    'launchSources.provide',
     'routines.read',
     'routines.run',
+    'routines.write',
+    'problemSources.provide',
+    'machineSources.provide',
+    'notificationChannels.provide',
+    'notifications.send',
+    'uiSources.provide',
+    'references.provide',
+    'slashCommands.provide',
+    'projects.read',
+    'projectSettings.provide',
     'terminals.read',
+    'terminals.control',
+    'terminalProfiles.provide',
     'files.read',
     'files.write',
     'git.read',
+    'git.write',
+    'worktrees.read',
+    'worktrees.write',
+    'editor.read',
     'chats.read',
     'chats.send',
+    'chats.control',
     'agents.run',
     'agents.start',
     'agents.status',
-    'agents.tools',
+    'agentProviders.provide',
+    'tools.provide',
+    'processes.read',
     'usage.read',
     'clock'
 ];
+
+/*
+ * Names an earlier preview of `api` 1 had, each with the permission that took its place. None opens anything; they are
+ * here so the refusal of a manifest that still asks for one names what to ask for instead.
+ */
+export const RENAMED_EXTENSION_PERMISSIONS: Readonly<Record<string, string>> = {
+    'agents.tools': 'tools.provide',
+    'languages.servers': 'languageServers.provide',
+    'commands.provide': 'slashCommands.provide',
+    'projects.provide': 'projectSettings.provide',
+    'terminals.write': 'terminals.control',
+    'terminals.provide': 'terminalProfiles.provide',
+    'launches.provide': 'launchSources.provide',
+    'problems.provide': 'problemSources.provide',
+    'machines.provide': 'machineSources.provide',
+    'notifications.provide': 'notificationChannels.provide',
+    'ui.provide': 'uiSources.provide',
+    'agents.provide': 'agentProviders.provide',
+    'editor.provide': 'editorDecorations.provide'
+};
+
+/* Whether a manifest asks for a permission. */
+export function hasExtensionPermission(permissions: Readonly<Record<string, string>> | undefined, permission: string): boolean {
+    return Object.hasOwn(permissions ?? {}, permission);
+}
 
 const NET_PREFIX = 'net:';
 
@@ -80,15 +166,25 @@ export function isExtensionPermission(permission: string): boolean {
     return EXTENSION_PERMISSIONS.includes(permission) || extensionFrameHost(permission) !== null;
 }
 
+function permissionProblem(permission: string): string {
+    if (permission.startsWith(NET_PREFIX)) {
+        return `${permission} does not name a host; write net:example.com`;
+    }
+
+    const renamed = Object.hasOwn(RENAMED_EXTENSION_PERMISSIONS, permission) ? RENAMED_EXTENSION_PERMISSIONS[permission] : undefined;
+
+    if (renamed !== undefined) {
+        return `${permission} is called ${renamed} now; ask for ${renamed} instead`;
+    }
+
+    return `${permission} is not a permission this Ruimte knows (${EXTENSION_PERMISSIONS.join(', ')} or net:<host>)`;
+}
+
 /* What a manifest asks for that this Ruimte does not know, one line per permission. */
 export function extensionPermissionProblems(permissions: Readonly<Record<string, string>> | undefined): string[] {
     return Object.keys(permissions ?? {})
         .filter((permission) => !isExtensionPermission(permission))
-        .map((permission) =>
-            permission.startsWith(NET_PREFIX)
-                ? `${permission} does not name a host; write net:example.com`
-                : `${permission} is not a permission this Ruimte knows (${EXTENSION_PERMISSIONS.join(', ')} or net:<host>)`
-        );
+        .map(permissionProblem);
 }
 
 /* The permission an action needs, or null for one an extension cannot name. */

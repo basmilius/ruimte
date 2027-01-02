@@ -16,7 +16,7 @@ describe('TestHost', () => {
     test('gives a hidden chat and a chat on the canvas ids of their own', () => {
         const host = hostWith([]);
         const hidden = host.addChatView('Hidden', 'claude', true);
-        const onCanvas = host.addNode('chat', BOUNDS, {});
+        const onCanvas = host.placeNode('chat', host.canvasInFront(), BOUNDS, {});
         host.chats.set(onCanvas.id, { id: onCanvas.id, title: 'Chat', text: '', provider: 'claude', status: 'running' });
         const second = host.addChatView('Second', 'claude', true);
 
@@ -36,12 +36,12 @@ describe('TestHost', () => {
 
     test('takes nodes out of a removed group, and removes a group with its last member', () => {
         const host = hostWith(['a', 'b']);
-        const group = host.addGroup(['a', 'b'])!;
+        const group = host.addGroup(['a', 'b'], host.canvasInFront())!;
 
         host.remove([group.id]);
-        expect(host.info('a').groupId).toBeNull();
+        expect(host.nodes.get('a')?.groupId).toBeNull();
 
-        const again = host.addGroup(['a', 'b'])!;
+        const again = host.addGroup(['a', 'b'], host.canvasInFront())!;
         host.remove(['a']);
         expect(host.nodes.has(again.id)).toBe(true);
         host.remove(['b']);

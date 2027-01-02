@@ -166,6 +166,7 @@ async function boot(): Promise<Daemon> {
             branches: async () => null,
             repos: async () => [],
             checkoutOf: async () => null,
+            worktreeOn: async () => null,
             addSet: () => Promise.reject(new Error('not used here')),
             claimSet: async () => undefined,
             removeSet: async () => undefined,

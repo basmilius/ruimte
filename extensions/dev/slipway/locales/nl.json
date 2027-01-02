@@ -1,0 +1,142 @@
+{
+    "manifest": {
+        "description": "Schrijft een opzet voor je release notes op basis van je commits. Als jij het zegt, werkt het de changelog bij, commit die en maakt de releasebranch. Het pusht nooit.",
+        "permissions": {
+            "git.read": "Leest de commits en branches sinds je laatste versie",
+            "git.write": "Commit de changelog en maakt de releasebranch als je erom vraagt",
+            "files.read": "Leest de changelog voordat het erin schrijft",
+            "files.write": "Schrijft de release notes in CHANGELOG.md als je erom vraagt",
+            "agents.run": "Laat een van je agents de notes bijschaven als je erom vraagt",
+            "artifacts.write": "Publiceert de release notes in Output als je erom vraagt",
+            "views.write": "Maakt het diagram dat laat zien hoever de release is",
+            "context.read": "Leest dat diagram eerst, zodat blijft staan wat je verplaatste of toevoegde",
+            "canvas.write": "Houdt het diagram en de checklist op je canvas bij"
+        }
+    },
+    "panel": { "title": "Release" },
+    "command": { "open": "Bereid een release voor" },
+    "retry": "Probeer opnieuw",
+    "refresh": "Lees de commits opnieuw",
+    "open": "Open",
+    "done": "Klaar",
+    "repository": "Repository",
+    "commits_one": "{{count}} commit",
+    "commits_other": "{{count}} commits",
+    "truncated": "Er zijn er meer. Slipway leest de nieuwste {{count}}.",
+    "empty": {
+        "noFolder": "Open een project met een map om een release voor te bereiden.",
+        "noRepository": "Hier is geen git-repository. Slipway zoekt in de projectmap en één map dieper.",
+        "noCommits": "Deze repository heeft nog geen commits.",
+        "nothingNew": "Geen commits sinds {{since}}."
+    },
+    "since": {
+        "label": "Sinds",
+        "start": "De eerste commit",
+        "other": "Een andere branch, tag of commit…",
+        "ask": "Sinds welke branch, tag of commit?",
+        "placeholder": "v1.2.0",
+        "reset": "Terug naar de laatste versie"
+    },
+    "where": {
+        "above": "Het project is één map van deze repository. Slipway leest alle commits van de repository en houdt de changelog bij in {{path}} van het project."
+    },
+    "group": {
+        "breaking": "Breaking changes",
+        "features": "Nieuw",
+        "fixes": "Opgelost",
+        "performance": "Performance",
+        "documentation": "Documentatie",
+        "other": "Overige wijzigingen",
+        "housekeeping": "Niet in de notes",
+        "hint": "Slipway leest de eerste regel van elke commit. Een breaking change herkent het aan het ! voor de dubbele punt."
+    },
+    "version": {
+        "label": "Versie",
+        "invalid": "Schrijf het als 1.2.0 of 1.2.0-beta.1."
+    },
+    "draft": {
+        "start": "Maak een opzet",
+        "from_one": "{{count}} commit sinds {{since}}",
+        "from_other": "{{count}} commits sinds {{since}}"
+    },
+    "newer_one": "Er kwam {{count}} commit bij na deze opzet.",
+    "newer_other": "Er kwamen {{count}} commits bij na deze opzet.",
+    "again": {
+        "title": "Maak een nieuwe opzet",
+        "body": "De nieuwe opzet vervangt de notes die er nu staan, met je aanpassingen."
+    },
+    "notes": {
+        "label": "Release notes",
+        "hint": "Markdown. Slipway bewaart wat je typt.",
+        "preview": "Toon voorbeeld",
+        "hidePreview": "Verberg voorbeeld"
+    },
+    "polish": {
+        "run": "Laat een agent bijschaven",
+        "stop": "Stop",
+        "undo": "Maak bijschaven ongedaan",
+        "empty": "De agent antwoordde zonder notes. Die van jou staan er nog."
+    },
+    "steps": "Stappen",
+    "step": {
+        "notes": "Lees de notes",
+        "changelog": "Commit de changelog",
+        "branch": "Maak de releasebranch",
+        "report": "Publiceer de notes in Output",
+        "push": "Push de release"
+    },
+    "changelog": {
+        "run": "Commit",
+        "confirm": "Changelog van {{version}} committen?",
+        "confirmBody": "Slipway schrijft {{path}} en commit het op {{branch}}. De hooks van de repository draaien mee. Er wordt niets gepusht."
+    },
+    "branch": {
+        "on": "Op {{branch}}",
+        "none": "Op geen branch",
+        "after": "Na de changelog",
+        "run": "Maak branch"
+    },
+    "report": {
+        "run": "Publiceer",
+        "again": "Publiceer opnieuw",
+        "detail": "Als rapport in dit project",
+        "version": "Versie {{number}}"
+    },
+    "canvas": {
+        "title": "Volg de release",
+        "detail": "Allebei lopen ze met je mee"
+    },
+    "diagram": {
+        "run": "Diagram",
+        "title": "Release {{version}}",
+        "gone": "Het diagram was al weg voordat Slipway erin kon tekenen. Probeer het opnieuw."
+    },
+    "checklist": {
+        "run": "Checklist",
+        "title": "Releasechecklist",
+        "noVersion": "Nog geen versie",
+        "noCanvas": "Open eerst een canvas. De checklist komt op het canvas dat voor staat.",
+        "progress": "{{done}} van {{total}}",
+        "add": "Voeg een punt toe",
+        "remove": "Verwijder {{label}}"
+    },
+    "push": {
+        "title": "Push het zelf",
+        "body": "Slipway pusht niets. Voer dit uit in de repository {{name}}. Het tagt de commit en pusht die.",
+        "copy": "Kopieer",
+        "copied": "Commando's gekopieerd"
+    },
+    "discard": {
+        "title": "Begin opnieuw",
+        "body": "Slipway vergeet deze opzet en de notes. Bestanden, commits en branches blijven zoals ze zijn.",
+        "next": "Begin aan de volgende release"
+    },
+    "follow": { "failed": "De checklist en het diagram lopen achter. {{detail}}" },
+    "refused": {
+        "detached": "De checkout staat op geen branch. Check eerst de branch uit waarvan je releaset.",
+        "branchExists": "Er is al een branch voor deze versie. Hernoem of verwijder die en probeer het opnieuw.",
+        "changelogChanged": "{{path}} heeft wijzigingen die niet van Slipway zijn. Commit ze of maak ze eerst ongedaan.",
+        "hook": "De commit is geweigerd. De changelog is geschreven, maar niet gecommit. {{detail}}",
+        "nothingNew": "{{path}} bevat deze notes al en is gecommit."
+    }
+}

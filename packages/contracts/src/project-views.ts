@@ -628,7 +628,7 @@ function nodesWithout(nodes: readonly ProjectNode[], gone: ReadonlySet<string>):
 }
 
 /* A canvas without one node and without the lines that ran to it: an edge lives on one canvas. */
-function withoutNode(view: ProjectCanvasView, nodeId: string): ProjectCanvasView {
+export function withoutNode(view: ProjectCanvasView, nodeId: string): ProjectCanvasView {
     return {
         ...view,
         nodes: nodesWithout(view.nodes, new Set([nodeId])),

@@ -17,6 +17,8 @@ import { runWords, weekdayClock } from '@/routines/words';
 import { endpointKey } from '@/state/keys';
 import { unseenFailures, useRoutineFailures } from '@/state/routine-failures';
 import { showRoutine } from '@/state/routines-stage';
+import { HeldProgram } from '@/surface/HeldCommand';
+import { HeldText } from '@/surface/HeldText';
 
 interface RoutineSideProps {
     machines: readonly MachineRoutines[];
@@ -180,7 +182,17 @@ function ApprovalCard({ endpointId, entry, grouped, showMachine, timeZone }: App
             </span>
             <span className="text-xs text-text-faint">{schedule}</span>
             <span className="text-xs text-text-muted">{approval.origin}</span>
-            <span className={`truncate text-xs text-text-muted ${entry.routine.kind === 'command' ? 'font-mono' : ''}`}>{what}</span>
+            {entry.routine.kind !== 'command' && <span className="text-xs break-words text-text-muted">{what}</span>}
+            {entry.routine.kind === 'agent' && (
+                <p className="text-xs break-words whitespace-pre-wrap text-text">
+                    <HeldText text={entry.routine.prompt} />
+                </p>
+            )}
+            {entry.routine.kind === 'command' && (
+                <div className="text-xs">
+                    <HeldProgram command={entry.routine.command} cwd={entry.routine.cwd ?? '.'} />
+                </div>
+            )}
             <ApprovalActions endpointId={endpointId} entry={entry} approval={approval} className="mt-1" />
         </article>
     );

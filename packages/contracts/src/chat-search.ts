@@ -2,7 +2,7 @@ import { AgentKindSchema, ProviderAccountIdSchema } from '@adecore/agent-contrac
 import { EmptySchema } from '@adecore/agent-contracts/protocol';
 import { z } from 'zod';
 
-const CHAT_SEARCH_MAX_HITS = 500;
+export const CHAT_SEARCH_MAX_HITS = 500;
 
 export const ChatSearchPayloadSchema = z.object({
     projectId: z.string().min(1),

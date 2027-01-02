@@ -49,7 +49,6 @@ import type { CopyToProjectRequest } from '@/output/CopyToProjectDialog';
 import { baseNameOf, distinctNames } from '@/output/file-names';
 import { fileViewOf, firstShownFile } from '@/output/file-view';
 import { showChat, useChatName } from '@/output/kinds';
-import { selectArtifactVersion, useArtifactSelection } from '@/output/open';
 import { RemoveArtifactDialog, type RemoveArtifactRequest } from '@/output/RemoveArtifactDialog';
 import { useArtifact } from '@/output/use-artifact';
 import { useEndpointId } from '@/state/current-endpoint';
@@ -57,6 +56,7 @@ import { useEndpointIdOfMachine, useEndpointLabel, useEndpoints } from '@/state/
 import { artifactTabKey } from '@/state/files';
 import { useGit } from '@/state/git';
 import { endpointKey } from '@/state/keys';
+import { selectArtifactVersion, useArtifactSelection } from '@/state/open-artifact';
 import { showRoutine } from '@/state/routines-stage';
 import { ImageMenu } from '@/surface/CopyImage';
 import { useFileToolbarSlot } from '@/surface/panels/file-toolbar-slot';

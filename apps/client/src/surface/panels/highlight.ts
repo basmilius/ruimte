@@ -1,5 +1,5 @@
 import type { ShikiTransformer } from 'shiki';
-import { codeHighlighter } from '@/code-highlighter';
+import { codeHighlighter, ensureGrammar } from '@/code-highlighter';
 import { shikiThemeOf } from '@/code-themes';
 
 type Highlight = (code: string, language: string, theme: string) => Promise<string>;
@@ -29,7 +29,10 @@ function loadHighlighter(): Promise<Highlight> {
         .then(([{ bundledLanguages }, { loadGrammar }]): Highlight => async (code, language, theme) => {
             // The editor's own loader, so a file reads the same in both and embedded languages come with it.
             const highlighter = await codeHighlighter();
-            const lang = language in bundledLanguages && (await loadGrammar(highlighter, language, code)) ? language : 'text';
+            await ensureGrammar(language);
+            // A grammar an extension registered counts once it is in; one that failed to load leaves plain text.
+            const known = language in bundledLanguages || highlighter.getLoadedLanguages().includes(language);
+            const lang = known && (await loadGrammar(highlighter, language, code)) ? language : 'text';
             await withTheme(highlighter, theme);
             return highlighter.codeToHtml(code, { lang, theme, transformers: [DROP_LINE_BREAKS] });
         })
@@ -70,6 +73,7 @@ export function highlightDocumentChunks(blocks: readonly string[], language: str
         loading ??= Promise.all([codeHighlighter(), import('@adecore/editor/shiki')])
             .then(async ([highlighter, { shikiDocumentHighlighter }]) => {
                 await withTheme(highlighter, theme);
+                await ensureGrammar(language);
                 return shikiDocumentHighlighter(async () => highlighter, blocks, language, theme, [DROP_LINE_BREAKS]);
             })
             .catch((error: unknown) => {

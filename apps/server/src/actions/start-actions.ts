@@ -692,6 +692,7 @@ const startAgentNow: StartHandler = async (input, call) => {
                 reads: readLines,
                 taskId: null,
                 ...(designFolder === undefined ? {} : { design: designFolder }),
+                ...(made === undefined ? {} : { worktree: { path: made.path, branch: made.branch } }),
                 ...(made === undefined || made.uncopied.length === 0 ? {} : { uncopied: made.uncopied })
             };
 

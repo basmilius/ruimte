@@ -25,6 +25,7 @@ const start: ActionInput<'agent.start'> = {
     account: null
 };
 const AGENT_ONLY = ['agent'] as const;
+const AGENT_AND_EXTENSION = ['agent', 'extension'] as const;
 const role = { title: 'Tester', prompt: 'Write the tests', provider: 'codex', model: null, terminal: false, effort: 'medium' } as const;
 const team: ActionInput<'team.start'> = { label: 'Release', roles: [role], cwd: null, reads: null, viewId: null, mode: null, worktree: false, task: true };
 
@@ -80,13 +81,13 @@ export const cases: WriteCases = {
         },
         restricted: {
             promptFile: { value: 'prompts/review.md', actors: AGENT_ONLY },
-            cwd: { value: 'packages/actions', actors: AGENT_ONLY },
+            cwd: { value: 'packages/actions', actors: AGENT_AND_EXTENSION },
             reads: { value: ['note-1'], actors: AGENT_ONLY },
             group: { value: 'group-1', actors: AGENT_ONLY },
             task: { value: 'Review', actors: AGENT_ONLY },
-            worktree: { value: true, actors: AGENT_ONLY },
-            branch: { value: 'review', actors: AGENT_ONLY },
-            base: { value: 'main', actors: AGENT_ONLY },
+            worktree: { value: true, actors: AGENT_AND_EXTENSION },
+            branch: { value: 'review', actors: AGENT_AND_EXTENSION },
+            base: { value: 'main', actors: AGENT_AND_EXTENSION },
             machine: { value: 'machine-b', actors: AGENT_ONLY },
             account: { value: 'codex_work', actors: AGENT_ONLY },
             design: { value: true, actors: AGENT_ONLY }

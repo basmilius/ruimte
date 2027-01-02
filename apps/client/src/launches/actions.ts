@@ -12,7 +12,7 @@ import i18next from 'i18next';
 import { OctagonX, Play, RotateCw, Square, type LucideIcon } from 'lucide-react';
 import { createNodeAction, createViewAction } from '@/action-port/person-actions';
 import type { Translate } from '@/i18n/translate';
-import { chosenLaunch, EMPTY_DOCUMENT, launchViews, worktreeRunKey, type LaunchView } from '@/launches/model';
+import { chosenLaunch, EMPTY_DOCUMENT, launchViews, shownLaunches, worktreeRunKey, type LaunchView } from '@/launches/model';
 import { originOf } from '@/launches/page-launch';
 import { useLaunches, type LaunchOwner } from '@/launches/state';
 import { shownViewIdsIn } from '@/layout/split';
@@ -63,7 +63,9 @@ function linkedTarget(owner?: LaunchOwner): (Target & { link: NonNullable<Return
 
 /* A launch the machine has not named here yet goes by its id. */
 export function nameOfLaunch({ endpointId, projectId }: LaunchOwner, launchId: string): string {
-    return useLaunches.getState().documents[endpointKey(endpointId, projectId)]?.launches.find((launch) => launch.id === launchId)?.name ?? launchId;
+    const document = useLaunches.getState().documents[endpointKey(endpointId, projectId)] ?? EMPTY_DOCUMENT;
+
+    return shownLaunches(document).find((launch) => launch.id === launchId)?.name ?? launchId;
 }
 
 interface StartOptions {

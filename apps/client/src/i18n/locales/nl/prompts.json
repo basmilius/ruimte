@@ -50,14 +50,6 @@
         "confirming": "Bevestigen…",
         "decline": "Weigeren"
     },
-    "browserRun": {
-        "heading": "Mag een agent {{host}} openen?",
-        "body": "{{node}} in {{project}} wil met een eigen browser openbare adressen bereiken.",
-        "bodyNoProject": "{{node}} wil met een eigen browser openbare adressen bereiken.",
-        "scope": "De browser begint leeg, zonder jouw aanmeldingen. Je antwoord geldt voor elk openbaar adres tot deze browser sluit.",
-        "allow": "Toestaan",
-        "deny": "Niet toestaan"
-    },
     "mergeProposal": {
         "merge": "{{branch}} mergen in {{into}}",
         "squash": "{{branch}} squashen in {{into}}",
@@ -87,18 +79,41 @@
     },
     "launchApproval": {
         "heading": "{{name}} op deze machine draaien?",
-        "headingInWorktree": "{{name}} in de worktree {{worktree}} draaien?",
         "headingUnnamed": "Deze launch op deze machine draaien?",
         "body": "Het draait pas als je het goedkeurt:",
         "group": "{{name}} start deze zodra je ze goedkeurt:",
         "again": "Na een wijziging van een commando, map of variabele keur je het opnieuw goed.",
-        "everyWorktree": "Agents mogen het daarna in elke worktree van dit project starten. Na een wijziging van een commando, map of variabele keur je het opnieuw goed.",
+        "source": "\"{{name}}\", van een extensie, las dit uit een bestand in het project. Het vraagt het opnieuw als dat bestand verandert.",
+        "approveSource": "Alle {{total}} van {{name}} goedkeuren",
+        "sourceHeading": "Alle {{total}} van {{name}} goedkeuren?",
+        "sourceBody": "Je keurt elke launch hieronder goed. Alleen {{name}} start nu.",
+        "confirmSource": "Alles goedkeuren en starten",
+        "confirmSourceRestart": "Alles goedkeuren en herstarten",
+        "back": "Terug",
+        "leftOut": "Niet alles van {{name}} is goedgekeurd",
+        "nothingApproved": "Niets van {{name}} is goedgekeurd of gestart",
+        "notStarted": "{{name}} is niet gestart.",
+        "leftOutGone": "Staat niet meer in de lijst: {{names}}.",
+        "heldAgain": "{{name}} is niet goedgekeurd en niet gestart",
+        "heldAgainWhy": "Wat het draait is veranderd terwijl je het las, dus het vraagt opnieuw.",
+        "leftOutNames": "Veranderd terwijl je de lijst las, dus wacht nog: {{names}}",
+        "approveSourceFailed": "Kon niet alles van {{name}} goedkeuren",
         "changed": "{{name}} is veranderd nadat deze kaart verscheen. Start het opnieuw om te zien wat het nu draait.",
         "gone": "Deze kaart is weg of elders beantwoord.",
         "confirm": "Goedkeuren en starten",
         "confirmRestart": "Goedkeuren en herstarten",
         "confirming": "Goedkeuren…",
         "decline": "Niet nu",
-        "owner": "Launches"
+        "owner": "Launches",
+        "headingInWorktree": "{{name}} in de worktree {{worktree}} draaien?",
+        "everyWorktree": "Agents mogen het daarna in elke worktree van dit project starten. Na een wijziging van een commando, map of variabele keur je het opnieuw goed."
+    },
+    "browserRun": {
+        "heading": "Mag een agent {{host}} openen?",
+        "body": "{{node}} in {{project}} wil met een eigen browser openbare adressen bereiken.",
+        "bodyNoProject": "{{node}} wil met een eigen browser openbare adressen bereiken.",
+        "scope": "De browser begint leeg, zonder jouw aanmeldingen. Je antwoord geldt voor elk openbaar adres tot deze browser sluit.",
+        "allow": "Toestaan",
+        "deny": "Niet toestaan"
     }
 }

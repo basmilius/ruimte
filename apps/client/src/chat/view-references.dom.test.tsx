@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { ArtifactSummary, ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
-import { useArtifactSelection } from '@/output/open';
 import { artifactTabKey, useFiles } from '@/state/files';
+import { useArtifactSelection } from '@/state/open-artifact';
 import { chatInfoOf } from '../../testing/chat-info';
 import { composerMachine, openComposerPage, type ComposerPage } from '../../testing/chat-page';
 import { clickOn, layOutChat, pressKey, until, type Mounted } from '../../testing/dom';

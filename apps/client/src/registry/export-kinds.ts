@@ -45,6 +45,8 @@ export interface KindExportRequest {
     endpointId: string;
     /* The project folder, which every read stays inside. */
     within: string;
+    /* Throws a `RenderError` for a file of the project whoever asked for the export may not read, asked before each read. */
+    judge: (path: string) => Promise<void>;
     link: Transport;
     privatePaths: readonly string[];
     /*

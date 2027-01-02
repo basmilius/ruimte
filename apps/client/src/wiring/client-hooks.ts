@@ -9,7 +9,7 @@ import { provideExtensionChat } from '@/nodes/extension-chat';
 import { PlanSync } from '@/plan/plans';
 import { provideLaunchApprovalAnswers } from '@/prompts/launch-answers';
 import { exportKindRegistry } from '@/registry/export-kinds';
-import { provideFileDocument, provideRender } from '@/render-port/render-port';
+import { provideDocumentViews, provideRender } from '@/render-port/render-port';
 import { canvasExportKind, chatExportKind, fileExportKind, noteExportKind } from '@/render/export-kinds';
 import { useDocument } from '@/state/document';
 import { watchDrafts } from '@/state/draft-sync';
@@ -57,7 +57,10 @@ export function installClientHooks(): void {
     // The snapshot, its print stylesheet and each kind's painter load with the first export rather than with the start
     // screen; the stage they draw on hangs in the workspace.
     provideRender(async (request) => (await import('@/render/export')).exportDocument(request));
-    provideFileDocument(lazyNamed(() => import('@/render/document'), 'FileDocumentView'));
+    provideDocumentViews({
+        file: lazyNamed(() => import('@/render/document'), 'FileDocumentView'),
+        markdown: lazyNamed(() => import('@/render/document'), 'MarkdownTextView')
+    });
     exportKindRegistry.add(fileExportKind, noteExportKind, drawingExportKind, diagramExportKind, chatExportKind, canvasExportKind);
     installCommands();
     installSettingsSections();

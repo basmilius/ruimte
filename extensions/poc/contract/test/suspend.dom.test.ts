@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { createTestHost } from '@ruimte/extension/testing';
 import { createElement, use, useState } from 'react';
 
-/* A file of its own: the host waits out all its turns here, and `ruimte extension test` runs it in a process of its own. */
+/* A file of its own: the host waits here until it gives up, and `ruimte extension test` runs it in a process of its own. */
 test('a test host rejects a click that leaves the surface waiting on what it suspends on', async () => {
     const host = await createTestHost();
     const never = new Promise<string>(() => undefined);

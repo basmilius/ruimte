@@ -1,6 +1,6 @@
 /*
  * Writes the closed vocabularies of `@ruimte/extension` that the host needs at runtime, from the `.d.ts` an author reads:
- * the error codes a call can answer and the places a slot can go. The `.d.ts` keeps the types and the prose, so it is the
+ * the error codes a call can answer, the places a slot can go and the components of `ui`. The `.d.ts` keeps the types and the prose, so it is the
  * source and the host's lists follow it. `--check` fails on a stale file.
  */
 import { readFile } from 'node:fs/promises';
@@ -9,6 +9,8 @@ import { writeGenerated } from '../../../apps/ios/Scripts/generated.ts';
 
 const ROOT = join(import.meta.dir, '..', '..', '..');
 const CLIENT = join(ROOT, 'packages', 'extension', 'client.d.ts');
+const PROJECT = join(ROOT, 'packages', 'extension', 'project.d.ts');
+const UI = join(ROOT, 'packages', 'extension', 'ui.d.ts');
 const OUTPUT = join(ROOT, 'packages', 'contracts', 'src', 'extension-vocabularies.generated.ts');
 const PRINT_WIDTH = 160;
 
@@ -22,7 +24,7 @@ function errorCodesOf(declarations: string): string[] {
     return [...union.matchAll(/'([a-z-]+)'/g)].map((match) => match[1] as string);
 }
 
-export function slotNamesOf(declarations: string): string[] {
+function slotNamesOf(declarations: string): string[] {
     const body = /export interface SlotContexts \{\n([\s\S]*?)\n\}/.exec(declarations)?.[1];
 
     if (body === undefined) {
@@ -30,6 +32,17 @@ export function slotNamesOf(declarations: string): string[] {
     }
 
     return [...body.matchAll(/^ {4}(\w+): /gm)].map((match) => match[1] as string);
+}
+
+/* The values `ui.d.ts` exports, in its order: every name of its `export { ... }` blocks that is no type. */
+function uiNamesOf(declarations: string): string[] {
+    const names = [...declarations.matchAll(/^export (?:function|const) (\w+)/gm)].map((match) => match[1] as string);
+
+    if (names.length === 0) {
+        throw new Error('No export of components found');
+    }
+
+    return names;
 }
 
 /* The way the formatter prints a list of strings: on one line while it fits, one per line past that. */
@@ -40,21 +53,26 @@ function list(name: string, items: readonly string[]): string {
     return line.length <= PRINT_WIDTH ? line : `export const ${name} = [\n${quoted.map((item) => `    ${item}`).join(',\n')}\n] as const;`;
 }
 
-function render(errorCodes: readonly string[], slotNames: readonly string[]): string {
+function render(errorCodes: readonly string[], slotNames: readonly string[], uiNames: readonly string[]): string {
     return [
-        '// Generated from packages/extension/client.d.ts by packages/contracts/scripts/generate-extension-vocabularies.ts. Do not edit.',
+        '// Generated from packages/extension/client.d.ts, project.d.ts and ui.d.ts by packages/contracts/scripts/generate-extension-vocabularies.ts. Do not edit.',
         '',
         '/* Why a call of an extension came back without its answer, the `ExtensionErrorCode` of `@ruimte/extension`. */',
         list('EXTENSION_ERROR_CODES', errorCodes),
         '',
         '/* Every place an extension may put an action, a menu or a widget: the `SlotName` of `@ruimte/extension/client`. */',
         list('EXTENSION_SLOT_NAMES', slotNames),
+        '',
+        '/* What `@ruimte/extension/ui` hands an extension, which a host answers with those of ADE CORE and nothing more. */',
+        list('EXTENSION_UI_NAMES', uiNames),
         ''
     ].join('\n');
 }
 
 if (import.meta.main) {
     const client = await readFile(CLIENT, 'utf8');
+    const project = await readFile(PROJECT, 'utf8');
+    const ui = await readFile(UI, 'utf8');
 
-    await writeGenerated(new Map([[OUTPUT, render(errorCodesOf(client), slotNamesOf(client))]]), 'the extension vocabularies');
+    await writeGenerated(new Map([[OUTPUT, render(errorCodesOf(project), slotNamesOf(client), uiNamesOf(ui))]]), 'the extension vocabularies');
 }

@@ -8,6 +8,7 @@ import {
     launchApprovalPrompt,
     PROPOSAL_CONFIRM,
     proposalPrompt,
+    approveWithAction,
     SECRET_DECLINE,
     secretPrompt,
     waitingPrompt
@@ -216,10 +217,11 @@ describe("a launch's approval card", () => {
     function launchMachine(accepted = true) {
         const calls: unknown[][] = [];
         const answers: LaunchApprovalAnswers = {
-            approve: async (endpointId, card) => {
-                calls.push(['approve', endpointId, card.requestId]);
+            approve: async (endpointId, card, others) => {
+                calls.push(['approve', endpointId, card.requestId, ...(others ?? [])]);
                 return accepted;
             },
+            sourceWaiting: async () => [],
             decline: async (endpointId, requestId) => {
                 calls.push(['decline', endpointId, requestId]);
                 return accepted;
@@ -228,11 +230,11 @@ describe("a launch's approval card", () => {
         return { calls, answers };
     }
 
-    async function answerLaunchCard(answers: LaunchApprovalAnswers, choiceId: string): Promise<void> {
+    async function answerLaunchCard(answers: LaunchApprovalAnswers, answer: string | PromptAction): Promise<void> {
         const putBack = provideLaunchApprovalAnswers(answers);
 
         try {
-            await answerCard(launchApprovalPrompt('remote', approval), { kind: 'choose', choiceId });
+            await answerCard(launchApprovalPrompt('remote', approval), typeof answer === 'string' ? { kind: 'choose', choiceId: answer } : answer);
         } finally {
             putBack();
         }
@@ -248,5 +250,16 @@ describe("a launch's approval card", () => {
             ['decline', 'remote', 'card-1']
         ]);
         await expect(answerLaunchCard(launchMachine(false).answers, PROPOSAL_CONFIRM)).rejects.toThrow('Already answered');
+    });
+
+    test('a yes to more of the source names each launch the person read with the digest of what they read', async () => {
+        const { calls, answers } = launchMachine();
+        const others = [
+            { launchId: 'dev.harbor:compose:web', digest: 'a1' },
+            { launchId: 'dev.harbor:compose:api', digest: 'b2' }
+        ];
+
+        await answerLaunchCard(answers, approveWithAction(others));
+        expect(calls).toEqual([['approve', 'remote', 'card-1', ...others]]);
     });
 });

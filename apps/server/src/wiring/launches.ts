@@ -9,6 +9,7 @@ import { LaunchApprovalRequests } from '../launches/approval-requests.ts';
 import { BeforeStartLaunches } from '../launches/before-start.ts';
 import { LaunchRunner, realClock } from '../launches/runner.ts';
 import { managerSessions } from '../launches/sessions.ts';
+import type { LaunchSources } from '../launches/sources.ts';
 import { LaunchStore } from '../launches/store.ts';
 import { foregroundGroup } from '../processes/foreground.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
@@ -44,10 +45,12 @@ interface LaunchesInput {
     agents: AgentsBundle;
     work: AgentWorkBundle;
     projects: ProjectStore;
+    /* What the launch sources of extensions list, which the store resolves and the runner starts like a project's own. */
+    sources: LaunchSources;
     later: Later<Pick<DaemonBundles, 'git'>>;
 }
 
-export function wireLaunches({ home, stores, agents, work, projects, later }: LaunchesInput): LaunchesBundle {
+export function wireLaunches({ home, stores, agents, work, projects, sources, later }: LaunchesInput): LaunchesBundle {
     const { sessions, chats } = agents;
     const secretStore = new SecretStore(home);
     const store = new LaunchStore({
@@ -55,7 +58,8 @@ export function wireLaunches({ home, stores, agents, work, projects, later }: La
         approvals: stores.commandApprovals,
         secrets: secretStore,
         afterSettle: work.afterSettleStore,
-        beforeStart: work.beforeStartStore
+        beforeStart: work.beforeStartStore,
+        sources
     });
     const approvals = new LaunchApprovalRequests({
         launches: store,

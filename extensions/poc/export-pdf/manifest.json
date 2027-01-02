@@ -2,7 +2,7 @@
     "id": "poc.export-pdf",
     "name": "POC export PDF",
     "version": "0.1.0",
-    "api": 1,
+    "api": "1.0",
     "publisher": "Ruimte",
     "description": "Exports a markdown file to PDF, in the theme and on the page a person picks, and copies a node as an image.",
     "color": "#b45309",

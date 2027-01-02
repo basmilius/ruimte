@@ -57,6 +57,11 @@ function entryOf(statement: readonly string[], doc: string | null): ReferenceEnt
     const reexport = REEXPORT.exec(code);
 
     if (reexport !== null) {
+        // The project API has a page of its own.
+        if (reexport[1] === './project') {
+            return null;
+        }
+
         return { name: (reexport[1] ?? '').replace(/^\.\//, '@ruimte/extension/'), kind: 'export', doc, code };
     }
 
@@ -74,6 +79,7 @@ export function parseDeclarations(source: string): ReferenceEntry[] {
     const entries: ReferenceEntry[] = [];
     let doc: string[] = [];
     let inDoc = false;
+    let inNote = false;
     let inImport = false;
     let statement: string[] = [];
     let depth = 0;
@@ -89,6 +95,12 @@ export function parseDeclarations(source: string): ReferenceEntry[] {
 
                 doc.push(line);
                 inDoc = !trimmed.endsWith('*/');
+                continue;
+            }
+
+            // What a module says of itself, which is no doc of a declaration.
+            if (inNote || trimmed.startsWith('/*')) {
+                inNote = !trimmed.endsWith('*/');
                 continue;
             }
 

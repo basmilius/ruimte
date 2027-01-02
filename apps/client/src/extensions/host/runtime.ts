@@ -7,7 +7,7 @@ import { consoleFor } from '@/extensions/dev-log';
 import * as ui from '@/extensions/host/extension-ui';
 import { loadOf } from '@/extensions/host/loads';
 
-export { forgetExtension, registerExtension } from '@/extensions/host/loads';
+export { forgetExtension, registerExtension, speak } from '@/extensions/host/loads';
 
 /*
  * What a pack reads instead of bundling: `ruimte extension pack` rewrites every import of React, the

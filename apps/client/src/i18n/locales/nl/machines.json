@@ -341,6 +341,7 @@
         "refusal": {
             "onlyOnMachine": "Alleen de app op die machine kan hem aan een account toevoegen.",
             "machineHasAccount": "Deze machine staat op een ander account. Haal hem daar eerst af, op de machine zelf.",
+            "otherAccount": "De machine op deze computer staat op een ander account dan waarop je bent ingelogd.",
             "listedElsewhere": "Deze machine staat nog op een ander account. Verwijder hem daar eerst, vanaf een apparaat dat op dat account is ingelogd."
         }
     },

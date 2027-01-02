@@ -18,7 +18,7 @@ import {
     worktreeTaskCandidates
 } from '@/launches/actions';
 import { AFTER_SETTLE_PREFIX, BEFORE_START_PREFIX, LAUNCH_RESTART_PREFIX, LAUNCH_START_PREFIX, LAUNCH_STOP_PREFIX } from '@/launches/menu-extras';
-import { launchViews } from '@/launches/model';
+import { launchViews, shownLaunches } from '@/launches/model';
 import { useLaunches } from '@/launches/state';
 import { isScratchProject, useProject } from '@/state/project';
 
@@ -80,7 +80,7 @@ export function launchPaletteRows(moment: CommandMoment): Command[] {
     const { key, document } = found;
     const views = launchViews(document, useLaunches.getState().statuses[key] ?? {});
 
-    return document.launches.flatMap((launch): Command[] =>
+    return shownLaunches(document).flatMap((launch): Command[] =>
         views.get(launch.id)?.live === true
             ? [
                   {

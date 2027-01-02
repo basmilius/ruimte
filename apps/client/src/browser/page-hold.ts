@@ -6,7 +6,7 @@ import {
     type BrowserPageState,
     type PageErrors
 } from '@ruimte/contracts';
-import { base64Of } from '@/base64';
+import { base64Of } from '@ruimte/contracts/base64';
 import { pageSnapshots } from '@/browser/page-snapshots';
 import { readPageErrors, usePageErrors } from '@/clients/browser/page-errors';
 import { browserRegistry, useBrowser, type BrowserState } from '@/clients/browser/registry';

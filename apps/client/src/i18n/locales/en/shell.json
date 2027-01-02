@@ -21,7 +21,6 @@
         "promptLoading": "Reading what it asks…",
         "promptFailed": "Could not read what it asks. Open it to answer.",
         "incomplete": "This list may be missing some items.",
-        "routineRun": "Routine",
         "targetGone": "This view or session is gone.",
         "source": {
             "ready": "Up to date",
@@ -37,19 +36,20 @@
         "newView": "New view",
         "separator": "Separator",
         "separatorLabel": "Label (optional)",
+        "routineRun": "Routine",
         "subagent": "Sub-agent"
     },
     "snooze": {
         "action": "Snooze",
         "unsnooze": "Unsnooze",
         "until": "Snoozed until {{time}}",
-        "failed": "Could not snooze",
-        "unsnoozeFailed": "Could not unsnooze",
         "choices": {
             "ten-minutes": "10 minutes",
             "hour": "1 hour",
             "tomorrow": "Tomorrow"
-        }
+        },
+        "failed": "Could not snooze",
+        "unsnoozeFailed": "Could not unsnooze"
     },
     "panel": {
         "fallback": "Panel",
@@ -79,12 +79,12 @@
         "retrying": "Trying to reach {{machine}} again…",
         "silent": "{{machine}} is not answering. It may be asleep.",
         "openAnother": "Open another project",
+        "restart": "Restart machine",
         "leaveUnsaved": {
             "title": "Leave without saving?",
             "description": "Could not save your last changes to this project. You lose them if you leave.",
             "confirm": "Leave without saving"
-        },
-        "restart": "Restart machine"
+        }
     },
     "signIn": {
         "signInWith": "Sign in with {{provider}}",
@@ -131,8 +131,8 @@
         "ends_other": "This ends {{count}} running terminals and agents.",
         "pendingLine": "Ruimte is updated. This machine restarts once nothing is running.",
         "restartNow": "Restart now",
-        "restartFailed": "Could not restart this machine",
-        "whenIdle": "When idle"
+        "whenIdle": "When idle",
+        "restartFailed": "Could not restart this machine"
     },
     "breakReminder": {
         "title": "Time for a break?",
@@ -144,8 +144,8 @@
         "finished": "Finished",
         "limit": "Stopped on a usage limit",
         "error": "Stopped with an error",
-        "overload": "Stopped, the model is overloaded",
         "needsYou": "Needs you",
+        "fromExtension": "{{name}} (extension): {{title}}",
         "asks": {
             "command": "Wants to run: {{detail}}",
             "commandBare": "Wants to run a command",
@@ -156,7 +156,8 @@
             "question": "Asks: {{detail}}",
             "questionBare": "Asks a question",
             "more": "{{line}} (+{{count}} more)"
-        }
+        },
+        "overload": "Stopped, the model is overloaded"
     },
     "browse": {
         "machineSilent": "That machine is not answering",
@@ -177,16 +178,16 @@
         "working": "Agents working",
         "workingCount_one": "{{count}} agent working",
         "workingCount_other": "{{count}} agents working",
-        "nextFailed": "Next agent that failed while you were away",
-        "nextFinished": "Next agent that finished while you were away"
+        "nextFinished": "Next agent that finished while you were away",
+        "nextFailed": "Next agent that failed while you were away"
     },
     "measure": {
         "built": "Measurement scene ready",
         "recording": "Recording until the next copy",
         "copied": "Measurements copied as JSON",
-        "copyFailed": "Could not copy the measurements. They are in the developer console.",
         "failed": "Could not build the measurement scene",
-        "noMachine": "This window has no machine to build it on"
+        "noMachine": "This window has no machine to build it on",
+        "copyFailed": "Could not copy the measurements. They are in the developer console."
     },
     "toasts": {
         "deletedView": "Deleted view \"{{name}}\"",
@@ -232,15 +233,6 @@
         "title": "Leave with unsaved changes?",
         "description": "The project changed on disk, so your changes are not saved. Resolve the conflict to keep them.",
         "confirm": "Leave anyway"
-    },
-    "unsavedWork": {
-        "title": "Remove {{name}} with unsaved changes?",
-        "confirm": "Remove anyway",
-        "lost": "Not saved, and lost if you continue: {{names}}.",
-        "project": "changes in {{name}}",
-        "unlisted": "a project that is no longer in your list",
-        "more_one": "{{names}} and {{count}} more",
-        "more_other": "{{names}} and {{count}} more"
     },
     "viewDialogs": {
         "newBrowser": {
@@ -304,14 +296,14 @@
         "baseEmpty": "Type a branch, tag or commit to start from.",
         "noProvider": "Install an agent such as Claude Code or Codex on this machine first.",
         "model": "Model",
-        "account": "Account",
-        "accountOf": "{{provider}} account",
-        "defaultAccount": "Default",
         "start": "Start",
         "starting": "Starting…",
         "failed": "Could not start the chat",
         "noCanvas": "Open a canvas to put the chat on.",
-        "severalRepos": "This folder holds several repositories. Ask a chat to start an agent in a worktree, and it gets one of each."
+        "severalRepos": "This folder holds several repositories. Ask a chat to start an agent in a worktree, and it gets one of each.",
+        "account": "Account",
+        "accountOf": "{{provider}} account",
+        "defaultAccount": "Default"
     },
     "cellToolbar": {
         "view": "View",
@@ -342,9 +334,9 @@
             "inProgress": "In progress",
             "preview": "Preview of {{name}}",
             "gone": "The design's folder is gone.",
+            "close": "Close",
             "keep": "Keep as design",
-            "kept": "Go to view",
-            "close": "Close"
+            "kept": "Go to view"
         },
         "pageChanged": "Changed {{ago}}",
         "loading": "Reading the design…",
@@ -354,7 +346,6 @@
         "noFolder": "Open this project on the machine that has its folder.",
         "failed": "The design could not be shown.",
         "failedAction": "The design could not do that",
-        "addFailed": "Could not add the design",
         "listFailed": "The pages could not be read. {{reason}}",
         "pageTooLarge": "This page is {{size}}. The limit is {{limit}}.",
         "pageNotText": "{{name}} is not a text file.",
@@ -389,9 +380,9 @@
             "send": "Send"
         },
         "chats": {
+            "new": "New chat",
             "title": "Chats",
             "all": "All chats",
-            "new": "New chat",
             "elsewhere": {
                 "needs-you": "Another chat needs you",
                 "error": "Another chat has an error",
@@ -419,7 +410,8 @@
             "exportHint": "Save this page as one HTML file",
             "implement": "Implement",
             "implementHint": "Start a chat that builds this page into the project"
-        }
+        },
+        "addFailed": "Could not add the design"
     },
     "viewKinds": {
         "canvas": "Canvas",
@@ -580,8 +572,8 @@
             "suggested": "Suggested",
             "suggestedNote": "Folders a workspace file of this project names.",
             "failed": "Could not change the repositories of this project",
-            "unread": "Could not read the repositories of this project",
-            "unsupported": "Update Ruimte on this machine to add repositories."
+            "unsupported": "Update Ruimte on this machine to add repositories.",
+            "unread": "Could not read the repositories of this project"
         },
         "worktrees": {
             "label": "Worktrees",
@@ -682,7 +674,6 @@
         "lookingAtFolder": "Looking at the folder…",
         "sharedNote": "The files stay as they are now. Ruimte tells the agent that they changed after this turn.",
         "noRepository": "Not a git repository, so the fork works in the same folder.",
-        "folderUnread": "Could not read the folder, so the fork works in the same one. {{reason}}",
         "useWorktree": "Work in a git worktree",
         "branch": "Branch",
         "takeFiles": "Take uncommitted files along",
@@ -694,7 +685,8 @@
         "thisMachine": "This machine",
         "onMachine": "A new chat on {{machine}} gets a transcript of this one. You choose its folder next.",
         "handoffHere": "A new chat here gets a transcript of this one and works in this project's folder. Nothing is sent until you write.",
-        "chooseCheckout": "Choose a checkout…"
+        "chooseCheckout": "Choose a checkout…",
+        "folderUnread": "Could not read the folder, so the fork works in the same one. {{reason}}"
     },
     "merge": {
         "title": "Merge worktree",
@@ -707,9 +699,6 @@
         "endedByIt_other": ", and the {{count}} agents it opened",
         "endedByThem_one": ", and the agent they opened",
         "endedByThem_other": ", and the {{count}} agents they opened",
-        "madeBy": "{{name}} did this work.",
-        "stillWorking_one": "{{names}} is still working in it.",
-        "stillWorking_other": "{{names}} are still working in it.",
         "live_one": "{{names}} is still open in it and stops when the worktree is removed.",
         "live_other": "{{names}} are still open in it and stop when the worktree is removed.",
         "commitFirst": "Commit uncommitted files first",
@@ -739,6 +728,9 @@
         "mergingIn": "Merging {{branch}} in {{repo}}",
         "mergingFailedIn": "Could not merge {{branch}} in {{repo}}",
         "notMerged": "Not merged: {{repos}}.",
+        "madeBy": "{{name}} did this work.",
+        "stillWorking_one": "{{names}} is still working in it.",
+        "stillWorking_other": "{{names}} are still working in it.",
         "mergeAnyway": "Merge anyway",
         "stopAndMergeAnyway": "Stop and merge anyway"
     },
@@ -763,7 +755,9 @@
         "lookingUpMachines": "Looking up your machines…",
         "openFolderFirst": "The folder of something you work on",
         "connectMachine": "Connect machine",
-        "throughAccount": "Through your account"
+        "throughAccount": "Through your account",
+        "devcontainer": "Open a folder in a dev container",
+        "devcontainerHint": "Docker runs it here, with a machine of its own"
     },
     "palette": {
         "newAgent": {
@@ -856,7 +850,6 @@
             "keepAwakeWorking": "Keep computer awake while agents work",
             "keepAwakeAlways": "Always keep computer awake",
             "toggleFlag": "Flag or unflag",
-            "home": "Go to Home",
             "newWindow": "New window",
             "moveToNewWindow": "Move project to new window",
             "moveViewToNewWindow": "Move view to new window",
@@ -959,7 +952,6 @@
             "saveAsLiveTemplate": "Save selection as live template",
             "sendAndNewChat": "Send and start new chat",
             "restartAgentSession": "Restart agent session",
-            "agentTree": "Show sub-agents of this chat",
             "raiseEffort": "Raise reasoning effort",
             "lowerEffort": "Lower reasoning effort",
             "previousMessage": "Previous message you sent",
@@ -1005,7 +997,6 @@
             "measureCopy": "Measure: copy results as JSON",
             "settings": "Settings",
             "launchesEdit": "Edit launches…",
-            "launchesBeforeStartOff": "Run nothing before a worktree chat starts",
             "launchesAfterSettleOff": "Run nothing after a worktree chat finishes",
             "attentionQueue": "Open attention queue",
             "chatTextLarger": "Larger Chat Text",
@@ -1013,7 +1004,10 @@
             "chatTextReset": "Default Chat Text Size",
             "captureRecord": "Take a screenshot or recording of Ruimte",
             "captureScreenshot": "Take a screenshot of Ruimte",
-            "captureStop": "Stop recording"
+            "captureStop": "Stop recording",
+            "home": "Go to Home",
+            "agentTree": "Show sub-agents of this chat",
+            "launchesBeforeStartOff": "Run nothing before a worktree chat starts"
         },
         "sections": {
             "recent": "Recent",
@@ -1072,7 +1066,6 @@
         "externalSessions": "Started outside Ruimte",
         "externalCount_one": "{{count}} session started outside Ruimte",
         "externalCount_other": "{{count}} sessions started outside Ruimte",
-        "externalFailed": "Could not list sessions from outside Ruimte",
         "authorPerson": "You",
         "authorAgent": "Agent",
         "untitledChat": "Untitled chat",
@@ -1082,6 +1075,7 @@
         "resumeFailed": "Could not resume the session",
         "navigate": "Navigate",
         "browseIn": "Browse in {{app}}",
+        "externalFailed": "Could not list sessions from outside Ruimte",
         "project": {
             "label": "Search this project",
             "filter": "Kind of result",
@@ -1271,11 +1265,8 @@
         "launchesStopAll": "Stop All Launches",
         "launchesOutput": "Show Launch Output",
         "launchesEdit": "Edit Launches…",
-        "launchesBeforeStart": "Before a Worktree Chat Starts",
-        "launchesBeforeStartOff": "Run Nothing",
         "launchesAfterSettle": "After a Worktree Chat Finishes",
         "launchesAfterSettleOff": "Run Nothing",
-        "home": "Home",
         "newWindow": "New Window",
         "newChat": "New Chat",
         "newChatInWorktree": "New Chat in Worktree…",
@@ -1400,7 +1391,6 @@
         "nodeDown": "Select Node Below",
         "sendAndNewChat": "Send and Start New Chat",
         "restartAgentSession": "Restart Agent Session",
-        "agentTree": "Show Sub-agents",
         "raiseEffort": "Raise Reasoning Effort",
         "lowerEffort": "Lower Reasoning Effort",
         "previousMessage": "Previous Message You Sent",
@@ -1419,7 +1409,11 @@
         "chatTextReset": "Default Chat Text Size",
         "captureRecord": "Screenshot or Recording…",
         "captureScreenshot": "Take Screenshot…",
-        "captureStop": "Stop Recording"
+        "captureStop": "Stop Recording",
+        "launchesBeforeStart": "Before a Worktree Chat Starts",
+        "launchesBeforeStartOff": "Run Nothing",
+        "home": "Home",
+        "agentTree": "Show Sub-agents"
     },
     "addToMachine": {
         "title": "Add to another machine",
@@ -1533,46 +1527,17 @@
         "selectionToChat": "Add selection to chat",
         "askAgent": "Ask agent"
     },
-    "agentTree": {
-        "title": "Sub-agents",
-        "untitled": "Sub-agent",
-        "branch": "Sub-agents of {{title}}",
-        "finished_one": "{{count}} finished",
-        "finished_other": "{{count}} finished",
-        "stopped_one": "{{count}} stopped",
-        "stopped_other": "{{count}} stopped",
-        "cost": "≈ {{amount}}",
-        "costFrom": "≈ {{amount}} and up",
-        "noPrice": "no price",
-        "costUnknown": "cost unknown",
-        "stop": "Stop {{title}}",
-        "stopFailed": "Could not stop {{title}}",
-        "failedToDraw": "The sub-agents could not be shown"
-    },
     "attention": {
         "title": "Attention queue",
         "project": "Agents in {{project}}",
         "projectLeft": "{{project}}, {{count}} left",
-        "all": "All open projects",
-        "allLeft": "All open projects, {{count}} left",
-        "scope": "Show",
-        "scopeProject": "This project",
-        "scopeAll": "All projects",
-        "showRest_one": "Show {{shown}} more",
-        "showRest_other": "Show {{shown}} more",
-        "openRoutine": "Open in Routines",
         "answered": "Answer sent to {{title}}",
         "showMore": "Show more",
         "showLess": "Show less",
         "openQueue": "Open attention queue",
         "empty": "Nothing is waiting for you.",
         "waiting": "Needs you",
-        "failed": "Failed",
-        "silent": "Silent",
-        "paused": "Paused",
-        "working": "Working",
         "finished": "Finished",
-        "failedTurn": "The last turn ended with an error",
         "terminalFinished": "Open the terminal to read its output.",
         "noExcerpt": "No agent message to preview.",
         "openSession": "Open session",
@@ -1594,7 +1559,20 @@
             "needsYou": "{{title}} needs you",
             "pausedUsage": "{{title}} paused on a usage limit",
             "pausedOverload": "{{title}} paused, the model is busy"
-        }
+        },
+        "all": "All open projects",
+        "allLeft": "All open projects, {{count}} left",
+        "scope": "Show",
+        "scopeProject": "This project",
+        "scopeAll": "All projects",
+        "showRest_one": "Show {{shown}} more",
+        "showRest_other": "Show {{shown}} more",
+        "openRoutine": "Open in Routines",
+        "failed": "Failed",
+        "silent": "Silent",
+        "paused": "Paused",
+        "working": "Working",
+        "failedTurn": "The last turn ended with an error"
     },
     "extensions": {
         "failed": "This extension could not be shown",
@@ -1604,17 +1582,29 @@
         "saved": "Saved {{name}}",
         "showIn": "Show in {{app}}",
         "newView": "New {{name}}",
-        "addNode": "Add {{name}}",
-        "showSlots": "Show extension slots",
-        "hideSlots": "Hide extension slots",
         "nodeNeeds": "This needs an extension",
+        "removeFile": {
+            "title": "Move {{name}} to trash?",
+            "body": "The extension \"{{extension}}\" asks to remove {{path}}. It goes to the trash on this project's machine, where you can restore it.",
+            "confirm": "Move to trash"
+        },
         "removeNodes": {
             "title_one": "Remove {{count}} node?",
             "title_other": "Remove {{count}} nodes?",
-            "body_one": "{{extension}} asks to remove it.",
-            "body_other": "{{extension}} asks to remove them."
+            "items_one": "Remove {{count}} item?",
+            "items_other": "Remove {{count}} items?",
+            "body_one": "The extension \"{{extension}}\" asks to remove it.",
+            "body_other": "The extension \"{{extension}}\" asks to remove them."
         },
-        "stopRun": "Stop {{title}}"
+        "removeView": {
+            "title": "Remove “{{view}}”?",
+            "divider": "Remove this separator?",
+            "body": "The extension \"{{extension}}\" asks to remove it. What runs in it stops."
+        },
+        "stopRun": "Stop {{title}}",
+        "addNode": "Add {{name}}",
+        "showSlots": "Show extension slots",
+        "hideSlots": "Hide extension slots"
     },
     "capture": {
         "rail": {
@@ -1624,10 +1614,6 @@
             "stop": "Stop recording",
             "unsaved": "Recording not saved",
             "recording": "Recording {{label}}, {{time}}"
-        },
-        "controls": {
-            "nearLimit": "Stops soon",
-            "fallingBehind": "May stutter"
         },
         "picker": {
             "label": "Choose what to capture",
@@ -1686,7 +1672,36 @@
             "notKept": "Ruimte could not copy or save the screenshot.",
             "notHeld": "Save as works only for your last screenshot or recording. Copy this one from the folder it is in.",
             "fileGone": "The file is no longer where Ruimte saved it."
+        },
+        "controls": {
+            "nearLimit": "Stops soon",
+            "fallingBehind": "May stutter"
         }
+    },
+    "unsavedWork": {
+        "title": "Remove {{name}} with unsaved changes?",
+        "confirm": "Remove anyway",
+        "lost": "Not saved, and lost if you continue: {{names}}.",
+        "project": "changes in {{name}}",
+        "unlisted": "a project that is no longer in your list",
+        "more_one": "{{names}} and {{count}} more",
+        "more_other": "{{names}} and {{count}} more"
+    },
+    "agentTree": {
+        "title": "Sub-agents",
+        "untitled": "Sub-agent",
+        "branch": "Sub-agents of {{title}}",
+        "finished_one": "{{count}} finished",
+        "finished_other": "{{count}} finished",
+        "stopped_one": "{{count}} stopped",
+        "stopped_other": "{{count}} stopped",
+        "cost": "≈ {{amount}}",
+        "costFrom": "≈ {{amount}} and up",
+        "noPrice": "no price",
+        "costUnknown": "cost unknown",
+        "stop": "Stop {{title}}",
+        "stopFailed": "Could not stop {{title}}",
+        "failedToDraw": "The sub-agents could not be shown"
     },
     "worktreePort": {
         "label": "Port",

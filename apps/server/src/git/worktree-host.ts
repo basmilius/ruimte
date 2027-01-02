@@ -37,6 +37,8 @@ export interface CheckoutHost {
     repos(folder: string): Promise<GitRepo[]>;
     /* The top of the checkout a folder is in and the main checkout of its repository; null when it is in none. */
     checkoutOf(folder: string): Promise<{ root: string; main: string } | null>;
+    /* The worktree that has a branch of the repository out, the main checkout left aside; null when none has. */
+    worktreeOn(folder: string, branch: string): Promise<string | null>;
     /*
      * A worktree under the machine's worktrees folder, made from HEAD when the branch is new. `fresh`
      * is always a new one, on the first free branch after that name; `branch` takes that branch and
@@ -59,12 +61,21 @@ export interface CheckoutHost {
 /* A merge as an agent asks for it. */
 export type AgentMerge = Omit<WorktreeMergePayload, 'actionId' | 'stopAgent' | 'commitFirst' | 'into' | 'remove'>;
 
-/* A worktree of one of a project's repositories: `repo` is the label the git panel shows, `main` its main checkout. */
-export type RepoWorktree = Worktree & { repo: string; main: string };
+/*
+ * A worktree of one of a project's repositories: `repo` is the label the git panel shows, `checkout` where the project holds
+ * the repository, `main` its main checkout, and `outside` says a person added the repository from outside the project folder.
+ */
+export type RepoWorktree = Worktree & { repo: string; checkout: string; main: string; outside?: boolean };
+
+export interface ProjectWorktrees {
+    worktrees: RepoWorktree[];
+    /* The project holds more repositories than Ruimte looks in, so worktrees may be missing. */
+    truncated: boolean;
+}
 
 export interface WorktreeHost {
     /* The worktrees of every repository of a project folder, with how the tests in each went; refused with `not-a-repo` when it holds none. */
-    list(folder: string): Promise<RepoWorktree[]>;
+    list(folder: string): Promise<ProjectWorktrees>;
     /* Everything a worktree holds over where it was made from, uncommitted and untracked files included. */
     diff(path: string, base: string | undefined): Promise<GitDiffResult>;
     /* The hooks of the repository this merge would run, refused where the merge would refuse before it starts. */
@@ -111,7 +122,11 @@ export function worktreeHost(
     };
 
     return {
-        list: async (folder) => await tests.describeAll(await everyWorktree(worktrees, folder)),
+        list: async (folder) => {
+            const { worktrees: found, truncated } = await everyWorktree(worktrees, folder);
+
+            return { worktrees: await tests.describeAll(found), truncated };
+        },
         diff: async (path, base) => diffCheckout(path, await mergeBaseWith(path, base)),
         hooks: hooksOf,
         predict: (payload) => merge.predict(payload, AGENT_LIMITS),
@@ -142,6 +157,11 @@ export function checkoutHost(worktrees: Worktrees, sets: WorktreeSets): Checkout
         branches: (folder) => nullOutsideRepository(worktrees.branches(folder)),
         repos: (folder) => worktrees.repos(folder),
         checkoutOf: (folder) => nullOutsideRepository(worktrees.checkoutOf(folder)),
+        worktreeOn: async (folder, branch) => {
+            const { main } = await worktrees.checkoutOf(folder);
+
+            return (await worktrees.checkouts(main)).find((checkout) => checkout.branch === branch && checkout.path !== main)?.path ?? null;
+        },
         add: (folder, want, projectId) => addWanted(worktrees, folder, want, projectId),
         claim: (folder, path, nodeId) => worktrees.claim(folder, path, nodeId),
         remove: (folder, path) => worktrees.remove(folder, path),
@@ -165,11 +185,13 @@ async function nullOutsideRepository<T>(answer: Promise<T>): Promise<T | null> {
     }
 }
 
-async function everyWorktree(worktrees: Worktrees, folder: string): Promise<RepoWorktree[]> {
-    const repos = await worktrees.repos(folder);
+async function everyWorktree(worktrees: Worktrees, folder: string): Promise<ProjectWorktrees> {
+    const { repos, truncated } = await worktrees.repoList(folder);
 
     if (repos.length === 0) {
-        return (await worktrees.list(folder, { inspect: true })).map((worktree) => ({ ...worktree, repo: basename(folder), main: folder }));
+        const listed = await worktrees.list(folder, { inspect: true });
+
+        return { worktrees: listed.map((worktree) => ({ ...worktree, repo: basename(folder), checkout: folder, main: folder })), truncated };
     }
 
     const mains = new Set<string>();
@@ -184,10 +206,18 @@ async function everyWorktree(worktrees: Worktrees, folder: string): Promise<Repo
         }
 
         mains.add(checkout.main);
-        found.push(...(await worktrees.list(repo.path, { inspect: true })).map((worktree) => ({ ...worktree, repo: repo.label, main: checkout.main })));
+        found.push(
+            ...(await worktrees.list(repo.path, { inspect: true })).map((worktree) => ({
+                ...worktree,
+                repo: repo.label,
+                checkout: repo.path,
+                main: checkout.main,
+                ...(repo.outside === true ? { outside: true } : {})
+            }))
+        );
     }
 
-    return found;
+    return { worktrees: found, truncated };
 }
 
 /*

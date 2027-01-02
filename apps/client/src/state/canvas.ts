@@ -198,11 +198,15 @@ export interface CanvasState extends CameraSlice {
     ): string | null;
     updateExtensionNode(id: string, patch: Record<string, unknown>): void;
     groupSelection(ids?: readonly string[]): string | null;
+    /* Puts nodes at new corners as one undo step. A group takes along what it holds, and each node lands in the group under it. */
+    placeNodes(places: Readonly<Record<string, Point>>): void;
     /* Tidies the members that stand directly in a group into a grid, as one undo step; the ids of what moved, or why not. */
     arrangeGroup(id: string): { moved: string[] } | { refused: ArrangeRefusal };
     /* Places a text and opens it. What there was to redo stays until it gets its first words, for a text left without any. */
     addText(at: Point): string;
     updateText(id: string, text: string): void;
+    /* The words, the place and the color of a text as one undo step, for a caller that is not the editor in it. */
+    changeText(id: string, patch: Partial<Pick<TextElement, 'text' | 'x' | 'y' | 'color'>>): void;
     /* Ends the editing of a text with the words in its field. Without words it goes, and a text just placed goes without a trace. */
     commitText(id: string, text: string): void;
     styleText(
@@ -248,6 +252,8 @@ export interface CanvasState extends CameraSlice {
     /* The nodes a gesture is moving or resizing right now, which a merge leaves where the person has them. */
     heldNodeIds(): string[];
     exportContent(): Pick<ProjectCanvasView, 'nodes' | 'texts' | 'edges' | 'layouts' | 'lines'>;
+    /* Everything `change` does to this canvas as one undo step, also what takes no step of its own; none when it changed nothing. */
+    asOneStep(change: () => void): void;
     undo(): void;
     redo(): void;
 }

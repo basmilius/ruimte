@@ -6,7 +6,7 @@ import { droppedIntoGroups, nextId, remember, type CanvasGet, type CanvasSet, ty
 export function createCanvasTextsSlice(
     set: CanvasSet,
     get: CanvasGet
-): Pick<CanvasState, 'addText' | 'updateText' | 'commitText' | 'styleText' | 'resizeText' | 'setEditingText'> {
+): Pick<CanvasState, 'addText' | 'updateText' | 'changeText' | 'commitText' | 'styleText' | 'resizeText' | 'setEditingText'> {
     const patchedTexts = (s: CanvasState, id: string, patch: Partial<TextElement>): Pick<CanvasState, 'texts'> => ({
         texts: { ...s.texts, [id]: { ...s.texts[id]!, ...patch } }
     });
@@ -34,6 +34,21 @@ export function createCanvasTextsSlice(
                 }
                 const written = patchedTexts(s, id, { text });
                 return isUnwritten(s, id) ? { ...written, future: [] } : withoutStep(s, written);
+            });
+        },
+        changeText(id, patch) {
+            set((s) => {
+                const text = s.texts[id];
+
+                if (text === undefined) {
+                    return {};
+                }
+
+                const changed = { ...text, ...patch };
+                const texts = { ...s.texts, [id]: { ...changed, x: snapToGrid(changed.x), y: snapToGrid(changed.y) } };
+                const moved = patch.x !== undefined || patch.y !== undefined;
+
+                return { texts, nodes: moved ? droppedIntoGroups({ ...s, texts }, [id]) : s.nodes, ...remember(s) };
             });
         },
         commitText(id, text) {

@@ -1,10 +1,10 @@
 import { messageOf } from '@adecore/ui';
-import { EXTENSION_ICON_PATH, type ExtensionInfo } from '@ruimte/contracts';
+import { EXTENSION_ICON_PATH, extensionRunRefusal, type ExtensionInfo, type ExtensionProvenance } from '@ruimte/contracts';
 import type { InstalledClientExtension } from '@ruimte/desktop-bridge';
 import { desktop } from '@/desktop/bridge';
 import { wantsLoading, watchActivation } from '@/extensions/activation';
 import type { LoadedExtension } from '@/extensions/host/client-api';
-import { extensionFailed, useInstalledExtensions } from '@/extensions/installed';
+import { extensionFailed, machineBuiltInsOf, provenanceOf, useInstalledExtensions } from '@/extensions/installed';
 import { extensionsInSafeMode } from '@/extensions/safe-mode';
 import { machineExtensions } from '@/extensions/station-files';
 import { refreshExtensionTheme } from '@/extensions/themes';
@@ -39,6 +39,15 @@ export function extensionIconUrl(entry: InstalledClientExtension): string | null
     return entry.hasIcon === true ? `${entry.base}${EXTENSION_ICON_PATH}` : null;
 }
 
+/*
+ * Why this window does not load an extension, in words for its row in Settings: one made for a later minor of the API
+ * than this client has, or one a person installed that names or uses a proposed part. `dev` comes from the machine's
+ * own dev links, never from the manifest, and a built-in is loaded elsewhere and always may (`built-ins.ts`).
+ */
+function notLoadedReason(entry: InstalledClientExtension): string | null {
+    return extensionRunRefusal(entry.manifest, entry.dev ? 'dev-link' : 'installed');
+}
+
 /* Puts what one round found in place of what the round before it found, and leaves every other failure, such as of a load, as it is. */
 function replaceFailures(before: Readonly<Record<string, string>>, next: Readonly<Record<string, string>>): Readonly<Record<string, string>> {
     useInstalledExtensions.setState(({ failures }) => ({
@@ -55,7 +64,7 @@ function replaceFailures(before: Readonly<Record<string, string>>, next: Readonl
 async function installedNow(
     endpointId: string,
     current: () => boolean
-): Promise<{ installed: readonly InstalledClientExtension[]; failures: Record<string, string> } | null> {
+): Promise<{ installed: readonly InstalledClientExtension[]; failures: Record<string, string>; provenance?: Record<string, ExtensionProvenance> } | null> {
     if (!IS_STATION) {
         const installed = (await desktop()?.extensions?.list()) ?? null;
 
@@ -123,7 +132,8 @@ export async function syncExtensions(): Promise<void> {
         runningFor = endpointId;
     }
 
-    useInstalledExtensions.setState({ installed, listed: true });
+    // Only Station reads it here, with the list; a desktop window hears it from its own machine (`followDevLinks`).
+    useInstalledExtensions.setState({ installed, listed: true, ...(IS_STATION ? { provenance: answer.provenance ?? {} } : {}) });
     fileFailures = replaceFailures(fileFailures, answer.failures);
 
     if (extensionsInSafeMode()) {
@@ -132,8 +142,20 @@ export async function syncExtensions(): Promise<void> {
 
     await refreshExtensionTheme(installed);
 
+    const refused = new Map(installed.flatMap((entry) => (entry.enabled ? [[entry.manifest.id, notLoadedReason(entry)] as const] : [])));
+
+    for (const [id, reason] of refused) {
+        if (reason !== null) {
+            extensionFailed(id, reason);
+        }
+    }
+
     const wanted = installed.filter(
-        (entry) => entry.enabled && entry.hasClient && (loaded.has(entry.manifest.id) || wantsLoading(entry.manifest.id, entry.manifest.activation))
+        (entry) =>
+            entry.enabled &&
+            entry.hasClient &&
+            refused.get(entry.manifest.id) === null &&
+            (loaded.has(entry.manifest.id) || wantsLoading(entry.manifest.id, entry.manifest.activation))
     );
 
     if (installed.some((entry) => entry.manifest.activation !== undefined) && stopActivation === null) {
@@ -163,7 +185,7 @@ export async function syncExtensions(): Promise<void> {
     await Promise.all(fresh.map((entry) => load(entry, runtime)));
 }
 
-async function load(entry: InstalledClientExtension, { registerExtension, forgetExtension }: Runtime): Promise<void> {
+async function load(entry: InstalledClientExtension, { registerExtension, forgetExtension, speak }: Runtime): Promise<void> {
     const { id } = entry.manifest;
     const extension: LoadedExtension = {
         manifest: entry.manifest,
@@ -178,7 +200,8 @@ async function load(entry: InstalledClientExtension, { registerExtension, forget
     loaded.set(id, entry.base);
 
     try {
-        await linkStylesheet(id, entry.base, current);
+        // The entry names its titles by key, so its words are there before it runs.
+        await Promise.all([linkStylesheet(id, entry.base, current), speak(extension)]);
 
         if (!current()) {
             return;
@@ -259,8 +282,11 @@ function dropStylesheet(id: string): void {
     document.getElementById(stylesheetId(id))?.remove();
 }
 
-/* What `ruimte extension dev` linked on this machine. A window on another machine has no such folder to read. */
-export async function followDevLinks(machineExtensions: readonly ExtensionInfo[]): Promise<void> {
+/*
+ * What `ruimte extension dev` linked on the machine on this computer, and the built-ins it carries: the machine of mode
+ * `local`, or the quiet one of mode `none` (`onHost`). A window on another machine has no such folder to read.
+ */
+export async function followDevLinks(machineExtensions: readonly ExtensionInfo[], onHost = false): Promise<void> {
     const bridge = desktop()?.extensions;
 
     if (bridge === undefined) {
@@ -269,6 +295,12 @@ export async function followDevLinks(machineExtensions: readonly ExtensionInfo[]
 
     const linked = machineExtensions.filter((entry) => entry.devFolder !== undefined);
     const known = await bridge.list();
+
+    useInstalledExtensions.setState({
+        provenance: provenanceOf(machineExtensions),
+        machineBuiltIns: machineBuiltInsOf(machineExtensions),
+        ...(onHost ? { onHost: machineExtensions.map((entry) => entry.manifest.id) } : {})
+    });
 
     for (const entry of known.filter((each) => each.dev && !linked.some((link) => link.manifest.id === each.manifest.id))) {
         await bridge.unlink(entry.manifest.id);

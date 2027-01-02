@@ -1,5 +1,5 @@
+import { bytesOfBase64 } from '@ruimte/contracts/base64';
 import { useEffect, useRef } from 'react';
-import { decodeBase64 } from '@/transport-api/piece';
 
 /* A picture a machine sent as base64, drawn as it is decoded, so the one before it stays until then. */
 export function PictureCanvas({ image, type, className }: { image: string; type: 'image/jpeg' | 'image/png'; className?: string }) {
@@ -8,7 +8,7 @@ export function PictureCanvas({ image, type, className }: { image: string; type:
     useEffect(() => {
         let current = true;
 
-        createImageBitmap(new Blob([decodeBase64(image)], { type })).then(
+        createImageBitmap(new Blob([bytesOfBase64(image)], { type })).then(
             (bitmap) => {
                 const target = canvas.current;
 

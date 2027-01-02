@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
-import { openArtifact } from '@/output/open';
 import { useEndpoints } from '@/state/endpoints';
+import { openArtifact } from '@/state/open-artifact';
 import { useProject } from '@/state/project';
 
 /* `versionId` null follows the newest version, as the Output view does; `shown` is the version the person clicked, `machineId` as in `openArtifact`. */

@@ -115,15 +115,15 @@
             "label": "Needs you across projects",
             "description": "Also shows what waits for you in your other open projects."
         },
-        "subagents": {
-            "label": "Sub-agents in the sidebar",
-            "description": "Lists the sub-agents of a chat under it."
-        },
         "dock": {
             "label": "Show dock",
             "description": "The bar under a canvas or drawing.",
             "always": "Always",
             "edge": "Near the bottom edge"
+        },
+        "subagents": {
+            "label": "Sub-agents in the sidebar",
+            "description": "Lists the sub-agents of a chat under it."
         }
     },
     "editor": {
@@ -926,7 +926,6 @@
             "line": "Line (6)",
             "freehand": "Freehand (7)",
             "text": "Text (8)",
-            "note": "Sticky note (9)",
             "eraser": "Eraser (0)",
             "keepTool": "Keep tool after drawing",
             "lock": "Lock or unlock selection",
@@ -935,7 +934,8 @@
             "sendToBack": "Send to back",
             "snap": "Toggle grid snapping while dragging",
             "copy": "Copy selection",
-            "paste": "Paste into drawing"
+            "paste": "Paste into drawing",
+            "note": "Sticky note (9)"
         },
         "panels": {
             "toggle": "Toggle last panel"
@@ -1197,7 +1197,6 @@
             "mcp": "External MCP",
             "address": "On this machine at",
             "notListening": "Not running. Another app may be using its port.",
-            "loadFailed": "Could not load the clients.",
             "create": "New bearer",
             "client": "Client",
             "kind": "Kind",
@@ -1218,7 +1217,8 @@
             "more": "More for {{label}}",
             "revoke": "Revoke",
             "revokeTitle": "Revoke {{label}}?",
-            "revokeText": "It loses access right away. Agents it started keep running."
+            "revokeText": "It loses access right away. Agents it started keep running.",
+            "loadFailed": "Could not load the clients."
         },
         "tier": {
             "read": "Read",
@@ -1254,10 +1254,10 @@
             "ceiling": "Highest agent mode",
             "expiry": "Expires",
             "expiryOption": {
-                "never": "Never",
                 "30": "In 30 days",
                 "90": "In 90 days",
-                "365": "In a year"
+                "365": "In a year",
+                "never": "Never"
             },
             "approvals": "Approve on your behalf",
             "approvalsWarning": "The client can then run any command on this machine as you."
@@ -1276,11 +1276,6 @@
         }
     },
     "agents": {
-        "useBrowsers": {
-            "label": "Agents can use browsers",
-            "rowLabel": "Agents on {{machine}} can use browsers",
-            "description": "Agents can open pages in empty browsers of their own, which you watch in the chat. Turning this off closes the ones that are open."
-        },
         "deleteAnyView": {
             "label": "Agents may delete any view or node",
             "rowLabel": "Agents on {{machine}} may delete any view or node",
@@ -1357,6 +1352,10 @@
                 "label": "Remind me after",
                 "description": "Of work without a break."
             }
+        },
+        "notificationChannels": {
+            "label": "Notify through {{title}}",
+            "description": "Also sends what your phone would get, when an agent needs you, finishes or reaches a usage limit. It waits while you are at this computer."
         },
         "notify": {
             "title": "Notify me about",
@@ -1469,7 +1468,6 @@
             },
             "off": "Without this, {{provider}} terminals show no status or alerts. Chats still do.",
             "files": "Ruimte writes to:",
-            "filesFailed": "Could not read which files this changes: {{reason}}",
             "allow": "Allow",
             "deny": "Don't allow",
             "keep": "Keep",
@@ -1492,7 +1490,13 @@
                 "missing": "File not found",
                 "refused": "Left alone because Ruimte cannot read this file",
                 "failed": "Failed: {{message}}"
-            }
+            },
+            "filesFailed": "Could not read which files this changes: {{reason}}"
+        },
+        "useBrowsers": {
+            "label": "Agents can use browsers",
+            "rowLabel": "Agents on {{machine}} can use browsers",
+            "description": "Agents can open pages in empty browsers of their own, which you watch in the chat. Turning this off closes the ones that are open."
         }
     },
     "chats": {
@@ -1727,14 +1731,6 @@
             "reveal": "Show in Finder",
             "failed": "Could not show {{name}} in Finder."
         },
-        "agentScreen": {
-            "label": "Separate screen for agents",
-            "description": "Apps an agent opens go to a screen you do not see, and keep working when you switch Spaces. Follow them in the chat.",
-            "problem": {
-                "sharedSpaces": "Turn on \"Displays have separate Spaces\" in System Settings › Desktop & Dock first.",
-                "unsupported": "Not available on this version of macOS."
-            }
-        },
         "restartNote": "Screen Recording works once you return to this window.",
         "checkAgain": "Check again",
         "remote": "Allow these on {{machine}} itself, under Privacy & Security in System Settings.",
@@ -1758,6 +1754,14 @@
             "description": "Agents can only use apps on a computer that runs a machine. Run one here first.",
             "reason": "Run a machine on this computer first",
             "setUp": "Set up a machine…"
+        },
+        "agentScreen": {
+            "label": "Separate screen for agents",
+            "description": "Apps an agent opens go to a screen you do not see, and keep working when you switch Spaces. Follow them in the chat.",
+            "problem": {
+                "sharedSpaces": "Turn on \"Displays have separate Spaces\" in System Settings › Desktop & Dock first.",
+                "unsupported": "Not available on this version of macOS."
+            }
         }
     },
     "identity": {
@@ -1770,7 +1774,6 @@
         "saveFailed": "The machine could not save the change"
     },
     "machine": {
-        "connecting": "Connecting…",
         "notAnswering": "Not answering. You can change this once the machine is back.",
         "toast": {
             "saveFailed": "{{machine}} could not save the change",
@@ -1842,10 +1845,6 @@
                     "problem": "The relay refuses the machine, so devices on some networks cannot connect.",
                     "fix": "Try again later. If you run the connection service yourself, check the secret of its relay."
                 },
-                "turnFull": {
-                    "problem": "The relay is full, so devices on some networks may not connect.",
-                    "fix": "The machine tries again by itself."
-                },
                 "udpBlocked": {
                     "problem": "This network blocks the direct route, so connections are slower.",
                     "fix": "Allow outgoing UDP on this network, at least to port 3478."
@@ -1868,6 +1867,10 @@
                 },
                 "unknown": {
                     "problem": "Something is wrong that this version of Ruimte does not know: {{cause}}."
+                },
+                "turnFull": {
+                    "problem": "The relay is full, so devices on some networks may not connect.",
+                    "fix": "The machine tries again by itself."
                 }
             }
         },
@@ -1986,7 +1989,8 @@
                 "text": "Tasks from {{machine}} stop here, and it can no longer give tasks in this project. The files and worktrees stay.",
                 "action": "Unlink"
             }
-        }
+        },
+        "connecting": "Connecting…"
     },
     "machineDialog": {
         "availableWhenAnswering": "Available once the machine answers",
@@ -2125,12 +2129,19 @@
             "enterCode": "Enter code",
             "short": "Add"
         },
+        "devcontainer": {
+            "label": "Open a folder in a dev container",
+            "description": "Ruimte starts the folder's dev container with Docker on this computer and puts a machine in it. Then you open the folder on that machine.",
+            "signedOut": "Sign in first. The new machine joins the account you are signed in to.",
+            "action": "Choose folder",
+            "nothing": "{{folder}} has no devcontainer.json that Ruimte can start."
+        },
         "listLabel": "Account and machines",
         "failed": "Could not show the account settings",
         "thisComputer": {
             "row": "This computer",
-            "none": "Only connects to your machines",
-            "subtitle": "Ruimte only connects to the machines on your account.",
+            "none": "Only containers and your machines",
+            "subtitle": "Ruimte works only with containers and the machines on your account. No projects or agents run on this computer itself.",
             "setUp": {
                 "label": "Run a machine on this computer",
                 "description": "Run projects, terminals and agents here, and open them from your other computers and your phone. Ruimte restarts once.",
@@ -2141,6 +2152,80 @@
                 "description": "Every window closes and opens again. Agents on your other machines continue.",
                 "action": "Restart",
                 "failed": "Could not restart Ruimte. Try again."
+            }
+        },
+        "sources": {
+            "title": "From {{source}}",
+            "subtitle": "{{place}}, from {{source}}",
+            "stop": "Stop",
+            "row": {
+                "idle": "Not started",
+                "running": "A machine runs here",
+                "preparing": "Getting ready",
+                "held": "Waits for your approval",
+                "starting": "Starting",
+                "joining": "Joining your account",
+                "done": "Started",
+                "failed": "Did not start",
+                "stopped": "Stopped",
+                "unknown": "Unknown state"
+            },
+            "unknown": {
+                "label": "This version of Ruimte cannot show how far the start is",
+                "description": "Update Ruimte to follow it."
+            },
+            "start": {
+                "label": "Start a machine here",
+                "description": "You see what runs on this computer before anything starts.",
+                "action": "Start"
+            },
+            "running": {
+                "label": "A machine already runs here",
+                "description": "Once it is on your account, it is in the list of machines."
+            },
+            "preparing": {
+                "label": "Asking {{source}} what to run"
+            },
+            "held": {
+                "title": "Run this on this computer?",
+                "description": "\"{{source}}\", from an extension, read this from a file in this project. Nothing runs until you approve it, and a change to that file asks you again.",
+                "read": "\"{{source}}\", from an extension, read this from {{folder}}. Nothing runs until you approve it, and a change there asks you again.",
+                "join": "Put the new machine on your account",
+                "ask": "These run one after another, in this order.",
+                "joins": "Your approval also puts the new machine on your account.",
+                "approve": "Approve and start",
+                "cancel": "Cancel"
+            },
+            "starting": {
+                "label": "Starting the machine"
+            },
+            "joining": {
+                "label": "Putting the new machine on your account",
+                "signIn": {
+                    "label": "Sign in to put the new machine on your account",
+                    "description": "The machine runs. Sign in to your account in this app, and Ruimte adds it."
+                },
+                "failed": {
+                    "label": "The new machine is not on your account yet",
+                    "retry": "Try again"
+                }
+            },
+            "done": {
+                "label": "The machine runs",
+                "description": "Once it is on your account, it is in the list of machines.",
+                "joined": "It is on your account, in the list of machines. Open it from there.",
+                "opens": "It is on your account. Open {{folder}} on it in this window.",
+                "open": "Open folder"
+            },
+            "failed": {
+                "label": "The machine did not start"
+            },
+            "stopped": {
+                "label": "Stopped",
+                "description": "Ruimte removed nothing the start had made."
+            },
+            "log": {
+                "title": "What it wrote"
             }
         }
     },
@@ -2209,6 +2294,9 @@
         }
     },
     "providers": {
+        "extensionAgent": {
+            "notInstalled": "Not installed"
+        },
         "nanogpt": {
             "description": "Chat with the models in your NanoGPT subscription. It never uses pay as you go.",
             "footer": "The key stays on this machine and is never shown again. You approve every tool a model wants to use.",
@@ -2290,8 +2378,8 @@
                 "pnpm": "Installed with pnpm ({{package}})",
                 "bun": "Installed with Bun ({{package}})",
                 "ruimte": "Installed by Ruimte",
-                "script": "Installed with the maker's installer",
-                "unknown": "Installed some other way"
+                "unknown": "Installed some other way",
+                "script": "Installed with the maker's installer"
             },
             "current": "Version {{version}}.",
             "noVersion": "No version found.",
@@ -2304,11 +2392,6 @@
             "remove": "Remove from this machine",
             "removeDescription": "Chats with {{name}} stay, and work again once you reinstall it.",
             "removeButton": "Remove"
-        },
-        "claudeMemory": {
-            "title": "Memory",
-            "label": "Same memory for every account",
-            "description": "Every Claude account shares one memory per project, also in worktrees. When you turn this off, each account gets its own back."
         },
         "claudeApi": {
             "description": "Chat with Claude on your own API key. Anthropic bills you per token, so keep an eye on your spending there.",
@@ -2344,6 +2427,11 @@
             },
             "noKey": "No API key saved",
             "noCli": "Claude Code is not installed"
+        },
+        "claudeMemory": {
+            "title": "Memory",
+            "label": "Same memory for every account",
+            "description": "Every Claude account shares one memory per project, also in worktrees. When you turn this off, each account gets its own back."
         }
     },
     "extensions": {
@@ -2351,12 +2439,18 @@
         "browse": "Browse store",
         "store": "Store",
         "search": "Search extensions",
-        "clearSearch": "Clear search",
         "storeUnavailable": "The store is not available right now.",
         "storeSoon": "The store opens soon",
         "storeSoonBody": "Until then, use Install from disk for an extension someone shared with you.",
         "fromDisk": "Install from disk",
         "fromDiskBody": "Choose a .rex file. You see what it asks for before you install it.",
+        "tabs": "Parts of its settings",
+        "host": {
+            "label": "Extensions on this computer",
+            "description": "This app has no machine of its own, so it starts one for extensions alone, once one needs it. Start it to develop an extension here.",
+            "running": "It runs, for the extensions that need it and for one you develop here.",
+            "start": "Start"
+        },
         "chooseFile": "Choose file…",
         "reviewed": "reviewed {{date}}",
         "trust": "An extension can do everything you can, on all your machines. Install only what you trust.",
@@ -2366,8 +2460,6 @@
         "machineFailed": "{{name}} is on this computer, but could not be installed on the machine",
         "machineKept": "{{name}} changed on this computer, but not on the machine",
         "installFailed": "{{name}} could not be installed",
-        "changeFailed": "{{name}} could not be changed",
-        "removeFailed": "{{name}} could not be removed",
         "fromFileTrust": "The store has not reviewed this file. It can do everything you can, on all your machines.",
         "fromFileUnreadable": "This file is not an extension pack",
         "fromFileUpdates": "Updates {{name}} to version {{version}} and gives it the data and secrets {{name}} stored.",
@@ -2386,10 +2478,15 @@
         "noPermissions": "Asks for nothing extra.",
         "removeDescription": "Removes it and what it stored from this computer.",
         "groupDevelopment": "In development",
+        "groupTest": "Test extensions",
+        "testExtension": "Test extension",
         "groupInstalled": "Installed",
         "builtIn": "Built-in",
         "development": "Development",
-        "fromDiskBadge": "From disk"
+        "fromDiskBadge": "From disk",
+        "clearSearch": "Clear search",
+        "changeFailed": "{{name}} could not be changed",
+        "removeFailed": "{{name}} could not be removed"
     },
     "mcp": {
         "elsewhere": "Set up the MCP in the app on that machine.",

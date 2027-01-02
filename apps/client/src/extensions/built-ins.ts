@@ -88,7 +88,7 @@ async function start(builtIn: BuiltIn, activate: NonNullable<BuiltIn['activate']
         return;
     }
 
-    const { registerExtension, forgetExtension } = module;
+    const { registerExtension, forgetExtension, speak } = module;
 
     const extension: LoadedExtension = {
         manifest: builtIn.manifest,
@@ -101,7 +101,8 @@ async function start(builtIn: BuiltIn, activate: NonNullable<BuiltIn['activate']
     const current = registerExtension(extension);
 
     try {
-        const entry = await activate();
+        // The entry names its titles by key, so its words are there before it runs.
+        const [entry] = await Promise.all([activate(), speak(extension)]);
 
         if (current()) {
             entry.default();
@@ -149,7 +150,7 @@ function followerOf(builtIn: BuiltIn): (enabled: boolean) => void {
         }
 
         disposers = (builtIn.themes ?? []).map(({ path, theme, thumbnailUrl }) =>
-            contribute('builtInThemes', { id: `${id}/${path}`, extensionId: id, theme, thumbnailUrl })
+            contribute('builtInThemes', { id: `${id}/${path}`, extensionId: id, theme, thumbnailUrl }, { id, builtIn: true })
         );
 
         if (builtIn.activate !== undefined) {
@@ -165,15 +166,21 @@ function followerOf(builtIn: BuiltIn): (enabled: boolean) => void {
 export function defineBuiltIn(builtIn: BuiltIn): () => void {
     const { id } = builtIn.manifest;
     const follow = followerOf(builtIn);
-    const takeOut = contribute('builtIns', {
-        id,
-        manifest: builtIn.manifest,
-        setEnabled: (enabled) => {
-            follow(enabled);
-            writeDisabled(id, !enabled);
+    const takeOut = contribute(
+        'builtIns',
+        {
+            id,
+            manifest: builtIn.manifest,
+            base: '',
+            ...(builtIn.words === undefined ? {} : { words: builtIn.words }),
+            setEnabled: (enabled) => {
+                follow(enabled);
+                writeDisabled(id, !enabled);
+            },
+            ...(builtIn.icon === undefined ? {} : { icon: builtIn.icon })
         },
-        ...(builtIn.icon === undefined ? {} : { icon: builtIn.icon })
-    });
+        { id, builtIn: true }
+    );
 
     followers.set(id, follow);
     follow(!readDisabled().includes(id));

@@ -19,6 +19,6 @@ export async function planDelete(path: string, boundary: WriteBoundary, trash: (
     if (roots.includes(real)) {
         throw new DeleteError('project-root', 'A project folder is removed by closing the project, not from here');
     }
-    assertOpenGround(root, real, path, 'deleted');
+    assertOpenGround(root, real, path, 'deleted', boundary.closed);
     return { run: () => trash(real) };
 }

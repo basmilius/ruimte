@@ -17,7 +17,7 @@ test('a byte upload that replaces a file waits for a text save halfway into it, 
     await writeFile(path, 'one\n');
 
     const boundary = projectBoundary(root, project);
-    const planned = await planByteWrite({ path, within: project, size: 5, replace: true }, boundary);
+    const planned = await planByteWrite({ path, within: project, replace: true }, boundary);
     const inTurnOfFile = write.inTurnOfFile;
     const asked = Promise.withResolvers<void>();
     // A save that opened the file and writes it in place once the upload is at the point where it swaps the file.

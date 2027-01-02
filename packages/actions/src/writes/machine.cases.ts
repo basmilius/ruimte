@@ -103,7 +103,7 @@ export const cases: WriteCases = {
         refused: { 'a negative element': { nodeId: 'device-1', element: -1 }, 'a fractional element': { nodeId: 'device-1', element: 1.5 } }
     },
     'device.swipe': {
-        actors: ['person', 'agent'],
+        actors: ['person', 'agent', 'extension'],
         input: swipe,
         refused: {
             'faster than a finger': { ...swipe, ms: 49 },
@@ -112,12 +112,12 @@ export const cases: WriteCases = {
         }
     },
     'device.button': {
-        actors: ['person', 'agent'],
+        actors: ['person', 'agent', 'extension'],
         input: { nodeId: 'device-1', button: 'home' },
         refused: { 'an empty button': { nodeId: 'device-1', button: '' } }
     },
     'device.type': {
-        actors: ['person', 'agent'],
+        actors: ['person', 'agent', 'extension'],
         input: { nodeId: 'device-1', text: 'ruimte\n' },
         refused: { 'nothing to type': { nodeId: 'device-1', text: '' }, 'past two thousand characters': { nodeId: 'device-1', text: 'x'.repeat(2001) } }
     },
@@ -127,7 +127,7 @@ export const cases: WriteCases = {
         refused: { 'a blank app': { nodeId: 'device-1', app: ' ' }, 'an app id past its limit': { nodeId: 'device-1', app: 'x'.repeat(257) } }
     },
     'device.set': {
-        actors: ['person', 'agent'],
+        actors: ['person', 'agent', 'extension'],
         input: { nodeId: 'device-1', appearance: 'dark', statusBar: 'clean', battery: 40, charging: true, latitude: 52.37, longitude: 4.9 },
         refused: {
             'a battery past full': { nodeId: 'device-1', battery: 101 },
@@ -136,12 +136,12 @@ export const cases: WriteCases = {
         }
     },
     'device.open': {
-        actors: ['person', 'agent'],
+        actors: ['person', 'agent', 'extension'],
         input: { nodeId: 'device-1', url: 'https://ruimte.app' },
         refused: { 'a blank link': { nodeId: 'device-1', url: ' ' } }
     },
     'device.permission': {
-        actors: ['person', 'agent'],
+        actors: ['person', 'agent', 'extension'],
         input: { nodeId: 'device-1', app: 'app.ruimte.ios', decision: 'grant', permission: 'camera' },
         refused: {
             'a decision it has not': { nodeId: 'device-1', app: 'app.ruimte.ios', decision: 'allow' },
@@ -149,12 +149,12 @@ export const cases: WriteCases = {
         }
     },
     'device.push': {
-        actors: ['person', 'agent'],
+        actors: ['person', 'agent', 'extension'],
         input: { nodeId: 'device-1', app: 'app.ruimte.ios', payload: 'Build is green' },
         refused: { 'nothing to say': { nodeId: 'device-1', app: 'app.ruimte.ios', payload: '' } }
     },
     'device.biometric': {
-        actors: ['person', 'agent'],
+        actors: ['person', 'agent', 'extension'],
         input: { nodeId: 'device-1', event: 'match', sensor: 'face' },
         refused: {
             'an event it has not': { nodeId: 'device-1', event: 'blink' },
@@ -162,17 +162,17 @@ export const cases: WriteCases = {
         }
     },
     'device.clipboard': {
-        actors: ['person', 'agent'],
+        actors: ['person', 'agent', 'extension'],
         input: { nodeId: 'device-1', text: 'héllo' },
         refused: { 'more than a megabyte': { nodeId: 'device-1', text: 'x'.repeat(1_048_577) } }
     },
     'device.install': {
-        actors: ['agent'],
+        actors: ['agent', 'extension'],
         input: { nodeId: 'device-1', path: 'build/Atlas.app' },
         refused: { 'no path': { nodeId: 'device-1', path: '' } }
     },
     'device.media': {
-        actors: ['agent'],
+        actors: ['agent', 'extension'],
         input: { nodeId: 'device-1', paths: ['shots/a.png', 'clips/b.mov'] },
         refused: {
             'no pictures': { nodeId: 'device-1', paths: [] },
@@ -180,12 +180,12 @@ export const cases: WriteCases = {
         }
     },
     'device.terminate': {
-        actors: ['person', 'agent'],
+        actors: ['person', 'agent', 'extension'],
         input: { nodeId: 'device-1', app: 'app.ruimte.ios' },
         refused: { 'a blank app': { nodeId: 'device-1', app: ' ' } }
     },
     'device.start': {
-        actors: ['person', 'agent'],
+        actors: ['person', 'agent', 'extension'],
         input: { nodeId: 'sim-1' },
         refused: { 'no device': { nodeId: '' } }
     },

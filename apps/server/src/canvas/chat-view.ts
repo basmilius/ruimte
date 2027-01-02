@@ -1,6 +1,7 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import { chatHostOf, isCanvasView, isHiddenChatView, type ProjectCanvasView, type ProjectContent } from '@ruimte/contracts';
 import { isExternalActor } from '../agent-calls/external-caller.ts';
+import { openerOf } from '../opener.ts';
 import { canvasNamed } from './canvases.ts';
 
 /*
@@ -9,8 +10,8 @@ import { canvasNamed } from './canvases.ts';
  * is its to read and operate. A chat an inline edit runs in is no such chat.
  */
 export function isChatView(content: Pick<ProjectContent, 'views'>, caller: string): boolean {
-    // A client elsewhere has no node, so no line can run to it: it names a canvas with view, as a chat that is a view of its own does.
-    if (isExternalActor(caller)) {
+    // A client elsewhere and an extension have no node, so no line can run to one: each names a canvas, as a chat that is a view of its own does.
+    if (isExternalActor(caller) || openerOf(caller).kind === 'extension') {
         return true;
     }
 

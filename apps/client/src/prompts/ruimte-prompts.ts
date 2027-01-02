@@ -14,16 +14,16 @@ import {
 } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { basenameOf } from '@/paths/file-path';
-import { launchApprovalAnswersOf } from '@/prompts/launch-answers';
+import { launchApprovalAnswersOf, type ReadLaunch } from '@/prompts/launch-answers';
 import type { ProposalAnswers, TunnelProposalAnswers } from '@/proposals/answer';
 import type { SecretAnswers, SecretValues } from '@/secrets/answer';
 import { launchApprovalPromptId } from '@/state/launch-approvals';
 
 /*
  * What Ruimte asks beside a chat's own prompts. The machine asks, and not the CLI, for an agent to
- * operate an app, for its browser to reach public addresses, for a secret, about an agent's suggestion to make its chat a project or to change
- * a hostname of the machine's tunnel, before an agent's merge runs the repository's hooks, and before a
- * held launch runs a command of the project. A terminal whose TUI waits is answered only in that TUI.
+ * operate an app, for its browser to reach public addresses, for a secret, about an agent's
+ * suggestion to make its chat a project or to change a hostname of the machine's tunnel, before an
+ * agent's merge runs the repository's hooks, and before a held launch runs a command of the project. A terminal whose TUI waits is answered only in that TUI.
  */
 type RuimtePromptData =
     | { kind: 'computer-approval'; request: ComputerApproval }
@@ -65,6 +65,11 @@ export const SECRET_DECLINE = 'decline';
 
 /* The yes of a tunnel, merge or browser card, which the machine runs. */
 export const PROPOSAL_CONFIRM = 'confirm';
+
+/* The yes of a launch card that also approves the other launches the person read: the digest of each by its id. */
+export function approveWithAction(others: readonly ReadLaunch[]): PromptAction {
+    return { kind: 'answer', answers: Object.fromEntries(others.map(({ launchId, digest }) => [launchId, digest])) };
+}
 
 export interface RuimtePrompt extends HostPrompt {
     data: RuimtePromptData;
@@ -280,6 +285,10 @@ export async function answerRuimtePrompt(
         } else if (launchAnswers !== undefined && accepts) {
             // A launch that changed since the card asked throws the machine's sentence, which the card shows.
             accepted = await launchAnswers.approve(endpointId, approval);
+        } else if (launchAnswers !== undefined && action.kind === 'answer') {
+            const others = Object.entries(action.answers).map(([launchId, digest]) => ({ launchId, digest }));
+
+            accepted = await launchAnswers.approve(endpointId, approval, others);
         }
     } else if (data.kind === 'project-proposal') {
         // Review opens the dialog from the card itself; only a no reaches the machine from here.

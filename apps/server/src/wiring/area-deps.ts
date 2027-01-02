@@ -7,7 +7,7 @@ import { continueOn } from '../chat/continue-on.ts';
 import { ExternalChatSessions, ownSessionSources } from '../chat/external.ts';
 import { chatForkDeps, forkChat, readForkInfo, readHandoff } from '../chat/fork.ts';
 import { ChatImageFiles } from '../chat/image-files.ts';
-import { chatsLocatedIn, chatsOfViews, chatThreadsOf, ProjectChatSearch } from '../chat/project-search.ts';
+import { projectChatSearch } from '../chat/project-search.ts';
 import { storedHiddenChats } from '../chat/stored-hidden-chats.ts';
 import { grepFiles } from '../fs/grep.ts';
 import { readServedFile } from '../fs/read.ts';
@@ -119,6 +119,7 @@ export function chatDeps(input: AreaInput): ChatDeps {
 
     return {
         manager: chats,
+        newChatMode: stores.newChatMode,
         providers: providers.providers,
         beforeKill: (chatId) => stores.lifecycle.emit('closed', chatId),
         stopNode: work.endChildren.stopNode,
@@ -180,12 +181,7 @@ export function chatSearchDeps(input: AreaInput): ChatSearchDeps {
 
     return {
         project: projectSearch(input, holds),
-        search: new ProjectChatSearch({
-            holds,
-            // The same rule holdsProject applies: a chat id written into this project's file may be another project's chat.
-            chatsOf: (projectId) => chatsLocatedIn(chatsOfViews(store.index.viewsOf(projectId) ?? []), projectId, (chatId) => store.index.locate(chatId)),
-            ...chatThreadsOf(chats)
-        }),
+        search: projectChatSearch(store.index, chats, holds),
         external: new ExternalChatSessions({
             holds,
             folderOf: (projectId) => store.index.folderOf(projectId),

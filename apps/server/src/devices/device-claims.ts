@@ -44,22 +44,13 @@ export class DeviceClaims {
      * `kept` says a person paused the holder on this device, which it then keeps however long that takes.
      */
     take(caller: string, device: Target, kept: boolean): void {
-        const key = deviceKey(device);
-        const claim = this.claims.get(key);
+        this.refuseHeld(caller, device, kept);
+        this.claims.set(deviceKey(device), { caller, usedAt: this.now() });
+    }
 
-        if (claim !== undefined && claim.caller !== caller) {
-            const idle = this.now() - claim.usedAt;
-
-            if (kept || idle < CLAIM_IDLE_MS) {
-                throw new CodedError('device-in-use', `Another agent used ${device.name} ${usedAgo(idle)}, and a device takes one agent at a time`, [
-                    kept
-                        ? 'note\tPick another device with device_list: a person holds that agent on this one, so it stays taken until they let it go on'
-                        : `note\tPick another device with device_list, or call again later: this one is free once that agent ends or leaves it alone for ${CLAIM_IDLE_MS / 60_000} minutes`
-                ]);
-            }
-        }
-
-        this.claims.set(key, { caller, usedAt: this.now() });
+    /* Refuses while an agent holds the device, for an extension, which operates one without claiming it. */
+    assertFree(device: Target, kept: boolean): void {
+        this.refuseHeld(null, device, kept);
     }
 
     /* Counts as use for as long as a step runs, for one that outlasts its call by minutes. */
@@ -68,6 +59,24 @@ export class DeviceClaims {
 
         if (this.claims.get(key)?.caller === caller) {
             this.claims.set(key, { caller, usedAt: this.now() });
+        }
+    }
+
+    private refuseHeld(caller: string | null, device: Target, kept: boolean): void {
+        const claim = this.claims.get(deviceKey(device));
+
+        if (claim === undefined || claim.caller === caller) {
+            return;
+        }
+
+        const idle = this.now() - claim.usedAt;
+
+        if (kept || idle < CLAIM_IDLE_MS) {
+            throw new CodedError('device-in-use', `Another agent used ${device.name} ${usedAgo(idle)}, and a device takes one agent at a time`, [
+                kept
+                    ? 'note\tPick another device with device_list: a person holds that agent on this one, so it stays taken until they let it go on'
+                    : `note\tPick another device with device_list, or call again later: this one is free once that agent ends or leaves it alone for ${CLAIM_IDLE_MS / 60_000} minutes`
+            ]);
         }
     }
 

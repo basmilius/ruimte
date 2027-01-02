@@ -1,7 +1,7 @@
 import { DEVICE_IMPORT_CAPTURE_MAX_BYTES, type DeviceCaptureResult, type DeviceInfo } from '@ruimte/contracts';
+import { base64Of } from '@ruimte/contracts/base64';
 import i18next from 'i18next';
 import { createViewAction, placeViewOnCanvasAction } from '@/action-port/person-actions';
-import { base64Of } from '@/base64';
 import { captureFileName } from '@/capture/capture-file';
 import { recordingKey, useDevices } from '@/clients/devices/state';
 import { downloadBlob } from '@/download';

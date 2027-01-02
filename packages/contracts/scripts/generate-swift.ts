@@ -1462,6 +1462,23 @@ function word(path: (string | number)[], name: string, value: string) {
     return { kind: 'unknown-word', path, name, word: value };
 }
 
+const sourcedLaunchFixture = {
+    id: 'dev.harbor:compose:web',
+    name: 'web',
+    kind: 'future-kind',
+    command: 'bun dev',
+    source: { extension: 'dev.harbor', id: 'compose', title: 'Harbor' }
+};
+const machineCandidateFixture = {
+    source: { extension: 'dev.harbor', id: 'machine', title: 'Harbor' },
+    id: 'workbench',
+    title: 'workbench',
+    place: 'harbor/workbench:1',
+    running: false,
+    state: 'future-state',
+    lines: [],
+    join: 'future-join'
+};
 const homeCardFixture = {
     id: 'builds',
     column: 'first',
@@ -1476,6 +1493,18 @@ function homeFixture(cards: object[], devices: object[]) {
 }
 
 const tolerated = [
+    {
+        schema: 'request.launches.read.result',
+        input: { rev: 1, launches: [], approved: [], sourced: [sourcedLaunchFixture] },
+        output: { rev: 1, launches: [], approved: [], sourced: [sourcedLaunchFixture] },
+        degraded: [word(['sourced', 0, 'kind'], 'SourcedLaunchKind', 'future-kind')]
+    },
+    {
+        schema: 'request.extension.machineList.result',
+        input: { candidates: [machineCandidateFixture] },
+        output: { candidates: [machineCandidateFixture] },
+        degraded: [word(['candidates', 0, 'state'], 'MachineStartState', 'future-state'), word(['candidates', 0, 'join'], 'MachineStartJoin', 'future-join')]
+    },
     {
         schema: 'request.chat.attach.result',
         input: { ...attachBase, items: [...chatItemsFixture, ...futureItems, placeless] },

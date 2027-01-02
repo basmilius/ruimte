@@ -1,9 +1,9 @@
-import { defineCanvasOverlay, defineExtensionSettings, defineWidget, storage } from '@ruimte/extension/client';
+import { defineCanvasOverlay, defineExtensionSettings, defineWidget, storage, type Text } from '@ruimte/extension/client';
 import { PET_SETTINGS_KEY, usePetSettings } from './pet-settings';
 import { petSpritesChanged, PET_SPRITES_KEY } from './sprites-key';
 
-function row(id: string): { id: string; label: string; description: string } {
-    return { id: `pets.${id}`, label: `pets.${id}.label`, description: `pets.${id}.description` };
+function row(id: string): { id: string; label: Text; description: Text } {
+    return { id: `pets.${id}`, label: { t: `pets.${id}.label` }, description: { t: `pets.${id}.description` } };
 }
 
 defineExtensionSettings({
@@ -12,8 +12,8 @@ defineExtensionSettings({
         group: 'workspace',
         after: 'extensions',
         icon: 'paw-print',
-        label: 'section.label',
-        description: 'section.description',
+        label: { t: 'section.label' },
+        description: { t: 'section.description' },
         search: ['enabled', 'place', 'inViews', 'subagents', 'visitor', 'beam', 'sprite', 'custom', 'agents'].map(row)
     }
 });
@@ -26,5 +26,5 @@ defineCanvasOverlay({
 defineCanvasOverlay({ id: 'pets-roaming', component: () => import('./canvas/CanvasPets').then((module) => ({ default: module.CanvasRoamingPets })) });
 defineWidget({ id: 'pets-view', slots: { viewAccessory: true }, component: () => import('./ViewPetWidget') });
 // Another window that changes the settings or the figures a person added, which this one follows.
-storage.watch(PET_SETTINGS_KEY, () => usePetSettings.getState().reload());
-storage.watch(PET_SPRITES_KEY, petSpritesChanged);
+storage.computer.watch(PET_SETTINGS_KEY, () => void usePetSettings.getState().reload());
+storage.computer.watch(PET_SPRITES_KEY, petSpritesChanged);

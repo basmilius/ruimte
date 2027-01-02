@@ -21,7 +21,6 @@
         "promptLoading": "Lezen wat het vraagt…",
         "promptFailed": "Kon niet lezen wat het vraagt. Open het om te antwoorden.",
         "incomplete": "Deze lijst mist misschien iets.",
-        "routineRun": "Routine",
         "targetGone": "Deze weergave of sessie is weg.",
         "source": {
             "ready": "Actueel",
@@ -37,19 +36,20 @@
         "newView": "Nieuwe weergave",
         "separator": "Scheiding",
         "separatorLabel": "Label (optioneel)",
+        "routineRun": "Routine",
         "subagent": "Sub-agent"
     },
     "snooze": {
         "action": "Snoozen",
         "unsnooze": "Snooze opheffen",
         "until": "Gesnoozed tot {{time}}",
-        "failed": "Kon niet snoozen",
-        "unsnoozeFailed": "Kon de snooze niet opheffen",
         "choices": {
             "ten-minutes": "10 minuten",
             "hour": "1 uur",
             "tomorrow": "Morgen"
-        }
+        },
+        "failed": "Kon niet snoozen",
+        "unsnoozeFailed": "Kon de snooze niet opheffen"
     },
     "panel": {
         "fallback": "Paneel",
@@ -79,12 +79,12 @@
         "retrying": "Probeert {{machine}} opnieuw te bereiken…",
         "silent": "{{machine}} antwoordt niet. Misschien slaapt hij.",
         "openAnother": "Ander project openen",
+        "restart": "Machine herstarten",
         "leaveUnsaved": {
             "title": "Weggaan zonder op te slaan?",
             "description": "Kon je laatste wijzigingen aan dit project niet opslaan. Als je weggaat, raak je ze kwijt.",
             "confirm": "Weggaan zonder opslaan"
-        },
-        "restart": "Machine herstarten"
+        }
     },
     "signIn": {
         "signInWith": "Inloggen met {{provider}}",
@@ -131,8 +131,8 @@
         "ends_other": "Dat beëindigt {{count}} draaiende terminals en agents.",
         "pendingLine": "Ruimte is bijgewerkt. Deze machine herstart zodra er niets meer draait.",
         "restartNow": "Nu herstarten",
-        "restartFailed": "Kon deze machine niet herstarten",
-        "whenIdle": "Zodra het stil is"
+        "whenIdle": "Zodra het stil is",
+        "restartFailed": "Kon deze machine niet herstarten"
     },
     "breakReminder": {
         "title": "Tijd voor een pauze?",
@@ -144,8 +144,8 @@
         "finished": "Klaar",
         "limit": "Gestopt op een verbruikslimiet",
         "error": "Gestopt met een fout",
-        "overload": "Gestopt, het model is overbelast",
         "needsYou": "Wacht op jou",
+        "fromExtension": "{{name}} (extensie): {{title}}",
         "asks": {
             "command": "Wil uitvoeren: {{detail}}",
             "commandBare": "Wil een commando uitvoeren",
@@ -156,7 +156,8 @@
             "question": "Vraagt: {{detail}}",
             "questionBare": "Stelt een vraag",
             "more": "{{line}} (+{{count}} meer)"
-        }
+        },
+        "overload": "Gestopt, het model is overbelast"
     },
     "browse": {
         "machineSilent": "Die machine antwoordt niet",
@@ -177,16 +178,16 @@
         "working": "Agents aan het werk",
         "workingCount_one": "{{count}} agent aan het werk",
         "workingCount_other": "{{count}} agents aan het werk",
-        "nextFailed": "Volgende agent die mislukte terwijl je weg was",
-        "nextFinished": "Volgende agent die klaar was terwijl je weg was"
+        "nextFinished": "Volgende agent die klaar was terwijl je weg was",
+        "nextFailed": "Volgende agent die mislukte terwijl je weg was"
     },
     "measure": {
         "built": "Meetscène staat klaar",
         "recording": "Meet tot de volgende kopie",
         "copied": "Metingen als JSON gekopieerd",
-        "copyFailed": "Kon de metingen niet kopiëren. Ze staan in de ontwikkelaarsconsole.",
         "failed": "Kon de meetscène niet bouwen",
-        "noMachine": "Dit venster heeft geen machine om hem op te bouwen"
+        "noMachine": "Dit venster heeft geen machine om hem op te bouwen",
+        "copyFailed": "Kon de metingen niet kopiëren. Ze staan in de ontwikkelaarsconsole."
     },
     "toasts": {
         "deletedView": "Weergave \"{{name}}\" verwijderd",
@@ -232,15 +233,6 @@
         "title": "Weggaan met niet-opgeslagen wijzigingen?",
         "description": "Het project is op schijf gewijzigd, dus je wijzigingen zijn niet opgeslagen. Los het conflict op om ze te houden.",
         "confirm": "Toch weggaan"
-    },
-    "unsavedWork": {
-        "title": "{{name}} verwijderen met niet-opgeslagen wijzigingen?",
-        "confirm": "Toch verwijderen",
-        "lost": "Niet opgeslagen, en weg als je doorgaat: {{names}}.",
-        "project": "wijzigingen in {{name}}",
-        "unlisted": "een project dat niet meer in je lijst staat",
-        "more_one": "{{names}} en nog {{count}}",
-        "more_other": "{{names}} en nog {{count}}"
     },
     "viewDialogs": {
         "newBrowser": {
@@ -304,14 +296,14 @@
         "baseEmpty": "Typ een branch, tag of commit om vanaf te beginnen.",
         "noProvider": "Installeer eerst een agent zoals Claude Code of Codex op deze machine.",
         "model": "Model",
-        "account": "Account",
-        "accountOf": "{{provider}}-account",
-        "defaultAccount": "Standaard",
         "start": "Starten",
         "starting": "Bezig met starten…",
         "failed": "Kon de chat niet starten",
         "noCanvas": "Open een canvas om de chat op te zetten.",
-        "severalRepos": "Deze map bevat meerdere repositories. Vraag een chat om een agent in een worktree te starten, dan krijgt die er van elk een."
+        "severalRepos": "Deze map bevat meerdere repositories. Vraag een chat om een agent in een worktree te starten, dan krijgt die er van elk een.",
+        "account": "Account",
+        "accountOf": "{{provider}}-account",
+        "defaultAccount": "Standaard"
     },
     "cellToolbar": {
         "view": "Weergave",
@@ -342,9 +334,9 @@
             "inProgress": "Bezig",
             "preview": "Voorbeeld van {{name}}",
             "gone": "De map van het design is weg.",
+            "close": "Sluiten",
             "keep": "Bewaren als design",
-            "kept": "Naar weergave",
-            "close": "Sluiten"
+            "kept": "Naar weergave"
         },
         "pageChanged": "Aangepast {{ago}}",
         "loading": "Het design lezen…",
@@ -354,7 +346,6 @@
         "noFolder": "Open dit project op de machine waar de map staat.",
         "failed": "Het design kon niet worden getoond.",
         "failedAction": "Het design kon dat niet doen",
-        "addFailed": "Kon het design niet toevoegen",
         "listFailed": "De pagina's konden niet worden gelezen. {{reason}}",
         "pageTooLarge": "Deze pagina is {{size}}. De grens is {{limit}}.",
         "pageNotText": "{{name}} is geen tekstbestand.",
@@ -389,9 +380,9 @@
             "send": "Versturen"
         },
         "chats": {
+            "new": "Nieuwe chat",
             "title": "Chats",
             "all": "Alle chats",
-            "new": "Nieuwe chat",
             "elsewhere": {
                 "needs-you": "Een andere chat heeft je nodig",
                 "error": "Een andere chat heeft een fout",
@@ -419,7 +410,8 @@
             "exportHint": "Bewaar deze pagina als één HTML-bestand",
             "implement": "Implementeren",
             "implementHint": "Start een chat die deze pagina in het project bouwt"
-        }
+        },
+        "addFailed": "Kon het design niet toevoegen"
     },
     "viewKinds": {
         "canvas": "Canvas",
@@ -580,8 +572,8 @@
             "suggested": "Voorgesteld",
             "suggestedNote": "Mappen die een workspace-bestand van dit project noemt.",
             "failed": "Kon de repositories van dit project niet wijzigen",
-            "unread": "Kon de repositories van dit project niet lezen",
-            "unsupported": "Werk Ruimte op deze machine bij om repositories toe te voegen."
+            "unsupported": "Werk Ruimte op deze machine bij om repositories toe te voegen.",
+            "unread": "Kon de repositories van dit project niet lezen"
         },
         "worktrees": {
             "label": "Worktrees",
@@ -682,7 +674,6 @@
         "lookingAtFolder": "De map bekijken…",
         "sharedNote": "De bestanden blijven zoals ze nu zijn. Ruimte vertelt de agent dat ze na deze turn zijn veranderd.",
         "noRepository": "Geen git-repository, dus de fork werkt in dezelfde map.",
-        "folderUnread": "Kon de map niet lezen, dus de fork werkt in dezelfde. {{reason}}",
         "useWorktree": "In een git-worktree werken",
         "branch": "Branch",
         "takeFiles": "Niet-gecommitte bestanden meenemen",
@@ -694,7 +685,8 @@
         "thisMachine": "Deze machine",
         "onMachine": "Een nieuwe chat op {{machine}} krijgt een transcript van deze. Daarna kies je de map.",
         "handoffHere": "Een nieuwe chat hier krijgt een transcript van deze en werkt in de map van dit project. Er wordt niets verstuurd tot je iets schrijft.",
-        "chooseCheckout": "Kies een checkout…"
+        "chooseCheckout": "Kies een checkout…",
+        "folderUnread": "Kon de map niet lezen, dus de fork werkt in dezelfde. {{reason}}"
     },
     "merge": {
         "title": "Worktree mergen",
@@ -707,9 +699,6 @@
         "endedByIt_other": ", en de {{count}} agents die hij opende",
         "endedByThem_one": ", en de agent die zij openden",
         "endedByThem_other": ", en de {{count}} agents die zij openden",
-        "madeBy": "{{name}} deed dit werk.",
-        "stillWorking_one": "{{names}} is er nog aan het werk.",
-        "stillWorking_other": "{{names}} zijn er nog aan het werk.",
         "live_one": "{{names}} staat er nog open en stopt als de worktree weggaat.",
         "live_other": "{{names}} staan er nog open en stoppen als de worktree weggaat.",
         "commitFirst": "Eerst niet-gecommitte bestanden committen",
@@ -739,6 +728,9 @@
         "mergingIn": "{{branch}} mergen in {{repo}}",
         "mergingFailedIn": "Kon {{branch}} niet mergen in {{repo}}",
         "notMerged": "Niet gemerged: {{repos}}.",
+        "madeBy": "{{name}} deed dit werk.",
+        "stillWorking_one": "{{names}} is er nog aan het werk.",
+        "stillWorking_other": "{{names}} zijn er nog aan het werk.",
         "mergeAnyway": "Toch mergen",
         "stopAndMergeAnyway": "Stoppen en toch mergen"
     },
@@ -763,7 +755,9 @@
         "lookingUpMachines": "Je machines opzoeken…",
         "openFolderFirst": "De map van iets waar je aan werkt",
         "connectMachine": "Machine verbinden",
-        "throughAccount": "Via je account"
+        "throughAccount": "Via je account",
+        "devcontainer": "Een map openen in een dev container",
+        "devcontainerHint": "Docker draait hem hier, met een eigen machine"
     },
     "palette": {
         "newAgent": {
@@ -856,7 +850,6 @@
             "keepAwakeWorking": "Computer wakker houden terwijl agents werken",
             "keepAwakeAlways": "Computer altijd wakker houden",
             "toggleFlag": "Vlag zetten of weghalen",
-            "home": "Ga naar Home",
             "newWindow": "Nieuw venster",
             "moveToNewWindow": "Project naar nieuw venster verplaatsen",
             "moveViewToNewWindow": "Weergave naar nieuw venster verplaatsen",
@@ -959,7 +952,6 @@
             "saveAsLiveTemplate": "Selectie opslaan als live-sjabloon",
             "sendAndNewChat": "Versturen en nieuwe chat starten",
             "restartAgentSession": "Agentsessie herstarten",
-            "agentTree": "Sub-agents van deze chat tonen",
             "raiseEffort": "Denkniveau verhogen",
             "lowerEffort": "Denkniveau verlagen",
             "previousMessage": "Vorig bericht dat je stuurde",
@@ -1005,7 +997,6 @@
             "measureCopy": "Meten: resultaten als JSON kopiëren",
             "settings": "Instellingen",
             "launchesEdit": "Launches bewerken…",
-            "launchesBeforeStartOff": "Niets uitvoeren voordat een worktree-chat start",
             "launchesAfterSettleOff": "Niets uitvoeren als een worktree-chat klaar is",
             "attentionQueue": "Aandachtswachtrij openen",
             "chatTextLarger": "Grotere chattekst",
@@ -1013,7 +1004,10 @@
             "chatTextReset": "Standaard chattekstgrootte",
             "captureRecord": "Screenshot of opname van Ruimte maken",
             "captureScreenshot": "Screenshot van Ruimte maken",
-            "captureStop": "Opname stoppen"
+            "captureStop": "Opname stoppen",
+            "home": "Ga naar Home",
+            "agentTree": "Sub-agents van deze chat tonen",
+            "launchesBeforeStartOff": "Niets uitvoeren voordat een worktree-chat start"
         },
         "sections": {
             "recent": "Recent",
@@ -1072,7 +1066,6 @@
         "externalSessions": "Buiten Ruimte begonnen",
         "externalCount_one": "{{count}} sessie buiten Ruimte gestart",
         "externalCount_other": "{{count}} sessies buiten Ruimte gestart",
-        "externalFailed": "Kon de sessies van buiten Ruimte niet tonen",
         "authorPerson": "Jij",
         "authorAgent": "Agent",
         "untitledChat": "Chat zonder titel",
@@ -1082,6 +1075,7 @@
         "resumeFailed": "Kon de sessie niet hervatten",
         "navigate": "Navigeren",
         "browseIn": "Bladeren in {{app}}",
+        "externalFailed": "Kon de sessies van buiten Ruimte niet tonen",
         "project": {
             "label": "Dit project doorzoeken",
             "filter": "Soort resultaat",
@@ -1271,11 +1265,8 @@
         "launchesStopAll": "Alle launches stoppen",
         "launchesOutput": "Output van launch tonen",
         "launchesEdit": "Launches bewerken…",
-        "launchesBeforeStart": "Voordat een worktree-chat start",
-        "launchesBeforeStartOff": "Niets uitvoeren",
         "launchesAfterSettle": "Als een worktree-chat klaar is",
         "launchesAfterSettleOff": "Niets uitvoeren",
-        "home": "Home",
         "newWindow": "Nieuw venster",
         "newChat": "Nieuwe chat",
         "newChatInWorktree": "Nieuwe chat in worktree…",
@@ -1400,7 +1391,6 @@
         "nodeDown": "Node eronder selecteren",
         "sendAndNewChat": "Versturen en nieuwe chat starten",
         "restartAgentSession": "Agentsessie herstarten",
-        "agentTree": "Sub-agents tonen",
         "raiseEffort": "Denkniveau verhogen",
         "lowerEffort": "Denkniveau verlagen",
         "previousMessage": "Vorig bericht dat je stuurde",
@@ -1419,7 +1409,11 @@
         "chatTextReset": "Standaard chattekstgrootte",
         "captureRecord": "Screenshot of opname…",
         "captureScreenshot": "Screenshot maken…",
-        "captureStop": "Opname stoppen"
+        "captureStop": "Opname stoppen",
+        "launchesBeforeStart": "Voordat een worktree-chat start",
+        "launchesBeforeStartOff": "Niets uitvoeren",
+        "home": "Home",
+        "agentTree": "Sub-agents tonen"
     },
     "addToMachine": {
         "title": "Toevoegen aan een andere machine",
@@ -1533,46 +1527,17 @@
         "selectionToChat": "Selectie aan chat toevoegen",
         "askAgent": "Agent vragen"
     },
-    "agentTree": {
-        "title": "Sub-agents",
-        "untitled": "Sub-agent",
-        "branch": "Sub-agents van {{title}}",
-        "finished_one": "{{count}} klaar",
-        "finished_other": "{{count}} klaar",
-        "stopped_one": "{{count}} gestopt",
-        "stopped_other": "{{count}} gestopt",
-        "cost": "≈ {{amount}}",
-        "costFrom": "≈ {{amount}} of meer",
-        "noPrice": "geen prijs",
-        "costUnknown": "kosten onbekend",
-        "stop": "{{title}} stoppen",
-        "stopFailed": "Kon {{title}} niet stoppen",
-        "failedToDraw": "De sub-agents konden niet worden getoond"
-    },
     "attention": {
         "title": "Aandachtswachtrij",
         "project": "Agents in {{project}}",
         "projectLeft": "{{project}}, nog {{count}}",
-        "all": "Alle open projecten",
-        "allLeft": "Alle open projecten, nog {{count}}",
-        "scope": "Tonen",
-        "scopeProject": "Dit project",
-        "scopeAll": "Alle projecten",
-        "showRest_one": "Nog {{shown}} tonen",
-        "showRest_other": "Nog {{shown}} tonen",
-        "openRoutine": "Openen in Routines",
         "answered": "Antwoord verstuurd naar {{title}}",
         "showMore": "Meer tonen",
         "showLess": "Minder tonen",
         "openQueue": "Aandachtswachtrij openen",
         "empty": "Er wacht niets op je.",
         "waiting": "Wacht op jou",
-        "failed": "Mislukt",
-        "silent": "Stil",
-        "paused": "Gepauzeerd",
-        "working": "Aan het werk",
         "finished": "Klaar",
-        "failedTurn": "De laatste turn eindigde met een fout",
         "terminalFinished": "Open de terminal om de output te lezen.",
         "noExcerpt": "Geen agentbericht om te tonen.",
         "openSession": "Sessie openen",
@@ -1594,7 +1559,20 @@
             "needsYou": "{{title}} heeft je nodig",
             "pausedUsage": "{{title}} gepauzeerd op een verbruikslimiet",
             "pausedOverload": "{{title}} gepauzeerd, het model is druk"
-        }
+        },
+        "all": "Alle open projecten",
+        "allLeft": "Alle open projecten, nog {{count}}",
+        "scope": "Tonen",
+        "scopeProject": "Dit project",
+        "scopeAll": "Alle projecten",
+        "showRest_one": "Nog {{shown}} tonen",
+        "showRest_other": "Nog {{shown}} tonen",
+        "openRoutine": "Openen in Routines",
+        "failed": "Mislukt",
+        "silent": "Stil",
+        "paused": "Gepauzeerd",
+        "working": "Aan het werk",
+        "failedTurn": "De laatste turn eindigde met een fout"
     },
     "extensions": {
         "failed": "Deze extensie kon niet worden getoond",
@@ -1604,17 +1582,29 @@
         "saved": "{{name}} opgeslagen",
         "showIn": "Toon in {{app}}",
         "newView": "Nieuwe {{name}}-weergave",
-        "addNode": "{{name}} toevoegen",
-        "showSlots": "Extensieslots tonen",
-        "hideSlots": "Extensieslots verbergen",
         "nodeNeeds": "Hiervoor is een extensie nodig",
+        "removeFile": {
+            "title": "{{name}} naar prullenbak verplaatsen?",
+            "body": "De extensie \"{{extension}}\" vraagt om {{path}} te verwijderen. Het gaat naar de prullenbak op de machine van dit project, waar je het kunt terughalen.",
+            "confirm": "Naar de prullenbak"
+        },
         "removeNodes": {
             "title_one": "{{count}} node verwijderen?",
             "title_other": "{{count}} nodes verwijderen?",
-            "body_one": "{{extension}} vraagt om hem te verwijderen.",
-            "body_other": "{{extension}} vraagt om ze te verwijderen."
+            "items_one": "{{count}} item verwijderen?",
+            "items_other": "{{count}} items verwijderen?",
+            "body_one": "De extensie \"{{extension}}\" vraagt om hem te verwijderen.",
+            "body_other": "De extensie \"{{extension}}\" vraagt om ze te verwijderen."
         },
-        "stopRun": "{{title}} stoppen"
+        "removeView": {
+            "title": "“{{view}}” verwijderen?",
+            "divider": "Deze scheiding verwijderen?",
+            "body": "De extensie \"{{extension}}\" vraagt om hem te verwijderen. Wat erin draait, stopt."
+        },
+        "stopRun": "{{title}} stoppen",
+        "addNode": "{{name}} toevoegen",
+        "showSlots": "Extensieslots tonen",
+        "hideSlots": "Extensieslots verbergen"
     },
     "capture": {
         "rail": {
@@ -1624,10 +1614,6 @@
             "stop": "Opname stoppen",
             "unsaved": "Opname niet opgeslagen",
             "recording": "Opname van {{label}}, {{time}}"
-        },
-        "controls": {
-            "nearLimit": "Stopt zo",
-            "fallingBehind": "Kan haperen"
         },
         "picker": {
             "label": "Kies wat je vastlegt",
@@ -1686,7 +1672,36 @@
             "notKept": "Ruimte kon de screenshot niet kopiëren of opslaan.",
             "notHeld": "Opslaan als werkt alleen voor je laatste screenshot of opname. Kopieer deze uit de map waarin hij staat.",
             "fileGone": "Het bestand staat niet meer waar Ruimte het opsloeg."
+        },
+        "controls": {
+            "nearLimit": "Stopt zo",
+            "fallingBehind": "Kan haperen"
         }
+    },
+    "unsavedWork": {
+        "title": "{{name}} verwijderen met niet-opgeslagen wijzigingen?",
+        "confirm": "Toch verwijderen",
+        "lost": "Niet opgeslagen, en weg als je doorgaat: {{names}}.",
+        "project": "wijzigingen in {{name}}",
+        "unlisted": "een project dat niet meer in je lijst staat",
+        "more_one": "{{names}} en nog {{count}}",
+        "more_other": "{{names}} en nog {{count}}"
+    },
+    "agentTree": {
+        "title": "Sub-agents",
+        "untitled": "Sub-agent",
+        "branch": "Sub-agents van {{title}}",
+        "finished_one": "{{count}} klaar",
+        "finished_other": "{{count}} klaar",
+        "stopped_one": "{{count}} gestopt",
+        "stopped_other": "{{count}} gestopt",
+        "cost": "≈ {{amount}}",
+        "costFrom": "≈ {{amount}} of meer",
+        "noPrice": "geen prijs",
+        "costUnknown": "kosten onbekend",
+        "stop": "{{title}} stoppen",
+        "stopFailed": "Kon {{title}} niet stoppen",
+        "failedToDraw": "De sub-agents konden niet worden getoond"
     },
     "worktreePort": {
         "label": "Poort",

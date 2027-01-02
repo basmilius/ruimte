@@ -1,6 +1,6 @@
 import type { MenuFacts } from '@/commands/menu-context';
 import { chosenLaunchId, offersBeforeStart, worktreeTaskCandidates } from '@/launches/actions';
-import { launchViews } from '@/launches/model';
+import { launchViews, shownLaunches } from '@/launches/model';
 import { useLaunches } from '@/launches/state';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { endpointKey } from '@/state/keys';
@@ -44,7 +44,7 @@ export function launchFacts(): Pick<MenuFacts, 'launches' | 'chosenLaunch' | 'be
     const tasks = worktreeTaskCandidates(document).map((launch) => ({ id: launch.id, name: launch.name }));
 
     return {
-        launches: document.launches.map((launch) => ({
+        launches: shownLaunches(document).map((launch) => ({
             id: launch.id,
             name: launch.name,
             live: views.get(launch.id)?.live === true,

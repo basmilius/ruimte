@@ -11,6 +11,7 @@ import { artifactReport } from '../artifacts/artifact-report.ts';
 import { bestEffort } from '../best-effort.ts';
 import { ChatManager } from '../chat/chat-manager.ts';
 import { MoveJournal } from '../chat/move-journal.ts';
+import { NewChatModeStore } from '../chat/new-chat-mode.ts';
 import { ruimteUiSources, type UiSourceHosts } from '../chat/ui-sources.ts';
 import type { ComputerUse } from '../computer/computer-use.ts';
 import { ComputerUseStore } from '../computer/store.ts';
@@ -86,6 +87,7 @@ export interface AgentStores {
     computerStore: ComputerUseStore;
     /* The chat moves under way, which the next start finishes. */
     chatMoves: MoveJournal;
+    newChatMode: NewChatModeStore;
 }
 
 export async function loadAgentStores(home: string, clock: Clock): Promise<AgentStores> {
@@ -132,7 +134,8 @@ export async function loadAgentStores(home: string, clock: Clock): Promise<Agent
         commandApprovals,
         modeApprovals,
         computerStore,
-        chatMoves
+        chatMoves,
+        newChatMode: new NewChatModeStore(home)
     };
 }
 
@@ -261,6 +264,7 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
             return personModeOf(folder === null ? null : modeApprovals.modeOf(folder, sessionId), chats.composerPreferences.terminalMode());
         },
         checkCwd: bounds.checkCwd,
+        profileFor: (sessionId, cwd) => later.extensions().profileStart(sessionId, cwd),
         claudeTitles,
         codexTitles: { forThread: async (threadId, index) => readTitle(await codexReader.forThread(threadId, index)) },
         accounts: providers.accounts,
@@ -290,7 +294,7 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
             return held ? { items: held.thread.list(), info: held.info } : await chats.readChat(chatId);
         },
         now: () => clock.now(),
-        extensionNode: (extension, type, data) => later.extensions().nodeText(extension, type, data),
+        extensionNode: (extension, nodeId) => later.extensions().nodeText(extension, nodeId),
         browserPage: (browserId) => later.devices().browserDriver.read(browserId),
         devices: () => later.devices().devices.list(),
         chatPlans: (chatId) => plans.read(chatId),
@@ -357,7 +361,8 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
         },
         launches: (projectId) => later.launches().agentHost.list(projectId),
         tasks: (chatId) => tasks.ofParent(chatId),
-        databases: () => later.databases().agents
+        databases: () => later.databases().agents,
+        extensionSources: () => later.extensions().uiSources
     };
     const chatManager: ChatManager = new ChatManager({
         providers: providers.providers,
@@ -427,6 +432,7 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
                 const folder = index().locate(chatId)?.folder;
                 return folder !== undefined && hasDatabaseConnections(folder);
             },
+            extensionUiSources: () => later.extensions().uiSources.listed(),
             modeCeiling: bounds.modeCeiling,
             peerChat: (chatId) => untrusted.node(chatId),
             checkCwd: bounds.checkCwd,

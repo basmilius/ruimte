@@ -1,8 +1,8 @@
 import i18next from 'i18next';
-import { openArtifact } from '@/output/open';
 import { placeProject } from '@/project/sidebar-navigation';
 import { openInNewWindow } from '@/project/windows';
 import { artifactTabKey } from '@/state/files';
+import { openArtifact } from '@/state/open-artifact';
 import { useProject } from '@/state/project';
 import { useToasts } from '@/state/toasts';
 

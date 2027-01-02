@@ -1,4 +1,4 @@
-import { externalActorId } from '@ruimte/contracts';
+import { EXTENSION_ACTOR_PREFIX, externalActorId } from '@ruimte/contracts';
 
 /*
  * Who opened a node, as the daemon keeps it in the lineage and in a hidden agent's record. Every kind but a node is
@@ -15,7 +15,7 @@ export type Opener =
 const ROUTINE_PREFIX = 'routine:';
 const VOICE_PREFIX = 'voice:';
 const PEER_PREFIX = 'peer:';
-const EXTENSION_PREFIX = 'extension:';
+const EXTENSION_PREFIX = EXTENSION_ACTOR_PREFIX;
 const EXTERNAL_PREFIX = externalActorId('');
 
 /* A routine's run chats are opened by it, which keeps them in the project without a canvas. */

@@ -341,6 +341,7 @@
         "refusal": {
             "onlyOnMachine": "Only the app on that machine can add it to an account.",
             "machineHasAccount": "This machine is on another account. Take it off there first, on the machine itself.",
+            "otherAccount": "The machine on this computer is on another account than the one you are signed in to.",
             "listedElsewhere": "This machine is still on another account. Remove it there first, from a device signed in to that account."
         }
     },

@@ -49,8 +49,8 @@
         "waits": "Heeft je nodig sinds {{time}}",
         "held": "Wacht op je goedkeuring",
         "declined": "Geweigerd",
-        "failed": "Mislukt {{time}}",
-        "ended": "Niet gepland"
+        "ended": "Niet gepland",
+        "failed": "Mislukt {{time}}"
     },
     "looks": {
         "done": "Klaar",
@@ -105,14 +105,15 @@
         "label": "Goedkeuringen en runs",
         "approvals": "Wacht op goedkeuring",
         "needsYou": "Heeft je nodig",
-        "failed": "Mislukt",
         "waitsSince": "Sinds {{time}}",
-        "legend": "Wat de blokken betekenen"
+        "legend": "Wat de blokken betekenen",
+        "failed": "Mislukt"
     },
     "approval": {
         "fromOutside": "Toegevoegd via het projectbestand",
         "byAgent": "Toegevoegd door een agent in \"{{title}}\"",
         "byClient": "Toegevoegd door {{title}}",
+        "byExtension": "Toegevoegd door de extensie \"{{title}}\"",
         "deny": "Weigeren",
         "approve": "Goedkeuren",
         "failed": "Kon je antwoord niet naar de machine sturen.",
@@ -178,9 +179,9 @@
         "remove": "Verwijderen",
         "runHeld": "Keur deze routine goed voordat hij kan draaien.",
         "runBusy": "De vorige run is nog niet klaar.",
+        "failed": "De machine kon dit niet doen.",
         "launchHeld": "Keur eerst de launch van deze routine goed.",
-        "launchBusy": "De vorige run loopt nog, of een andere launch gebruikt de poort.",
-        "failed": "De machine kon dit niet doen."
+        "launchBusy": "De vorige run loopt nog, of een andere launch gebruikt de poort."
     },
     "remove": {
         "title": "\"{{title}}\" verwijderen?",
@@ -191,7 +192,6 @@
     "form": {
         "newTitle": "Nieuwe routine",
         "editTitle": "Routine bewerken",
-        "machine": "Machine",
         "project": "Project",
         "kind": "Wat hij uitvoert",
         "title": "Naam",
@@ -240,17 +240,13 @@
         "create": "Routine maken",
         "save": "Opslaan",
         "failed": "Kon de routine niet opslaan.",
+        "outputAgent": "Resultaten gaan naar Output, niet in het project.",
+        "outputPrinted": "Wat hij print, gaat naar Output.",
+        "machine": "Machine",
         "changedMeanwhile": "De routines zijn intussen veranderd. Probeer het opnieuw.",
         "machineAway": "{{machine}} is niet verbonden, dus je kunt nog niet opslaan.",
         "changedElsewhere": "Deze lijst is elders gewijzigd. Opslaan overschrijft wijzigingen aan deze routine.",
-        "saveAnyway": "Toch opslaan",
-        "outputAgent": "Resultaten gaan naar Output, niet in het project.",
-        "outputPrinted": "Wat hij print, gaat naar Output."
-    },
-    "accountTrouble": {
-        "gone": "Dit account staat niet meer op deze machine. Kies een ander.",
-        "off": "Dit account staat uit. Zet het aan of kies een ander.",
-        "offInProject": "Dit project gebruikt dit account niet. Kies een ander."
+        "saveAnyway": "Toch opslaan"
     },
     "detail": {
         "definition": "Wat deze routine doet",
@@ -273,7 +269,6 @@
         "noRunsYet": "Hij heeft nog niet gedraaid.",
         "noRuns": "Er is niets gepland voor deze routine.",
         "firstRun": "Eerste run {{time}}.",
-        "timePassed": "De tijd is voorbij. Klik op Nu uitvoeren om hem te draaien.",
         "version": "v{{number}}",
         "versionOf": "{{title}} v{{number}}",
         "runAt": "Run van {{time}}",
@@ -282,7 +277,8 @@
         "chat": "Chat",
         "output": "Output",
         "runFailed": "Kon deze run niet tonen",
-        "showOnCanvas": "Op canvas tonen"
+        "showOnCanvas": "Op canvas tonen",
+        "timePassed": "De tijd is voorbij. Klik op Nu uitvoeren om hem te draaien."
     },
     "node": {
         "noRoutines": "Werk deze machine bij om routines te gebruiken.",
@@ -314,5 +310,10 @@
         "output": "Output",
         "noVersion": "Deze run heeft geen versie bewaard.",
         "noVersionShowing": "Deze run bewaarde niets. Je ziet de versie van {{date}}."
+    },
+    "accountTrouble": {
+        "gone": "Dit account staat niet meer op deze machine. Kies een ander.",
+        "off": "Dit account staat uit. Zet het aan of kies een ander.",
+        "offInProject": "Dit project gebruikt dit account niet. Kies een ander."
     }
 }

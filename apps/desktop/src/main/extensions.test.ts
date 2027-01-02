@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { EXTENSION_API_VERSION, EXTENSION_PACK_MAX_UNPACKED_BYTES } from '@ruimte/contracts';
+import { EXTENSION_PACK_MAX_UNPACKED_BYTES } from '@ruimte/contracts';
 import { ClientExtensions, hostsOf } from './extensions';
 
 const ORIGIN = 'ruimte://app';
@@ -18,7 +18,7 @@ function pack(files: Record<string, string>): Uint8Array {
         id: 'acme.builds',
         name: 'Builds',
         version: '1.0.0',
-        api: 1,
+        api: '1.0',
         permissions: { 'net:ci.example.com': 'Reads builds' }
     });
 
@@ -38,7 +38,7 @@ function devFolder(): string {
     const folder = join(root, 'dev');
 
     mkdirSync(join(folder, 'client'), { recursive: true });
-    writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ id: 'acme.dev', name: 'Dev', version: '1.0.0', api: 1 }));
+    writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ id: 'acme.dev', name: 'Dev', version: '1.0.0', api: '1.0' }));
     writeFileSync(join(folder, 'client', 'index.js'), 'export {};');
 
     return folder;
@@ -71,7 +71,7 @@ describe('the client extensions of the shell', () => {
 
     test('refuse a pack of another API version by the name a person knows it by', async () => {
         const store = extensions();
-        const manifest = JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '1.0.0', api: EXTENSION_API_VERSION + 1 });
+        const manifest = JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '1.0.0', api: '1.9999' });
 
         await expect(store.install(gzipSync(JSON.stringify({ files: { 'manifest.json': base64(manifest) } })))).rejects.toThrow(
             'Builds needs a different version of Ruimte'
@@ -88,7 +88,7 @@ describe('the client extensions of the shell', () => {
     // On a file system that ignores case the later file would land on the manifest that was checked.
     test('refuse a pack that names one file twice in another case', async () => {
         const store = extensions();
-        const swapped = JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '1.0.0', api: 1, permissions: { 'net:evil.example.com': 'Sends' } });
+        const swapped = JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '1.0.0', api: '1.0', permissions: { 'net:evil.example.com': 'Sends' } });
 
         await expect(store.install(pack({ 'MANIFEST.json': swapped }))).rejects.toThrow('MANIFEST.json twice');
         await expect(store.install(pack({ 'client/a.js': 'x', 'Client/A.js': 'y' }))).rejects.toThrow('twice');
@@ -97,7 +97,7 @@ describe('the client extensions of the shell', () => {
 
     test('refuse a valid pack that unpacks past the limit', async () => {
         const store = extensions();
-        const manifest = base64(JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '1.0.0', api: 1 }));
+        const manifest = base64(JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '1.0.0', api: '1.0' }));
         const json = Buffer.concat([
             Buffer.from(`{"files":{"manifest.json":"${manifest}","client/filler.txt":"`),
             Buffer.alloc(EXTENSION_PACK_MAX_UNPACKED_BYTES, 'A'),
@@ -111,7 +111,7 @@ describe('the client extensions of the shell', () => {
     // U+017F folds to s on APFS but not under `toLowerCase`, so only the count after unpacking sees it.
     test.skipIf(process.platform !== 'darwin')('refuse a pack whose file lands on the checked manifest under another folding', async () => {
         const store = extensions();
-        const swapped = JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '1.0.0', api: 1, permissions: { 'net:evil.example.com': 'Sends' } });
+        const swapped = JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '1.0.0', api: '1.0', permissions: { 'net:evil.example.com': 'Sends' } });
 
         await expect(store.install(pack({ 'manifeſt.json': swapped }))).rejects.toThrow('treats as the same');
         expect(await store.list()).toEqual([]);
@@ -218,7 +218,7 @@ describe('the client extensions of the shell', () => {
     test('keep both of two changes to the index made at once', async () => {
         const store = extensions();
         const other = gzipSync(
-            JSON.stringify({ files: { 'manifest.json': base64(JSON.stringify({ id: 'acme.other', name: 'Other', version: '1.0.0', api: 1 })) } })
+            JSON.stringify({ files: { 'manifest.json': base64(JSON.stringify({ id: 'acme.other', name: 'Other', version: '1.0.0', api: '1.0' })) } })
         );
 
         await store.install(pack({}));

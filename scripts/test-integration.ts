@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 const SUITES = ['default', 'core', 'package', 'devices', 'browsers'] as const;
 type IntegrationSuite = (typeof SUITES)[number];
 
-const EXTENSION_HOST_TESTS = /^extensions\/(?:poc\/)?[^/]+\/test\//;
+const EXTENSION_HOST_TESTS = /^extensions\/(?:(?:poc|dev)\/)?[^/]+\/test\//;
 const DEVICE_TEST = '.device.integration.test.ts';
 const GROUPS: readonly (readonly [suffix: string, suite: IntegrationSuite])[] = [
     [DEVICE_TEST, 'devices'],

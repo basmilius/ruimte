@@ -22,6 +22,7 @@ import { useContextSources } from '@/context/sources';
 import { useDesignTaskRow } from '@/design/design-task-row';
 import { DictationTextarea } from '@/dictation/DictationTextarea';
 import { dictationPreview, dictationRange } from '@/dictation/editor';
+import { useExpandingCommands } from '@/extensions/chat-commands';
 import { saveToOutputActions } from '@/output/save';
 import { useOutputThreadCards } from '@/output/thread-cards';
 import { useChatPlace } from '@/project/use-chat-place';
@@ -40,6 +41,7 @@ import { isComposerShortcut } from '@/surface/terminal-keymap';
  * layer over `CHAT_HOST`.
  */
 export const WORKSPACE_CHAT_HOST: ChatHostLayer = {
+    useExpandingCommands,
     intelligentUi: { openLink: openUiLink, openUrl: openUiUrl },
     isAppShortcut: (event) => isComposerShortcut(event, isApplePlatform()),
     ReadImage,
