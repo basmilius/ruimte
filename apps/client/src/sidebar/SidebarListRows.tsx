@@ -1,7 +1,7 @@
 import { statusLookOf, useSubagentView } from '@adecore/agents-react/chat';
 import { Tooltip, Icon, Kbd, KEY_SHORTCUTS, ListRow, ContextMenu, Menu, SectionLabel, isApplePlatform } from '@adecore/ui';
 import clsx from 'clsx';
-import { ChevronRight, Globe, PanelTop, Pencil, PictureInPicture2, Plus, SquareArrowOutUpRight, Trash, Users } from 'lucide-react';
+import { ChevronRight, Clock, Globe, PanelTop, Pencil, PictureInPicture2, Plus, SquareArrowOutUpRight, Trash, Users } from 'lucide-react';
 import { createContext, useContext, useId, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { renameNodeAction, renameViewAction } from '@/action-port/person-actions';
@@ -55,6 +55,8 @@ import { AgentMarks, AgentTitle, ICON_SLOT, RowIcon } from './AgentRow';
 const ROW = 'w-full gap-2 text-left text-sm';
 
 const ROW_PLAIN = 'text-text-muted hover:bg-surface-hover hover:text-text';
+/* A row that is there only because it waits on a person. */
+const ROW_WAITING = 'text-text hover:bg-surface-hover';
 /* A row with `selected` gets its background from `ListRow`, so only the text is left to set. */
 const ROW_IDLE = 'text-text-muted hover:text-text';
 const SEPARATOR = 'focus-ring flex w-full cursor-default';
@@ -788,6 +790,7 @@ interface PlainRowProps extends RowProps {
     endpointId: string;
     asked: SidebarNode | null;
     snoozable: boolean;
+    waiting?: boolean;
     tooltip?: string;
     expanded?: boolean;
     describedBy?: string;
@@ -804,6 +807,7 @@ function PlainRow({
     endpointId,
     asked,
     snoozable,
+    waiting = false,
     tooltip,
     expanded,
     describedBy,
@@ -829,7 +833,7 @@ function PlainRow({
                 className={clsx(
                     ROW,
                     'group focus-visible:outline-2 focus-visible:outline-accent-on-surface',
-                    inert ? 'cursor-default text-text-faint' : ROW_PLAIN,
+                    inert ? 'cursor-default text-text-faint' : waiting ? ROW_WAITING : ROW_PLAIN,
                     className
                 )}
             >
@@ -868,15 +872,19 @@ function PlainRow({
     );
 }
 
-/* An agent this window has no node of: one of another project, or the run of a routine. */
+/*
+ * An agent this window has no node of: one of another project, or the run of a routine. Under the heading of its
+ * project (`underProject`) a run has the clock of Routines as its icon.
+ */
 export function AgentRow({
     row,
     endpointId,
     inert = false,
+    underProject = false,
     snoozable,
     tabbable,
     onOpen
-}: RowProps & { row: SidebarNodeRow; endpointId: string; inert?: boolean; snoozable: boolean; onOpen(): void }) {
+}: RowProps & { row: SidebarNodeRow; endpointId: string; inert?: boolean; underProject?: boolean; snoozable: boolean; onOpen(): void }) {
     const { node } = row;
     const alertsId = useId();
     const nestedInset = useInset(true);
@@ -891,14 +899,21 @@ export function AgentRow({
             asked={node}
             // Only an agent is put aside; a command or a launch that runs has none.
             snoozable={snoozable && node.run?.answers !== false}
+            waiting={underProject}
             describedBy={describedByAlerts(node, alertsId)}
             tabbable={tabbable}
             onOpen={onOpen}
         >
             <span className={ICON_SLOT}>
-                {node.kind === 'browser' ? <Icon icon={Globe} size={14} /> : <RowIcon id={node.id} kind={node.kind} provider={node.provider} />}
+                {underProject ? (
+                    <Icon icon={Clock} size={14} />
+                ) : node.kind === 'browser' ? (
+                    <Icon icon={Globe} size={14} />
+                ) : (
+                    <RowIcon id={node.id} kind={node.kind} provider={node.provider} />
+                )}
             </span>
-            <AgentTitle node={node} place={viewNameOf(row)} />
+            <AgentTitle node={node} place={viewNameOf(row)} tagged={!underProject} />
             <span className={SNOOZE_MARKS}>
                 <AgentMarks node={node} endpointId={endpointId} alertsId={alertsId} />
             </span>
