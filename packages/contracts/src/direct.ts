@@ -24,7 +24,12 @@ export const DIRECT_BULK_CHANNEL_LABEL = 'ruimte-bulk';
 /* What a daemon names in its challenge beyond the first version of this wire. */
 export const DIRECT_BULK = 'bulk';
 export const DIRECT_RESTART = 'reroute';
-export const DIRECT_ABILITIES = [DIRECT_BULK, DIRECT_RESTART] as const;
+/* The daemon keeps one frame that follows the proof and reads it once it let the client in, which saves a round trip. */
+export const DIRECT_EARLY_FRAME = 'early-frame';
+export const DIRECT_ABILITIES = [DIRECT_BULK, DIRECT_RESTART, DIRECT_EARLY_FRAME] as const;
+
+/* The largest frame either end reads before the handshake is through. */
+export const DIRECT_HANDSHAKE_FRAME_CHARS = 4_096;
 
 /*
  * The first messages on a channel, before a single request is allowed. The channel inherits nothing

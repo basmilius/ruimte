@@ -87,12 +87,6 @@ export async function listProjects(endpointId: string): Promise<ProjectRow[]> {
     return projects.map((summary) => ({ endpointId, summary }));
 }
 
-/* Re-asks every machine whose socket is up and folds the answers in. A machine that is not there keeps its remembered list. */
-async function refreshAllLists(): Promise<void> {
-    const open = openEndpointIds();
-    await Promise.all(open.map((endpointId) => orNull('listProjects', listProjects(endpointId))));
-}
-
 export function primeCachedLists(storage?: KeyValueStorage | null): void {
     const state = useProjectList.getState();
     for (const endpoint of useEndpoints.getState().endpoints) {
@@ -184,21 +178,22 @@ export interface OpenListSource {
 }
 
 /*
- * Asks again whenever the set of open links changes. It only reads the pool, so a machine without a
- * link keeps the list it last answered, and gets asked the moment its link opens for any other reason.
+ * Asks each machine for its list once per link that opens; from then on `project.summary` keeps it. It only
+ * reads the pool, so a machine without a link keeps the list it last answered.
  */
-export function watchOpenLists(source: OpenListSource, refresh: () => void): () => void {
-    const openOf = (): string => openEndpointIds(source).join(',');
-    let open = openOf();
-    refresh();
-    return source.subscribe(() => {
-        const next = openOf();
-        if (next === open) {
-            return;
+export function watchOpenLists(source: OpenListSource, refresh: (endpointId: string) => void): () => void {
+    let open = new Set<string>();
+    const askOpened = (): void => {
+        const before = open;
+        open = new Set(openEndpointIds(source));
+        for (const endpointId of open) {
+            if (!before.has(endpointId)) {
+                refresh(endpointId);
+            }
         }
-        open = next;
-        refresh();
-    });
+    };
+    askOpened();
+    return source.subscribe(askOpened);
 }
 
 /*
@@ -207,7 +202,7 @@ export function watchOpenLists(source: OpenListSource, refresh: () => void): () 
  */
 export function startProjectList(): () => void {
     primeCachedLists();
-    const offLists = watchOpenLists(pool, () => void refreshAllLists());
+    const offLists = watchOpenLists(pool, (endpointId) => void orNull('listProjects', listProjects(endpointId)));
     // Another window or device that opens, closes or renames a project on a machine tells every socket of it.
     const offSummaries = watchPool((link, endpointId) => ({
         subscriptions: [link.on('project.summary', ({ summary }) => foldSummary(endpointId, summary))]

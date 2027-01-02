@@ -140,6 +140,8 @@ export function preferDirect(peer: RTCPeerConnection, { told = () => undefined, 
     let stopped = false;
     let relay: Route | null = null;
     let cancel = (): void => undefined;
+    /* How long this has looked for a direct route, while it waits for its next try. */
+    let searchingMs: number | null = null;
 
     const next = (run: () => void, ms: number): void => {
         cancel = timers.set(run, ms);
@@ -157,7 +159,14 @@ export function preferDirect(peer: RTCPeerConnection, { told = () => undefined, 
         }
 
         checking.add(route);
-        void bestEffort('checking a direct route', agent.checkStart(route).awaitable).finally(() => checking.delete(route));
+        void bestEffort('checking a direct route', agent.checkStart(route).awaitable).finally(() => {
+            checking.delete(route);
+
+            if (route.state === SUCCEEDED && searchingMs !== null && !stopped) {
+                cancel();
+                attempt(searchingMs);
+            }
+        });
     };
 
     const hold = (relayed: Route | null, heldMs = 0, misses = 0): void => {
@@ -221,6 +230,7 @@ export function preferDirect(peer: RTCPeerConnection, { told = () => undefined, 
     };
 
     const attempt = (triedMs: number): void => {
+        searchingMs = null;
         const current = agent.nominated;
 
         if (current === undefined) {
@@ -258,6 +268,7 @@ export function preferDirect(peer: RTCPeerConnection, { told = () => undefined, 
         }
 
         direct.filter((route) => route.state !== SUCCEEDED).forEach(check);
+        searchingMs = triedMs;
         next(() => attempt(triedMs + TRY_EVERY_MS), TRY_EVERY_MS);
     };
 

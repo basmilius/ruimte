@@ -133,7 +133,11 @@ describe('Session.snapshotFor', () => {
     test('output waiting for its share when the same client attaches again is in the new screen and not the stream', async () => {
         const { socket, frames } = recordingSocket();
         const share = { budget: 1_000, backlogChars: 1_000_000, sliceChars: 100 };
-        const gate = new OutputGate({ socket, screenOf: () => false, share });
+        const gate = new OutputGate({
+            socket,
+            screenOf: () => false,
+            share: { ...share, textAhead: () => socket.buffered, onTextDrain: () => undefined }
+        });
         harness.manager.subscribe('c1', ({ event, payload }) => gate.send({ type: 'event', event, payload } as ServerFrame));
         harness.manager.observeScreens('c1', (sessionId) => gate.screenTaken(sessionId));
         await harness.create('s1');

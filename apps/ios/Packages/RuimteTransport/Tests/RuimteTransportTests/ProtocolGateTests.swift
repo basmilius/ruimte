@@ -32,6 +32,13 @@ private func event(_ name: String) -> String {
         #expect(frame["payload"]?["client"]?.stringValue == "ios")
     }
 
+    @Test func aQuestionThatTraveledWithTheProofIsNotAskedAgain() {
+        let probe = GateProbe()
+        probe.gate.start()
+        probe.gate.start()
+        #expect(probe.sent.count == 1)
+    }
+
     @Test func startTellsTheMachineWhatThisAppRunsOn() throws {
         var sent: [String] = []
         let gate = ProtocolGate(

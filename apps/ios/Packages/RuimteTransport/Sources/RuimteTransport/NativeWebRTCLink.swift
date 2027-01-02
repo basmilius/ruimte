@@ -12,6 +12,8 @@
         private let attemptFailed: (SignalingRoute?) -> Void
         private let ownIce: [JSONValue]
         private let relayOnly: Bool
+        /// Asked again for every route it looks for, since a network change is what starts that.
+        private let onCellular: @MainActor () -> Bool
         private let access: (() async throws -> JSONValue)?
         private let events: LinkEvents
         private let connectionID: String
@@ -46,6 +48,7 @@
         private var cancelTick: (() -> Void)?
         private var gatherDone: (() -> Void)?
         private var candidates = PendingIceCandidates()
+        private var cancelCandidateTurn: (() -> Void)?
         private var offerTask: Task<Void, Never>?
         private var answerTask: Task<Void, Never>?
         private var accessTask: Task<Void, Never>?
@@ -67,13 +70,16 @@
         /// On the local network the phone's own addresses are all a route needs, and those are there at once.
         private static let localGatherMilliseconds: Double = 30
         private static let initialGatherMilliseconds: Double = 100
+        /// The broker drops what one address sends past 20 frames a second, those to other machines included.
+        private static let candidateIntervalMilliseconds: Double = 100
         /// How long the machine has to answer over the route there is, once the phone's network changed.
         private static let routeCheckMilliseconds: Double = 1_000
 
         /// `attemptFailed` runs when an attempt ends before its channel opened, with the way it signaled, nil when none
         /// was ready.
         public init(
-            signaling: MachineSignaling, iceServers: [JSONValue], relayOnly: Bool = false, onCellular: Bool = false,
+            signaling: MachineSignaling, iceServers: [JSONValue], relayOnly: Bool = false,
+            onCellular: @escaping @MainActor () -> Bool = { false },
             access: (() async throws -> JSONValue)? = nil,
             events: LinkEvents, attemptFailed: @escaping (SignalingRoute?) -> Void = { _ in }
         ) throws {
@@ -84,6 +90,7 @@
             self.attemptFailed = attemptFailed
             self.ownIce = iceServers
             self.relayOnly = relayOnly
+            self.onCellular = onCellular
             self.access = access
             self.events = events
             connectionID = try Base64URL.randomToken(bytes: 16)
@@ -113,7 +120,7 @@
                 throw error
             }
             self.signaling = race
-            race.start(onCellular: onCellular)
+            race.start(onCellular: onCellular())
         }
 
         public func send(_ text: String) throws {
@@ -174,7 +181,7 @@
                         signal: { [weak self] envelope in self?.receiveSignal(envelope) },
                         failed: { [weak self] _ in self?.retryReroute(running) }))
                 signaling = race
-                race.start(onCellular: false)
+                race.start(onCellular: onCellular())
             } catch { retryReroute(running) }
         }
 
@@ -260,10 +267,19 @@
         }
 
         private func exchangeCandidates() throws {
-            let pending = candidates.answerApplied()
-            trace("forwarding \(pending.local.count) additional candidates")
-            for candidate in pending.remote { try addCandidate(candidate) }
-            for candidate in pending.local { relayCandidate(candidate) }
+            for candidate in candidates.answerApplied() { try addCandidate(candidate) }
+            relayLateCandidates()
+        }
+
+        private func relayLateCandidates() {
+            guard !ended, cancelCandidateTurn == nil,
+                let candidate = candidates.nextLate(gathering: peer?.iceGatheringState != .complete)
+            else { return }
+            relayCandidate(candidate)
+            cancelCandidateTurn = scheduler.after(milliseconds: Self.candidateIntervalMilliseconds) { [weak self] in
+                self?.cancelCandidateTurn = nil
+                self?.relayLateCandidates()
+            }
         }
 
         private func configuration(_ servers: [JSONValue]) throws -> RTCConfiguration {
@@ -347,9 +363,11 @@
         }
 
         private func offerIfReady() {
-            guard initialGatherElapsed, gatherDone != nil,
-                let sdp = peer?.localDescription?.sdp,
-                PendingIceCandidates.hasInitialRoute(sdp, relayOnly: relayOnly)
+            guard gatherDone != nil, let peer, let sdp = peer.localDescription?.sdp else { return }
+            let servers = peer.configuration.iceServers.flatMap(\.urlStrings)
+            guard
+                PendingIceCandidates.hasEveryRoute(sdp, serverURLs: servers)
+                    || initialGatherElapsed && PendingIceCandidates.hasInitialRoute(sdp, relayOnly: relayOnly)
             else { return }
             finishGathering()
         }
@@ -454,7 +472,8 @@
                 "sdpMid": candidate.sdpMid.map(JSONValue.string) ?? .null,
                 "sdpMLineIndex": .number(Double(candidate.sdpMLineIndex)),
             ])
-            if let ready = candidates.generated(signal) { relayCandidate(ready) }
+            candidates.generated(signal)
+            relayLateCandidates()
             offerIfReady()
         }
 
@@ -506,6 +525,9 @@
                 canReroute = abilities.contains(WireConstants.directRestart)
                 if abilities.contains(WireConstants.directBulk) { openBulk() }
                 try sendFrame(wireText(proof))
+                let gate = protocolGate()
+                self.gate = gate
+                if abilities.contains(WireConstants.directEarlyFrame) { gate.start() }
                 return
             }
             let verdict = try WireSchema.validate("DirectVerdictFrameSchema", frame)
@@ -519,7 +541,11 @@
             signaling = nil
             liveness = ChannelLiveness(now: now)
             scheduleTick()
-            let gate = ProtocolGate(
+            gate?.start()
+        }
+
+        private func protocolGate() -> ProtocolGate {
+            ProtocolGate(
                 send: { [weak self] in try self?.sendFrame($0) },
                 open: { [weak self] features in
                     guard let self, !ended else { return }
@@ -536,8 +562,6 @@
                     self?.events.failing(.refused)
                     self?.end($0)
                 })
-            self.gate = gate
-            gate.start()
         }
 
         /// The machine sends its files and pictures over this one, beside the text.
@@ -673,6 +697,7 @@
             cancelGather?()
             cancelTick?()
             cancelInitialGather?()
+            cancelCandidateTurn?()
             gatherDone = nil
             let lostRoute = reroute != nil
             stopReroute()
@@ -756,7 +781,9 @@
             _ peerConnection: RTCPeerConnection, didChange newState: RTCIceGatheringState
         ) {
             Task { @MainActor [weak self] in
-                if newState == .complete { self?.finishGathering() }
+                guard newState == .complete else { return }
+                self?.finishGathering()
+                self?.relayLateCandidates()
             }
         }
         nonisolated public func peerConnection(

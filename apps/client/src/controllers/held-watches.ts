@@ -11,8 +11,8 @@ interface Held<A> {
     answer: Promise<A | undefined>;
     /* Whether `answer` came back; until it does, a reader that joins gets it too. */
     landed: boolean;
-    /* Refreshes each reader after its watch is registered again. */
-    renewed: Set<() => void>;
+    /* Refreshes each reader after its watch is registered again, with what the daemon answered that call. */
+    renewed: Set<(answer: A | undefined) => void>;
 }
 
 export interface HeldWatch<A = unknown> {
@@ -41,7 +41,7 @@ export abstract class HeldWatches<A = unknown> {
     }
 
     /* Re-registration refreshes readers because changes during the gap were not reported. */
-    watch(endpointId: string, path: string, renewed?: () => void): HeldWatch<A> {
+    watch(endpointId: string, path: string, renewed?: (answer: A | undefined) => void): HeldWatch<A> {
         const key = endpointKey(endpointId, path);
         const link = this.linkFor(endpointId);
         const open = this.held.get(key);
@@ -50,7 +50,7 @@ export abstract class HeldWatches<A = unknown> {
         this.held.set(key, held);
         this.follow(endpointId, link);
         // One of its own per call, so two readers handing in the same function each keep theirs.
-        const reader = renewed === undefined ? null : (): void => renewed();
+        const reader = renewed === undefined ? null : (answer: A | undefined): void => renewed(answer);
         if (reader !== null) {
             held.renewed.add(reader);
         }
@@ -105,9 +105,9 @@ export abstract class HeldWatches<A = unknown> {
             held.answer = next.answer;
             held.landed = false;
             this.track(held);
-            void held.ready.then(() => {
+            void next.answer.then((answer) => {
                 for (const reader of [...held.renewed]) {
-                    reader();
+                    reader(answer);
                 }
             });
         }
@@ -142,13 +142,8 @@ export abstract class HeldWatches<A = unknown> {
     }
 
     private request(link: Transport, path: string): { ready: Promise<void>; answer: Promise<A | undefined> } {
-        const asked = this.ask(link, path);
-        return {
-            ready: asked.then(
-                () => undefined,
-                () => undefined
-            ),
-            answer: asked.catch(() => undefined)
-        };
+        const answer = this.ask(link, path).catch(() => undefined);
+
+        return { ready: answer.then(() => undefined), answer };
     }
 }

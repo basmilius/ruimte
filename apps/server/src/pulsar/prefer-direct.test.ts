@@ -134,6 +134,16 @@ test('the end that chooses needs nobody to ask for the route', () => {
     expect(agent.nominated).toBe(direct);
 });
 
+test('a check that is answered moves the connection at once, without waiting for the next try', async () => {
+    const relay = route('relay', RELAY, working);
+    const direct = route('host', DIRECT);
+    const { agent, news } = connection([relay, direct], { iceControlling: true });
+    direct.state = CandidatePairState.SUCCEEDED;
+    await turnOver();
+    expect(agent.nominated).toBe(direct);
+    expect(news).toEqual([{ kind: 'moved', afterMs: 0 }]);
+});
+
 test("the client's relay is a relay as well when its check came before its name", async () => {
     const relay = route('prflx', RELAY, working);
     const direct = route('srflx', DIRECT);
