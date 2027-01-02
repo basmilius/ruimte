@@ -273,8 +273,11 @@ describe('the capture button in the rail', () => {
         expect(buttonWithText('Show in Finder')).toBeNull();
     });
 
-    test('a close the recording held says so, and Stop and close or Discard and close let the window go', async () => {
-        const close = spyOn(window, 'close').mockImplementation(() => undefined);
+    test('a close the recording held says so, and Stop and close or Discard and close ask the shell to close the window', async () => {
+        // The page closing itself would pass by the question about unsaved text.
+        const past = spyOn(window, 'close').mockImplementation(() => undefined);
+        let closes = 0;
+        installDesktop({ ...shell.bridge, closeWindow: () => void (closes += 1) });
 
         try {
             await startRecording();
@@ -285,7 +288,7 @@ describe('the capture button in the rail', () => {
             expect(useToasts.getState().toasts.filter((toast) => toast.title === 'A recording is still running')).toHaveLength(1);
 
             await clickOn(buttonWithText('Stop and close'));
-            await until(() => close.mock.calls.length === 1);
+            await until(() => closes === 1);
             expect(everything()).toContain('Recording copied');
 
             await act(async () => useToasts.setState({ toasts: [] }));
@@ -297,10 +300,11 @@ describe('the capture button in the rail', () => {
             await act(async () => window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
             await until(() => buttonWithText('Discard and close') !== null);
             await clickOn(buttonWithText('Discard and close'));
-            await until(() => close.mock.calls.length === 2);
+            await until(() => closes === 2);
             expect(capture.recorder.discarded).toBe(1);
+            expect(past).not.toHaveBeenCalled();
         } finally {
-            close.mockRestore();
+            past.mockRestore();
         }
     });
 

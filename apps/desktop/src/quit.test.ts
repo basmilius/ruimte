@@ -147,10 +147,10 @@ class FakeApp extends EventEmitter {
 
 interface RigOptions {
     ask?: () => boolean;
+    settleWindows?: () => Promise<boolean>;
     keepRunning?: boolean;
     switchedOff?: boolean;
     settle?: () => Promise<void>;
-    settleWindows?: () => Promise<boolean>;
     stop?: () => Promise<void>;
     sendReports?: (ms: number) => Promise<void>;
 }
@@ -241,6 +241,20 @@ describe('a quit', () => {
         await settle();
 
         expect(app.events).toEqual(['called off']);
+    });
+
+    test('that a person calls off in a window closes no window and leaves the machine running, and the next one goes', async () => {
+        let stays = true;
+        const { app, settle } = rig({ settleWindows: async () => !stays });
+        app.quit();
+        await settle();
+        expect(app.events).toEqual(['called off']);
+        expect(app.windows).toHaveLength(2);
+
+        stays = false;
+        app.quit();
+        await settle();
+        expect(app.events).toEqual(['called off', 'closed 1', 'closed 2', 'stopped', 'ended']);
     });
 
     test('with no window left open still waits for the machine', async () => {

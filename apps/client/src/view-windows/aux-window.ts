@@ -1,9 +1,16 @@
 import { auxWindowKey } from '@ruimte/desktop-bridge';
 import { provideCommandRelay } from '@/commands/behavior';
 import { desktop } from '@/desktop/bridge';
+import { closeWindow } from '@/desktop/close-window';
 import { viewIdsIn } from '@/layout/split';
+import { letTextGo, provideStayed, requestClose } from '@/project/window-closing';
+import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
+import { useFiles } from '@/state/files';
+import { endpointKey, isOfEndpoint } from '@/state/keys';
 import { currentProjectKey, useProject } from '@/state/project';
+import { useSettings } from '@/state/settings';
+import { textDrafts } from '@/state/text-drafts';
 import { provideViewHomes } from '@/state/view-homes';
 import { auxWindowId } from '@/state/window-target';
 import { fireAndForget } from '@/transport-api/transport';
@@ -17,17 +24,32 @@ import { writeAuxViews } from './registry';
 import { answerWindow, grant, isGranted, isOfProject, isWholeWindow, resetWindows, ungrant } from './windows';
 
 interface AuxWindowDeps {
-    /* Replaced in a test, which has no window to lose. */
-    close(): void;
+    /* Replaced in a test, which has no window to lose. The page is asked first, unless its project already went. */
+    close(asksFirst: boolean): void;
 }
 
-const REAL_DEPS: AuxWindowDeps = { close: () => window.close() };
+const REAL_DEPS: AuxWindowDeps = {
+    close: (asksFirst) => (asksFirst ? requestClose(closeWindow) : window.close())
+};
 
 /* Loose views are left out: they are no views of the project, so two windows may show the same one. */
 function ownViewIds(): string[] {
     const { layout, views } = useDocument.getState();
 
     return layout === null ? [] : viewIdsIn(layout).filter((id) => views.some((view) => view.id === id));
+}
+
+/* The grid went empty and the person kept the window for its text, so the files with that text come back in it. */
+function putTextBack(): void {
+    const { layout } = useDocument.getState();
+
+    if (layout !== null && viewIdsIn(layout).length > 0) {
+        return;
+    }
+
+    const lost = textDrafts.lostWithPage().filter(({ key }) => isOfEndpoint(key, currentEndpointId()));
+    grant(lost.map(({ path }) => path));
+    lost.forEach(({ path }) => useFiles.getState().open(path, useSettings.getState().filesTabLimit));
 }
 
 /*
@@ -47,15 +69,18 @@ export function startAuxWindow(overrides: Partial<AuxWindowDeps> = {}): () => vo
 
     let closing = false;
 
-    const close = (): void => {
-        if (closing) {
+    const close = (asksFirst = true): void => {
+        // Its project going still closes a window that a person kept, or that is asking them.
+        if (closing && asksFirst) {
             return;
         }
 
         closing = true;
         writeAuxViews(own, null);
-        deps.close();
+        deps.close(asksFirst);
     };
+
+    provideStayed(putTextBack);
 
     provideCommandRelay(AUX_COMMAND_RELAY);
     provideViewHomes({
@@ -70,10 +95,16 @@ export function startAuxWindow(overrides: Partial<AuxWindowDeps> = {}): () => vo
             addHandedDeletion(project, { viewId, aux });
             // The Undo stands there, so a person has to see that window.
             shell?.openWindow?.(project);
-            close();
+            // The window goes with it, in `follow`.
+            useDocument.getState().closeViewTab(viewId);
 
             return true;
-        }
+        },
+        closeLast: (viewIds, closeViews) =>
+            isWholeWindow(viewIds)
+                ? // The key of a loose file is its path, and its tab does not close over text it cannot save.
+                  letTextGo(viewIds.join('\n'), closeViews, (key) => viewIds.some((id) => endpointKey(currentEndpointId(), id) === key))
+                : closeViews()
     });
 
     const first = useDocument.getState().layout;
@@ -115,6 +146,7 @@ export function startAuxWindow(overrides: Partial<AuxWindowDeps> = {}): () => vo
 
         if (now.length > 0) {
             filled = true;
+            closing = false;
         } else if (filled) {
             close();
         }
@@ -182,7 +214,10 @@ export function startAuxWindow(overrides: Partial<AuxWindowDeps> = {}): () => vo
                 declined();
             } else if (message.type === 'leave') {
                 // The window that closes the project waits until this one is gone, so the machine hears of the leave first.
-                void fireAndForget('leaveWorkspace', leaveWorkspace().finally(close));
+                void fireAndForget(
+                    'leaveWorkspace',
+                    leaveWorkspace().finally(() => close(false))
+                );
             }
         })
     ];
@@ -192,6 +227,7 @@ export function startAuxWindow(overrides: Partial<AuxWindowDeps> = {}): () => vo
             stop?.();
         }
 
+        provideStayed(null);
         provideCommandRelay(null);
         provideViewHomes(null);
         resetWindows();

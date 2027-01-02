@@ -177,7 +177,10 @@ export async function endFollowing(keep: boolean): Promise<void> {
     keepLocal();
 }
 
-/* The views stay here until the window that has the project says it took them. */
+/*
+ * The views stay here until the window that has the project says it took them, which can be never. So the
+ * question about unkept text waits until they left and this window closes.
+ */
 export async function moveToMainWindow(ids: readonly string[]): Promise<void> {
     const project = currentProjectKey();
 
@@ -192,11 +195,11 @@ export async function moveToMainWindow(ids: readonly string[]): Promise<void> {
         return;
     }
 
+    const given = taken.items.map(idOf);
+
     flushProject();
     // Raised first, since a window that keeps the project as a tab in the back takes the views only once it shows the project.
     desktop()?.openWindow?.(project);
-
-    const given = taken.items.map(idOf);
     given.forEach((id) => unanswered.ids.add(id));
 
     if (!(await postToWindow(project, { type: 'give', items: taken.items }))) {

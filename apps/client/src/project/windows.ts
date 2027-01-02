@@ -5,6 +5,7 @@ import { closeListedProjectLocally } from '@/clients/project/list';
 import { desktop, type DesktopBridge, type WindowPoint } from '@/desktop/bridge';
 import { confirmLeavingConflict } from '@/project/leave-conflict';
 import { closeProject, isOpenHere, openProject } from '@/project/open';
+import { filesToLose, letTextGo, requestClose } from '@/project/window-closing';
 import { detachWindowTab, dropWindowTab, isOnlyTab, restoreWindowTabs, tabAfterClosing, useWindowTabs } from '@/project/window-tabs';
 import { useDocument } from '@/state/document';
 import { endpointKey, splitKey } from '@/state/keys';
@@ -52,20 +53,20 @@ async function closeShownProject(leaving?: LeaveAnswer): Promise<void> {
 
     await workspace.connection.projects.closeProject(leaving);
 
-    if (!(await closeWindow().catch(() => false))) {
+    if (!(await requestClose(closeWindow).catch(() => false))) {
         showStart();
     }
 }
 
 /*
  * The daemon can close a background project without switching the window to it. Answers false when the
- * project stays open: the person kept an open conflict, or the tab beside it did not open. `letGo`
- * runs once nothing can keep it open any more, before the machine hears of the close.
+ * project stays open: the person kept an open conflict or unsaved text, or the tab beside it did not open. `letGo`
+ * runs once nothing can keep it open any more, before the machine hears of the close, and again when the project
+ * came back on screen by then.
  */
 export async function closeProjectOn(endpointId: string, summary: ProjectSummary, letGo: () => Promise<void>): Promise<boolean> {
     const key = endpointKey(endpointId, summary.projectId);
     const next = isOpenHere(endpointId, summary.projectId) ? tabAfterClosing(key) : null;
-    let leaving: LeaveAnswer | undefined;
 
     if (next !== null) {
         // With tabs the window moves to the tab beside it first, and the project closes once it is off screen.
@@ -81,19 +82,34 @@ export async function closeProjectOn(endpointId: string, summary: ProjectSummary
             return false;
         }
 
-        leaving = answer;
+        const close = async (): Promise<boolean> => {
+            await letGo();
+
+            // The person can go on to another project while the text is saved, and then only this one closes.
+            if (!isOpenHere(endpointId, summary.projectId)) {
+                return closeInBackground(endpointId, summary);
+            }
+
+            // The switcher gives each project the whole window.
+            const tabs = useSettings.getState().projectNavigation === 'tabs';
+            await (!tabs || isOnlyTab(key) ? closeShownProject(answer) : closeProject(answer));
+
+            return true;
+        };
+
+        // The window goes with its last project, unless it is the last one.
+        return (await orNull('desktop', desktop()?.hasOtherWindows?.())) === true
+            ? letTextGo(key, close, () => !isOpenHere(endpointId, summary.projectId))
+            : close();
     }
 
     await letGo();
 
-    if (isOpenHere(endpointId, summary.projectId)) {
-        // The switcher gives each project the whole window.
-        const tabs = useSettings.getState().projectNavigation === 'tabs';
-        await (!tabs || isOnlyTab(key) ? closeShownProject(leaving) : closeProject(leaving));
+    // The person can pick it again meanwhile, and then it closes as the project on screen.
+    return isOpenHere(endpointId, summary.projectId) ? closeProjectOn(endpointId, summary, letGo) : closeInBackground(endpointId, summary);
+}
 
-        return true;
-    }
-
+async function closeInBackground(endpointId: string, summary: ProjectSummary): Promise<boolean> {
     const transport = transportFor(endpointId);
 
     if (transport?.status === 'open') {
@@ -333,18 +349,34 @@ export function startWindowDrag(key: string, grab: WindowPoint): Promise<boolean
 
 /*
  * The press let go. Over another window the project goes there and this window closes, so what is on screen reaches its
- * files first. An edit that cannot be saved keeps the project here.
+ * files first. An edit that cannot be saved, or text that is kept nowhere, keeps the project here.
  */
 export async function endTabDrag(key: string, whole: boolean): Promise<void> {
     await dragStarting;
     const drag = desktop()?.tabDrag;
 
     if (whole) {
+        // The window stops where it was let go while the saves below take their time.
+        void fireAndForget('desktop', drag?.('release', key, { x: 0, y: 0 }, whole));
+
+        const cancel = async (): Promise<boolean> => (await orNull('desktop', drag?.('cancel', key, { x: 0, y: 0 }, whole))) === true;
+
         try {
             await flushWorkspace();
         } catch (e) {
-            if ((await orNull('desktop', drag?.('cancel', key, { x: 0, y: 0 }, whole))) === true) {
+            if (await cancel()) {
                 sayNotSaved(DROPS_NOTHING, e);
+            }
+
+            return;
+        }
+
+        const files = await filesToLose();
+
+        if (files.length > 0) {
+            if (await cancel()) {
+                const reason = i18next.t('project:error.textLost', { count: files.length, file: files[0] });
+                toastFailure(i18next.t('project:error.projectNotMoved'), new Error(reason));
             }
 
             return;

@@ -439,6 +439,13 @@ export class TextDrafts {
         Object.keys(useTextDrafts.getState().rows).forEach((key) => this.keep(key));
     }
 
+    /* The unsaved text that would go with this page, since the storage has no room for it either. */
+    lostWithPage(): UnsavedText[] {
+        return Object.entries(useTextDrafts.getState().rows)
+            .filter(([key, draft]) => isUnsavedDraft(draft) && !this.keep(key))
+            .map(([key, { text }]) => ({ key, path: splitKey(key).id, text }));
+    }
+
     /* The machine was forgotten, and what was typed in its files with it. With `named` only that text goes, and other text stays in the storage. */
     forget(endpointId: string, named?: readonly UnsavedText[]): void {
         if (named !== undefined) {
@@ -477,17 +484,18 @@ export class TextDrafts {
         this.pendingOf(key).projectId = useProject.getState().current?.projectId ?? null;
     }
 
-    private keep(key: string): void {
+    /* False while the storage does not have the unsaved text. */
+    private keep(key: string): boolean {
         const draft = useTextDrafts.getState().rows[key];
 
         if (draft === undefined || !isUnsavedDraft(draft)) {
-            return;
+            return true;
         }
 
         const pending = this.pendingOf(key);
 
         if (pending.projectId === null) {
-            return;
+            return false;
         }
 
         const { disk, mtime, text } = draft;
@@ -502,6 +510,8 @@ export class TextDrafts {
         if (kept === (draft.unkept === true)) {
             this.patch(key, { unkept: !kept });
         }
+
+        return kept;
     }
 
     private async write(endpointId: string, path: string, text: string, expectedMtime: number): Promise<boolean> {

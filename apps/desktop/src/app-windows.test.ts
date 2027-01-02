@@ -1,6 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 import { auxWindowKey, splitAuxWindowKey } from '@ruimte/desktop-bridge';
-import { auxIdsOf, isWindowKey, isWindowMessage, isWindowState, isWindowView, tabStripOf, totalActivity, windowPointOf, windowUrl } from './app-windows';
+import {
+    auxIdsOf,
+    isWindowKey,
+    isWindowMessage,
+    isWindowState,
+    isWindowView,
+    outliveProject,
+    tabStripOf,
+    totalActivity,
+    windowPointOf,
+    windowUrl
+} from './app-windows';
 
 describe('windowUrl', () => {
     const base = 'http://127.0.0.1:4210/';
@@ -79,5 +90,13 @@ describe('an auxiliary window', () => {
         expect(auxIdsOf(keys, 'local:p1')).toEqual(['w1', 'w2']);
         expect(auxIdsOf(keys, 'local:p3')).toEqual([]);
         expect(splitAuxWindowKey('local:p1')).toBeNull();
+    });
+
+    test('go with their project, so only another window outlives it', () => {
+        expect(outliveProject([auxWindowKey('local:p1', 'w1')], 'local:p1')).toBe(false);
+        expect(outliveProject([auxWindowKey('local:p1', 'w1'), 'local:p2'], 'local:p1')).toBe(true);
+        expect(outliveProject([auxWindowKey('local:p2', 'w1')], 'local:p1')).toBe(true);
+        expect(outliveProject([null], 'local:p1')).toBe(true);
+        expect(outliveProject([], 'local:p1')).toBe(false);
     });
 });

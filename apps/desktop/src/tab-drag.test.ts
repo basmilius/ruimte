@@ -4,6 +4,7 @@ import { createTabDrag, type DragWindow, type ScreenPoint } from './tab-drag';
 interface FakeWindow extends DragWindow {
     name: string;
     positions: ScreenPoint[];
+    at: ScreenPoint;
     opacity: number;
     sent: unknown[][];
     closed: boolean;
@@ -14,11 +15,16 @@ function fakeWindow(name: string): FakeWindow {
     const window: FakeWindow = {
         name,
         positions: [],
+        at: { x: 20, y: 30 },
         opacity: 1,
         sent: [],
         closed: false,
         focused: 0,
-        setPosition: (x, y) => void window.positions.push({ x, y }),
+        getPosition: () => [window.at.x, window.at.y],
+        setPosition: (x, y) => {
+            window.at = { x, y };
+            window.positions.push(window.at);
+        },
         setOpacity: (opacity) => {
             window.opacity = opacity;
         },
@@ -124,18 +130,53 @@ describe('dragging a tab out of a window', () => {
         expect(other.focused).toBe(1);
     });
 
-    test('called off in the strip of another window takes the tab back and stays open', () => {
+    test('called off in the strip of another window takes the tab back and stays open where it stood', () => {
         const other = fakeWindow('other');
         const source = fakeWindow('source');
         const { drag, reclaimed, move, ticking } = setup(other);
         drag.start(source, 'local:a', { x: 0, y: 0 }, true);
+        move({ x: 200, y: 200 });
+        expect(source.at).toEqual({ x: 200, y: 200 });
         move({ x: 300, y: 20 });
 
         expect(drag.cancel()).toBe(true);
         expect(reclaimed.at(-1)).toEqual(['local:a', 'source']);
         expect(other.sent.at(-1)).toEqual(['window:release-project', 'local:a']);
-        expect(source).toMatchObject({ closed: false, opacity: 1, focused: 1 });
+        expect(source).toMatchObject({ closed: false, opacity: 1, focused: 1, at: { x: 20, y: 30 } });
         expect(ticking()).toBe(false);
+    });
+
+    test.each([
+        ['goes on', 'end'],
+        ['is called off', 'cancel']
+    ] as const)('let go in a strip stays there while the pointer moves on, until the drag %s', (_how, outcome) => {
+        const other = fakeWindow('other');
+        const source = fakeWindow('source');
+        const { drag, reclaimed, move } = setup(other);
+        drag.start(source, 'local:a', { x: 0, y: 0 }, true);
+        move({ x: 300, y: 20 });
+        drag.release();
+        move({ x: 350, y: 200 });
+        expect(reclaimed).toEqual([]);
+
+        const took = drag[outcome]();
+        expect(source.closed).toBe(outcome === 'end');
+        expect(took).toBe(outcome === 'end' ? undefined : true);
+        expect(source.at).toEqual({ x: 20, y: 30 });
+    });
+
+    test('a window let go beside every strip does not follow the pointer to one', () => {
+        const other = fakeWindow('other');
+        const source = fakeWindow('source');
+        const { drag, transfers, move } = setup(other);
+        drag.start(source, 'local:a', { x: 0, y: 0 }, true);
+        move({ x: 200, y: 200 });
+        drag.release();
+        move({ x: 300, y: 20 });
+        drag.end();
+
+        expect(transfers).toEqual([]);
+        expect(source).toMatchObject({ closed: false, at: { x: 200, y: 200 } });
     });
 
     test('the torn off window holds the middle of its tab under the pointer once its strip is known', () => {

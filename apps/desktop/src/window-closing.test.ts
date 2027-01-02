@@ -116,6 +116,70 @@ describe('a quit', () => {
     });
 });
 
+describe('a window that takes its yes back', () => {
+    test('is asked again before the quit goes on', async () => {
+        const { closing, told, close } = rig();
+        closing.take(1, 'ready');
+        closing.take(2, 'ready');
+        const settled = closing.settle(() => [1, 2]);
+        closing.take(1, 'close');
+        await turns();
+        closing.take(1, 'ready');
+        closing.take(2, 'close');
+        await turns();
+        expect(told).toEqual([1, 2, 1]);
+
+        closing.take(1, 'stay');
+        expect(await settled).toBe(false);
+        expect(close(2)).toBe(false);
+    });
+
+    test('keeps the app open once two windows took theirs back by turns too often', async () => {
+        const { closing, told, close } = rig();
+        closing.take(1, 'ready');
+        closing.take(2, 'ready');
+        const settled = closing.settle(() => [1, 2]);
+
+        for (let i = 0; i < 20; i++) {
+            const answering = told.at(-1)!;
+            closing.take(answering === 1 ? 2 : 1, 'ready');
+            closing.take(answering, 'close');
+            await turns();
+        }
+
+        expect(await Promise.race([settled, Promise.resolve('still asking')])).toBe(false);
+        expect(told).toHaveLength(10);
+        expect([close(1), close(2)]).toEqual([false, false]);
+    });
+
+    test('is asked at its next close when the quit is called off meanwhile', async () => {
+        const { closing, told, close } = rig();
+        closing.take(1, 'ready');
+        closing.take(2, 'ready');
+        const settled = closing.settle(() => [1, 2]);
+        closing.take(1, 'close');
+        await turns();
+        closing.take(1, 'ready');
+        closing.calledOff();
+        closing.take(2, 'close');
+
+        expect(await settled).toBe(false);
+        expect(close(1)).toBe(false);
+        expect(told).toEqual([1, 2, 1]);
+    });
+
+    test('is asked again when it closes after a quit that was let through', async () => {
+        const { closing, close } = rig();
+        closing.take(1, 'ready');
+        const settled = closing.settle(() => [1]);
+        closing.take(1, 'close');
+        await settled;
+        closing.take(1, 'ready');
+
+        expect(close(1)).toBe(false);
+    });
+});
+
 describe('a restart a page asked for', () => {
     test('ends with that page, so the other window is asked again', async () => {
         const { closing, close } = rig();

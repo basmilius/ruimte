@@ -3,6 +3,9 @@ import type { CloseAnswer } from '@ruimte/desktop-bridge';
 /* How long a window waits for its page to answer or to ask the person; the page gives its saves less than that. */
 const PAGE_WAIT_MS = 10_000;
 
+/* How often one quit asks the same window, which takes its yes back when it gets new text. After that the app stays open. */
+const ASKS_PER_WINDOW = 5;
+
 interface WindowClosingOptions {
     /* Tells the page of a window to save what it holds and to answer whether it may go. */
     tell(windowId: number): void;
@@ -54,6 +57,8 @@ export class WindowClosing {
         switch (answer) {
             case 'ready':
                 this.ready.add(windowId);
+                // Also what a page says that let its window close and got new text since.
+                this.free.delete(windowId);
                 break;
             case 'asking':
                 asking?.wait();
@@ -159,10 +164,20 @@ export class WindowClosing {
             return false;
         }
 
-        // Looked up again each time, since a window can open or come back from a reload while another one answers.
+        const asked = new Map<number, number>();
+        // Looked up again each time, since a window can open, come back from a reload or take its yes back while another one answers.
         const next = (): number | undefined => windowIds().find((windowId) => this.ready.has(windowId) && !this.free.has(windowId));
 
         for (let windowId = next(); windowId !== undefined; windowId = next()) {
+            const times = (asked.get(windowId) ?? 0) + 1;
+
+            // Two windows somebody types in by turns would take back each other's end for good.
+            if (times > ASKS_PER_WINDOW) {
+                return false;
+            }
+
+            asked.set(windowId, times);
+
             const closes = await this.ask(windowId);
 
             if (!closes || approval.ended) {

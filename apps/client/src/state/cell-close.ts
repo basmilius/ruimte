@@ -2,6 +2,7 @@ import type { SplitLayout } from '@ruimte/contracts';
 import { cellAt, cellViewIds, locateView, type CellAt } from '@/layout/split';
 import { useDocument } from '@/state/document';
 import { useFiles } from '@/state/files';
+import { closeLastHere } from '@/state/view-homes';
 
 /*
  * Closing cells through the guards of their loose tabs, one after another. A person who keeps one at
@@ -25,13 +26,17 @@ function cellOfView(viewId: string): CellAt | null {
     return layout === null ? null : locateView(layout, viewId);
 }
 
-export async function closeCellGuarded(at: CellAt): Promise<boolean> {
+export function closeCellGuarded(at: CellAt): Promise<boolean> {
     const { layout } = useDocument.getState();
     const cell = layout === null ? null : cellAt(layout, at);
     if (cell === null) {
-        return false;
+        return Promise.resolve(false);
     }
     const ids = cellViewIds(cell);
+    return closeLastHere(ids, () => closeCellOf(ids));
+}
+
+async function closeCellOf(ids: readonly string[]): Promise<boolean> {
     const loose = looseKeysIn(ids);
     if (!(await useFiles.getState().closeInOrder(loose))) {
         return false;

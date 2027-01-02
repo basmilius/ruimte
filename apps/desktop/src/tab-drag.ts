@@ -1,5 +1,6 @@
 /* The part of a window a tab drag moves, fades, closes and tells about a project it takes. */
 export interface DragWindow {
+    getPosition(): number[];
     setPosition(x: number, y: number): void;
     setOpacity(opacity: number): void;
     close(): void;
@@ -36,6 +37,8 @@ interface Drag<Window> {
     dragged: Window;
     /* The point of the dragged window under the pointer: the middle of its tab, as soon as its strip is known. */
     grab: ScreenPoint;
+    /* Where a window that moves itself stood before the drag; null for one the tab tore off into. */
+    home: readonly number[] | null;
     /* Half the width of the tab, for a torn off window whose only tab is the first of its strip; null when the window itself moves. */
     halfTab: number | null;
     /* The window whose strip the tab sits in while the pointer is over it, where its page shows it. */
@@ -132,6 +135,11 @@ export function createTabDrag<Window extends DragWindow>(deps: TabDragDeps<Windo
     }
 
     return {
+        /* The press let go, but how the drag ends is not known yet: everything stays where it is until `end` or `cancel`. */
+        release(): void {
+            drag?.stop();
+        },
+
         /*
          * Starts a drag of `key` out of `source`, where `grab` is the point of the window the pointer
          * holds it by. `whole` moves `source` itself, for a window with that one tab. `tabWidth` is how
@@ -153,6 +161,7 @@ export function createTabDrag<Window extends DragWindow>(deps: TabDragDeps<Windo
                 source,
                 dragged,
                 grab,
+                home: whole ? source.getPosition() : null,
                 halfTab: whole || tabWidth === null ? null : tabWidth / 2,
                 docked: null,
                 stop: () => {
@@ -164,12 +173,17 @@ export function createTabDrag<Window extends DragWindow>(deps: TabDragDeps<Windo
         },
         end,
 
-        /* Ends the drag with the project back in the window it came from. False when no other window had taken it. */
+        /* Ends the drag with the project back in the window it came from, and that window back where it stood. False when no other window had taken it. */
         cancel(): boolean {
             const docked = drag?.docked ?? null;
 
             if (drag !== null && docked !== null) {
                 undock(drag, docked);
+                const [x, y] = drag.home ?? [];
+
+                if (x !== undefined && y !== undefined && !drag.dragged.isDestroyed()) {
+                    drag.dragged.setPosition(x, y);
+                }
             }
 
             end();

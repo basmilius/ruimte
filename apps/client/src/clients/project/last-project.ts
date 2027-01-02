@@ -1,5 +1,5 @@
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
-import { browserStorage, type KeyValueStorage } from '@/state/stored-json';
+import { browserStorage, storedText, type KeyValueStorage } from '@/state/stored-json';
 
 const LAST_PROJECT_KEY = 'ruimte.lastProject';
 
@@ -42,7 +42,8 @@ export function readLastProject(storage: KeyValueStorage | null): LastProject | 
 }
 
 function write(storage: KeyValueStorage | null, last: LastProject | null): void {
-    storage?.setItem(LAST_PROJECT_KEY, JSON.stringify({ last }));
+    // A full storage must not stop the open or the close this is part of.
+    storedText(LAST_PROJECT_KEY).write(JSON.stringify({ last }), storage);
 }
 
 /* The project the window has open now; null once that project on that machine is closed. */

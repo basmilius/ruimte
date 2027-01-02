@@ -4,6 +4,7 @@ import { dropStaleNotices, finished, settling, showCloseHeld, saveCapture, showU
 import { captureServices, subscribeCaptureServices, type CaptureServices } from '@/capture/ports';
 import type { RecordingState } from '@/capture/types';
 import { desktop } from '@/desktop/bridge';
+import { closeWindow } from '@/desktop/close-window';
 
 /*
  * The shell's floating controls follow the recording of this window, also on the start screen: shown from the first usable frame,
@@ -77,7 +78,7 @@ function followRecorder(services: CaptureServices): () => void {
     // The recorder holds the close itself; this only says so.
     const onLeave = (): void => {
         if (recorder.current() !== null) {
-            showCloseHeld(recorder, output, () => window.close());
+            showCloseHeld(recorder, output, closeWindow);
         }
     };
 

@@ -94,6 +94,11 @@ export function auxIdsOf(keys: Iterable<string | null>, project: string): string
     return ids;
 }
 
+/* Whether one of these other windows stays open once the project of the window with `own` closed, which takes its auxiliary windows along. */
+export function outliveProject(others: readonly (string | null)[], own: string | null): boolean {
+    return others.some((key) => key === null || own === null || splitAuxWindowKey(key)?.project !== own);
+}
+
 /* A view a page asks a window to show, as opaque to the shell as a key. A link to a file or a diff carries whole paths. */
 export function isWindowView(value: unknown): value is string {
     return typeof value === 'string' && value !== '' && value.length <= 16_384;
