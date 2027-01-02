@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { keepFocus, returnFocus } from './own-host';
 
-/* Where the own column stands now, by the element it is drawn into (`own-host.ts`). */
+/* Where the own column or the panel of Home stands now, by the element it is drawn into (`own-host.ts`). */
 export function OwnPlace({ host, className }: { host: HTMLElement; className?: string }) {
     const place = useRef<HTMLDivElement | null>(null);
 

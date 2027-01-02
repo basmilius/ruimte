@@ -10,7 +10,7 @@ import { artifactIdOfKey } from '@/state/files';
 import { dropHandedView, holdHandedView, isUiLinkKey, uiLinkOfKey, useHandedView, waitOfKey, type HandedView } from '@/state/handed-view';
 import { splitKey } from '@/state/keys';
 import { currentProjectKey, useProject } from '@/state/project';
-import { closeRoutineCard } from '@/state/routines-panel';
+import { closeRoutineCard, useRoutinesPanel } from '@/state/routines-panel';
 import { isElsewhere } from '@/state/view-homes';
 import { bringPromptToFront } from '@/surface/canvas/prompt-stack';
 import { machineTransport } from '@/transport';
@@ -136,6 +136,12 @@ export function startHandedView(): () => void {
                 dropHandedView();
             } else {
                 showHeld();
+            }
+        }),
+        // A routine a person opens while the view is on its way stays in front.
+        useRoutinesPanel.subscribe((state, before) => {
+            if (state.card !== null && state.card !== before.card) {
+                dropHandedView();
             }
         }),
         desktop()?.onShowView?.((viewId, project) => void receive(viewId, project))

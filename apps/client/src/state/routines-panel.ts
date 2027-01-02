@@ -118,8 +118,31 @@ export function changeRoutineCard(change: Partial<Pick<RoutineCard, 'moment' | '
     useRoutinesPanel.setState(({ card }) => (card === null ? {} : { card: { ...card, ...change } }));
 }
 
+/* The run a person just started, unless they went on to another routine while the machine started it. */
+export function showStartedRun({ endpointId, projectId, routineId }: RoutineRef, runId: string): void {
+    const { card } = useRoutinesPanel.getState();
+    const same = card?.routineId === routineId && card.projectId === projectId && (card.endpointId === undefined || card.endpointId === endpointId);
+
+    if (same) {
+        changeRoutineCard({ moment: { runId }, tab: null });
+    }
+}
+
+/* What shows a routine instead in a window without the panel. */
+let elsewhere: ((routine: RoutineRef, moment: RoutineMoment) => void) | null = null;
+
+export function provideRoutinesElsewhere(show: typeof elsewhere): void {
+    elsewhere = show;
+}
+
 /* Shows a routine from anywhere: in the panel, on what comes next, with its card open. The view a person picked stays picked. */
 export function showRoutine(routine: RoutineRef, moment: RoutineMoment = 'newest'): void {
+    if (elsewhere !== null) {
+        elsewhere(routine, moment);
+
+        return;
+    }
+
     const { scope } = useRoutinesPanel.getState();
     const own = useProject.getState().current?.projectId === routine.projectId;
 

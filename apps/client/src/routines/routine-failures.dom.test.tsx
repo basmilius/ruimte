@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from 'bun:test';
 import { zonedTime, type RoutineEntry, type RoutineRun } from '@ruimte/contracts';
 import { act } from 'react';
 import { reloadRoutineFailures, useRoutineFailures } from '@/state/routine-failures';
@@ -97,8 +97,14 @@ describe('a routine whose last run failed', () => {
         expect(clockSays('Routines')).toBe(true);
     });
 
-    test('is no longer marked once a later run succeeded, and still is while the next one runs', async () => {
+    test('asks nothing while the next run goes on, and is marked again once that failed as well', async () => {
+        await listNow(backup(NEW, OLD));
+        await until(() => clockSays('Routines, 1 failed'));
+
         await listNow(backup(run('next', 22, { state: 'running', endedAt: undefined }), NEW, OLD));
+        await until(() => clockSays('Routines'));
+
+        await listNow(backup(run('next', 22, { state: 'failed', exitCode: 1 }), NEW, OLD));
         await until(() => clockSays('Routines, 1 failed'));
 
         await listNow(backup(run('next', 22, { state: 'done' }), NEW, OLD));
@@ -124,5 +130,24 @@ describe('a routine whose last run failed', () => {
         await clickOn(button('Close', card));
         await until(() => clockSays('Routines'));
         expect(rowsUnder('Needs you')).toEqual([]);
+    });
+
+    test('is not seen on a card that stood in a window nobody was at', async () => {
+        const focus = spyOn(document, 'hasFocus').mockReturnValue(false);
+
+        try {
+            await listNow(backup(NEW, OLD));
+            await openRoutines();
+            await clickOn(button('Close', await openRoutineRow('Nightly backup')));
+            expect(clockSays('Routines, 1 failed')).toBe(true);
+
+            const card = await openRoutineRow('Nightly backup');
+            focus.mockReturnValue(true);
+            await act(async () => window.dispatchEvent(new Event('focus')));
+            await clickOn(button('Close', card));
+            await until(() => clockSays('Routines'));
+        } finally {
+            focus.mockRestore();
+        }
     });
 });

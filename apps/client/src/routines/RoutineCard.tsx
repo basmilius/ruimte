@@ -15,7 +15,7 @@ import { fixInChat, runRoutineNow, stopRun } from '@/routines/routine-commands';
 import { RoutineKindIcon } from '@/routines/RoutineKindIcon';
 import { RoutineMenuItems } from '@/routines/RoutineMenu';
 import { RoutineSettings } from '@/routines/RoutineSettings';
-import { dayTitle, goesOn, momentWords, needOf, newestRun, routineKey, type RoutineItem, type RowClock } from '@/routines/rows';
+import { dayTitle, isLive, momentWords, needOf, newestRun, routineKey, type RoutineItem, type RowClock } from '@/routines/rows';
 import { lookOfRun } from '@/routines/run-looks';
 import { useRunText } from '@/routines/run-text';
 import { RunConversation } from '@/routines/RunConversation';
@@ -24,7 +24,7 @@ import { SeesFailure } from '@/routines/SeesFailure';
 import { runWords } from '@/routines/words';
 import { useProject } from '@/state/project';
 import { lastFailure, useRoutineFailures } from '@/state/routine-failures';
-import { changeRoutineCard, closeRoutineCard, type RoutineCard, type RoutineTab } from '@/state/routines-panel';
+import { changeRoutineCard, closeRoutineCard, showStartedRun, type RoutineCard, type RoutineMoment, type RoutineTab } from '@/state/routines-panel';
 import { FileToolbarSlotProvider, fixedSlot } from '@/surface/panels/file-toolbar-slot';
 import { useMachineAnswers } from '@/transport/features';
 
@@ -50,6 +50,14 @@ interface RunView {
     clock: RowClock;
 }
 
+async function runAndShow(endpointId: string, entry: RoutineEntry): Promise<void> {
+    const runId = await runRoutineNow(endpointId, entry);
+
+    if (runId !== null) {
+        showStartedRun({ endpointId, projectId: entry.projectId, routineId: entry.routine.id }, runId);
+    }
+}
+
 /* The run a card is about; null for a time still to come. */
 function runOfCard(entry: RoutineEntry, { moment }: RoutineCard): RoutineRun | null {
     if (moment === 'next') {
@@ -61,24 +69,41 @@ function runOfCard(entry: RoutineEntry, { moment }: RoutineCard): RoutineRun | n
     return named ?? newestRun(entry);
 }
 
-/* What there is to see of a run, the one that suits it first. */
-function tabsOf(entry: RoutineEntry, run: RoutineRun | null, expanded: boolean): [RoutineTab, ...RoutineTab[]] {
-    if (run === null || entry.held !== undefined || isDeclined(entry)) {
+/* Whether a person still has to say if the routine may run as it stands. */
+function asksApproval(entry: RoutineEntry): boolean {
+    return entry.held !== undefined || isDeclined(entry);
+}
+
+/* What there is to see of a run, the one that suits it first. `delivered` is whether the card has a result to show. */
+function tabsOf(
+    entry: RoutineEntry,
+    run: RoutineRun | null,
+    moment: RoutineMoment,
+    { expanded, delivered }: { expanded: boolean; delivered: boolean }
+): [RoutineTab, ...RoutineTab[]] {
+    if (run === null) {
         return ['settings'];
     }
 
-    const settings: RoutineTab[] = expanded ? ['settings'] : [];
+    const asks = asksApproval(entry);
+    const look = lookOfRun(run);
+
+    // The routine itself is what waits, and not the run it had before it changed.
+    if (asks && moment === 'newest' && look !== 'waiting') {
+        return run.chatId === undefined ? ['settings', 'result'] : ['settings', 'result', 'chat'];
+    }
+
+    const settings: RoutineTab[] = expanded || asks ? ['settings'] : [];
 
     if (run.chatId === undefined) {
         return ['result', ...settings];
     }
 
-    const look = lookOfRun(run);
-    const told = run.versionId !== undefined || look === 'failed' || look === 'limit' || look === 'stopped';
+    const told = delivered || look === 'failed' || look === 'limit' || look === 'stopped';
 
     // A run that asks something is answered in its conversation, whatever it delivered before.
     if (look === 'waiting' || !told) {
-        return run.versionId === undefined && !expanded ? ['chat'] : ['chat', 'result', ...settings];
+        return delivered || expanded ? ['chat', 'result', ...settings] : ['chat', ...settings];
     }
 
     return ['result', 'chat', ...settings];
@@ -92,12 +117,12 @@ export function RoutineCardBody({ item, card, clock, onPrevious, onNext, onRemov
     const { endpointId, entry, rev } = item;
     const { expanded } = card;
     const run = runOfCard(entry, card);
-    const tabs = tabsOf(entry, run, expanded);
-    const tab = card.tab !== null && tabs.includes(card.tab) ? card.tab : tabs[0];
     const [pinned, setPinned] = useState<{ runId: string; versionId: string } | null>(null);
     const [slot, setSlot] = useState<HTMLElement | null>(null);
     const artifactId = run?.artifactId ?? entry.artifactId;
     const versionId = pinned !== null && pinned.runId === run?.runId ? pinned.versionId : run?.versionId;
+    const tabs = tabsOf(entry, run, card.moment, { expanded, delivered: versionId !== undefined });
+    const tab = card.tab !== null && tabs.includes(card.tab) ? card.tab : tabs[0];
     const pin = (next: string | null): void => setPinned(next === null || run === null ? null : { runId: run.runId, versionId: next });
     const failure = lastFailure(entry);
     const earlier = run === null ? [] : entry.runs.filter((candidate) => candidate.state !== 'skipped' && candidate.at < run.at).slice(0, EARLIER);
@@ -207,16 +232,8 @@ function CardHeader({ item, run, expanded, clock, onPrevious, onNext, onRemove }
     const seen = useRoutineFailures((state) => state.seen[endpointId]);
     const need = needOf(entry, seen);
     const stops = useMachineAnswers(endpointId, 'routine.stop');
-    const going = goesOn(run) ? run : null;
-    const asks = entry.held !== undefined || isDeclined(entry);
-
-    const runNow = async (): Promise<void> => {
-        const runId = await runRoutineNow(endpointId, entry);
-
-        if (runId !== null) {
-            changeRoutineCard({ moment: { runId }, tab: null });
-        }
-    };
+    const going = run !== null && isLive(run) ? run : null;
+    const asks = asksApproval(entry);
 
     return (
         <header className={clsx('flex shrink-0 items-center gap-1 border-b border-border pr-2 pl-4', expanded ? 'h-12' : 'h-11')}>
@@ -243,7 +260,7 @@ function CardHeader({ item, run, expanded, clock, onPrevious, onNext, onRemove }
             {going !== null && stops ? (
                 <IconButton icon={Square} size="sm" label={t('card.stop')} onClick={() => void stopRun(endpointId, going)} />
             ) : (
-                entry.approved && <IconButton icon={Play} size="sm" label={t('actions.runNow')} onClick={() => void runNow()} />
+                entry.approved && <IconButton icon={Play} size="sm" label={t('actions.runNow')} onClick={() => void runAndShow(endpointId, entry)} />
             )}
             <Menu.Root>
                 <IconButton icon={MoreHorizontal} size="sm" label={t('actions.more')} render={<Menu.Trigger />} />
@@ -401,19 +418,11 @@ function FailedRun({ endpointId, entry, run, clock, className }: RunView & { cla
     // An agent's chat is where its failure is talked over already.
     const fixes = own && entry.routine.kind !== 'agent';
 
-    const again = async (): Promise<void> => {
-        const runId = await runRoutineNow(endpointId, entry);
-
-        if (runId !== null) {
-            changeRoutineCard({ moment: { runId }, tab: null });
-        }
-    };
-
     return (
         <div className={clsx('flex flex-col gap-3', className)}>
             <h3 className="text-base font-semibold break-words text-text">{run.error || text?.line || runWords(run, clock.timeZone)}</h3>
             <div className="flex items-center gap-1.5">
-                <Button size="sm" variant="secondary" disabled={!entry.approved} onClick={() => void again()}>
+                <Button size="sm" variant="secondary" disabled={!entry.approved} onClick={() => void runAndShow(endpointId, entry)}>
                     <Icon icon={Play} size={14} />
                     {t('card.runAgain')}
                 </Button>
@@ -444,18 +453,9 @@ function AllRuns({ item: { endpointId, entry }, run, clock }: { item: RoutineIte
                 <Icon icon={Clock} size={14} className="shrink-0" />
                 <span className="truncate">{nextWords(entry, clock)}</span>
             </span>
-            {entry.runs
-                .filter((candidate) => candidate.state !== 'skipped' || candidate.runId === run?.runId)
-                .map((candidate) => (
-                    <RunLine
-                        key={candidate.runId}
-                        endpointId={endpointId}
-                        entry={entry}
-                        run={candidate}
-                        clock={clock}
-                        picked={candidate.runId === run?.runId}
-                    />
-                ))}
+            {entry.runs.map((candidate) => (
+                <RunLine key={candidate.runId} endpointId={endpointId} entry={entry} run={candidate} clock={clock} picked={candidate.runId === run?.runId} />
+            ))}
         </ScrollArea>
     );
 }

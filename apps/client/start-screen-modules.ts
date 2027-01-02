@@ -324,6 +324,7 @@ export const START_SCREEN_MODULES: readonly string[] = [
     'render-port/render-port.ts',
     'render/export-kinds.ts',
     'routines/command-table.ts',
+    'routines/generated-commands.ts',
     'routines/menu-facts.ts',
     'routines/routine-list.ts',
     'secrets/secrets.ts',

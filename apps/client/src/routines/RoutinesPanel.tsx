@@ -96,6 +96,7 @@ export function RoutinesPanelBody({ status, machines, timeZone, projectId, notic
     const view = useRoutinesPanel((state) => state.view);
     const pickedDay = useRoutinesPanel((state) => state.day);
     const scope = useRoutinesPanel((state) => state.scope);
+    const ownEndpointId = useEndpointId();
     const seen = useRoutineFailures((state) => state.seen);
     const shown = useRoutinesPanelShown();
     const over = useCurrentProjectKey();
@@ -112,14 +113,16 @@ export function RoutinesPanelBody({ status, machines, timeZone, projectId, notic
     const today = dayOf(clock.now, timeZone);
     const day = pickedDay ?? today;
     const everywhere = projectId === null || scope === 'all';
-    const readDays: readonly [string, ...string[]] = view === 'week' ? [day, ...(inView ?? [])] : [today, dayAfter(today, 1 - RESULT_DAYS)];
-    const older = useOlderRuns(view === 'next' ? [] : machines, readDays, timeZone, clock.now);
-    const all = useWithOlderRuns(itemsOf(machines, null));
+    const shownDays = view === 'week' ? [day] : [today, dayAfter(today, 1 - RESULT_DAYS)];
+    const older = useOlderRuns(view === 'next' ? [] : machines, shownDays, view === 'week' ? (inView ?? []) : [], timeZone, clock.now);
+    const listed = itemsOf(machines, null);
+    const all = useWithOlderRuns(listed);
     const inScope = ({ entry }: RoutineItem): boolean => everywhere || entry.projectId === projectId;
     const items = all.filter(inScope);
     const start = useNewRequest(machines, projectId, everywhere);
 
-    const next = nextSections(all, (endpointId) => seen[endpointId], clock, inScope);
+    // Without the older runs a person looked up, which the dot on the clock knows nothing of.
+    const next = nextSections(listed, (endpointId) => seen[endpointId], clock, inScope);
     const sections = view === 'next' ? next : [];
     const results = view === 'results' ? resultSections(items, clock) : [];
     const ofDay = view === 'week' ? dayRows(items, day, clock) : [];
@@ -130,7 +133,11 @@ export function RoutinesPanelBody({ status, machines, timeZone, projectId, notic
     const at = open === null ? -1 : rows.indexOf(open);
 
     const openRowCard = (row: RoutineRow, expanded: boolean): void => {
-        closeRoutineForm();
+        // The form stays until a person saves or cancels it.
+        if (request !== null) {
+            return;
+        }
+
         openRoutineCard({
             endpointId: row.endpointId,
             projectId: row.entry.projectId,
@@ -145,7 +152,11 @@ export function RoutinesPanelBody({ status, machines, timeZone, projectId, notic
 
     const actions: RowActions = {
         press(row, { expanded, keyboard }) {
-            if (request === null && row.key === open?.key) {
+            if (request !== null) {
+                return;
+            }
+
+            if (row.key === open?.key) {
                 closeRoutineCard();
 
                 return;
@@ -170,7 +181,7 @@ export function RoutinesPanelBody({ status, machines, timeZone, projectId, notic
         const key = stepRow(event);
         const row = key === null ? undefined : rows.find((candidate) => candidate.key === key);
 
-        if (row !== undefined && card !== null && request === null && row.key !== open?.key) {
+        if (row !== undefined && card !== null && row.key !== open?.key) {
             openRowCard(row, card.expanded);
         }
     };
@@ -281,7 +292,7 @@ export function RoutinesPanelBody({ status, machines, timeZone, projectId, notic
                 anchor={open === null ? (request === null ? null : plus) : openRow}
                 clock={clock}
                 request={request}
-                formEndpointId={request?.endpointId ?? machines[0]?.endpointId ?? ''}
+                formEndpointId={request?.endpointId ?? ownEndpointId}
                 card={card}
                 item={item}
                 takeFocus={() => {

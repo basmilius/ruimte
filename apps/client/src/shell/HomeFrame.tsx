@@ -13,21 +13,21 @@ import {
     useWindowControlsInset
 } from '@adecore/ui';
 import { ChartNoAxesColumn, Search, Settings } from 'lucide-react';
-import { useState } from 'react';
+import { useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { hasLogoMenu } from '@/desktop/bridge';
 import { columnsFor, HOME_COLUMNS, OWN_WIDTH_PX, panelPlace } from '@/home/columns';
 import { HomeRoutinesButton } from '@/home/HomeRoutinesButton';
 import { HomeScreen } from '@/home/HomeScreen';
 import { useSomeMachineAnswers } from '@/home/machine-lists';
-import { createOwnHost } from '@/home/own-host';
+import { createOwnHost, createPanelHost } from '@/home/own-host';
 import { OwnPlace } from '@/home/OwnPlace';
 import { usePager } from '@/home/pager-state';
 import { PagerBars } from '@/home/PagerBars';
 import { ProjectMenu } from '@/project/ProjectMenu';
 import { useGlow } from '@/shell/glow';
 import { HOME_PANELS } from '@/shell/home-panels';
-import { HomeOutputButton, HomePanel } from '@/shell/HomePanel';
+import { HomeOutputButton, HomePanel, HomePanelContents } from '@/shell/HomePanel';
 import { StationMenu } from '@/shell/menu/StationMenu';
 import { TitleBarLead } from '@/shell/TitleBarLead';
 import { useUsagePeekShown } from '@/shell/usage-peek';
@@ -119,7 +119,9 @@ export function HomeFrame() {
     const before = usePager((state) => state.count);
     const count = width === 0 ? before : columnsFor(width - RAIL_PX);
     const beside = count === HOME_COLUMNS;
-    const [ownHost] = useState(createOwnHost);
+    const [ownHost] = useState(() => createOwnHost());
+    const [panelHost] = useState(createPanelHost);
+    const [panelPlaces, onPlaces] = useReducer((places: number, change: 1 | -1) => places + change, 0);
     const layout = useSettings((state) => state.panelLayout);
     const sidebarWidth = beside ? OWN_WIDTH_PX : 0;
     const light = useGlow('var(--accent)');
@@ -148,7 +150,7 @@ export function HomeFrame() {
                     </div>
                 )
             }
-            sidePanel={!panelOver && <HomePanel over={false} room={besideMax} />}
+            sidePanel={!panelOver && <HomePanel host={panelHost} over={false} room={besideMax} onPlaces={onPlaces} />}
             sidePanelWidth="auto"
             // Closed, the title bar ends in its short line instead of the edge of a panel.
             sidePanelOpen={panelOpen && !panelOver}
@@ -167,7 +169,8 @@ export function HomeFrame() {
         >
             <ErrorBoundary label={failed('home')}>
                 <HomeScreen count={count} ownHost={ownHost} />
-                {panelOver && <HomePanel over room={room - sidebarWidth} />}
+                {panelOver && <HomePanel host={panelHost} over room={room - sidebarWidth} onPlaces={onPlaces} />}
+                {panelPlaces > 0 && <HomePanelContents host={panelHost} />}
             </ErrorBoundary>
         </Workspace>
     );

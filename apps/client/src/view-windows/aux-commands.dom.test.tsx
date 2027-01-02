@@ -3,11 +3,13 @@ import { isApplePlatform } from '@adecore/ui';
 import type { ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
 import { useEndingAgents } from '@/agents/end-children';
+import { provideCommandRelay } from '@/commands/behavior';
 import { runMenuCommand } from '@/commands/run';
 import { viewDialog } from '@/project/dialogs';
 import { showChatIn } from '@/project/new-chat';
 import { useDocument } from '@/state/document';
 import { currentProjectKey } from '@/state/project';
+import { provideRoutinesElsewhere, showRoutineRun, useRoutinesPanel } from '@/state/routines-panel';
 import { setAuxWindowId } from '@/state/window-target';
 import { usePendingViews } from '@/view-windows/pending-views';
 import { useVoice } from '@/voice/state';
@@ -212,6 +214,19 @@ describe('the key of a command the auxiliary window leaves to the other one', ()
 
         expect(relayed).toEqual(['view-new']);
         expect(useDocument.getState().views).toHaveLength(3);
+    });
+
+    test('shows a routine there, since only that window has the Routines panel', async () => {
+        await openAuxWindow('talk');
+        await act(async () => showRoutineRun({ projectId: 'project-atlas', routineId: 'morning', runId: 'run/1' }));
+        expect(useRoutinesPanel.getState().card).toBeNull();
+        expect(relayed).toHaveLength(1);
+
+        // As the window that gets it runs it.
+        provideCommandRelay(null);
+        provideRoutinesElsewhere(null);
+        await act(async () => runMenuCommand(relayed[0]!));
+        expect(useRoutinesPanel.getState().card).toMatchObject({ projectId: 'project-atlas', routineId: 'morning', moment: { runId: 'run/1' } });
     });
 
     test('stays with what has the focus when that takes it', async () => {

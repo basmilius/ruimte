@@ -5,7 +5,7 @@ import { EditorView } from '@codemirror/view';
 import { REQUEST_SCHEMAS, zonedTime, type RequestType, type RoutineEntry, type RoutineRun } from '@ruimte/contracts';
 import { act } from 'react';
 import { liveCanvas } from '@/state/canvas';
-import { showRoutine, showRoutineRun } from '@/state/routines-panel';
+import { showRoutine, showRoutineRun, useRoutinesPanel } from '@/state/routines-panel';
 import { useUi } from '@/state/ui';
 import { chatInfoOf } from '../../testing/chat-info';
 import { clickOn, layOutChat, mount, pressKey, until, type Mounted } from '../../testing/dom';
@@ -301,6 +301,33 @@ describe('the card of a routine', () => {
         expect(machine.requests('routine.stop')[0]).toEqual({ projectId: ATLAS, routineId: 'morning', runId: 'now' });
     });
 
+    test('a run that asks something can be stopped, and answered while its changed routine waits for approval', async () => {
+        const asking = routineRun('sun', 25, { state: 'needs-you', endedAt: undefined, chatId: 'routine-chat-sun' });
+        await openRoutines();
+        await listNow({ ...MORNING, approved: false, held: 'outside', runs: [asking, ...MORNING.runs] });
+        const card = await openRoutineRow('Morning summary');
+        expect(card.textContent).not.toContain('May this routine run?');
+        await clickOn(buttonWithText('Settings', card));
+        await until(() => card.textContent!.includes('May this routine run?'));
+
+        await clickOn(button('Stop', card));
+        await until(() => machine.requests('routine.stop').length === 1);
+        expect(machine.requests('routine.stop')[0]).toMatchObject({ runId: 'sun' });
+    });
+
+    test('the run a machine started late leaves the card of another routine alone', async () => {
+        const started = Promise.withResolvers<{ outcome: 'started'; runId: string }>();
+        machine.answer('routine.runNow', () => started.promise);
+        await openRoutines();
+        await listNow(MORNING, routineEntry('evening', 'Evening check', { runs: [routineRun('eve', 24, { state: 'done', routineId: 'evening' })] }));
+        await clickOn(button('Run now', await openRoutineRow('Morning summary')));
+        await openRoutineRow('Evening check');
+        const before = useRoutinesPanel.getState().card;
+
+        await act(async () => started.resolve({ outcome: 'started', runId: 'now' }));
+        expect(useRoutinesPanel.getState().card).toBe(before);
+    });
+
     test('Run now of a launch that did not start says what holds it', async () => {
         await openRoutines();
         await listNow({
@@ -356,7 +383,7 @@ describe('the card of a routine', () => {
         await until(() => rowsUnder('Needs you')[0]?.includes('Which branch should the summary cover?') === true);
     });
 
-    test('opens as a window with every run that started, and a pick shows that one', async () => {
+    test('opens as a window with every run, and a pick shows that one', async () => {
         await openRoutines();
         const card = await openRoutineRow('Morning summary');
         expect(card.querySelector('header')?.textContent).toContain('Thu');
@@ -365,12 +392,15 @@ describe('the card of a routine', () => {
             ...(routineCard('Morning summary')?.querySelectorAll<HTMLButtonElement>('nav[aria-label="Runs"] button') ?? [])
         ];
         await until(() => runs().length > 0);
-        // Friday's run was skipped, so there is nothing of it to open.
-        expect(runs()).toHaveLength(4);
-        expect(runs()[0]!.getAttribute('aria-current')).toBe('true');
-        await clickOn(runs()[2]!);
-        await until(() => runs()[2]!.getAttribute('aria-current') === 'true');
+        expect(runs()).toHaveLength(5);
+        expect(runs()[1]!.getAttribute('aria-current')).toBe('true');
+        await clickOn(runs()[3]!);
+        await until(() => runs()[3]!.getAttribute('aria-current') === 'true');
         expect(routineCard('Morning summary')!.textContent).toContain('Usage limit');
+
+        // Friday's run never started, and the window says why.
+        await clickOn(runs()[0]!);
+        await until(() => routineCard('Morning summary')!.textContent!.includes('Skipped, the previous run had not finished'));
     });
 
     test('the keys of the canvas under it do nothing while it is a window', async () => {
@@ -457,6 +487,16 @@ describe('the form of a routine', () => {
         await openRoutineRow('Morning summary');
         await pressWork();
         await until(() => routineCard('Morning summary') === null);
+    });
+
+    test('keeps what a person typed when they press a row or ask for another one', async () => {
+        const form = await openNewForm();
+        await typeInto(form.querySelector<HTMLInputElement>('input')!, 'Release notes');
+        await clickOn(routineRow('Morning summary'));
+        await clickOn(button('New routine', routinesPanel()!));
+
+        expect(routineCard('Morning summary')).toBeNull();
+        expect(routineCard('New routine')!.querySelector<HTMLInputElement>('input')!.value).toBe('Release notes');
     });
 
     test('an edit given up has the card back, and a save shows the routine under what comes next', async () => {

@@ -1,9 +1,11 @@
 import { auxWindowKey } from '@ruimte/desktop-bridge';
-import { provideCommandRelay } from '@/commands/behavior';
+import { provideCommandRelay, relayCommand } from '@/commands/behavior';
 import { desktop } from '@/desktop/bridge';
 import { viewIdsIn } from '@/layout/split';
+import { showRoutineCommand } from '@/routines/generated-commands';
 import { useDocument } from '@/state/document';
 import { currentProjectKey, useProject } from '@/state/project';
+import { provideRoutinesElsewhere } from '@/state/routines-panel';
 import { provideViewHomes } from '@/state/view-homes';
 import { auxWindowId } from '@/state/window-target';
 import { fireAndForget } from '@/transport-api/transport';
@@ -58,6 +60,7 @@ export function startAuxWindow(overrides: Partial<AuxWindowDeps> = {}): () => vo
     };
 
     provideCommandRelay(AUX_COMMAND_RELAY);
+    provideRoutinesElsewhere((routine, moment) => void relayCommand(showRoutineCommand(routine, moment)));
     provideViewHomes({
         elsewhere: (viewId) => !isGranted(viewId),
         // The window that has the project shows the view, or raises the auxiliary window that has it.
@@ -193,6 +196,7 @@ export function startAuxWindow(overrides: Partial<AuxWindowDeps> = {}): () => vo
         }
 
         provideCommandRelay(null);
+        provideRoutinesElsewhere(null);
         provideViewHomes(null);
         resetWindows();
     };

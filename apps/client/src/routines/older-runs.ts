@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { create } from 'zustand';
 import { dayAfter, startOfDay } from '@/routines/days';
 import type { MachineRoutines } from '@/routines/routine-list';
-import type { RoutineItem } from '@/routines/rows';
+import { isLive, type RoutineItem } from '@/routines/rows';
 import { endpointKey } from '@/state/keys';
 import { machineTransport } from '@/transport';
 import { isConnectionError } from '@/transport-api/transport';
@@ -61,8 +61,9 @@ function put(key: string, week: WeekRuns): void {
 async function readWeek(endpointId: string, week: Week, list: RoutineListResult): Promise<void> {
     const key = keyOf(endpointId, week);
     const held = useWeekRuns.getState().byWeek[key];
-    // A week that is over has no new runs; the one going on is read again once the list says something changed.
-    const current = held !== undefined && (held.list === list || (held.status === 'ready' && week.to < Date.now()));
+    // A week that is over has no new runs. One with a run that still goes on or asks something is read again once the list says something changed.
+    const settled = held?.status === 'ready' && week.to < Date.now() && !held.runs.some(isLive);
+    const current = held !== undefined && (held.list === list || settled);
 
     if (current || held?.status === 'loading') {
         return;
@@ -117,11 +118,18 @@ interface OlderRunsState {
     outdated: string[];
 }
 
-/* Keeps the weeks of these days read, and says how the week of the first one went. */
-export function useOlderRuns(machines: readonly MachineRoutines[], days: readonly [string, ...string[]], timeZone: string, now: number): OlderRunsState {
+/* Keeps the weeks of these days read, and says how those of `shown` went. `ahead` has the days a person may pick next. */
+export function useOlderRuns(
+    machines: readonly MachineRoutines[],
+    shown: readonly string[],
+    ahead: readonly string[],
+    timeZone: string,
+    now: number
+): OlderRunsState {
     const connections = useConnections();
     const byWeek = useWeekRuns((state) => state.byWeek);
-    const weeks = [...new Map(days.map((day) => weekAround(day, timeZone)).map((week) => [week.from, week])).values()];
+    const weeks = [...new Map([...shown, ...ahead].map((day) => weekAround(day, timeZone)).map((week) => [week.from, week])).values()];
+    const shownFrom = new Set(shown.map((day) => weekAround(day, timeZone).from));
 
     const missed = machines.flatMap(({ endpointId, result }) =>
         weeks
@@ -137,12 +145,12 @@ export function useOlderRuns(machines: readonly MachineRoutines[], days: readonl
         }
     });
 
-    const shown = missed.filter(({ week }) => week.from === weeks[0]!.from);
-    const statuses = shown.filter(({ answers }) => answers).map(({ endpointId, week }) => byWeek[keyOf(endpointId, week)]?.status);
+    const inView = missed.filter(({ week }) => shownFrom.has(week.from));
+    const statuses = inView.filter(({ answers }) => answers).map(({ endpointId, week }) => byWeek[keyOf(endpointId, week)]?.status);
 
     return {
         loading: statuses.includes('loading'),
         failed: statuses.includes('failed'),
-        outdated: shown.filter(({ answers }) => !answers).map(({ endpointId }) => endpointId)
+        outdated: [...new Set(inView.filter(({ answers }) => !answers).map(({ endpointId }) => endpointId))]
     };
 }

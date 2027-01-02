@@ -62,14 +62,14 @@ import { useWindow } from '@/workspace/window';
 import { openContextMenu } from '../../testing/canvas-page';
 import { chatInfoOf, subagentItem } from '../../testing/chat-info';
 import { clickOn, layOutChat, mount, pressKey, until, untilUnderFakeClock, type Mounted } from '../../testing/dom';
-import { installDesktop, menuItem, removeDesktop } from '../../testing/dom-helpers';
+import { installDesktop, menuItem, removeDesktop, typeInto } from '../../testing/dom-helpers';
 import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { fakeProvider } from '../../testing/fake-provider';
 import { machineBridge } from '../../testing/machine-bridge';
 import { canvasOf, chatView, projectSummary } from '../../testing/project-fixtures';
 import { routineEntry, routineRun } from '../../testing/routine-fixtures';
-import { openRoutines, routinesPanel } from '../../testing/routines-panel';
+import { openRoutines, routineCard, routinesPanel } from '../../testing/routines-panel';
 import { taskOf } from '../../testing/task';
 import { HOME_CLOSED_STORAGE_KEY, reloadAnswerStandings } from './answer-standing';
 import { forgetQuestions, questionOf } from './asking';
@@ -2725,6 +2725,66 @@ describe('the Home of another device', () => {
     });
 });
 
+/* A window whose width a test changes. Nothing measures itself, so only `resize` tells. */
+function resizableWindow(first: number): { resize(next: number): Promise<void>; restore(): void } {
+    let pixels = first;
+    const width = spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => pixels);
+    const measured: ResizeObserverCallback[] = [];
+    const observer = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+        constructor(tell: ResizeObserverCallback) {
+            measured.push(tell);
+        }
+
+        observe(): void {}
+        unobserve(): void {}
+        disconnect(): void {}
+    };
+
+    return {
+        resize: async (next) => {
+            pixels = next;
+            await act(async () => {
+                for (const tell of measured) {
+                    tell([{ contentRect: { width: next, height: 800 } } as ResizeObserverEntry], {} as ResizeObserver);
+                }
+            });
+        },
+        restore: () => {
+            width.mockRestore();
+            globalThis.ResizeObserver = observer;
+        }
+    };
+}
+
+test('the form of a routine keeps what a person typed when the panel goes from beside the page to over it', async () => {
+    const { resize, restore } = resizableWindow(1800);
+
+    try {
+        studio.answer('routine.list', () => ({ routines: [], revs: {}, timeZone: 'UTC' }) as never);
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await openRoutines();
+        await until(() => button('New routine', routinesPanel()!) !== null);
+        await clickOn(button('New routine', routinesPanel()!));
+        const title = (): HTMLInputElement | null => routineCard('New routine')?.querySelector<HTMLInputElement>('form input') ?? null;
+        await until(() => title() !== null);
+        await typeInto(title()!, 'Release notes');
+        const overPage = (): boolean => routinesPanel()!.closest('.shadow-float') !== null;
+        expect(overPage()).toBe(false);
+
+        await resize(1200);
+        expect(overPage()).toBe(true);
+        expect(title()?.value).toBe('Release notes');
+
+        await resize(1800);
+        expect(overPage()).toBe(false);
+        expect(title()?.value).toBe('Release notes');
+    } finally {
+        restore();
+    }
+});
+
 describe('the pager', () => {
     test('says which columns are in view and what waits, and moves to a column by click, key and focus', async () => {
         const width = spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
@@ -2752,27 +2812,7 @@ describe('the pager', () => {
     });
 
     test('a window that grows or shrinks keeps the answer a person is on, and scrolling past a column is not stopping there', async () => {
-        let pixels = 1400;
-        const width = spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => pixels);
-        const measured: ResizeObserverCallback[] = [];
-        const observer = globalThis.ResizeObserver;
-        globalThis.ResizeObserver = class {
-            constructor(tell: ResizeObserverCallback) {
-                measured.push(tell);
-            }
-
-            observe(): void {}
-            unobserve(): void {}
-            disconnect(): void {}
-        };
-        const resize = async (next: number): Promise<void> => {
-            pixels = next;
-            await act(async () => {
-                for (const tell of measured) {
-                    tell([{ contentRect: { width: next, height: 800 } } as ResizeObserverEntry], {} as ResizeObserver);
-                }
-            });
-        };
+        const { resize, restore } = resizableWindow(1400);
         try {
             const sample = PROMPT_SAMPLES.find((entry) => entry.label === 'Question · Single choice')!.items[0] as ChatItem;
             chats = [chatInfoOf('build', { status: 'needs-you' })];
@@ -2817,8 +2857,7 @@ describe('the pager', () => {
             await resize(1400);
             expect(option()).toBe(before);
         } finally {
-            width.mockRestore();
-            globalThis.ResizeObserver = observer;
+            restore();
         }
     });
 });

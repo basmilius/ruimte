@@ -6,7 +6,7 @@ import type { MachineRoutines } from '@/routines/routine-list';
 import { awaitsApproval, lookOfRun } from '@/routines/run-looks';
 import { dayWords, everyWords, runWords, weekdayClock } from '@/routines/words';
 import { endpointKey } from '@/state/keys';
-import { lastFailure, seesFailure, type SeenFailures } from '@/state/routine-failures';
+import { lastFailure, runsNow, seesFailure, type SeenFailures } from '@/state/routine-failures';
 import type { RoutineMoment } from '@/state/routines-panel';
 
 /*
@@ -107,6 +107,11 @@ export function goesOn(run: RoutineRun | null): boolean {
     return run !== null && lookOfRun(run) === 'running';
 }
 
+/* Whether a run is not over: it works, asks something or waits for its limit. */
+export function isLive(run: RoutineRun): boolean {
+    return ['running', 'waiting', 'limit'].includes(lookOfRun(run));
+}
+
 /* What a routine wants from this person, or null. A failure they looked at, and one they run again, asks nothing. */
 export function needOf(entry: RoutineEntry, seen: SeenFailures): Need | null {
     const waiting = entry.runs.find((run) => run.state === 'needs-you');
@@ -121,7 +126,7 @@ export function needOf(entry: RoutineEntry, seen: SeenFailures): Need | null {
 
     const failure = lastFailure(entry);
 
-    return failure === null || seesFailure(entry, seen) || goesOn(newestRun(entry)) ? null : { kind: 'failed', run: failure };
+    return failure === null || seesFailure(entry, seen) || runsNow(entry) ? null : { kind: 'failed', run: failure };
 }
 
 /* `14:30` today, `Fri 16:00` within a week, else the day. */
@@ -149,12 +154,18 @@ export function dayTitle(day: string, { now, timeZone }: RowClock): string {
     }
 }
 
-/* The times of the day still to come, whether or not the routine may run. */
+/* The times of the day still to come, whether or not the routine may run. One that has its run already is not, though the clock here is a minute behind. */
 function comingOn({ entry, machineZone }: RoutineItem, day: string, { now, timeZone }: RowClock): number[] {
     const start = startOfDay(day, timeZone);
     const end = startOfDay(dayAfter(day, 1), timeZone);
 
-    return end <= now ? [] : dueTimesBetween(entry.routine.schedule, Math.max(now, start - 1), end - 1, machineZone, DAY_TIMES_MAX);
+    if (end <= now) {
+        return [];
+    }
+
+    const ran = new Set(entry.runs.map((run) => run.due));
+
+    return dueTimesBetween(entry.routine.schedule, Math.max(now, start - 1), end - 1, machineZone, DAY_TIMES_MAX).filter((at) => !ran.has(at));
 }
 
 /* `Every hour until 18:00`, for a routine due more than twice on a day. */
@@ -359,11 +370,10 @@ export function dayRows(items: readonly RoutineItem[], day: string, clock: RowCl
         const runs = runsOn(entry, day, timeZone);
 
         // A run that asks for the person or still goes on keeps a row of its own, however many there are.
-        const standsOut = (run: RoutineRun): boolean => ['waiting', 'running', 'limit'].includes(lookOfRun(run));
-        const quiet = runs.filter((run) => !standsOut(run));
+        const quiet = runs.filter((run) => !isLive(run));
 
         if (quiet.length > RUNS_APART) {
-            rows.push(foldedRow(item, quiet, timeZone), ...runs.filter(standsOut).map((run) => runRow(item, run, timeZone)));
+            rows.push(foldedRow(item, quiet, timeZone), ...runs.filter(isLive).map((run) => runRow(item, run, timeZone)));
         } else {
             rows.push(...runs.map((run) => runRow(item, run, timeZone)));
         }

@@ -102,6 +102,16 @@ describe('a day of the week', () => {
         expect(dayRows(items(daily), '2026-10-22', CLOCK)).toEqual([]);
     });
 
+    test('has one row for a time whose run has started, also while the clock here is still before it', () => {
+        const started = scheduled(routineEntry('late', 'Late', { runs: [runAt('now', 18, { state: 'running', endedAt: undefined })] }), {
+            kind: 'weekly',
+            days: [7],
+            time: '18:00'
+        });
+
+        expect(dayRows(items(started), TODAY, CLOCK).map(({ moment }) => moment)).toEqual([{ runId: 'now' }]);
+    });
+
     test('folds many runs into one row that opens the one that failed, and keeps one that asks apart', () => {
         const runs = [
             runAt('r14', 14, { state: 'needs-you' }),

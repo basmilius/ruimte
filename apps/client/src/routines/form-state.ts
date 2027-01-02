@@ -24,8 +24,19 @@ interface RoutineFormState {
 
 export const useRoutineForm = create<RoutineFormState>(() => ({ request: null, round: 0, expanded: false, over: null }));
 
-/* Opens the form where the card of a routine stands, which comes back once an edit of that routine is given up. */
+/*
+ * Opens the form where the card of a routine stands, which comes back once an edit of that routine is given up. One that
+ * is open stays as it is until a person saves or cancels it, with what they filled in.
+ */
 export function openRoutineForm(request: RoutineFormRequest): void {
+    const open = useRoutineForm.getState();
+
+    if (open.request !== null && open.over === currentProjectKey()) {
+        openRoutinesPanel();
+
+        return;
+    }
+
     const { card } = useRoutinesPanel.getState();
     const ofCard = card !== null && request.editing !== undefined && card.routineId === request.editing.routine.id && card.projectId === request.projectId;
 
