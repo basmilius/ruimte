@@ -10,7 +10,7 @@ import { extensionAgentKind, extensionPointOf, extensionPointRefusal } from '@ru
 import { isExtensionErrorCode } from '@ruimte/contracts/extension-results';
 import { assertStorageKey, extensionKeysIn, machineSettingKey } from '@ruimte/contracts/extension-storage';
 import type * as PublicServer from '../../../../packages/extension/server';
-import { everyMs, SCHEDULE_NEEDS_CLOCK } from './policy.ts';
+import { everyMs, SCHEDULE_NEEDS_CLOCK, TOOL_NEEDS_PERMISSION } from './policy.ts';
 import { createInProject } from './server-project.ts';
 
 type Result<Value> = PublicServer.Result<Value>;
@@ -368,6 +368,10 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
             parameters?: unknown;
             run(input: never, context: PublicServer.AgentToolContext): unknown;
         }): void {
+            if (!permissions.has('tools.provide')) {
+                throw new Error(TOOL_NEEDS_PERMISSION);
+            }
+
             tools.set(tool.id, tool as { run(input: unknown, context: PublicServer.AgentToolContext): unknown });
             send({ type: 'tool', name: tool.id, description: tool.description, parameters: tool.parameters ?? { type: 'object', properties: {} } });
         },

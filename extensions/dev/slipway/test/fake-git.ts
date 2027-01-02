@@ -64,6 +64,7 @@ export function gitAnswers(folders: Record<string, FakeRepository>): TestProject
 
             return {
                 repository: true,
+                live: true,
                 root: root ?? options?.repository ?? '.',
                 branch,
                 upstream: `origin/${branch}`,

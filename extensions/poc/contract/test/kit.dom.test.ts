@@ -12,7 +12,7 @@ const BLOG = { id: 'blog', name: 'Blog', folder: '/work/blog' };
 const PERMISSIONS = { 'projects.read': 'Lists', 'git.read': 'Reads', clock: 'Ticks', 'context.read': 'Lists', 'views.write': 'Makes' };
 
 function statusOn(branch: string) {
-    return { repository: true, root: '.', branch, upstream: null, ahead: 0, behind: 0, files: [], truncated: false };
+    return { repository: true, live: true, root: '.', branch, upstream: null, ahead: 0, behind: 0, files: [], truncated: false };
 }
 
 function serverWith(options: TestServerOptions = {}): Promise<TestServer<Api>> {

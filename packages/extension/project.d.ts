@@ -399,6 +399,11 @@ export interface ProjectFiles {
     watch(path: string, listener: (change: FileChange) => void): Promise<Result<() => void>>;
 }
 
+/**
+ * What changed in one file. A file with changes in the index and more on disk stands in the list twice, `staged` and `unstaged`, so
+ * `path` with `state` names one entry. An untracked folder that is a repository of its own is one entry with the path of that folder,
+ * which `diff` refuses; `repositories` names it, to read its own status.
+ */
 export interface GitFileStatus {
     /** Relative to the project folder, as every path of git. It starts with `../` for a file of the repository above that folder. */
     path: string;
@@ -425,6 +430,12 @@ export interface GitStatus {
     files: GitFileStatus[];
     /** More files changed than `files` holds. */
     truncated: boolean;
+    /**
+     * Whether `git.changed` tells when this status changes. False for a repository of more than 25,000 tracked files, for five minutes
+     * after a status took over a second, for a repository other than the one the project folder is in, and outside a repository. Read
+     * the status again yourself then, such as when a panel opens and after `chat.turnFinished`. It can change, so look at each answer.
+     */
+    live: boolean;
 }
 
 /** A repository of the project. */
@@ -1919,7 +1930,8 @@ export interface ProjectEvents {
     'artifact.published': { artifact: ArtifactRef; version: ArtifactVersionRef };
     /**
      * The working tree or the state of the project folder's repository changed. `paths` are relative to the project folder, null when
-     * the machine could not name them all or git's own state moved. Only while the project is open. Needs `git.read`.
+     * the machine could not name them all or git's own state moved. Only while the project is open, and only while `git.status` says
+     * `live`: a repository that is large or slow is not followed. Needs `git.read`.
      */
     'git.changed': { paths: string[] | null };
     /**

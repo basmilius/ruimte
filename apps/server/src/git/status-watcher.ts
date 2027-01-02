@@ -113,11 +113,18 @@ export class GitStatusWatcher {
         return this.sinks.subscribe(clientId, sink);
     }
 
-    /* The status of a checkout, with the flag that says whether it keeps itself up to date. */
-    async status(cwd: string): Promise<GitStatus> {
+    /*
+     * The status of a checkout, with the flag that says whether it keeps itself up to date. With `sized` that holds before
+     * anything watches it too, for one that decides by it whether to rely on `git.changed`.
+     */
+    async status(cwd: string, { sized = false }: { sized?: boolean } = {}): Promise<GitStatus> {
         const root = await this.checkouts.of(cwd);
         if (root === null) {
             return { ...noRepository(), live: false };
+        }
+
+        if (sized && !this.roots.has(root)) {
+            await this.size(root);
         }
 
         // Retry a failed directory before the read so a change during it still reaches the next burst.
@@ -201,12 +208,17 @@ export class GitStatusWatcher {
         return preparing;
     }
 
-    private async prepare(root: string): Promise<GitDirs | null> {
+    private async size(root: string): Promise<void> {
         if ((await trackedFiles(root, this.now())) > MAX_TRACKED_FILES) {
             this.tooBig.add(root);
         } else {
             this.tooBig.delete(root);
         }
+    }
+
+    private async prepare(root: string): Promise<GitDirs | null> {
+        await this.size(root);
+
         // A linked worktree keeps its refs in the repository it came from, where a commit on its base or
         // upstream makes its ahead and behind move. Which paths there are its own is `movesStatus`.
         return await readGitDirs(root);

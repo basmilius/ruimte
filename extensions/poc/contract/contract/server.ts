@@ -411,11 +411,13 @@ export function serverContract(open: OpenServerWorld): void {
             expect(await world.call('loads')).toEqual({ ok: true, value: [1, 1] });
         });
 
-        test('answers an agent through its tool with tools.provide, and has no tool without it', async () => {
+        test('answers an agent through its tool with tools.provide, and throws for one without it', async () => {
             const offered = await open({ 'tools.provide': 'Offers' });
             const hidden = await open({});
 
             expect(await offered.tool('echo', { text: 'Hi' }, 'chat-9')).toBe(`Hi, for chat-9 in ${offered.project}`);
+            expect(await offered.call('toolRefused')).toEqual({ ok: true, value: null });
+            expect(await hidden.call('toolRefused')).toEqual({ ok: true, value: 'defineAgentTool needs the permission tools.provide in manifest.json' });
             await expect(hidden.tool('echo', { text: 'Hi' }, 'chat-9')).rejects.toThrow(`No tool ${ID}/echo. tool_list says what there is`);
         });
 

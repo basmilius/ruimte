@@ -207,6 +207,7 @@ export function chatWorkingRefusal(chatId: string, working: boolean): Refusal | 
     return working ? { code: 'refused', message: `The chat ${chatId} is working; try again once its turn ended` } : null;
 }
 
+export const TOOL_NEEDS_PERMISSION = 'defineAgentTool needs the permission tools.provide in manifest.json';
 export const SCHEDULE_NEEDS_CLOCK = 'schedule needs the permission clock in manifest.json';
 
 const UNITS: Readonly<Record<string, number>> = { s: 1000, m: 60_000, h: 3_600_000 };

@@ -246,9 +246,11 @@ export function extensionProjectGit({ machineHome, statuses, worktrees }: Projec
     return {
         async status(folder, repository) {
             const cwd = await inside(folder, repository);
-            const status = await statuses.status(cwd);
+            const status = await statuses.status(cwd, { sized: true });
             const top = status.repo ? await repositoryRoot(cwd) : null;
             const place = top === null ? null : await translated(folder, cwd, top);
+            // `git.changed` follows the repository the project folder is in, and no other one of the project.
+            const followed = top !== null && top === (await repositoryRoot(folder));
 
             return {
                 repository: status.repo,
@@ -265,7 +267,8 @@ export function extensionProjectGit({ machineHome, statuses, worktrees }: Projec
                     deleted,
                     binary
                 })),
-                truncated: status.truncated
+                truncated: status.truncated,
+                live: status.live && followed
             };
         },
         async repositories(folder) {

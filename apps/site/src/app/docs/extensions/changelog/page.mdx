@@ -48,6 +48,8 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 - A `frame` asks with `{ ruimte: 1, id, method, args }` and gets `{ ruimte: 1, id, ok, value }` or `{ ruimte: 1, id, ok, error }`, with the same `code` and `message` as elsewhere. `ruimte` was the id of the call, and a failure came back as a string. See [Surfaces](/docs/extensions/surfaces).
 
+- `defineAgentTool` without `tools.provide` throws, as every other `define*` that needs a permission does. It offered nothing and said nothing.
+
 ### One set of events
 
 - Both sides hear the same events with the same names and payloads. In the server part each also names its `project`. See [the events](/docs/extensions/events#the-events).
@@ -56,6 +58,7 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 - `terminal.exited` tells that a terminal your extension opened ended, with its exit code.
 - `project.opened` also comes for a project that is open already when you start to listen, on both sides.
 - `view.opened` is the view in front, which was `view.changed`. `view.changed` now says a view got another name or icon, beside `view.added` and `view.removed`.
+- `git.status` answers `live`, whether `git.changed` tells when it changes. It does not for a large or slow repository, see [the events](/docs/extensions/events#the-events).
 - `routine.finished`, `artifact.published` and `git.changed` are new. The client also hears `chat.event`, `launch.status` and `project.closed`, and the server part `chat.turnFinished` and the events of nodes and views, with `context.read`.
 - `selection.changed` also comes when another view comes in front with another selection.
 - `node.changed` comes for a node that moves to another canvas, joins or leaves a group, or is hidden with one. The client told a move as `node.removed` and `node.added`. It no longer comes for the text of a note or the data of a node, as the server part never told those.

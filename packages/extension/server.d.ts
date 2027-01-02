@@ -150,7 +150,7 @@ export interface AgentToolContext {
 }
 
 /**
- * Needs `tools.provide`. Any agent Ruimte starts on this machine can then find it with `tool_list` and call it with `tool_run`.
+ * Needs `tools.provide`, and throws without it. Any agent Ruimte starts on this machine can then find it with `tool_list` and call it with `tool_run`.
  * Having it starts `server/` with the machine, since an agent can only find what is running. It answers in text. Type `Input`
  * after `parameters`, a JSON Schema.
  */

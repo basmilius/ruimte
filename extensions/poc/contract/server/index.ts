@@ -56,12 +56,18 @@ onDispose(async () => {
     await storage.machine.set('goodbye', late.ok ? 'answered' : late.error.code);
 });
 
-defineAgentTool<{ text: string }>({
-    id: 'echo',
-    description: 'Says the text back',
-    parameters: { type: 'object', properties: { text: { type: 'string' } } },
-    run: ({ text }, { caller, project }) => `${text}, for ${caller.id} in ${project.id}`
-});
+let toolRefused: string | null = null;
+
+try {
+    defineAgentTool<{ text: string }>({
+        id: 'echo',
+        description: 'Says the text back',
+        parameters: { type: 'object', properties: { text: { type: 'string' } } },
+        run: ({ text }, { caller, project }) => `${text}, for ${caller.id} in ${project.id}`
+    });
+} catch (e) {
+    toolRefused = (e as Error).message;
+}
 
 // What `follows` had it follow, in the order it came.
 const followed: { name: string; payload: object }[] = [];
@@ -266,6 +272,9 @@ const api = defineServer({
                 return (e as Error).message;
             }
         });
+    },
+    async toolRefused() {
+        return toolRefused;
     },
     async startsChat(projectId: string) {
         return inProject({ id: projectId }).agents.start({ prompt: 'Hello', title: 'Helper' });

@@ -194,6 +194,7 @@ test('a brief for an agent holds the output and what changed', async () => {
         answers: {
             'git.status': () => ({
                 repository: true,
+                live: true,
                 root: '.',
                 branch: 'main',
                 upstream: null,

@@ -196,7 +196,7 @@ class TestMachine extends TestProject {
     private readonly locales: Locales;
     readonly language: string;
     private readonly subscriptions = new Set<string>();
-    private readonly tools = new Map<string, boolean>();
+    private readonly tools = new Set<string>();
     private readonly scheduled: Scheduled[] = [];
     // What ends each `files.watch`, by the number it asked under.
     private readonly fileWatches = new Map<number, () => void>();
@@ -422,10 +422,8 @@ class TestMachine extends TestProject {
     }
 
     async runTool(id: string, input: object, context: PublicServer.AgentToolContext): Promise<string> {
-        if (this.tools.get(id) !== true) {
-            const missing = `No tool ${this.id}/${id}. tool_list says what there is`;
-
-            throw new Error(this.tools.has(id) ? `${missing}. defineAgentTool needs the permission tools.provide in manifest.json` : missing);
+        if (!this.tools.has(id)) {
+            throw new Error(`No tool ${this.id}/${id}. tool_list says what there is`);
         }
 
         const answer = await this.worded(() => this.core.runTool(id, wire(input), wire(context)));
@@ -469,8 +467,7 @@ class TestMachine extends TestProject {
                 side.heardFromServer(said.name, said.payload);
             }
         } else if (message.type === 'tool') {
-            // The machine lists a tool only with the permission, and says nothing of one without it.
-            this.tools.set(message.name, this.permissions.has('tools.provide'));
+            this.tools.add(message.name);
         } else if (message.type === 'profile') {
             this.profiles.set(message.id, {
                 title: this.say(message.title, message.id, TITLE_LENGTH),

@@ -351,6 +351,7 @@ const ANSWERS: { readonly [Name in ExtensionActionCall]: ValueOf<Name> } = {
 export const HOLDS = {
     status: {
         repository: true,
+        live: true,
         root: '.',
         branch: 'main',
         upstream: 'origin/main',

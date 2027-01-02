@@ -9912,6 +9912,7 @@ function chatUnqueueRefusal(id, chatId, sent) {
 function chatWorkingRefusal(chatId, working) {
   return working ? { code: "refused", message: `The chat ${chatId} is working; try again once its turn ended` } : null;
 }
+var TOOL_NEEDS_PERMISSION = "defineAgentTool needs the permission tools.provide in manifest.json";
 var SCHEDULE_NEEDS_CLOCK = "schedule needs the permission clock in manifest.json";
 var UNITS = { s: 1000, m: 60000, h: 3600000 };
 var MIN_EVERY_MS = 1e4;
@@ -10223,6 +10224,9 @@ function createServerApi(options) {
       });
     },
     defineAgentTool(tool) {
+      if (!permissions.has("tools.provide")) {
+        throw new Error(TOOL_NEEDS_PERMISSION);
+      }
       tools.set(tool.id, tool);
       send({ type: "tool", name: tool.id, description: tool.description, parameters: tool.parameters ?? { type: "object", properties: {} } });
     },
@@ -16049,7 +16053,7 @@ class TestMachine extends TestProject {
   locales;
   language;
   subscriptions = new Set;
-  tools = new Map;
+  tools = new Set;
   scheduled = [];
   fileWatches = new Map;
   sends;
@@ -16221,9 +16225,8 @@ class TestMachine extends TestProject {
     }
   }
   async runTool(id, input, context) {
-    if (this.tools.get(id) !== true) {
-      const missing = `No tool ${this.id}/${id}. tool_list says what there is`;
-      throw new Error(this.tools.has(id) ? `${missing}. defineAgentTool needs the permission tools.provide in manifest.json` : missing);
+    if (!this.tools.has(id)) {
+      throw new Error(`No tool ${this.id}/${id}. tool_list says what there is`);
     }
     const answer = await this.worded(() => this.core.runTool(id, wire2(input), wire2(context)));
     return typeof answer === "string" ? answer : JSON.stringify(answer);
@@ -16252,7 +16255,7 @@ class TestMachine extends TestProject {
         side.heardFromServer(said.name, said.payload);
       }
     } else if (message.type === "tool") {
-      this.tools.set(message.name, this.permissions.has("tools.provide"));
+      this.tools.add(message.name);
     } else if (message.type === "profile") {
       this.profiles.set(message.id, {
         title: this.say(message.title, message.id, TITLE_LENGTH),

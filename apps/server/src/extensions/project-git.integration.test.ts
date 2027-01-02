@@ -111,6 +111,36 @@ describe('the repository of a project as an extension reads it', () => {
         expect({ tags: tagged.tags.length, truncated: tagged.truncated }).toEqual({ tags: 200, truncated: true });
     });
 
+    test('says whether git.changed follows a status: not for a large repository, nor for one beside that of the project folder', async () => {
+        // By a clock that stands still, so a slow machine makes no status slow.
+        const still = extensionProjectGit({
+            machineHome: new MachineHome(join(root, 'home')),
+            statuses: new GitStatusWatcher(undefined, undefined, () => 0),
+            worktrees: new Worktrees(join(root, 'home'), NO_WORKTREE_AGENTS)
+        });
+        const nested = join(project, 'nested');
+
+        await initRepo(nested, { 'inner.md': 'In\n' });
+        await writeFile(join(project, 'notes.md'), 'Staged\n');
+        await gitIn(project, ['add', 'notes.md']);
+        await writeFile(join(project, 'notes.md'), 'And more\n');
+
+        const status = await still.status(project, '.');
+
+        expect(status.live).toBe(true);
+        expect(status.files.map(({ path, state }) => `${path} ${state}`).sort()).toEqual(['nested untracked', 'notes.md staged', 'notes.md unstaged']);
+        expect(await still.status(project, 'nested')).toMatchObject({ repository: true, live: false });
+
+        const large = join(root, 'large');
+        const blob = (await gitIn(project, ['rev-parse', 'HEAD:notes.md'])).trim();
+        const entries = Array.from({ length: 25_001 }, (_, index) => `100644 ${blob}\t${index}.md\n`);
+
+        await initRepo(large, { 'notes.md': 'Hi\n' });
+        Bun.spawnSync(['git', 'update-index', '--index-info'], { cwd: large, stdin: Buffer.from(entries.join('')) });
+
+        expect(await still.status(large, '.')).toMatchObject({ repository: true, live: false, truncated: true });
+    });
+
     test('names every file from the project folder, in a repository below it and in one that starts above it', async () => {
         // The scan for repositories goes one folder down, so this is the deepest one it lists.
         const nested = join(project, 'nested');

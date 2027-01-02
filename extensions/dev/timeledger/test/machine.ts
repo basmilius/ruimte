@@ -15,7 +15,7 @@ export const SHOP = { id: 'shop', name: 'Shop', folder: '/work/shop' };
 export const BLOG = { id: 'blog', name: 'Blog', folder: '/work/blog' };
 
 export function statusOn(branch: string) {
-    return { repository: true, root: '.', branch, upstream: null, ahead: 0, behind: 0, files: [], truncated: false };
+    return { repository: true, live: true, root: '.', branch, upstream: null, ahead: 0, behind: 0, files: [], truncated: false };
 }
 
 export function agentThat(id: string, activity: AgentActivity): ProjectAgent {

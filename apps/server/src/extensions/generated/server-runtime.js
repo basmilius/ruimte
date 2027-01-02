@@ -8460,6 +8460,7 @@ function missingPermission(id, permission, permissions) {
   return { code: "permission-denied", message: missingPermissionMessage(id, permission) };
 }
 var STORAGE_ASKS = new Set(["storage.get", "storage.set", "storage.delete", "storage.keys"]);
+var TOOL_NEEDS_PERMISSION = "defineAgentTool needs the permission tools.provide in manifest.json";
 var SCHEDULE_NEEDS_CLOCK = "schedule needs the permission clock in manifest.json";
 var UNITS = { s: 1000, m: 60000, h: 3600000 };
 var MIN_EVERY_MS = 1e4;
@@ -8782,6 +8783,9 @@ function createServerApi(options) {
       });
     },
     defineAgentTool(tool) {
+      if (!permissions.has("tools.provide")) {
+        throw new Error(TOOL_NEEDS_PERMISSION);
+      }
       tools.set(tool.id, tool);
       send({ type: "tool", name: tool.id, description: tool.description, parameters: tool.parameters ?? { type: "object", properties: {} } });
     },
