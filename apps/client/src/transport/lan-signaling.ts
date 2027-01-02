@@ -43,7 +43,7 @@ export function lanSignaling(options: LanSignalingOptions): SignalingOpener {
         let signer: ClientKey | null = null;
         let proving = false;
         let closed = false;
-        let sending = 0;
+        let withdrawing = 0;
 
         const detach = (): void => {
             if (socket) {
@@ -144,7 +144,9 @@ export function lanSignaling(options: LanSignalingOptions): SignalingOpener {
                 if (key === null || closed) {
                     return;
                 }
-                sending += 1;
+                // An offer may wait long for its statement, and nobody waits for it once the attempt is over.
+                const withdraws = signal.kind === 'close';
+                withdrawing += withdraws ? 1 : 0;
                 void withAccess(signal, key, options.access, fail)
                     .then(async (ready) => {
                         // Once the attempt is over, only the word that it is still matters to the machine.
@@ -159,9 +161,9 @@ export function lanSignaling(options: LanSignalingOptions): SignalingOpener {
                     })
                     .catch((e: unknown) => fail(i18next.t('machines:lan.failed', { reason: messageOf(e) })))
                     .finally(() => {
-                        sending -= 1;
+                        withdrawing -= withdraws ? 1 : 0;
 
-                        if (closed && sending === 0) {
+                        if (closed && withdrawing === 0) {
                             detach();
                         }
                     });
@@ -170,7 +172,7 @@ export function lanSignaling(options: LanSignalingOptions): SignalingOpener {
             close: () => {
                 closed = true;
 
-                if (sending === 0) {
+                if (withdrawing === 0) {
                     detach();
                 }
             }

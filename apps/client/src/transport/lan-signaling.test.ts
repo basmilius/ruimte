@@ -194,6 +194,20 @@ describe('lanSignaling', () => {
         expect(asked).toEqual([client.publicKey]);
     });
 
+    test('an offer still waiting for its statement does not hold the door once the attempt closed', async () => {
+        const { socket, signaling, proof } = setup({ access: () => new Promise(() => undefined) });
+        socket.deliver(proof());
+        await settle();
+        signaling.send({ kind: 'offer', sdp: 'v=0' });
+        signaling.send({ kind: 'close', reason: 'done' });
+        signaling.close();
+        await settle();
+        expect(socket.sent.slice(1)).toEqual([
+            expect.objectContaining({ envelope: { connectionId: 'attempt-0001', signal: { kind: 'close', reason: 'done' } } })
+        ]);
+        expect(socket.closed).toBe(true);
+    });
+
     test('closing lets go of the socket and reports nothing after', async () => {
         const { socket, signaling, log, proof } = setup();
         signaling.close();

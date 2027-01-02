@@ -387,7 +387,7 @@ export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpene
         let membership: BrokerMembership | null = null;
         let signer: ClientKey | null = null;
         let closed = false;
-        let sending = 0;
+        let withdrawing = 0;
         // Whether this attempt waits on a frame the broker may have dropped: the question for ICE servers, then its offer.
         let unconfirmed = true;
 
@@ -485,11 +485,16 @@ export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpene
 
         return {
             send: (signal) => {
-                sending += 1;
+                // An offer may wait long for its statement, and nobody waits for it once the attempt is over.
+                if (signal.kind !== 'close') {
+                    void relay(signal);
+                    return;
+                }
+                withdrawing += 1;
                 void relay(signal).finally(() => {
-                    sending -= 1;
+                    withdrawing -= 1;
 
-                    if (closed && sending === 0) {
+                    if (closed && withdrawing === 0) {
                         leave();
                     }
                 });
@@ -498,7 +503,7 @@ export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpene
             close: () => {
                 closed = true;
 
-                if (sending === 0) {
+                if (withdrawing === 0) {
                     leave();
                 }
             }

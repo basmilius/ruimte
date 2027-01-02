@@ -442,6 +442,19 @@ describe('brokerSignaling', () => {
         expect(asked).toEqual([client.publicKey]);
     });
 
+    test('an offer still waiting for its statement does not hold the broker socket once the attempt closed', async () => {
+        const { attempt, announce, pass } = setup(() => new Promise(() => undefined));
+        const { signaling } = attempt('attempt-0001');
+        const socket = await announce();
+        signaling.send({ kind: 'offer', sdp: 'v=0' });
+        signaling.send({ kind: 'close', reason: 'done' });
+        signaling.close();
+        await settle();
+        expect(socket.sent.at(-1)).toMatchObject({ type: 'relay', envelope: { signal: { kind: 'close' } } });
+        pass(BROKER_IDLE_MS);
+        expect(socket.closed).toBe(true);
+    });
+
     test('an account that cannot vouch ends the attempt with why, and sends no offer', async () => {
         const { attempt, announce } = setup(async () => {
             throw new Error('Sign in first');
