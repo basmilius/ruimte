@@ -199,12 +199,13 @@ enum ChatDraftSyntax {
             let start = placed.selection.location - ("#\(title) " as NSString).length
             return chips(in: placed.text, of: others + [ChatDraftReference(id: id, title: title)]) == [start]
         }
-        // Each `#` in the draft spoils one number at most. No number helps a name that never reads as a chip, such as one
-        // with code in it, so the search ends there.
-        let marks = text.filter { $0 == "#" }.count
-        let numbered = (2...taken.count + marks + 2).map { "\(name) \($0)" }
-        let free = ([held ?? name] + numbered).filter { !taken.contains($0) }
-        return free.first(where: isOnlyChip) ?? free[0]
+        // A number that stands in the draft or in another title would read as that one.
+        let spelled = [text] + taken.map { "#" + $0 }
+        var number = 2
+        while spelled.contains(where: { $0.contains("#\(name) \(number)") }) { number += 1 }
+        let titles = [held ?? name, "\(name) \(number)"].filter { !taken.contains($0) }
+        // Where no chip can stand, such as in code, a number would only take over words of the draft.
+        return titles.first(where: isOnlyChip) ?? held ?? name
     }
 
     /// The references of one message under the titles its text spells them by now: the name each has today. Where two

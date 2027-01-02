@@ -138,6 +138,22 @@ import XCTest
         XCTAssertEqual(title("@new #Research 2 options, #Res", beside: [old], mentions: ["new"]), "Research 3")
     }
 
+    func testAPickWhereNoChipCanStandLeavesTheOthersAsTheyAre() {
+        let old = ChatDraftReference(id: "old", title: "Research")
+        for text in ["#Research 2 options\n~~~\n", "#Research 2 options for #Task "] {
+            let title = ChatDraftSyntax.title(
+                of: "new", named: "Research", beside: [old, ChatDraftReference(id: "task", title: "Task #Research")],
+                in: text, at: NSRange(location: (text as NSString).length, length: 0))
+            let placed = ChatDraftSyntax.insertion(
+                text: text, selection: NSRange(location: (text as NSString).length, length: 0), kind: "#", value: title)
+            let references = [
+                old, ChatDraftReference(id: "task", title: "Task #Research"),
+                ChatDraftReference(id: "new", title: title),
+            ]
+            XCTAssertEqual(ChatDraftSyntax.presentReferences(in: placed.text, references: references).first, "old")
+        }
+    }
+
     func testAPickReadsOnlyTheWordsAPersonWrote() {
         let question = "~~~\nSee #Research"
         let quotes = [ChatQuote(from: 0, to: (question as NSString).length)]
