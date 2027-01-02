@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { PendingPromptStore } from '../agent-calls/pending-prompts.ts';
-import { START_LINE_ENV } from './session.ts';
+import { START_LINE_ENV } from './start-shell.ts';
 import { makeHarness, type Harness } from './test-helpers.ts';
 
 const ALLOW = `'--allowedTools=mcp__ruimte'`;

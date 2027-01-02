@@ -1,5 +1,5 @@
 // electron-builder signs every nested file with `entitlementsInherit`, which opens up JIT for Electron.
-// The daemon also turns off library validation, for the native addons of what it runs as Bun. The
+// The daemon and the Bun beside it also turn off library validation, for the native addons they load. The
 // computer use helper holds Accessibility and Screen Recording, so it keeps the empty entitlements it
 // is built with and nothing is loaded into it.
 const { createRequire } = require('node:module');
@@ -9,7 +9,7 @@ const { join } = require('node:path');
 // Paths inside a macOS bundle, which this hook only ever signs on macOS.
 const helper = '/Contents/Helpers/Ruimte Computer Use.app';
 const helperEntitlements = join(__dirname, '..', '..', 'computer-use', 'Resources', 'entitlements.plist');
-const daemon = '/Contents/Resources/bin/ruimte';
+const daemons = ['/Contents/Resources/bin/ruimte', '/Contents/Resources/bin/ruimte-bun'];
 const daemonEntitlements = join(__dirname, 'entitlements.daemon.plist');
 
 /* The entitlements a file gets in place of `entitlementsInherit`, or null to keep those. */
@@ -18,7 +18,7 @@ function entitlementsFor(file) {
         return helperEntitlements;
     }
 
-    return file.endsWith(daemon) ? daemonEntitlements : null;
+    return daemons.some((daemon) => file.endsWith(daemon)) ? daemonEntitlements : null;
 }
 
 module.exports = async (options) => {

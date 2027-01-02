@@ -10,9 +10,9 @@ const { app, net } = electron;
 
 interface UpdatesOptions {
     windows: Windows;
-    machine: Pick<Machine, 'controller' | 'stopsOnQuit'>;
-    /* Asks the person whether the quit may end what it ends; true when nothing needs asking. */
-    askBeforeQuit(stopsMachine: boolean): Promise<boolean>;
+    machine: Pick<Machine, 'controller' | 'handOver' | 'stopsOnQuit'>;
+    /* Asks the person whether the install may end what it ends; true when nothing needs asking. */
+    askBeforeInstall(stopsMachine: boolean): Promise<boolean>;
     /* An install closes the windows, and one that holds a recording or edits it cannot save may refuse; false keeps the app open. */
     settleWindows(): Promise<boolean>;
     confirmQuit(confirmed: boolean): void;
@@ -62,13 +62,17 @@ export function installUpdates(ipc: DesktopIpc, options: UpdatesOptions): Update
         if (
             !confirmed &&
             !machine.controller.survivesQuit(installerStopsMachine) &&
-            !(await options.askBeforeQuit(installerStopsMachine || machine.stopsOnQuit()))
+            !(await options.askBeforeInstall(installerStopsMachine || machine.stopsOnQuit()))
         ) {
             return;
         }
 
         if (!(await options.settleWindows())) {
             return;
+        }
+
+        if (!installerStopsMachine) {
+            await machine.handOver();
         }
 
         options.confirmQuit(true);

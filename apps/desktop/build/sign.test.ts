@@ -14,10 +14,11 @@ test('the app and every Electron helper get JIT and the microphone, and no other
     expect(keysOf(join(import.meta.dir, 'entitlements.mac.plist'))).toEqual(['com.apple.security.cs.allow-jit', 'com.apple.security.device.audio-input']);
 });
 
-test('only the daemon turns off library validation, for the native addons of what it runs as Bun', () => {
+test('only the daemon and the Bun beside it turn off library validation, for the native addons they load', () => {
     const daemon = entitlementsFor(`${APP}/Contents/Resources/bin/ruimte`);
 
     expect(daemon).toBe(join(import.meta.dir, 'entitlements.daemon.plist'));
+    expect(entitlementsFor(`${APP}/Contents/Resources/bin/ruimte-bun`)).toBe(daemon);
     expect(keysOf(daemon ?? '')).toEqual([
         'com.apple.security.cs.allow-jit',
         'com.apple.security.cs.disable-library-validation',

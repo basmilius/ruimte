@@ -61,4 +61,5 @@ describe('MachineUpdates', () => {
 test('an install ends nothing when the service outlives the app', () => {
     expect(workEndedByInstall(true, { terminals: 2, agents: 1 })).toEqual({ terminals: 0, agents: 0 });
     expect(workEndedByInstall(false, { terminals: 2, agents: 1 })).toEqual({ terminals: 2, agents: 1 });
+    expect(workEndedByInstall(false, { terminals: 2, agents: 1, kept: { terminals: 2, agents: 0 } })).toEqual({ terminals: 0, agents: 1 });
 });

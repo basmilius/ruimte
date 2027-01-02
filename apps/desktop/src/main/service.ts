@@ -12,7 +12,7 @@ import { localKeyPath, readHomeHolder } from '@ruimte/service/home';
 import { commandLineServiceProgram, daemonServiceSpec, platformServiceManager, serviceLogFile } from '@ruimte/service/host';
 import { BUILD_FILE } from '@ruimte/service/runtime';
 import { openDaemonLog, type DaemonLog } from '../daemon-log';
-import { askDaemonWork, homeHolderElsewhere, proveDaemon, stopDaemonGently, type DaemonPort } from '../daemon-proof';
+import { announceHandOver, askDaemonWork, homeHolderElsewhere, proveDaemon, stopDaemonGently, type DaemonPort } from '../daemon-proof';
 import { electron } from '../electron';
 import { askLoginShellPath, fileLoginPathCache, loadLoginPath } from '../login-path';
 import { removeOwnDefinition, secretFor, tildeHome } from '../machine-mode';
@@ -53,6 +53,8 @@ export interface Machine {
     stopsOnQuit(): boolean;
     /* On Windows, where ending a process writes nothing: what a daemon this quit ends still has to save. */
     settleBeforeQuit(): Promise<void>;
+    /* Before a quit after which another version of this app starts the machine again: its terminals go on under that one. */
+    handOver(): Promise<void>;
     /* Whether the next quit takes the machine down, set without quitting. */
     stopOnQuit(stop: boolean): void;
     /* Takes the definition of this installation away when the app ran its own daemon; throws when it cannot. */
@@ -233,7 +235,7 @@ export function createMachine(options: MachineOptions): Machine {
         waitForHealth: waitForDaemon,
         spawnDaemon,
         killDaemon: () => daemon?.kill('SIGTERM'),
-        settleDaemon: () => (process.platform === 'win32' ? stopGently() : Promise.resolve()),
+        settleDaemon: () => (process.platform === 'win32' ? stopGently() : announceHandOver(daemonPort)),
         now: () => Date.now(),
         after: (ms, run) => void setTimeout(run, ms),
         publish: (state) => void publish(state),
@@ -344,6 +346,9 @@ export function createMachine(options: MachineOptions): Machine {
             if (process.platform === 'win32' && !controller.survivesQuit(stopMachineOnQuit)) {
                 await stopGently();
             }
+        },
+        async handOver() {
+            await announceHandOver(daemonPort);
         }
     };
 }

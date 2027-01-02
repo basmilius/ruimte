@@ -1,4 +1,4 @@
-import { signalExitCode, type PtyAdapter, type PtyProcess, type PtySpawnOptions } from './pty.ts';
+import { signalExitCode, type KeptPty, type PtyAdapter, type PtyProcess, type PtySpawnOptions } from './pty.ts';
 
 const encoder = new TextEncoder();
 
@@ -9,6 +9,12 @@ const encoder = new TextEncoder();
  */
 class FakePty implements PtyProcess {
     readonly pid: number;
+    // A test sets it for a process a restarted daemon takes over.
+    outlives = false;
+    note: string | null = null;
+    readOffset = 0;
+    savedOffset = 0;
+    private readonly output: Uint8Array[] = [];
     readonly options: PtySpawnOptions;
     readonly input: string[] = [];
     readonly resizes: Array<{ cols: number; rows: number }> = [];
@@ -64,6 +70,33 @@ class FakePty implements PtyProcess {
         this.exitCallback = callback;
     }
 
+    remember(note: string): void {
+        this.note = note;
+    }
+
+    read(offset: number): void {
+        this.readOffset = offset;
+    }
+
+    saved(offset: number): void {
+        this.savedOffset = offset;
+    }
+
+    /* The daemon that listened is gone; what comes now waits for the next one. */
+    abandon(): void {
+        this.dataCallback = null;
+        this.exitCallback = null;
+    }
+
+    /* Says again what no snapshot holds, as a host does for a new daemon. */
+    follow(): void {
+        this.dataCallback?.(Buffer.concat(this.output).subarray(this.savedOffset));
+
+        if (this.exitCode !== null) {
+            this.exitCallback?.(this.exitCode);
+        }
+    }
+
     emit(text: string): void {
         this.emitBytes(encoder.encode(text));
     }
@@ -73,6 +106,7 @@ class FakePty implements PtyProcess {
         if (this.exitCode !== null) {
             throw new Error(`The PTY of pid ${this.pid} has exited`);
         }
+        this.output.push(bytes.slice());
         this.dataCallback?.(bytes);
     }
 
@@ -88,12 +122,43 @@ class FakePty implements PtyProcess {
 
 export class FakePtyAdapter implements PtyAdapter {
     readonly spawned: FakePty[] = [];
+    /* How the last daemon let go of its processes; null while it holds them. */
+    released: 'keep' | 'end' | null = null;
+    /* Whether what is spawned goes on without its daemon, as under a process host. */
+    outlives = false;
     private nextPid = 10_000;
 
-    spawn(options: PtySpawnOptions): PtyProcess {
+    async spawn(options: PtySpawnOptions): Promise<PtyProcess> {
         const pty = new FakePty(this.nextPid++, options);
+        pty.outlives = this.outlives;
         this.spawned.push(pty);
         return pty;
+    }
+
+    /* A second manager over this adapter is a daemon that restarted. */
+    async kept(): Promise<KeptPty[]> {
+        return this.released === 'keep'
+            ? this.spawned
+                  .filter((pty) => pty.outlives)
+                  .map((pty) => ({
+                      pty,
+                      cols: pty.resizes.at(-1)?.cols ?? pty.options.cols,
+                      rows: pty.resizes.at(-1)?.rows ?? pty.options.rows,
+                      note: pty.note,
+                      from: pty.savedOffset,
+                      follow: () => pty.follow()
+                  }))
+            : [];
+    }
+
+    async release(how: 'keep' | 'end'): Promise<void> {
+        this.released = how;
+
+        if (how === 'keep') {
+            for (const pty of this.spawned) {
+                pty.abandon();
+            }
+        }
     }
 
     /* The most recent PTY spawned for a session id, which is the live one after a recreate. */

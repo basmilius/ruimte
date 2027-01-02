@@ -48,7 +48,14 @@ Other environment variables:
 
 ## Compile
 
-`bun run compile` (`scripts/compile.ts`) builds one executable with `bun build --compile` into `dist/<os>-<arch>/ruimte`, with `ruimte.build` beside it.
+`bun run compile` (`scripts/compile.ts`) builds the daemon into `dist/<os>-<arch>/ruimte`, with `ruimte.build` beside it.
+
+The daemon is compiled ahead of time to machine code (`bun build --compile --aot`), which Bun only does for the platform it runs on. A build for another platform, or one with `--no-aot`, bundles the JavaScript for Bun's JIT. Ahead of time there is no JIT and no `bun` in the binary, so two files travel with it (`daemonFiles` in `packages/service/src/runtime.ts`):
+
+- `ruimte-bun` is Bun itself, for the language servers, the extensions and the packages they install (`bunRuntime` in `src/language/runtime.ts`). It is the `bun` command line while `BUN_BE_BUN=1` is set.
+- `ruimte-extension.js` is `ruimte extension`, which `ruimte-bun` runs. One call to `Bun.build` in the daemon would keep Bun's bundler and JIT in it, about 65 MB.
+
+What an ahead-of-time build cannot do is in https://bun.com/docs/compiler/compatibility. `bun scripts/measure-builds.ts jit=<binary> aot=<binary>` compares two builds at rest, `bun scripts/measure-latency.ts --serve <binary>` under load.
 
 It builds for this machine, or for another with `--os mac|linux --arch arm64|x64`. `--target darwin-arm64` names the target the way the npm packages do, and `--outdir` picks the folder. A macOS binary compiles only on macOS, since `codesign` has to repair the signature Bun leaves. `RUIMTE_VERSION` stamps a version in. The desktop app packages the folder as its `bin` resource.
 
@@ -197,6 +204,9 @@ $RUIMTE_HOME/
   sessions/                        0700
     <sessionId>.txt                serialized screen plus scrollback of one session
     <sessionId>.agent.json         the agent CLI last seen in that session, for a cold resume
+  process-hosts/                   0700
+    <id>.sock                      the socket of a process that holds terminals; gone with that process
+    host.log                       what those processes had to say
   shell-integration/zsh/.zshenv    the shim a zsh session loads first; it keeps a person's own startup files
   prompts/<nodeId>.json            0700, the first prompt of an agent node until its session or chat exists
   outbox/<id>.json                 0700, work the daemon still owes (src/outbox/CLAUDE.md)
@@ -338,7 +348,17 @@ The value is never in a project file, chat log, event, agent reply or log line, 
 
 ## Snapshots
 
-A pass every 10 seconds writes each quiet session's screen to `sessions/<sessionId>.txt` (temp file, then rename), and a busy one every 3rd pass, so a crash loses at most 30 seconds. `SIGINT` and `SIGTERM` write every changed screen. After a restart the first attach shows the snapshot, the restored marker and a fresh shell. `session.kill` deletes the snapshot. On shutdown chats are written first and synchronously (`ChatManager.persistAllSync`), since a `bun --watch` reload restarts the module at the first await.
+A pass every 10 seconds writes each quiet session's screen to `sessions/<sessionId>.txt` (temp file, then rename), and a busy one every 3rd pass, so a crash loses at most 30 seconds. `SIGINT` and `SIGTERM` write every changed screen. A daemon that takes over from the last one goes on with the same shell (below). After any other restart the first attach shows the snapshot, the restored marker and a fresh shell. `session.kill` deletes the snapshot. On shutdown chats are written first and synchronously (`ChatManager.persistAllSync`), since a `bun --watch` reload restarts the module at the first await.
+
+## Terminals and agents across a restart
+
+On macOS and Linux the terminals, and the agent CLIs of Claude Code and Codex chats, run in a process host (`src/process-host`), a second process of the same binary behind a Unix socket in `process-hosts/`. When the daemon is replaced they go on: the next daemon reads each session's note from the host, loads its last snapshot and gets the output since. The gap is the time the daemon takes to start.
+
+A chat in the middle of a turn goes on the same way. The host runs the backend that speaks the CLI's protocol and keeps what the CLI says until the next daemon has loaded the thread, so open tool calls, approvals and questions stay open. A chat between turns just loses its CLI, and its next message resumes the conversation. Chats of the other CLIs and of the API providers run inside the daemon.
+
+A daemon hands both over when it updates itself, and when a stop follows `POST /machine/hand-over` (local secret) within a minute, which the desktop app sends before it restarts the service or installs an update. Any other stop ends them. After a crash the host keeps the terminals and waits ten minutes for a daemon; the agents of chats end, and the next daemon takes their turns up again by resuming the conversation. A tool call to Ruimte that is under way when the daemon goes fails, and the agent reads that error. A login, and every terminal on Windows, still ends with the daemon.
+
+`GET /machine/work` counts what runs, and `kept` the part of it that a replacement leaves alone. The self update waits only for the rest, and for tool calls under way.
 
 ## Agent status via hooks
 
@@ -519,7 +539,7 @@ The chat lifecycle and backends live in `@adecore/agents/chat`; `src/chat/chat-m
 
 Intelephense (kind `php`) was removed, and nothing removes a `language-servers/php` install left on disk.
 
-Pinned npm versions are in `src/language/versions.ts`. A kind installs only on a person's Install (`language.install`). Each install has its own folder, `$RUIMTE_HOME/language-servers/<kind>/versions/<id>`, and `<kind>/current.json` names the current and previous one; a kind keeps at most two. An npm kind runs `bun install --ignore-scripts` with exact versions, through the daemon's own executable (`BUN_BE_BUN=1` in a compiled daemon), so no Node is needed. A moved pin offers Update; `language.rollback` switches back.
+Pinned npm versions are in `src/language/versions.ts`. A kind installs only on a person's Install (`language.install`). Each install has its own folder, `$RUIMTE_HOME/language-servers/<kind>/versions/<id>`, and `<kind>/current.json` names the current and previous one; a kind keeps at most two. An npm kind runs `bun install --ignore-scripts` with exact versions, through `ruimte-bun`, the Bun beside a compiled daemon (`bunRuntime`), so no Node is needed. A moved pin offers Update; `language.rollback` switches back.
 
 npm packages live in shared, immutable sets under `language-servers/packages/<setId>/` (`src/language/package-store.ts`, rules in `src/language/CLAUDE.md`), which an install links its `node_modules` to; on Windows an install keeps its own. `bun apps/server/scripts/measure-language-storage.ts [folder]` prints bytes and entry counts per folder without changing anything.
 

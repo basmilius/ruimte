@@ -1,4 +1,4 @@
-import type { MachineUpdate, MachineUpdateReport, MachineWork } from '@ruimte/contracts';
+import { endsOnRestart, type MachineUpdate, type MachineUpdateReport, type MachineWork } from '@ruimte/contracts';
 import { ClientSinks } from '../client-sinks.ts';
 import type { SessionSink } from '../wire.ts';
 
@@ -72,7 +72,7 @@ export class MachineUpdates {
     }
 }
 
-/* What a restart of the app ends: nothing when the daemon runs as the service and outlives it, else whatever runs. */
+/* What a restart of the app ends: nothing when the daemon runs as the service and outlives it, else what does not go on under the next daemon. */
 export function workEndedByInstall(underService: boolean, work: MachineWork): MachineWork {
-    return underService ? { terminals: 0, agents: 0 } : work;
+    return underService ? { terminals: 0, agents: 0 } : endsOnRestart(work);
 }

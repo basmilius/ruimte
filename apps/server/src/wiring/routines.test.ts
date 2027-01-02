@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { ChatError } from '@adecore/agents/chat';
 import { AccountError } from '@adecore/agents/providers';
@@ -175,12 +175,10 @@ describe('the launches a routine starts', () => {
 
     test('a launch that ended before its start answered still counts, alone and in a group', async () => {
         await store.save('p1', 0, [lint, tests, all]);
-        const spawn = adapter.spawn.bind(adapter);
-        spyOn(adapter, 'spawn').mockImplementation((options) => {
-            const pty = spawn(options);
-            queueMicrotask(() => adapter.spawned.at(-1)!.exit(0));
-
-            return pty;
+        manager.observeLifecycle((session, phase) => {
+            if (phase === 'created') {
+                queueMicrotask(() => adapter.forSession(session.id).exit(0));
+            }
         });
 
         expect((await (await startedRun('lint')).ended).exitCode).toBe(0);

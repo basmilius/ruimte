@@ -42,7 +42,7 @@ export async function startDaemon(config: ServerConfig, launcher: Launcher = 'st
         shuttingDown = true;
         armShutdownDeadline(
             (code) => process.exit(code),
-            () => agents.sessions.killAllSettled()
+            () => agents.sessions.leave()
         );
         noteShutdown();
         console.log(`ruimte server stopping for ${reason}, writing snapshots`);
