@@ -11,7 +11,6 @@ const DOCS = join(REPOSITORY, 'apps/site/src/app/docs/extensions');
 // What a new extension installs is there for the extensions of this repository, so nothing comes from the network.
 const INSTALLED = join(REPOSITORY, 'extensions/dev/harbor/node_modules');
 const TYPESCRIPT = join(REPOSITORY, 'node_modules/typescript/bin/tsc');
-const CREATE = 'bunx ruimte extension create --yes --name "Loose ends" --id acme.loose-ends --parts both --surface panel';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'ruimte-docs-')));
 
@@ -65,8 +64,8 @@ function typecheck(folder: string): Promise<{ code: number; said: string }> {
 }
 
 /* The project of the page: what `create` wrote, with each file the page shows in its place and without what it takes the place of. */
-function projectOfPage(page: string): Record<string, string> {
-    const files = scaffoldFiles({ id: 'acme.loose-ends', name: 'Loose ends', description: '', parts: 'both', surface: 'panel', git: false });
+function projectOfPage(page: string, { id, name }: { id: string; name: string }): Record<string, string> {
+    const files = scaffoldFiles({ id, name, description: '', parts: 'both', surface: 'panel', git: false });
 
     for (const { language, code, above } of samplesOf(page)) {
         if (language === 'bash') {
@@ -95,15 +94,35 @@ function projectOfPage(page: string): Record<string, string> {
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-describe('the extension of "From idea to pack"', () => {
+const WHOLE = [
+    {
+        page: 'how-to/whole',
+        id: 'acme.loose-ends',
+        name: 'Loose ends',
+        create: 'bunx ruimte extension create --yes --name "Loose ends" --id acme.loose-ends --parts both --surface panel',
+        passes: '3 pass',
+        // Only this one brings a stylesheet.
+        packed: ['manifest.json', 'client/index.js', 'client/index.css', 'server/index.js']
+    },
+    {
+        page: 'how-to/service',
+        id: 'acme.tickets',
+        name: 'Tickets',
+        create: 'bunx ruimte extension create --yes --name Tickets --id acme.tickets --parts both --surface panel',
+        passes: '4 pass',
+        packed: ['manifest.json', 'client/index.js', 'server/index.js']
+    }
+];
+
+describe.each(WHOLE)('the extension of $page', ({ page, id, name, create, passes, packed: parts }) => {
     let folder: string;
 
     beforeAll(() => {
-        folder = projectIn('whole', projectOfPage(pageOf('how-to/whole')));
+        folder = projectIn(id, projectOfPage(pageOf(page), { id, name }));
     });
 
     test('starts from what the command on the page makes', () => {
-        expect(samplesOf(pageOf('how-to/whole')).find(({ language }) => language === 'bash')?.code).toStartWith(CREATE);
+        expect(samplesOf(pageOf(page)).find(({ language }) => language === 'bash')?.code).toStartWith(create);
     });
 
     test('holds to the types of the API under strict', async () => {
@@ -113,16 +132,16 @@ describe('the extension of "From idea to pack"', () => {
     test('passes its own tests', async () => {
         const { code, said } = await run(folder, [join(REPOSITORY, 'apps/server/src/main.ts'), 'extension', 'test']);
 
-        expect(said).toContain('3 pass');
+        expect(said).toContain(passes);
         expect(code).toBe(0);
     });
 
-    test('packs both parts with their styles', async () => {
+    test('packs both parts', async () => {
         const packed = await packExtension(folder);
         const { files } = JSON.parse(gunzipSync(readFileSync(packed.path)).toString('utf8')) as { files: Record<string, string> };
 
-        expect(packed.path.endsWith('acme.loose-ends-1.0.0.rex')).toBe(true);
-        expect(Object.keys(files)).toEqual(expect.arrayContaining(['manifest.json', 'client/index.js', 'client/index.css', 'server/index.js']));
+        expect(packed.path.endsWith(`${id}-1.0.0.rex`)).toBe(true);
+        expect(Object.keys(files)).toEqual(expect.arrayContaining(parts));
     });
 });
 
