@@ -3,7 +3,7 @@
  * client host of Ruimte (`apps/client/src/extensions/host/contract.dom.test.tsx`), so the two cannot drift apart.
  * Each world seeds `SEED` and gives the API of `poc.contract` with the permissions a scenario asks for.
  */
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setSystemTime, test } from 'bun:test';
 import { EXTENSION_CLIENT_PERMISSIONS, EXTENSION_FILE_MAX_BYTES, EXTENSION_SLOT_NAMES, EXTENSION_UI_NAMES } from '@ruimte/contracts/extension-client';
 import { EXTENSION_MACHINE_EVENTS, EXTENSION_PROJECT_CALL_NAMES } from '@ruimte/contracts/extension-project-calls';
 import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
@@ -987,6 +987,50 @@ export function clientContract(open: OpenClientWorld): void {
 
             expect(heard).toEqual([2]);
             expect(screen.text()).toBe('call 4');
+        });
+
+        test('asks nothing for .use() beside a component that reads the same, and asks again for one that opens later', async () => {
+            let calls = 0;
+            const world = await open(
+                {},
+                {
+                    server: {
+                        count: () => {
+                            calls += 1;
+
+                            return calls;
+                        }
+                    }
+                }
+            );
+            const { api, createElement: h } = world;
+            const Count = () => {
+                const count = api.useServer<{ count(): Promise<number> }>().count.use();
+
+                return h('p', null, `call ${count.ok ? count.value : count.error.code}`);
+            };
+            const first = await world.render(Count);
+
+            await first.until(() => first.text() === 'call 1');
+
+            const beside = await world.render(Count);
+
+            await beside.until(() => beside.text() === 'call 1');
+            expect(calls).toBe(1);
+
+            await first.unmount();
+            await beside.unmount();
+
+            try {
+                setSystemTime(new Date(Date.now() + 60_000));
+
+                const later = await world.render(Count);
+
+                await later.until(() => later.text() === 'call 2');
+                expect(calls).toBe(2);
+            } finally {
+                setSystemTime();
+            }
         });
 
         test('keeps the last answer of .use() on screen until the new one is in, a failure too', async () => {

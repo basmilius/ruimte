@@ -450,7 +450,9 @@ export function defineWidget<Place extends SlotName>(widget: {
  *
  * `.use()` suspends until the first answer for its arguments, which shows the loading state of the surface, and keeps that
  * answer. It asks again after `.reload()` with the same arguments, an event of `reloadOn`, or the connection to the machine coming
- * back. Until the new answer is there the last one stays on screen, a failure too, so nothing a person types in goes away.
+ * back, and when a component reads what no component had on screen for more than a second, such as a panel that opens again.
+ * Until the new answer is there the last one stays on screen, a failure too, so nothing a person types in goes away. Of the answers
+ * no component reads, the last 50 are kept.
  * `.reload()` settles once the new answer is in. The value crosses as JSON, see {@link Returned}.
  */
 export type ServerClient<Server> = {

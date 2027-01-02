@@ -44,6 +44,8 @@ This is the shape API 1 is meant to keep. An extension from an earlier preview h
 
 - The component of `defineNode` gets its own `node`, and `initialData` may be a function that makes the data of each new node. See [Add a node](/docs/extensions/how-to/node).
 
+- `.use()` asks again when a component reads what none had on screen for more than a second, so a panel that opens again no longer stays on an old answer. Drop a `reload()` you called on mount for that. See [An answer that stays](/docs/extensions/server#an-answer-that-stays).
+
 ### One set of events
 
 - Both sides hear the same events with the same names and payloads. In the server part each also names its `project`. See [the events](/docs/extensions/events#the-events).

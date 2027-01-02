@@ -1,3 +1,4 @@
+import type { AnswerReader } from '@ruimte/contracts/extension-answers';
 /*
  * `@ruimte/extension/client` under `ruimte extension test`, over one test host: each `define*` is recorded, a call answers
  * what the host holds or what the test scripted, and a hook reads the host as React draws. Held to the public types, so a
@@ -275,7 +276,8 @@ async function serverCall(host: TestHost, method: string, args: unknown[]): Prom
     });
 }
 
-function serverClient(host: TestHost): unknown {
+/* `reading` is what the component that calls `.use()` reads with, which only a hook has. */
+function serverClient(host: TestHost, reading: () => AnswerReader<PublicClient.Result<unknown>> = () => host.serverAnswers.reader()): unknown {
     return new Proxy(
         {},
         {
@@ -288,7 +290,7 @@ function serverClient(host: TestHost): unknown {
                 const keyOf = (args: unknown[]): string => JSON.stringify([host.project?.id ?? null, method, args]);
 
                 return Object.assign((...args: unknown[]) => serverCall(host, method, args), {
-                    use: (...args: unknown[]) => react().use(host.serverAnswers.read(keyOf(args), () => serverCall(host, method, args))),
+                    use: (...args: unknown[]) => react().use(reading().read(keyOf(args), () => serverCall(host, method, args))),
                     reload: (...args: unknown[]) => host.serverAnswers.reload(keyOf(args), () => serverCall(host, method, args))
                 });
             }
@@ -994,7 +996,16 @@ export function clientApi(host: TestHost) {
                 };
             }, [reloadOn]);
 
-            return serverClient(host) as PublicClient.ServerClient<Server>;
+            const [reads] = react().useState(() => {
+                let reader = host.serverAnswers.reader();
+
+                return { methods: serverClient(host, () => reader), draw: () => (reader = host.serverAnswers.reader()) };
+            });
+            const reader = reads.draw();
+
+            react().useEffect(() => reader.hold(), [reader]);
+
+            return reads.methods as PublicClient.ServerClient<Server>;
         },
         getServer: <Server>(): PublicClient.ServerCalls<Server> => serverClient(host) as PublicClient.ServerCalls<Server>,
         useServerEvent,

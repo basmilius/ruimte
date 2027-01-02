@@ -69,9 +69,16 @@ Outside a component, such as in a command's `run`, `getServer<Api>()` calls the 
 
 ### An answer that stays
 
-`.use()` in a component keeps the answer for its arguments, a failure too. Three things make it ask again: `.reload()` with the same arguments, an event you name under [`reloadOn`](/docs/extensions/events#between-your-parts), and the connection to the machine coming back. The last answer stays on screen until the new one is there, so nothing a person types in goes away.
+`.use()` in a component keeps the answer for its arguments, a failure too. Four things make it ask again:
 
-Only the first answer for its arguments shows the loading state of the surface. New arguments, such as another week, are a first answer too. Pass them through `useDeferredValue` or a transition of React to keep the old week on screen meanwhile.
+- `.reload()` with the same arguments.
+- An event you name under [`reloadOn`](/docs/extensions/events#between-your-parts).
+- The connection to the machine coming back.
+- A component that reads an answer no component had on screen for more than a second. A panel a person opens again shows what it showed before, and the newest as soon as it is in.
+
+A second component that reads the same beside the first asks nothing. The last answer stays on screen until the new one is there, so nothing a person types in goes away.
+
+Only the first answer for its arguments shows the loading state of the surface. New arguments, such as another week, are a first answer too. Pass them through `useDeferredValue` or a transition of React to keep the old week on screen meanwhile. Ruimte keeps the last 50 answers no component reads, so a search box can ask for every word without filling the memory.
 
 `.reload()` answers a promise that settles once the new answer is in, which is what a busy button waits for:
 

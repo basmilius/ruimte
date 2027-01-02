@@ -16905,7 +16905,7 @@ async function serverCall(host, method, args) {
     }
   });
 }
-function serverClient(host) {
+function serverClient(host, reading = () => host.serverAnswers.reader()) {
   return new Proxy({}, {
     get(_target, method) {
       if (typeof method !== "string") {
@@ -16913,7 +16913,7 @@ function serverClient(host) {
       }
       const keyOf = (args) => JSON.stringify([host.project?.id ?? null, method, args]);
       return Object.assign((...args) => serverCall(host, method, args), {
-        use: (...args) => react().use(host.serverAnswers.read(keyOf(args), () => serverCall(host, method, args))),
+        use: (...args) => react().use(reading().read(keyOf(args), () => serverCall(host, method, args))),
         reload: (...args) => host.serverAnswers.reload(keyOf(args), () => serverCall(host, method, args))
       });
     }
@@ -17412,7 +17412,13 @@ function clientApi(host) {
           }
         };
       }, [reloadOn]);
-      return serverClient(host);
+      const [reads] = react().useState(() => {
+        let reader = host.serverAnswers.reader();
+        return { methods: serverClient(host, () => reader), draw: () => reader = host.serverAnswers.reader() };
+      });
+      const reader = reads.draw();
+      react().useEffect(() => reader.hold(), [reader]);
+      return reads.methods;
     },
     getServer: () => serverClient(host),
     useServerEvent,
@@ -17788,15 +17794,60 @@ function store(host, scope) {
 }
 
 // packages/contracts/src/extension-answers.ts
+var LEFT_MS = 1000;
+var AWAITED_MS = 60000;
+var UNREAD_KEPT = 50;
+
 class KeptAnswers {
   kept = new Map;
   changed;
-  constructor(changed) {
+  now;
+  constructor(changed, now = Date.now) {
     this.changed = changed;
+    this.now = now;
+  }
+  reader() {
+    const read = new Set;
+    const held = new Set;
+    let onScreen = false;
+    const hold = (key) => {
+      const kept = this.kept.get(key);
+      if (kept !== undefined && !held.has(kept)) {
+        held.add(kept);
+        kept.readers += 1;
+      }
+    };
+    return {
+      read: (key, ask) => {
+        const answer = this.read(key, ask);
+        read.add(key);
+        if (onScreen) {
+          hold(key);
+        }
+        return answer;
+      },
+      hold: () => {
+        onScreen = true;
+        read.forEach(hold);
+        return () => {
+          onScreen = false;
+          for (const kept of held) {
+            kept.readers -= 1;
+            kept.readUntil = this.now() + LEFT_MS;
+          }
+          held.clear();
+        };
+      }
+    };
   }
   read(key, ask) {
-    const kept = this.kept.get(key) ?? { answer: null, settled: false, stale: true, asking: null };
+    const kept = this.kept.get(key) ?? { answer: null, settled: false, stale: true, asking: null, readers: 0, readUntil: 0 };
+    this.kept.delete(key);
     this.kept.set(key, kept);
+    this.forget();
+    if (kept.settled && kept.asking === null && this.isUnread(kept)) {
+      kept.stale = true;
+    }
     if (kept.answer !== null && !kept.stale) {
       return kept.answer;
     }
@@ -17822,6 +17873,15 @@ class KeptAnswers {
   isAsking() {
     return [...this.kept.values()].some((kept) => kept.asking !== null);
   }
+  isUnread(kept) {
+    return kept.readers === 0 && this.now() > kept.readUntil;
+  }
+  forget() {
+    const unread = [...this.kept].filter(([, kept]) => kept.settled && kept.asking === null && this.isUnread(kept));
+    for (const [key] of unread.slice(0, -UNREAD_KEPT)) {
+      this.kept.delete(key);
+    }
+  }
   async settle(kept, asking) {
     kept.stale = false;
     kept.asking = asking;
@@ -17841,6 +17901,7 @@ class KeptAnswers {
     kept.answer = asking;
     kept.settled = true;
     kept.asking = null;
+    kept.readUntil = this.now() + AWAITED_MS;
     if (replaces) {
       this.changed();
     }

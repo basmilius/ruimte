@@ -20,6 +20,7 @@ import {
     ExtensionError,
     extensionKeysIn,
     KeptAnswers,
+    type AnswerReader,
     machineSettingKey,
     nodeDataVersion,
     projectKeyPrefix,
@@ -70,6 +71,7 @@ import {
     use,
     useContext,
     useEffect,
+    useMemo,
     useEffectEvent,
     useRef,
     useState,
@@ -841,7 +843,8 @@ function toldTo<Context>(extension: LoadedExtension, context: Context): Context 
 const NEW_NODE_SIZE = { width: 420, height: 300 };
 
 interface KeptServer {
-    methods: unknown;
+    /* For one component: the methods it calls, and `draw` as it draws, for what that drawing reads. */
+    reads(): { methods: unknown; draw(): AnswerReader<ExtensionResult<unknown>> };
     subscribe(listener: () => void): () => void;
     version(): number;
     /* Has each surface that reads an answer ask again. */
@@ -912,24 +915,32 @@ function serverClient(
             answers.drop();
         }
     });
-    const methods = new Proxy(
-        {},
-        {
-            get(_target, method) {
-                if (typeof method !== 'string') {
-                    return undefined;
-                }
+    const methodsFor = (reading: () => AnswerReader<ExtensionResult<unknown>>): object =>
+        new Proxy(
+            {},
+            {
+                get(_target, method) {
+                    if (typeof method !== 'string') {
+                        return undefined;
+                    }
 
-                return Object.assign((...args: unknown[]) => call(method, args), {
-                    use: (...args: unknown[]) => use(answers.read(keyOf(method, args), () => call(method, args))),
-                    reload: (...args: unknown[]) => answers.reload(keyOf(method, args), () => call(method, args))
-                });
+                    return Object.assign((...args: unknown[]) => call(method, args), {
+                        use: (...args: unknown[]) => use(reading().read(keyOf(method, args), () => call(method, args))),
+                        reload: (...args: unknown[]) => answers.reload(keyOf(method, args), () => call(method, args))
+                    });
+                }
             }
-        }
-    );
+        );
 
     return {
-        methods,
+        reads() {
+            let reader = answers.reader();
+
+            return {
+                methods: methodsFor(() => reader),
+                draw: () => (reader = answers.reader())
+            };
+        },
         subscribe(listener) {
             listeners.add(listener);
 
@@ -2090,6 +2101,11 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             useProject((state) => state.current?.projectId);
 
             const kept = server;
+            // The methods stay the same ones for a component, which may hand them on or name them in a list of dependencies.
+            const reads = useMemo(() => kept.reads(), [kept]);
+            const reader = reads.draw();
+
+            useEffect(() => reader.hold(), [reader]);
 
             // Joined into one string, so a list written inline in the component does not follow the event anew on every draw.
             useEffect(() => {
@@ -2106,7 +2122,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 });
             }, [extensionNow, transport, reloadOn, kept]);
 
-            return server.methods as ServerClient<Server>;
+            return reads.methods as ServerClient<Server>;
         },
         getServer<Server>(): PublicClient.ServerCalls<Server> {
             const methods = new Proxy(
